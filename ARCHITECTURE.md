@@ -16,16 +16,24 @@ chawpick-ide/
 │       ├── Cargo.toml               # The program's package
 │       └── src/main.rs              # Opens the window. No UI code, no logic
 ├── crates/                          # Libraries that do the work, one job each
+│   ├── account/                     # Signing in on the website from the app (no egui)
+│   │   └── src/
+│   │       ├── lib.rs               # SignIn: one attempt the UI polls; Session; Error
+│   │       ├── pkce.rs              # Verifier, challenge and state of each attempt
+│   │       ├── callback.rs          # The 127.0.0.1 listener the browser comes back to
+│   │       ├── api.rs               # The website's token and logout routes
+│   │       └── test_support.rs      # Fake website and browser for the tests
 │   ├── brand/
-│   │   └── src/lib.rs               # Name, repo, version — the only place the name is written
+│   │   └── src/lib.rs               # Name, repo, version, website — the only place the name is written
 │   └── ui/                          # Everything on screen (the only crate using egui)
 │       └── src/
 │           ├── lib.rs               # The App: state + panel layout
+│           ├── account.rs           # Sign-in screen until the editor opens; the session after
 │           ├── panels/
 │           │   ├── left_panel.rs    # Left: a list to pick from
 │           │   ├── center_panel.rs  # Middle: the main view
 │           │   ├── right_panel.rs   # Right: details of the selection
-│           │   └── status_bar.rs    # Bottom: name, version, "Check for updates"
+│           │   └── status_bar.rs    # Bottom: name, version, account, "Check for updates"
 │           └── update_dialog.rs     # Update dialog; takes its data as a parameter
 ├── assets/                          # Icons, fonts, images the app ships with
 │   └── app-icon/                    # The app icon — see its README.md
@@ -63,8 +71,8 @@ A crate may depend only on crates in **lower** layers.
 
 | Layer | Crates | Role | egui? |
 |---|---|---|---|
-| L0 | `brand` | Name, repo, version. No dependencies | No |
-| L1 | one crate per feature's logic (e.g. `update`, `project`, `settings`) | Pure logic; tested without a window | **No** |
+| L0 | `brand` | Name, repo, version, website. No dependencies | No |
+| L1 | one crate per feature's logic (`account`; later e.g. `update`, `project`, `settings`) | Pure logic; tested without a window | **No** |
 | L2 | later, e.g. `engine` | Combines L1 into the open session; owns the command list | **No** |
 | L3 | `ui` | Draws state; turns clicks and keys into calls to lower layers | Yes |
 | L4 | `apps/chawpick-ide` | Starts everything | Yes |

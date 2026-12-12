@@ -9,6 +9,7 @@ Chawpick IDE: A desktop app built with Rust and egui. Stack: Rust + **egui/efram
 ## Commands
 
 - Run: `cargo run`
+- Sign in against a local copy of the web (debug builds only): `APP_WEB_URL=http://localhost:3000 cargo run`
 - Linux dock name and icon: after changing `DISPLAY_NAME` or `assets/app-icon/app-icon.svg`, run
   `scripts/install-desktop.sh` (`--remove` undoes it). Windows and macOS don't use it.
 - A change is done only when all of these pass:
@@ -18,7 +19,7 @@ Chawpick IDE: A desktop app built with Rust and egui. Stack: Rust + **egui/efram
 
 - **Layers** (see `ARCHITECTURE.md`): egui only in `crates/ui` and `apps/`. Logic crates
   never draw.
-- **The name lives in `crates/brand`.** Never hard-code the product name, repo or version elsewhere.
+- **The name lives in `crates/brand`.** Never hard-code the product name, repo, version or website elsewhere.
 - **Never block the window.** Slow work (network, disk) goes on a background thread; call
   `ctx.request_repaint()` when the result arrives.
 - **Few dependencies.** Justify every new crate; prefer `default-features = false`. Declare it once
