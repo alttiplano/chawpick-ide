@@ -118,13 +118,14 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpStream;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{self, Receiver};
+    use std::thread;
     use std::time::Duration;
 
     use super::{SignIn, WAIT};
     use crate::store::{self, Saved, keychain};
-    use crate::test_support::{PATIENCE, body, browse, closed_origin, fake_web, notifier};
+    use crate::test_support::{PATIENCE, answer, body, browse, closed_origin, fake_web, notifier, read_request};
     use crate::{Error, pkce};
 
     const SESSION: &str = r#"{"access_token":"access-1","refresh_token":"refresh-1","expires_at":1,"user":{"id":"u","username":"zorin_1"}}"#;
@@ -252,6 +253,30 @@ mod tests {
         web.join().unwrap();
         // The listener closed before the exchange: a second try needs a new attempt.
         assert!(is_closed(port));
+    }
+
+    #[test]
+    fn cancelling_while_the_website_answers_keeps_no_session() {
+        // A website answered by hand, so that the attempt is cancelled while the exchange is out.
+        let website = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", website.local_addr().unwrap());
+        let (sign_in, news) = start(&origin, WAIT);
+        let (port, state, _) = params(&sign_in);
+        let browser = thread::spawn(move || browse(port, &format!("/callback?code=c&state={state}")));
+
+        let (exchange, _) = website.accept().unwrap();
+        read_request(&exchange);
+        drop(sign_in);
+        answer(&exchange, "200 OK", SESSION);
+
+        // The session nobody waits for ends on the website, and the browser hears it didn't work.
+        let (logout, _) = website.accept().unwrap();
+        let request = read_request(&logout).to_ascii_lowercase();
+        assert!(request.contains("\r\nauthorization: bearer access-1\r\n"), "{request}");
+        answer(&logout, "200 OK", r#"{"ok":true}"#);
+        assert!(browser.join().unwrap().starts_with("HTTP/1.1 502 "));
+        assert_eq!(news.recv_timeout(PATIENCE), Err(mpsc::RecvTimeoutError::Disconnected));
+        assert_eq!(store::load(&origin).unwrap(), None);
     }
 
     #[test]

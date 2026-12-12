@@ -16,9 +16,12 @@ chawpick-ide/
 │       ├── Cargo.toml               # The program's package
 │       └── src/main.rs              # Opens the window. No UI code, no logic
 ├── crates/                          # Libraries that do the work, one job each
-│   ├── account/                     # Signing in on the website from the app (no egui)
+│   ├── account/                     # The website account: signing in and staying signed in (no egui)
 │   │   └── src/
-│   │       ├── lib.rs               # SignIn: one attempt the UI polls; Session; Error
+│   │       ├── lib.rs               # What the UI uses: SignIn, Restore, Session, Error
+│   │       ├── sign_in.rs           # SignIn: one attempt the UI polls
+│   │       ├── session.rs           # Session: renews on its own thread; Restore: the saved one at start
+│   │       ├── store.rs             # The session kept between runs, in the system keychain
 │   │       ├── pkce.rs              # Verifier, challenge and state of each attempt
 │   │       ├── callback.rs          # The 127.0.0.1 listener the browser comes back to
 │   │       ├── api.rs               # The website's token and logout routes
@@ -28,12 +31,12 @@ chawpick-ide/
 │   └── ui/                          # Everything on screen (the only crate using egui)
 │       └── src/
 │           ├── lib.rs               # The App: state + panel layout
-│           ├── account.rs           # Sign-in screen until the editor opens; the session after
+│           ├── account.rs           # Saved session or sign-in screen, then the session
 │           ├── panels/
 │           │   ├── left_panel.rs    # Left: a list to pick from
 │           │   ├── center_panel.rs  # Middle: the main view
 │           │   ├── right_panel.rs   # Right: details of the selection
-│           │   └── status_bar.rs    # Bottom: name, version, account, "Check for updates"
+│           │   └── status_bar.rs    # Bottom: name, version, account, "Offline", "Check for updates"
 │           └── update_dialog.rs     # Update dialog; takes its data as a parameter
 ├── assets/                          # Icons, fonts, images the app ships with
 │   └── app-icon/                    # The app icon — see its README.md

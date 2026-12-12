@@ -20,24 +20,17 @@ pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let path = own_path();
     let origin = format!("http://{}{path}", listener.local_addr().unwrap());
-    let responses: Vec<String> = answers
+    let answers: Vec<(String, String)> = answers
         .iter()
-        .map(|(status, body)| {
-            format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-                 Connection: close\r\n\r\n{body}",
-                body.len()
-            )
-        })
+        .map(|&(status, body)| (status.to_owned(), body.to_owned()))
         .collect();
     let web = thread::spawn(move || {
-        responses
+        answers
             .iter()
-            .map(|response| {
+            .map(|(status, body)| {
                 let (stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream);
-                let request = read_request(&mut reader).replacen(&format!(" {path}/"), " /", 1);
-                reader.into_inner().write_all(response.as_bytes()).unwrap();
+                let request = read_request(&stream).replacen(&format!(" {path}/"), " /", 1);
+                answer(&stream, status, body);
                 request
             })
             .collect()
@@ -45,7 +38,9 @@ pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     (origin, web)
 }
 
-fn read_request(reader: &mut BufReader<TcpStream>) -> String {
+/// One HTTP request to the website, head and body.
+pub fn read_request(stream: &TcpStream) -> String {
+    let mut reader = BufReader::new(stream);
     let (mut request, mut length) = (String::new(), 0);
     loop {
         let mut line = String::new();
@@ -61,6 +56,16 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> String {
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
     request + &String::from_utf8(body).unwrap()
+}
+
+/// The website's answer: `status` and a JSON `body`.
+pub fn answer(mut stream: &TcpStream, status: &str, body: &str) {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
 }
 
 /// A request's JSON body without its whitespace.
