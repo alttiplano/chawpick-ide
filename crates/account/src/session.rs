@@ -27,6 +27,8 @@ const NAP: Duration = Duration::from_secs(5 * 60);
 /// Dropping it stops that thread, and the keychain keeps the session for the next run.
 pub struct Session {
     origin: String,
+    /// Which account this is. Unlike the username, it never changes.
+    user_id: String,
     username: String,
     saved: bool,
     offline: bool,
@@ -82,7 +84,7 @@ impl Session {
         let (orders, inbox) = mpsc::channel();
         let (outbox, news) = mpsc::channel();
         let signed_out = Arc::default();
-        let username = user.username.clone();
+        let (user_id, username) = (user.id.clone(), user.username.clone());
         let keeper = Keeper {
             origin: origin.to_owned(),
             user,
@@ -101,6 +103,7 @@ impl Session {
             .spawn(move || keeper.run(&inbox));
         Self {
             origin: origin.to_owned(),
+            user_id,
             username,
             saved,
             offline: false,
@@ -144,18 +147,25 @@ impl Session {
     }
 
     /// Forgets the session on this computer and ends it on the website, both in the background.
-    /// The keychain entry goes even when the website can't be reached.
+    /// The keychain entry goes even when the website can't be reached, unless another window has
+    /// signed in to another account since: that session stays.
     pub fn sign_out(self) {
         // The order goes first: a renewal that then finds the keychain empty knows why.
         let _ = self.orders.send(Order::SignOut);
-        let (origin, signed_out) = (self.origin, self.signed_out);
-        let _ = thread::Builder::new().name("sign-out".to_owned()).spawn(move || {
-            // Holding the lock keeps a renewal finishing right now from saving the session again.
-            let mut signed_out = lock(&signed_out);
-            *signed_out = true;
-            let _ = store::delete(&origin);
-        });
+        let (origin, user_id, signed_out) = (self.origin, self.user_id, self.signed_out);
+        let _ = thread::Builder::new()
+            .name("sign-out".to_owned())
+            .spawn(move || forget(&origin, &user_id, &signed_out));
     }
+}
+
+/// Signing out on this computer: the keychain forgets the session of `user_id`, unless another
+/// window has signed in to another account since, and this window's renewals stop saving.
+fn forget(origin: &str, user_id: &str, signed_out: &Mutex<bool>) {
+    // Holding the lock keeps a renewal finishing right now from saving the session again.
+    let mut signed_out = lock(signed_out);
+    *signed_out = true;
+    let _ = store::delete_if(origin, |saved| saved.user_id == user_id);
 }
 
 impl fmt::Debug for Session {
@@ -280,18 +290,21 @@ impl Keeper {
                 Err(NoKeychain) => {}
             }
         }
-        match api::refresh(&self.origin, &self.refresh_token) {
+        let from = self.refresh_token.clone();
+        match api::refresh(&self.origin, &from) {
             Ok(grant) => {
                 let renamed = grant.user.username != self.user.username;
                 self.take(grant);
-                self.save();
+                self.save(&from)?;
                 if renamed {
                     self.tell(News::Username(self.user.username.clone()));
                 }
                 Ok(())
             }
             Err(Error::Rejected) => {
-                self.forget();
+                // Drop the refused token from the keychain, unless another window has saved a
+                // session of its own there since.
+                let _ = store::delete_if(&self.origin, |saved| saved.refresh_token == from);
                 Err(Error::Rejected)
             }
             Err(error) => Err(error),
@@ -320,26 +333,30 @@ impl Keeper {
         self.expires_at = grant.expires_at;
     }
 
-    /// Saves the newest refresh token, unless the person signed out meanwhile.
-    fn save(&self) {
+    /// Saves the renewed session over `from`, the refresh token it was renewed from. The keychain
+    /// may have changed while the website answered: another window renewed first (its token stays),
+    /// or it signed out, maybe into another account. Then `Err(Rejected)`: this session is over too.
+    fn save(&self, from: &str) -> Result<(), Error> {
+        // Holding the lock keeps this window's own sign-out from passing in between.
         let signed_out = lock(&self.signed_out);
-        if self.saved && !*signed_out {
-            let saved = Saved {
-                user_id: self.user.id.clone(),
-                username: self.user.username.clone(),
-                refresh_token: self.refresh_token.clone(),
-            };
-            let _ = store::save(&self.origin, &saved);
+        if !self.saved || *signed_out {
+            return Ok(());
         }
-    }
-
-    /// The website refused the refresh token: drop it from the keychain, unless another window
-    /// has saved a newer session there meanwhile.
-    fn forget(&self) {
-        if let Ok(Some(saved)) = store::load(&self.origin)
-            && saved.refresh_token == self.refresh_token
-        {
-            let _ = store::delete(&self.origin);
+        match store::load(&self.origin) {
+            Ok(Some(saved)) if saved.user_id == self.user.id => {
+                if saved.refresh_token == from {
+                    let renewed = Saved {
+                        user_id: self.user.id.clone(),
+                        username: self.user.username.clone(),
+                        refresh_token: self.refresh_token.clone(),
+                    };
+                    let _ = store::save(&self.origin, &renewed);
+                }
+                Ok(())
+            }
+            Ok(_) => Err(Error::Rejected),
+            // Locked or gone for now: the token stays in memory.
+            Err(NoKeychain) => Ok(()),
         }
     }
 
@@ -374,12 +391,15 @@ fn lock(signed_out: &Mutex<bool>) -> MutexGuard<'_, bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::sync::mpsc::Receiver;
 
-    use super::{MIN_GAP, Restore, Session, now, renew_at};
+    use super::{MIN_GAP, Restore, Session, forget, now, renew_at};
     use crate::api::{Grant, User};
     use crate::store::{self, Saved, keychain};
-    use crate::test_support::{PATIENCE, body, closed_origin, eventually, fake_web, notifier};
+    use crate::test_support::{
+        PATIENCE, answer, body, closed_origin, eventually, fake_web, hand_web, notifier, read_request,
+    };
 
     /// A renewal far from expiring: the session won't renew again during a test.
     const RENEWED: &str =
@@ -426,6 +446,30 @@ mod tests {
             if let Some(found) = restore.poll() {
                 return found;
             }
+        }
+    }
+
+    /// Restores the session saved as "r1" and, while the website renews it, lets `meanwhile` change
+    /// the keychain like another window would. Returns the session once it has news, and its origin.
+    fn renew_while(meanwhile: impl FnOnce(&str)) -> (Session, String) {
+        let (website, origin) = hand_web();
+        store::save(&origin, &saved("r1")).unwrap();
+        let (notify, news) = notifier();
+        let session = Session::resume(&origin, saved("r1"), notify);
+
+        let (refresh, _) = website.accept().unwrap();
+        assert_eq!(body(&read_request(&refresh)), REFRESH_R1);
+        meanwhile(&origin);
+        answer(&refresh, "200 OK", RENEWED);
+        news.recv_timeout(PATIENCE).unwrap();
+        (session, origin)
+    }
+
+    fn other_account() -> Saved {
+        Saved {
+            user_id: "v".to_owned(),
+            username: "other".to_owned(),
+            refresh_token: "r9".to_owned(),
         }
     }
 
@@ -503,15 +547,34 @@ mod tests {
     }
 
     #[test]
+    fn a_late_renewal_does_not_bring_back_a_session_signed_out_meanwhile() {
+        let (mut session, origin) = renew_while(|origin| {
+            store::delete_if(origin, |_| true).unwrap();
+        });
+        assert!(session.has_ended());
+        assert_eq!(store::load(&origin).unwrap(), None);
+    }
+
+    #[test]
+    fn a_late_renewal_does_not_overwrite_another_account_saved_meanwhile() {
+        let (mut session, origin) = renew_while(|origin| store::save(origin, &other_account()).unwrap());
+        assert!(session.has_ended());
+        assert_eq!(store::load(&origin).unwrap(), Some(other_account()));
+    }
+
+    #[test]
+    fn a_late_renewal_keeps_the_token_another_window_saved_meanwhile() {
+        let (mut session, origin) = renew_while(|origin| store::save(origin, &saved("r2-other")).unwrap());
+        assert!(!session.has_ended());
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(store::load(&origin).unwrap(), Some(saved("r2-other")));
+    }
+
+    #[test]
     fn signing_out_in_another_window_ends_this_one_too() {
-        let other_account = Saved {
-            user_id: "v".to_owned(),
-            username: "other".to_owned(),
-            refresh_token: "r9".to_owned(),
-        };
         // The other window emptied the keychain, and may have signed in to another account since.
         // No need to ask the website: nothing listens there.
-        for keychain_now in [None, Some(other_account)] {
+        for keychain_now in [None, Some(other_account())] {
             let origin = closed_origin();
             if let Some(other) = &keychain_now {
                 store::save(&origin, other).unwrap();
@@ -523,6 +586,19 @@ mod tests {
             assert!(session.has_ended());
             assert_eq!(store::load(&origin).unwrap(), keychain_now);
         }
+    }
+
+    #[test]
+    fn signing_out_leaves_another_accounts_session_alone() {
+        // Another window signed out of "u" and into another account since.
+        let origin = closed_origin();
+        store::save(&origin, &other_account()).unwrap();
+        forget(&origin, "u", &Mutex::new(false));
+        assert_eq!(store::load(&origin).unwrap(), Some(other_account()));
+
+        store::save(&origin, &saved("r1")).unwrap();
+        forget(&origin, "u", &Mutex::new(false));
+        assert_eq!(store::load(&origin).unwrap(), None);
     }
 
     #[test]

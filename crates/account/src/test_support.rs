@@ -73,6 +73,14 @@ pub fn body(request: &str) -> String {
     request.split_once("\r\n\r\n").unwrap().1.split_whitespace().collect()
 }
 
+/// A website the test answers by hand with `read_request` and `answer`, to act while a request is
+/// on its way. Its origin is new, like `fake_web`'s; requests come with its path.
+pub fn hand_web() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}{}", listener.local_addr().unwrap(), own_path());
+    (listener, origin)
+}
+
 /// An origin where nothing listens: port 1, which no test listener ever gets.
 pub fn closed_origin() -> String {
     format!("http://127.0.0.1:1{}", own_path())

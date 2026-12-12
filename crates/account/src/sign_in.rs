@@ -118,14 +118,16 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use std::net::{TcpListener, TcpStream};
+    use std::net::TcpStream;
     use std::sync::mpsc::{self, Receiver};
     use std::thread;
     use std::time::Duration;
 
     use super::{SignIn, WAIT};
     use crate::store::{self, Saved, keychain};
-    use crate::test_support::{PATIENCE, answer, body, browse, closed_origin, fake_web, notifier, read_request};
+    use crate::test_support::{
+        PATIENCE, answer, body, browse, closed_origin, fake_web, hand_web, notifier, read_request,
+    };
     use crate::{Error, pkce};
 
     const SESSION: &str = r#"{"access_token":"access-1","refresh_token":"refresh-1","expires_at":1,"user":{"id":"u","username":"zorin_1"}}"#;
@@ -258,8 +260,7 @@ mod tests {
     #[test]
     fn cancelling_while_the_website_answers_keeps_no_session() {
         // A website answered by hand, so that the attempt is cancelled while the exchange is out.
-        let website = TcpListener::bind("127.0.0.1:0").unwrap();
-        let origin = format!("http://{}", website.local_addr().unwrap());
+        let (website, origin) = hand_web();
         let (sign_in, news) = start(&origin, WAIT);
         let (port, state, _) = params(&sign_in);
         let browser = thread::spawn(move || browse(port, &format!("/callback?code=c&state={state}")));

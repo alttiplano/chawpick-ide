@@ -27,8 +27,17 @@ pub fn save(origin: &str, saved: &Saved) -> Result<(), NoKeychain> {
     keychain::set(origin, &json)
 }
 
-/// Removes the session saved for `origin`. Nothing saved is not an error.
-pub fn delete(origin: &str) -> Result<(), NoKeychain> {
+/// Removes the session saved for `origin` if `matches` accepts it: another window may have saved
+/// a session of its own since. Nothing saved is not an error. The keychain can't read and remove in
+/// one step, so another window could still save in between, but only in that instant.
+pub fn delete_if(origin: &str, matches: impl FnOnce(&Saved) -> bool) -> Result<(), NoKeychain> {
+    match load(origin)? {
+        Some(saved) if matches(&saved) => delete(origin),
+        _ => Ok(()),
+    }
+}
+
+fn delete(origin: &str) -> Result<(), NoKeychain> {
     keychain::delete(origin)
 }
 
@@ -110,7 +119,7 @@ pub mod keychain {
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, delete, keychain, load, save};
+    use super::{Saved, delete, delete_if, keychain, load, save};
 
     fn saved(token: &str) -> Saved {
         Saved {
@@ -134,6 +143,18 @@ mod tests {
         delete(real).unwrap();
         assert_eq!(load(real).unwrap(), None);
         assert_eq!(load(local).unwrap(), Some(saved("other")));
+    }
+
+    #[test]
+    fn removes_only_the_session_it_is_asked_to() {
+        let origin = "https://store-e.test";
+        save(origin, &saved("r2")).unwrap();
+        delete_if(origin, |saved| saved.refresh_token == "r1").unwrap();
+        assert_eq!(load(origin).unwrap(), Some(saved("r2")));
+
+        delete_if(origin, |saved| saved.refresh_token == "r2").unwrap();
+        assert_eq!(load(origin).unwrap(), None);
+        delete_if(origin, |_| true).unwrap();
     }
 
     #[test]
