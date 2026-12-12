@@ -9,7 +9,8 @@ pub enum Clicked {
     SignOut,
 }
 
-/// Draws the bar. With a `session`, it also shows the @username, "View profile" and "Sign out".
+/// Draws the bar. With a `session`, it also shows the @username, "View profile" and "Sign out",
+/// and "Offline" while the website can't be reached.
 pub fn show(ui: &mut egui::Ui, session: Option<&Session>) -> Option<Clicked> {
     ui.horizontal_centered(|ui| {
         ui.label(format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
@@ -27,6 +28,11 @@ pub fn show(ui: &mut egui::Ui, session: Option<&Session>) -> Option<Clicked> {
                 }
                 ui.hyperlink_to("View profile", session.profile_url());
                 ui.label(format!("@{}", session.username()));
+                if session.is_offline() {
+                    ui.weak("Offline").on_hover_text(
+                        "Couldn't reach the website. Your session is kept and retried in the background.",
+                    );
+                }
             }
             clicked
         })

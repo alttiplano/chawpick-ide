@@ -20,7 +20,11 @@ eframe = "0.37"
 # Signing in (app-account). getrandom already comes with egui and base64 with ureq, so they add nothing.
 base64 = { version = "0.23", default-features = false, features = ["alloc"] } # base64url for PKCE
 getrandom = { version = "0.4", features = ["std"] } # PKCE verifier and state from the OS
+# The session between runs, in the OS keychain. On Linux it talks to the Secret Service through zbus, which egui's
+# accessibility already builds, so no system packages are needed.
+keyring = { version = "4", default-features = false, features = ["v1"] }
 serde = { version = "1", default-features = false, features = ["std", "derive"] } # the website's JSON
+serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session; ureq already builds it
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] } # blocking HTTPS, no async runtime
 

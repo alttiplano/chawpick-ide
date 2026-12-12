@@ -24,6 +24,6 @@ fn main() -> eframe::Result {
             viewport,
             ..Default::default()
         },
-        Box::new(|_cc| Ok(Box::new(app_ui::App::new(app_brand::web_origin())))),
+        Box::new(|cc| Ok(Box::new(app_ui::App::new(app_brand::web_origin(), &cc.egui_ctx)))),
     )
 }

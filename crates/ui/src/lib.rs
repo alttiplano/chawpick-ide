@@ -15,17 +15,18 @@ pub struct App {
     left: LeftPanel,
     /// `Some` while the update dialog is open.
     update_offer: Option<UpdateOffer>,
-    /// Signing in. The editor shows once it holds a session.
+    /// Signing in and the session. The editor shows while it holds one.
     account: Account,
 }
 
 impl App {
-    /// `web` is the website to sign in with: `app_brand::web_origin()`.
-    pub fn new(web: String) -> Self {
+    /// `web` is the website to sign in with: `app_brand::web_origin()`. A session saved on this
+    /// computer opens the editor directly.
+    pub fn new(web: String, ctx: &egui::Context) -> Self {
         Self {
             left: LeftPanel::default(),
             update_offer: None,
-            account: Account::new(web),
+            account: Account::new(web, ctx),
         }
     }
 
@@ -53,6 +54,8 @@ impl App {
 impl eframe::App for App {
     /// Called every frame: egui redraws the whole window from the state above.
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.account.update();
+
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session()) {
                 Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
