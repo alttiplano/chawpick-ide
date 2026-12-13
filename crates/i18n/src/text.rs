@@ -17,6 +17,9 @@ macro_rules! texts {
 }
 
 texts! {
+    // Onboarding
+    ChooseYourLanguage,
+    Continue,
     // Signing in
     SignIn,
     TryAgain,

@@ -12,5 +12,8 @@ app-account.workspace = true
 app-i18n.workspace = true
 app-brand.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+
 [lints]
 workspace = true

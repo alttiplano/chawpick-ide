@@ -31,6 +31,10 @@ serde_json = { version = "1", default-features = false, features = ["std"] } # t
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] } # blocking HTTPS, no async runtime
 
+# The desktop's light or dark mode on Linux (app-ui), from the XDG portal. egui's accessibility and
+# the keychain already build zbus with these features.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
 # `cargo run`: our code lightly optimised, dependencies (egui) fully optimised so the UI is smooth.
 [profile.dev]
 opt-level = 1

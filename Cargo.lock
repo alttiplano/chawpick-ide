@@ -248,6 +248,7 @@ dependencies = [
  "app-brand",
  "app-i18n",
  "eframe",
+ "zbus",
 ]
 
 [[package]]

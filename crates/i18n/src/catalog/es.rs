@@ -4,6 +4,8 @@ use crate::Text;
 
 pub fn text(text: Text) -> &'static str {
     match text {
+        Text::ChooseYourLanguage => "Elige tu idioma",
+        Text::Continue => "Continuar",
         Text::SignIn => "Iniciar sesión",
         Text::TryAgain => "Reintentar",
         Text::SessionEnded => "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",

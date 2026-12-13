@@ -4,6 +4,8 @@ use crate::Text;
 
 pub fn text(text: Text) -> &'static str {
     match text {
+        Text::ChooseYourLanguage => "选择语言",
+        Text::Continue => "继续",
         Text::SignIn => "登录",
         Text::TryAgain => "重试",
         Text::SessionEnded => "登录已失效，请重新登录以继续。",
