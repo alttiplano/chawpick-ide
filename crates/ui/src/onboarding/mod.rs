@@ -100,15 +100,23 @@ mod tests {
     }
 
     #[test]
-    fn the_window_buttons_sit_above_the_frame_and_end_with_it() {
-        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
-        let (widgets, _, _) = frame(&window, Language::English, Vec::new());
-        let buttons = window_buttons(&widgets, Language::English);
-        for button in &buttons {
-            assert_eq!((button.rect.top(), button.rect.bottom()), (0.0, theme::FRAME_MARGIN));
-        }
-        if let Some(close) = buttons.last() {
-            assert_eq!(close.rect.right(), 1200.0 - theme::FRAME_MARGIN);
+    fn the_close_icon_lines_up_with_the_corner_above_the_frame() {
+        for size in [vec2(1200.0, 760.0), SMALLEST] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let window = Window::new(size * scale, scale, 1.0);
+                let (widgets, _, _) = frame(&window, Language::English, Vec::new());
+                let buttons = window_buttons(&widgets, Language::English);
+                for button in &buttons {
+                    assert_eq!(button.rect.center().y, theme::WINDOW_BAR_HEIGHT / 2.0);
+                    assert!(button.rect.bottom() < theme::WINDOW_BAR_HEIGHT);
+                }
+                if let Some(close) = buttons.last() {
+                    // At 125% a 45-pixel target has its center between pixels.
+                    let offset = close.rect.center().x - (size.x - theme::FRAME_MARGIN);
+                    assert!(offset.abs() * scale <= 0.501);
+                    assert!(close.rect.right() <= size.x - theme::RESIZE_EDGE);
+                }
+            }
         }
     }
 

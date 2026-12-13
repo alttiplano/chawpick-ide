@@ -7,7 +7,7 @@
 //! the content scrolls.
 //!
 //! The margin above the frame is the window's title bar, where the app draws one: it moves the
-//! window, and the window's buttons sit in it, ending where the frame ends.
+//! window, and the close icon lines up with the frame's right corner.
 
 use app_i18n::Language;
 use eframe::egui::emath::GuiRounding;
@@ -43,7 +43,7 @@ pub fn split<R>(
         frame,
         middle,
         content: room,
-    } = arrange(area, needs, window_frame::CONTROLS_HEIGHT, ppp);
+    } = arrange(area, needs, window_frame::BAR_HEIGHT, ppp);
 
     // First, so the content wins wherever the two could meet.
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
@@ -77,19 +77,20 @@ pub fn split<R>(
     // So the lines and squares stay on top of both columns.
     ui.painter().add(marks(frame, middle, palette, ppp));
     // Last, so the keyboard reaches them after the content.
-    let controls = Rect::from_min_max(
-        area.min,
-        pos2(frame.right(), area.top() + window_frame::CONTROLS_HEIGHT),
-    );
-    window_frame::controls(ui, controls, language);
+    // In compact windows keep the entire close target clear of the resize edge.
+    let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
+    window_frame::controls(ui, bar.with_max_x(right), language);
     inner
 }
 
 /// 45/55 when the content fits; else a left column just wide enough, while the water keeps
 /// [`theme::MIN_WATER_WIDTH`]; else the content alone, with tighter margins. The frame starts at
-/// least `bar` below the top, clear of the window's buttons; the usual margin already is.
+/// least `bar` below the top, clear of the window's buttons.
 fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
-    let frame = area.shrink(theme::FRAME_MARGIN).round_to_pixels(ppp);
+    let frame = area
+        .shrink(theme::FRAME_MARGIN)
+        .with_min_y(area.top() + theme::FRAME_MARGIN.max(bar))
+        .round_to_pixels(ppp);
     let padding = theme::COLUMN_PADDING;
     if frame.height() - 2.0 * padding >= needs.y {
         let even = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(ppp);
@@ -201,7 +202,7 @@ mod tests {
     }
 
     /// The window's buttons above the frame, where the app draws its own title bar.
-    const BAR: f32 = theme::WINDOW_BUTTON_SIZE.y;
+    const BAR: f32 = theme::WINDOW_BAR_HEIGHT;
 
     fn area(width: f32, height: f32) -> Rect {
         Rect::from_min_size(Pos2::ZERO, vec2(width, height))
@@ -210,13 +211,12 @@ mod tests {
     #[test]
     fn the_left_column_takes_45_percent_when_the_content_fits() {
         // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
-        let expected = Arrangement {
-            frame: Rect::from_min_max(pos2(24.0, 24.0), pos2(1176.0, 736.0)),
-            middle: Some(542.0),
-            content: Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)),
-        };
-        // The window's buttons fit in the margin above the frame: with them or without, the same.
-        for bar in [0.0, BAR] {
+        for (bar, top) in [(0.0, 24.0), (BAR, 32.0)] {
+            let expected = Arrangement {
+                frame: Rect::from_min_max(pos2(24.0, top), pos2(1176.0, 736.0)),
+                middle: Some(542.0),
+                content: Rect::from_min_max(pos2(48.0, top + 24.0), pos2(518.0, 712.0)),
+            };
             assert_eq!(arrange(area(1200.0, 760.0), NEEDS, bar, 1.0), expected, "{bar}");
         }
     }
@@ -244,9 +244,9 @@ mod tests {
         assert_eq!(
             arrange(area(320.0, 200.0), NEEDS, BAR, 2.0),
             Arrangement {
-                frame: Rect::from_min_max(pos2(8.0, 24.0), pos2(312.0, 192.0)),
+                frame: Rect::from_min_max(pos2(8.0, 32.0), pos2(312.0, 192.0)),
                 middle: None,
-                content: Rect::from_min_max(pos2(20.0, 36.0), pos2(300.0, 180.0)),
+                content: Rect::from_min_max(pos2(20.0, 44.0), pos2(300.0, 180.0)),
             }
         );
     }

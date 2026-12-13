@@ -12,6 +12,7 @@
 //! everything else in the window.
 
 use app_i18n::{Language, Text};
+use eframe::egui;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
@@ -25,12 +26,39 @@ use crate::theme::{self, Palette};
 /// where the onboarding's frame starts.
 pub const NATIVE_TITLE_BAR: bool = cfg!(target_os = "macos");
 
-/// The height [`controls`] take at the top of the window: none where the system draws the bar.
-pub const CONTROLS_HEIGHT: f32 = if NATIVE_TITLE_BAR {
+/// Space for the buttons and their vertical padding where the app draws the title bar.
+pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     0.0
 } else {
-    theme::WINDOW_BUTTON_SIZE.y
+    theme::WINDOW_BAR_HEIGHT
 };
+
+/// Reserve space before the editor panels, then draw the controls after any modal.
+pub fn reserve_bar(ui: &mut Ui) -> Option<Rect> {
+    (!NATIVE_TITLE_BAR).then(|| {
+        egui::Panel::top("window_bar")
+            .exact_size(BAR_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
+            .show(ui, |ui| ui.max_rect())
+            .inner
+    })
+}
+
+pub fn show_bar_and_edges(ui: &mut Ui, bar: Rect, language: Language, modal: Option<egui::LayerId>) {
+    // Only the frame belongs above the backdrop. The editor stays on its blocked layer.
+    let mut overlay;
+    let ui = if let Some(layer) = modal {
+        overlay = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(bar));
+        overlay.painter().rect_filled(bar, 0.0, ui.visuals().panel_fill);
+        &mut overlay
+    } else {
+        ui
+    };
+    drag_area(ui, bar);
+    controls(ui, bar, language);
+    resize_edges(ui);
+}
 
 /// Before the bar's content: the empty `bar` moves the window, and a double click on it maximizes
 /// or restores it.
@@ -362,6 +390,46 @@ mod tests {
             click(&window, find(&widgets, "Restore").rect.center()),
             [ViewportCommand::Maximized(false)]
         );
+    }
+
+    #[test]
+    fn the_update_dialog_leaves_window_controls_and_edges_active() {
+        use crate::update_dialog::{self, UpdateOffer};
+
+        let window = Window::new(SIZE, 1.0, 1.0);
+        let offer = UpdateOffer::fake();
+        let mut dismissed = false;
+        let mut frame = |events| {
+            window
+                .run(events, |ui| {
+                    let bar = reserve_bar(ui).unwrap();
+                    egui::CentralPanel::default().show(ui, |_| {});
+                    let dialog = update_dialog::show(ui.ctx(), &offer, Language::English);
+                    dismissed |= dialog.should_close() || dialog.inner.is_some();
+                    show_bar_and_edges(ui, bar, Language::English, Some(dialog.response.layer_id));
+                })
+                .commands
+        };
+        // Let the modal finish its sizing pass before interacting.
+        frame(Vec::new());
+        frame(Vec::new());
+        let bar = pos2(400.0, 16.0);
+        let cases = [
+            (pos2(1110.0, 16.0), ViewportCommand::Minimized(true)),
+            (pos2(1146.0, 16.0), ViewportCommand::Maximized(true)),
+            (pos2(1182.0, 16.0), ViewportCommand::Close),
+            (pos2(1.0, 200.0), ViewportCommand::BeginResize(ResizeDirection::West)),
+            (bar, ViewportCommand::StartDrag),
+        ];
+        for (pos, expected) in cases {
+            let mut commands = frame(pointer(pos, None));
+            commands.extend(frame(pointer(pos, Some(true))));
+            let end = if pos == bar { pos + vec2(40.0, 20.0) } else { pos };
+            commands.extend(frame(pointer(end, None)));
+            commands.extend(frame(pointer(end, Some(false))));
+            assert_eq!(commands, [expected]);
+        }
+        assert!(!dismissed);
     }
 
     #[test]

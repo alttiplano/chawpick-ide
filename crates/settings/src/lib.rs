@@ -274,10 +274,28 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_file_is_not_read() {
+    fn an_oversized_file_is_neither_loaded_nor_replaced() {
         let folder = Folder::new();
-        folder.write(&format!(r#"{{"language": "es"{}}}"#, " ".repeat(70 * 1024)));
-        assert_eq!(folder.open().preferences(), &Preferences::default());
+        let json = r#"{"format":2,"language":"es"}"#;
+        let oversized = format!("{json}{}", " ".repeat(64 * 1024 + 1 - json.len()));
+        folder.write(&oversized);
+        let mut settings = folder.open();
+        assert_eq!(settings.preferences(), &Preferences::default());
+        settings.set_music_paused(true);
+        drop(settings);
+        assert!(fs::read_to_string(folder.file()).unwrap() == oversized);
+    }
+
+    #[test]
+    fn a_save_cannot_make_the_file_too_large_to_read() {
+        let folder = Folder::new();
+        let original = format!(r#"{{"language":"es","extra":"{}"}}"#, "x".repeat(64 * 1024 - 40));
+        folder.write(&original);
+        let mut settings = folder.open();
+        assert_eq!(settings.preferences().language, Some(Language::Spanish));
+        settings.set_music_paused(true);
+        drop(settings);
+        assert!(fs::read_to_string(folder.file()).unwrap() == original);
     }
 
     #[test]

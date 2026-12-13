@@ -84,14 +84,19 @@ fn read_text(path: &Path) -> io::Result<Option<String>> {
         Err(error) => return Err(error),
     };
     let mut text = String::new();
-    let length = file.take(MAX_BYTES + 1).read_to_string(&mut text)?;
-    if length as u64 > MAX_BYTES {
+    file.take(MAX_BYTES + 1).read_to_string(&mut text)?;
+    check_size(&text)?;
+    Ok(Some(text))
+}
+
+fn check_size(text: &str) -> io::Result<()> {
+    if text.len() as u64 > MAX_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "too big for a preferences file",
         ));
     }
-    Ok(Some(text))
+    Ok(())
 }
 
 /// Reads each field on its own: a damaged one takes its default and the rest still count. Fields
@@ -153,11 +158,7 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
     lock.lock()?;
 
     // A file that can't be read isn't overwritten: what it holds is unknown.
-    let text = match read_text(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => None,
-        Err(error) => return Err(error),
-    };
+    let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
         return Ok(());
     };
@@ -165,7 +166,10 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
         let (name, value) = change.field();
         fields.insert(name.to_owned(), value);
     }
-    replace(path, to_text(&fields).map_err(io::Error::other)?.as_bytes())
+    let saved = to_text(&fields).map_err(io::Error::other)?;
+    // Preserved fields and pretty-printing can push a valid file past the read limit.
+    check_size(&saved)?;
+    replace(path, saved.as_bytes())
 }
 
 /// Replaces the file in one step, so a crash or a full disk leaves the old file or the new one,

@@ -99,7 +99,7 @@ impl Palette {
 /// Body text, such as a screen's title.
 pub const TEXT_SIZE: f32 = 14.0;
 
-/// Between the window's edge and the onboarding frame.
+/// Onboarding frame margins. The top also makes room for the title bar.
 pub const FRAME_MARGIN: f32 = 24.0;
 /// Between a column's edge and its content.
 pub const COLUMN_PADDING: f32 = 24.0;
@@ -126,15 +126,14 @@ pub const BUTTON_ARROW_GAP: f32 = 8.0;
 pub const FOCUS_RING: f32 = 2.0;
 pub const FOCUS_RING_OFFSET: f32 = 4.0;
 
-/// Minimize, maximize and close, where the app draws its own title bar. As tall as
-/// [`FRAME_MARGIN`], so in the onboarding they sit above the frame.
+/// Hit targets for minimize, maximize and close.
 pub const WINDOW_BUTTON_SIZE: Vec2 = vec2(36.0, 24.0);
 /// The background a window button shows under the pointer: inset from the button, and its corners.
 pub const WINDOW_BUTTON_INSET: Vec2 = vec2(2.0, 2.0);
 pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 /// The side of a window button's icon. Its lines are one pixel thick, to stay sharp.
 pub const WINDOW_ICON: f32 = 10.0;
-/// The editor's title bar: the window buttons and room to drag the window.
+/// The title bar leaves space above and below the window buttons.
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 /// How far in from the window's edges the pointer resizes it, and how far along each edge a corner
 /// reaches.

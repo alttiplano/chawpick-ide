@@ -17,7 +17,7 @@ use eframe::egui;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::SystemTheme;
-use update_dialog::{UpdateChoice, UpdateOffer};
+use update_dialog::UpdateOffer;
 
 /// Whether the system draws the window's title bar. Elsewhere the app draws its own, so the
 /// desktop entry point turns the system's off.
@@ -57,18 +57,7 @@ impl App {
 
     /// The editor, or the sign-in screen until someone signs in, with the status bar below.
     fn show_main(&mut self, ui: &mut egui::Ui) {
-        if !NATIVE_TITLE_BAR {
-            // The same color as the panels below, with no line between: one surface up to the top.
-            egui::Panel::top("window_bar")
-                .exact_size(theme::WINDOW_BAR_HEIGHT)
-                .show_separator_line(false)
-                .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
-                .show(ui, |ui| {
-                    let bar = ui.max_rect();
-                    window_frame::drag_area(ui, bar);
-                    window_frame::controls(ui, bar, self.language);
-                });
-        }
+        let bar = window_frame::reserve_bar(ui);
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language) {
@@ -85,13 +74,18 @@ impl App {
             egui::CentralPanel::default().show(ui, |ui| self.account.show(ui, self.language));
         }
 
-        if let Some(offer) = &self.update_offer
-            && let Some(choice) = update_dialog::show(ui.ctx(), offer, self.language)
+        let dialog = self
+            .update_offer
+            .as_ref()
+            .map(|offer| update_dialog::show(ui.ctx(), offer, self.language));
+        if let Some(bar) = bar {
+            window_frame::show_bar_and_edges(ui, bar, self.language, dialog.as_ref().map(|d| d.response.layer_id));
+        }
+        if let Some(dialog) = dialog
+            && (dialog.inner.is_some() || dialog.should_close())
         {
-            // The real update logic plugs in here; for now both buttons just close the dialog.
-            match choice {
-                UpdateChoice::Later | UpdateChoice::UpdateAndRestart => self.update_offer = None,
-            }
+            // Both choices close the placeholder until updates are wired up.
+            self.update_offer = None;
         }
     }
 
@@ -128,9 +122,9 @@ impl eframe::App for App {
                 self.onboarding = false;
                 ui.ctx().request_repaint();
             }
+            window_frame::resize_edges(ui);
         } else {
             self.show_main(ui);
         }
-        window_frame::resize_edges(ui);
     }
 }

@@ -31,12 +31,10 @@ pub enum UpdateChoice {
     UpdateAndRestart,
 }
 
-/// Draws the dialog. Returns `Some` on the frame a choice is made.
-/// Escape or a click outside the dialog counts as "Later".
-pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> Option<UpdateChoice> {
-    let mut choice = None;
-
-    let modal = egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
+/// The caller uses the modal layer to keep window controls above the backdrop.
+pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> egui::ModalResponse<Option<UpdateChoice>> {
+    egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
+        let mut choice = None;
         ui.set_width(320.0);
         ui.heading(language.text_with(Text::UpdateTitle, &[("app", &offer.app_name)]));
         ui.add_space(8.0);
@@ -52,10 +50,6 @@ pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> Opt
                 choice = Some(UpdateChoice::Later);
             }
         });
-    });
-
-    if choice.is_none() && modal.should_close() {
-        choice = Some(UpdateChoice::Later);
-    }
-    choice
+        choice
+    })
 }
