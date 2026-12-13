@@ -1,20 +1,14 @@
-//! The update dialog. It only draws what it is given; it knows nothing about
-//! GitHub or downloads, so real update logic can plug in later without redrawing it.
-
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-/// What the dialog shows.
 pub struct UpdateOffer {
     pub app_name: String,
     pub current_version: String,
     pub new_version: String,
-    /// "What's new" link: the release page on GitHub.
     pub release_url: String,
 }
 
 impl UpdateOffer {
-    /// Placeholder data until a real update check exists.
     pub fn fake() -> Self {
         Self {
             app_name: app_brand::DISPLAY_NAME.to_owned(),
@@ -25,7 +19,6 @@ impl UpdateOffer {
     }
 }
 
-/// What the person chose.
 pub enum UpdateChoice {
     Later,
     UpdateAndRestart,

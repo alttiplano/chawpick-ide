@@ -1,7 +1,6 @@
-//! Spanish, for every Spanish-speaking region, addressing the person as «tú».
-
 use crate::Text;
 
+// Use tú consistently across Spanish-speaking regions.
 pub fn text(text: Text) -> &'static str {
     match text {
         Text::Minimize => "Minimizar",

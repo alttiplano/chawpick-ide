@@ -1,5 +1,3 @@
-//! Stand-ins for the website and the browser, on 127.0.0.1, for the tests.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -10,12 +8,9 @@ use std::time::{Duration, Instant};
 
 use crate::Notify;
 
-/// Long enough for a slow machine; reached only when a test fails.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 
-/// A website that answers one request per `(status, JSON body)`, in order.
-/// Joining the handle returns the requests it received, head and body, with paths as the real
-/// website would see them.
+/// Replies in order. Joining the worker returns the captured requests.
 pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let path = own_path();
@@ -38,7 +33,6 @@ pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     (origin, web)
 }
 
-/// One HTTP request to the website, head and body.
 pub fn read_request(stream: &TcpStream) -> String {
     let mut reader = BufReader::new(stream);
     let (mut request, mut length) = (String::new(), 0);
@@ -58,7 +52,6 @@ pub fn read_request(stream: &TcpStream) -> String {
     request + &String::from_utf8(body).unwrap()
 }
 
-/// The website's answer: `status` and a JSON `body`.
 pub fn answer(mut stream: &TcpStream, status: &str, body: &str) {
     write!(
         stream,
@@ -68,32 +61,28 @@ pub fn answer(mut stream: &TcpStream, status: &str, body: &str) {
     .unwrap();
 }
 
-/// A request's JSON body without its whitespace.
 pub fn body(request: &str) -> String {
     request.split_once("\r\n\r\n").unwrap().1.split_whitespace().collect()
 }
 
-/// A website the test answers by hand with `read_request` and `answer`, to act while a request is
-/// on its way. Its origin is new, like `fake_web`'s; requests come with its path.
+/// Lets a test delay a response until another operation completes.
 pub fn hand_web() -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}{}", listener.local_addr().unwrap(), own_path());
     (listener, origin)
 }
 
-/// An origin where nothing listens: port 1, which no test listener ever gets.
+// Port 1 is outside the ephemeral range used by the test listeners.
 pub fn closed_origin() -> String {
     format!("http://127.0.0.1:1{}", own_path())
 }
 
-/// A path that no other test website has. Keychain entries are per website and tests run side
-/// by side, so every origin must be new, even when the system hands out a port again.
+// Isolate keychain entries across parallel tests even if the OS reuses a port.
 fn own_path() -> String {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     format!("/site-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// What a browser gets back for `GET target` on the app's listener.
 pub fn browse(port: u16, target: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
@@ -102,7 +91,6 @@ pub fn browse(port: u16, target: &str) -> String {
     reply
 }
 
-/// A `Notify` that signals the returned channel, like a repaint would wake the window.
 pub fn notifier() -> (Notify, Receiver<()>) {
     let (send, receive) = mpsc::channel();
     let notify: Notify = Arc::new(move || {
@@ -111,7 +99,6 @@ pub fn notifier() -> (Notify, Receiver<()>) {
     (notify, receive)
 }
 
-/// Whether `condition` holds within `PATIENCE`, for work finishing on another thread.
 pub fn eventually(condition: impl Fn() -> bool) -> bool {
     let start = Instant::now();
     while start.elapsed() < PATIENCE {

@@ -1,6 +1,3 @@
-//! The first-run screens. They come before signing in and fill the whole window: the status bar
-//! belongs to the editor.
-
 mod layout;
 mod screens;
 
@@ -9,7 +6,7 @@ use eframe::egui;
 
 use crate::theme::Palette;
 
-/// Draws the current screen over all of `ui`. Returns whether the person finished the onboarding.
+/// Returns true when the user activates Continue.
 pub fn show(ui: &mut egui::Ui, language: Language) -> bool {
     let palette = Palette::of(ui.ctx());
     egui::CentralPanel::default()
@@ -31,7 +28,7 @@ mod tests {
     use app_i18n::Text;
     use eframe::egui::{Key, Vec2, vec2};
 
-    /// The minimum window, in pixels on a display at 100 %.
+    // Physical pixels at 100% display scaling.
     const SMALLEST: Vec2 = vec2(640.0, 400.0);
 
     fn continue_label(language: Language) -> &'static str {
@@ -44,7 +41,6 @@ mod tests {
         for _ in 0..3 {
             window.frame(Vec::new(), |ui| assert!(!show(ui, Language::English)));
         }
-        // Enter needs a focused button first.
         window.frame(press(Key::Enter), |ui| assert!(!show(ui, Language::English)));
     }
 
@@ -60,7 +56,6 @@ mod tests {
         }
     }
 
-    /// One frame of the screen; returns the widgets, the room the screen needs, and whether it finished.
     fn frame(window: &Window, language: Language, events: Vec<egui::Event>) -> (Vec<Widget>, Vec2, bool) {
         let (mut needs, mut finished) = (Vec2::ZERO, false);
         let widgets = window.frame(events, |ui| {
@@ -80,7 +75,6 @@ mod tests {
                 let at = format!("{language:?} at scale {scale}, zoom {zoom}: {button:?}");
                 assert!(window.screen().contains_rect(button.rect), "{at}");
                 assert!(button.rect.width() >= needs.x - 0.01, "{at} needs {needs:?}");
-                // The window's buttons too, clear of the content.
                 for control in window_buttons(&widgets, language) {
                     assert!(window.screen().contains_rect(control.rect), "{at}: {control:?}");
                     assert!(!control.rect.intersects(button.rect), "{at}: {control:?}");
@@ -89,7 +83,6 @@ mod tests {
         }
     }
 
-    /// Minimize, maximize and close, where the app draws them.
     fn window_buttons(widgets: &[Widget], language: Language) -> Vec<&Widget> {
         if crate::components::window_frame::NATIVE_TITLE_BAR {
             return Vec::new();
@@ -137,11 +130,10 @@ mod tests {
     #[test]
     fn the_keyboard_reaches_continue_when_the_screen_must_scroll() {
         for language in Language::ALL {
-            // The smallest window at egui's largest zoom: 128 × 80 points.
             let window = Window::new(SMALLEST, 1.0, 5.0);
             frame(&window, language, Vec::new());
             frame(&window, language, press(Key::Tab));
-            // The scroll lands on the frame after the one that asks for it.
+            // egui applies the scroll request on the next frame.
             frame(&window, language, Vec::new());
             let (widgets, needs, _) = frame(&window, language, Vec::new());
             let button = find(&widgets, continue_label(language));

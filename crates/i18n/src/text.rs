@@ -1,67 +1,67 @@
-//! Every message the app shows, by stable key, and how named values fill them in.
-
-/// Declares [`Text`] and [`Text::ALL`] from one list, so no key can be left out of either.
 macro_rules! texts {
     ($($(#[$attribute:meta])* $key:ident,)*) => {
-        /// A message the app shows. Every catalog has it in its language.
+        /// Stable message keys shared by all language catalogs.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Text {
             $($(#[$attribute])* $key,)*
         }
 
         impl Text {
-            /// Every key, for checks that go through them all.
             pub const ALL: &[Self] = &[$(Self::$key,)*];
         }
     };
 }
 
 texts! {
-    // The window's own title bar
+    // Window controls
     Minimize,
     Maximize,
     Restore,
     Close,
+
     // Onboarding
     ChooseYourLanguage,
     Continue,
-    // Signing in
+
+    // Sign-in
     SignIn,
     TryAgain,
     SessionEnded,
-    /// Named value: `{error}`, the system's reason.
+    /// `{error}` contains the operating system's message.
     CouldNotStartSignIn,
     WaitingForBrowser,
     FinishInBrowser,
     Cancel,
     CopyLink,
     LinkCopied,
-    /// Named value: `{username}`, without the `@`.
+    /// `{username}` excludes the leading `@`.
     Welcome,
     SessionNotSaved,
     GetStarted,
-    // Why signing in failed
+
+    // Sign-in errors
     SignInTimedOut,
     SignInRejected,
     WebsiteUnavailable,
     WebsiteUnreachable,
     WebsiteUnexpected,
+
     // Status bar
     CheckForUpdates,
     SignOut,
     ViewProfile,
     Offline,
     OfflineDetail,
+
     // Update dialog
-    /// Named value: `{app}`, the app's name.
+    /// `{app}` is the display name.
     UpdateTitle,
     WhatsNew,
     UpdateAndRestart,
     Later,
 }
 
-/// `template` with each `{name}` replaced by its value. Braces around any other name stay as they
-/// are, and a value is never filled in again.
+// Preserve unknown placeholders and never expand braces inside replacement values.
 pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut filled = String::with_capacity(template.len());
     let mut rest = template;

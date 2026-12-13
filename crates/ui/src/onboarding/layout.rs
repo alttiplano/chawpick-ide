@@ -1,14 +1,3 @@
-//! The onboarding's two columns in one frame, as on the website's sign-in page: the screen's content
-//! on the left and the manta's water on the right, outlined in dashed lines with a small square where
-//! lines meet. Every split screen shares it; only the left content changes.
-//!
-//! The split is 45/55 whenever the content fits. In a small or zoomed-in window the content comes
-//! first: its column widens, then the water gives way and the margins tighten, and as a last resort
-//! the content scrolls.
-//!
-//! The margin above the frame is the window's title bar, where the app draws one: it moves the
-//! window, and the close icon lines up with the frame's right corner.
-
 use app_i18n::Language;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
@@ -16,20 +5,19 @@ use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, 
 use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
-/// The left column's share of the frame's width when the content fits in it.
+// ----------------------------- MARK: Split layout
+
 const LEFT_SHARE: f32 = 0.45;
 
-/// Where the frame and its columns go, on whole pixels.
 #[derive(Debug, PartialEq)]
 struct Arrangement {
     frame: Rect,
-    /// The line between the columns, or `None` when the content has the frame to itself.
+    // None when the content occupies the entire frame.
     middle: Option<f32>,
-    /// The content's room, inside the column's padding.
     content: Rect,
 }
 
-/// Draws the frame over all of `ui` and lays out `content`, which needs at least `needs`.
+/// Use two columns when possible and scroll only if the content cannot fit on its own.
 pub fn split<R>(
     ui: &mut Ui,
     palette: &Palette,
@@ -45,7 +33,6 @@ pub fn split<R>(
         content: room,
     } = arrange(area, needs, window_frame::BAR_HEIGHT, ppp);
 
-    // First, so the content wins wherever the two could meet.
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
     window_frame::drag_area(ui, bar);
 
@@ -60,7 +47,7 @@ pub fn split<R>(
             if room.width() >= needs.x && room.height() >= needs.y {
                 return content(ui);
             }
-            // As small as the room: by default a scroll area keeps 64 points, past a short window.
+            // The default scroll area minimum can exceed the height of a zoomed window.
             ScrollArea::both()
                 .auto_shrink(false)
                 .min_scrolled_width(0.0)
@@ -74,18 +61,16 @@ pub fn split<R>(
         })
         .inner;
 
-    // So the lines and squares stay on top of both columns.
     ui.painter().add(marks(frame, middle, palette, ppp));
-    // Last, so the keyboard reaches them after the content.
-    // In compact windows keep the entire close target clear of the resize edge.
+    // Align the close icon with the corner without overlapping the resize handle.
     let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
     window_frame::controls(ui, bar.with_max_x(right), language);
     inner
 }
 
-/// 45/55 when the content fits; else a left column just wide enough, while the water keeps
-/// [`theme::MIN_WATER_WIDTH`]; else the content alone, with tighter margins. The frame starts at
-/// least `bar` below the top, clear of the window's buttons.
+// ----------------------------- MARK: Responsive sizing
+
+// Widen the left column before hiding the water. Reserve the title bar in both layouts.
 fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     let frame = area
         .shrink(theme::FRAME_MARGIN)
@@ -105,8 +90,7 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
             };
         }
     }
-    // The content alone. Where even the compact margins would squeeze it, they shrink on that axis,
-    // and whatever is still missing scrolls.
+    // Shrink compact margins independently on each axis before enabling scroll.
     let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
     let inset = ((area.size() - vec2(0.0, bar) - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
     let margin = inset * (theme::COMPACT_FRAME_MARGIN / full);
@@ -121,13 +105,13 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     }
 }
 
-/// The first whole pixel at or after `points`.
 fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
     (points * ppp).ceil() / ppp
 }
 
-/// The dashed outline, the line between the columns and the squares where lines meet. All of it
-/// lands on whole pixels, so it stays sharp at any display scale.
+// ----------------------------- MARK: Frame drawing
+
+// Snap the outline and corner squares to physical pixels at every scale.
 fn marks(frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) -> Mesh {
     // One point thick, and never thinner than a pixel.
     let thickness = ppp.round().max(1.0) / ppp;
@@ -155,7 +139,6 @@ fn marks(frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) -> Mesh 
     mesh
 }
 
-/// Cuts `line`, one thickness across, into dashes from its left or top end.
 fn dashes(mesh: &mut Mesh, line: Rect, color: Color32, ppp: f32) {
     let across = line.width() > line.height();
     let (start, end) = if across {
@@ -176,11 +159,12 @@ fn dashes(mesh: &mut Mesh, line: Rect, color: Color32, ppp: f32) {
     }
 }
 
-/// A small square centered on `center`.
 fn square(mesh: &mut Mesh, center: Pos2, color: Color32, ppp: f32) {
     let square = Rect::from_center_size(center, Vec2::splat(theme::CORNER_SQUARE));
     mesh.add_colored_rect(square.round_to_pixels(ppp), color);
 }
+
+// ----------------------------- MARK: Layout tests
 
 #[cfg(test)]
 mod tests {
@@ -188,7 +172,6 @@ mod tests {
     use crate::test_support::Window;
     use eframe::egui::{self, vec2};
 
-    /// About what the language screen needs in English.
     const NEEDS: Vec2 = vec2(122.0, 81.0);
 
     fn on_a_pixel(points: f32, ppp: f32) -> bool {
@@ -196,12 +179,11 @@ mod tests {
         (pixels - pixels.round()).abs() < 1e-3
     }
 
-    /// egui keeps the window's size on its own grid of 1/32 point.
+    // egui rounds window dimensions to a 1/32-point grid.
     fn assert_close(seen: Rect, expected: Rect, context: &str) {
         assert_eq!(seen, expected.round_ui(), "{context}");
     }
 
-    /// The window's buttons above the frame, where the app draws its own title bar.
     const BAR: f32 = theme::WINDOW_BAR_HEIGHT;
 
     fn area(width: f32, height: f32) -> Rect {
@@ -210,7 +192,7 @@ mod tests {
 
     #[test]
     fn the_left_column_takes_45_percent_when_the_content_fits() {
-        // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
+        // The divider rounds to 542 points (24 + 45% of 1152).
         for (bar, top) in [(0.0, 24.0), (BAR, 32.0)] {
             let expected = Arrangement {
                 frame: Rect::from_min_max(pos2(24.0, top), pos2(1176.0, 736.0)),
@@ -223,7 +205,7 @@ mod tests {
 
     #[test]
     fn the_left_column_widens_before_the_water_goes() {
-        // 45 % would leave the content 110 points; it needs 122, and the water keeps 182.
+        // A 45% column would leave only 110 points for 122 points of content.
         let arrangement = arrange(area(400.0, 253.0), NEEDS, BAR, 1.0);
         assert_eq!(arrangement.middle, Some(194.0));
         assert_eq!(arrangement.content.width(), NEEDS.x);
@@ -231,7 +213,7 @@ mod tests {
 
     #[test]
     fn the_content_takes_the_frame_when_the_water_would_be_too_narrow() {
-        // 640 × 400 at 200 % zoom. Where the system draws the title bar, the margins are even.
+        // Minimum window at 200% zoom, with native and custom title bars.
         assert_eq!(
             arrange(area(320.0, 200.0), NEEDS, 0.0, 2.0),
             Arrangement {
@@ -240,7 +222,6 @@ mod tests {
                 content: Rect::from_min_max(pos2(20.0, 20.0), pos2(300.0, 180.0)),
             }
         );
-        // Where the app draws it, the frame starts below the window's buttons.
         assert_eq!(
             arrange(area(320.0, 200.0), NEEDS, BAR, 2.0),
             Arrangement {
@@ -253,8 +234,7 @@ mod tests {
 
     #[test]
     fn the_margins_give_way_before_the_content_scrolls() {
-        // 640 × 400 at egui's largest zoom: the content scrolls up and down, below the window's
-        // buttons, and fits across.
+        // The minimum window at maximum zoom still fits the content horizontally.
         let arrangement = arrange(area(128.0, 80.0), vec2(117.0, 98.0), BAR, 5.0);
         assert_eq!(arrangement.middle, None);
         assert_eq!(arrangement.frame.top(), BAR);
@@ -289,7 +269,6 @@ mod tests {
         }
     }
 
-    /// The window egui saw and the room `split` gave the content, at a display `scale` and `zoom`.
     fn content_room(physical: Vec2, scale: f32, zoom: f32) -> (Window, Rect, Rect, f32) {
         let window = Window::new(physical, scale, zoom);
         let (mut screen, mut room, mut ppp) = (Rect::NOTHING, Rect::NOTHING, 0.0);

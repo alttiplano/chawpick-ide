@@ -1,27 +1,21 @@
-//! The local address the browser comes back to: `http://127.0.0.1:<port>/callback?code=…&state=…`.
-//! Only the request line matters, so a few lines of HTTP/1.1 replace a server crate.
-
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How often the listener looks at the cancel flag and the deadline.
+// Polling bounds the cancellation delay while the listener is idle.
 const POLL: Duration = Duration::from_millis(100);
-
-/// How long one connection may take to send its request or read the answer.
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// The largest request head accepted. Browsers send far less.
 const MAX_REQUEST: usize = 8 * 1024;
 
 const TEXT: &str = "Content-Type: text/plain; charset=utf-8\r\n";
 const HTML: &str = "Content-Type: text/html; charset=utf-8\r\n";
 
-/// How the wait ended.
+// ----------------------------- MARK: Callback listener
+
 pub enum Waited {
-    /// The browser came back with this code. Its connection waits for [`redirect`] or [`failure_page`].
+    /// The open connection still needs a redirect or a failure page.
     Code {
         browser: TcpStream,
         code: String,
@@ -30,8 +24,7 @@ pub enum Waited {
     TimedOut,
 }
 
-/// Answers requests until one brings back `state`, the attempt is cancelled or `deadline` passes.
-/// `listener` must be non-blocking, so that cancelling never waits for a request.
+/// Requires a nonblocking listener so cancellation can interrupt an idle wait.
 pub fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &AtomicBool) -> Waited {
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -54,19 +47,19 @@ pub fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &Ato
                     code: code.to_owned(),
                 };
             }
-            // Another state isn't this attempt's browser: refuse it and keep waiting.
+            // A mismatched state must not end the active attempt.
             Request::Callback { .. } | Request::Malformed => reply(&mut stream, "400 Bad Request", TEXT, "Bad request"),
             Request::Other => reply(&mut stream, "404 Not Found", TEXT, "Not found"),
         }
     }
 }
 
-/// Sends the browser on to `location` and closes the connection.
+// ----------------------------- MARK: Browser responses
+
 pub fn redirect(mut browser: TcpStream, location: &str) {
     reply(&mut browser, "303 See Other", &format!("Location: {location}\r\n"), "");
 }
 
-/// Tells the person to go back to the app, which shows what went wrong.
 pub fn failure_page(mut browser: TcpStream) {
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n\
@@ -85,14 +78,15 @@ fn reply(stream: &mut TcpStream, status: &str, headers: &str, body: &str) {
          Referrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    // The browser may be gone already. The outcome doesn't depend on this answer.
+    // A closed browser must not change the sign-in result.
     let _ = stream.write_all(response.as_bytes());
 }
 
-/// Reads the request head, up to the blank line. `None` if it's too slow, too big or cut short.
-/// Reading all of it matters: closing a socket with unread bytes can reset the browser's connection.
+// ----------------------------- MARK: Request parsing
+
+// Consume all headers before closing to avoid a connection reset from unread data.
 fn read_request(stream: &mut TcpStream) -> Option<String> {
-    // Some systems hand out accepted sockets non-blocking, like the listener.
+    // Accepted sockets can inherit nonblocking mode on some platforms.
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
@@ -109,14 +103,10 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&request).into_owned())
 }
 
-/// What a request asks for.
 #[derive(Debug, PartialEq, Eq)]
 enum Request<'a> {
-    /// `GET /callback` with a code and a state.
     Callback { code: &'a str, state: &'a str },
-    /// `GET /callback` with a value missing, repeated or not base64url.
     Malformed,
-    /// Any other method or path, like `/favicon.ico`.
     Other,
 }
 
@@ -138,7 +128,7 @@ fn parse(request: &str) -> Request<'_> {
             "state" => &mut state,
             _ => continue,
         };
-        // The website only sends base64url, which never needs decoding.
+        // The website sends unpadded base64url values, so percent decoding is unnecessary.
         if slot.replace(value).is_some() || !is_base64url(value) {
             return Request::Malformed;
         }
@@ -169,7 +159,6 @@ mod tests {
                 state: "XyZ"
             }
         );
-        // Order doesn't matter and unknown keys are ignored.
         assert_eq!(
             parse("GET /callback?state=s&lang=en&code=c HTTP/1.1\r\n\r\n"),
             Request::Callback { code: "c", state: "s" }

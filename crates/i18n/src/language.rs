@@ -1,9 +1,6 @@
-//! The languages the app speaks, and which one the computer prefers.
-
 use crate::catalog;
 use crate::text::{self, Text};
 
-/// A language the app has every message in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
     English,
@@ -14,13 +11,12 @@ pub enum Language {
 impl Language {
     pub const ALL: [Self; 3] = [Self::English, Self::Spanish, Self::SimplifiedChinese];
 
-    /// The computer's language if the app speaks it, or else English. Later preferences count
-    /// too, so a second language the app speaks wins over English.
+    /// Uses the first supported system preference, falling back to English.
     pub fn detect() -> Self {
         preferred(sys_locale::get_locales())
     }
 
-    /// The BCP 47 tag kept in preferences. Display names may change; tags never do.
+    /// Stable BCP 47 tag stored in preferences.
     pub fn tag(self) -> &'static str {
         match self {
             Self::English => "en",
@@ -33,19 +29,18 @@ impl Language {
         Self::ALL.into_iter().find(|language| language.tag() == tag)
     }
 
-    /// The message for `text` in this language.
     pub fn text(self, text: Text) -> &'static str {
         catalog::text(self, text)
     }
 
-    /// The message for `text` with its named values filled in, such as `("username", "ana")`
-    /// for `{username}`.
+    /// Substitutes named values in the translated message.
     pub fn text_with(self, text: Text, values: &[(&str, &str)]) -> String {
         text::fill(self.text(text), values)
     }
 }
 
-/// The first of `locales` the app speaks, or English.
+// ----------------------------- MARK: System locale matching
+
 fn preferred(locales: impl IntoIterator<Item = impl AsRef<str>>) -> Language {
     locales
         .into_iter()
@@ -53,9 +48,8 @@ fn preferred(locales: impl IntoIterator<Item = impl AsRef<str>>) -> Language {
         .unwrap_or(Language::English)
 }
 
-/// The language of a locale such as `es-MX`, `zh-Hans-CN` or `es_ES.UTF-8`.
 fn from_locale(locale: &str) -> Option<Language> {
-    // POSIX locales may end in an encoding or a modifier: `es_ES.UTF-8`, `ca_ES@valencia`.
+    // Strip POSIX encodings and modifiers such as `.UTF-8` and `@valencia`.
     let locale = locale.split(['.', '@']).next()?;
     let mut parts = locale.split(['-', '_']);
     let language = parts.next()?;
@@ -70,8 +64,7 @@ fn from_locale(locale: &str) -> Option<Language> {
     }
 }
 
-/// Whether the rest of a Chinese locale means Simplified Chinese: the `Hans` script, or neither
-/// the `Hant` script nor a region that writes Traditional Chinese (Taiwan, Hong Kong and Macau).
+// Treat plain zh as Simplified Chinese. An explicit script takes precedence over the region.
 fn simplified<'a>(parts: impl Iterator<Item = &'a str>) -> bool {
     for part in parts {
         if part.eq_ignore_ascii_case("hans") {

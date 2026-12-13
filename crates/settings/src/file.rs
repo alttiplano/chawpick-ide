@@ -1,20 +1,3 @@
-//! The preferences file: its format, read leniently, and the thread that saves changes into it.
-//!
-//! ```json
-//! {
-//!   "format": 1,
-//!   "animation_paused": false,
-//!   "language": "es",
-//!   "music_paused": false
-//! }
-//! ```
-//!
-//! Several windows may share the file, so a save never writes a whole snapshot of one window's
-//! choices. Holding a lock beside the file, it reads the file again, changes only the fields this
-//! window changed, keeps every other field, even unknown ones, and replaces the file in one step.
-//! A file from a newer format is left as it is: its fields may mean something this version doesn't
-//! know, so changes made here then last for the run.
-
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -29,14 +12,13 @@ use app_i18n::Language;
 
 use crate::Preferences;
 
-/// The file's layout. Raise it when a field changes meaning, and teach [`parse`] the older one.
-/// Adding a field doesn't need it: older versions keep fields they don't know.
+// ----------------------------- MARK: File format
+
+// Bump the format for changes in meaning. Unknown fields survive a save.
 const FORMAT: u64 = 1;
 
-/// Far more than the file needs. A bigger one isn't ours, so it's never read whole.
 const MAX_BYTES: u64 = 64 * 1024;
 
-/// One choice the person made. Field names are part of the format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Language(Language),
@@ -45,7 +27,6 @@ pub enum Change {
 }
 
 impl Change {
-    /// Applies the change to `preferences`. Returns whether it changed anything.
     pub fn apply(self, preferences: &mut Preferences) -> bool {
         let before = preferences.clone();
         match self {
@@ -56,7 +37,7 @@ impl Change {
         *preferences != before
     }
 
-    /// The field it sets in the file, and its value there.
+    // These keys are part of the on-disk format.
     fn field(self) -> (&'static str, Value) {
         match self {
             Self::Language(language) => ("language", language.tag().into()),
@@ -66,8 +47,9 @@ impl Change {
     }
 }
 
-/// The preferences in `path`, or `None` when there's no file. A file that can't be read counts as
-/// one with nothing chosen.
+// ----------------------------- MARK: Loading preferences
+
+/// Only a missing file returns `None`. Unreadable files count as found with defaults.
 pub fn read(path: &Path) -> Option<Preferences> {
     match read_text(path) {
         Ok(Some(text)) => Some(parse(&text)),
@@ -76,7 +58,6 @@ pub fn read(path: &Path) -> Option<Preferences> {
     }
 }
 
-/// The file's text, `None` when there's no file, or an error when it can't be read or is too big.
 fn read_text(path: &Path) -> io::Result<Option<String>> {
     let file = match File::open(path) {
         Ok(file) => file,
@@ -99,9 +80,7 @@ fn check_size(text: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Reads each field on its own: a damaged one takes its default and the rest still count. Fields
-/// are found by name whatever `format` says, so a file from an older or newer version keeps every
-/// choice this one understands.
+// Recover known fields independently, even when the format version differs.
 fn parse(text: &str) -> Preferences {
     let Ok(Value::Object(fields)) = serde_json::from_str(text) else {
         return Preferences::default();
@@ -117,11 +96,11 @@ fn parse(text: &str) -> Preferences {
     }
 }
 
-/// What a save starts from: the fields to keep, or `None` when the file is from a newer format, or
-/// names its format in a way this version doesn't know, and must stay as it is.
+// ----------------------------- MARK: Merging and saving
+
+// A newer or unrecognized format is read-only for this version.
 fn fields_to_keep(text: Option<&str>) -> Option<Map<String, Value>> {
     let Some(Ok(Value::Object(mut fields))) = text.map(serde_json::from_str) else {
-        // No file yet, or a damaged one: the save starts afresh.
         return Some(Map::new());
     };
     match fields.remove("format") {
@@ -131,7 +110,6 @@ fn fields_to_keep(text: Option<&str>) -> Option<Map<String, Value>> {
     }
 }
 
-/// `fields` as the file's text, its format first.
 fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
     #[derive(Serialize)]
     struct Saved<'a> {
@@ -142,13 +120,12 @@ fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
     serde_json::to_string_pretty(&Saved { format: FORMAT, fields }).map(|text| text + "\n")
 }
 
-/// Writes `changes` into the file at `path`, keeping everything else in it.
+// Merge only local changes into the latest file so concurrent windows keep each other's edits.
 fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    // Held until this returns, so another window can't save between the read and the write. The
-    // lock file stays: removing it would let two windows lock two different files.
+    // Keep the lock file in place. Recreating it could let two writers lock different files.
     let lock = File::options()
         .read(true)
         .write(true)
@@ -157,7 +134,7 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
         .open(path.with_extension("lock"))?;
     lock.lock()?;
 
-    // A file that can't be read isn't overwritten: what it holds is unknown.
+    // A read error must never cause existing preferences to be overwritten.
     let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
         return Ok(());
@@ -172,10 +149,8 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
     replace(path, saved.as_bytes())
 }
 
-/// Replaces the file in one step, so a crash or a full disk leaves the old file or the new one,
-/// never half of one.
+// Rename a complete file so readers never see a partial write.
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    // One per process, so two windows never write into the same temporary file.
     let temporary = path.with_extension(format!("{}.tmp", process::id()));
     let written = write_new(&temporary, bytes).and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {
@@ -187,14 +162,13 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
-    // On disk before the rename: after a power cut the name never points at an empty file.
+    // Flush the contents before publishing the new file.
     file.sync_all()
 }
 
-/// Saves on a thread of its own, so a slow disk or another window's save never holds up this
-/// window. Dropping it waits for the save in progress.
+// ----------------------------- MARK: Background writer
+
 pub struct Writer {
-    /// `None` while dropping: closing the channel lets the thread finish.
     changes: Option<Sender<Change>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -202,14 +176,13 @@ pub struct Writer {
 impl Writer {
     pub fn start(path: PathBuf) -> Self {
         let (changes, inbox) = mpsc::channel::<Change>();
-        // If the thread can't start, saves go nowhere and the choices last for this run.
+        // If the worker cannot start, preferences remain in memory.
         let thread = thread::Builder::new()
             .name("settings".to_owned())
             .spawn(move || {
                 while let Ok(first) = inbox.recv() {
-                    // Changes that queued up meanwhile go into the same save, in order.
                     let changes: Vec<Change> = std::iter::once(first).chain(inbox.try_iter()).collect();
-                    // A failed save keeps the choices for this run, and the next change tries again.
+                    // A failed write leaves the UI unchanged. Later saves only include new changes.
                     let _ = save(&path, &changes);
                 }
             })
@@ -236,11 +209,12 @@ impl Drop for Writer {
     }
 }
 
+// ----------------------------- MARK: File format tests
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The file a save of `changes` writes over `text`, or `None` when it leaves `text` alone.
     fn saved_over(text: Option<&str>, changes: &[Change]) -> Option<String> {
         let mut fields = fields_to_keep(text)?;
         for change in changes {

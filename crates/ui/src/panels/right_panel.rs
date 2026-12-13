@@ -1,5 +1,3 @@
-//! Right panel: details about the selection (properties, inspector, outline…).
-
 use eframe::egui;
 
 pub fn show(ui: &mut egui::Ui, selected: Option<&str>) {

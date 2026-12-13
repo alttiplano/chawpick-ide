@@ -1,7 +1,6 @@
-//! Simplified Chinese, addressing the person as «你», with full-width punctuation.
-
 use crate::Text;
 
+// Address the user as 你 and use full-width punctuation.
 pub fn text(text: Text) -> &'static str {
     match text {
         Text::Minimize => "最小化",
