@@ -6,6 +6,9 @@ mod panels;
 mod theme;
 mod update_dialog;
 
+#[cfg(test)]
+mod test_support;
+
 use account::Account;
 use app_i18n::Language;
 use eframe::egui;

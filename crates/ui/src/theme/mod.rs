@@ -83,6 +83,11 @@ pub const TEXT_SIZE: f32 = 14.0;
 pub const FRAME_MARGIN: f32 = 24.0;
 /// Between a column's edge and its content.
 pub const COLUMN_PADDING: f32 = 24.0;
+/// The same two when the window is too small or too zoomed in for the split.
+pub const COMPACT_FRAME_MARGIN: f32 = 8.0;
+pub const COMPACT_COLUMN_PADDING: f32 = 12.0;
+/// The narrowest the manta's water gets. Below it, the content takes the whole frame.
+pub const MIN_WATER_WIDTH: f32 = 160.0;
 /// Between a screen's title and what follows it.
 pub const TITLE_GAP: f32 = 24.0;
 

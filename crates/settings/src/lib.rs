@@ -1,6 +1,7 @@
 //! The person's choices on this computer, kept between runs: the language and the onboarding's
 //! pause buttons. They live in `settings.json`, in the system's folder for app settings, read once
-//! at startup and saved on a background thread after each change. Nothing here draws: the UI reads
+//! at startup and saved on a background thread after each change. A save writes only what changed,
+//! so windows open at the same time keep each other's choices. Nothing here draws: the UI reads
 //! [`Settings::preferences`] and calls the setters.
 
 mod file;
@@ -11,11 +12,14 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
+use file::Change;
 pub use preferences::Preferences;
 
 /// This computer's preferences and the file that keeps them. Dropping it waits for the save in
 /// progress, so a change made just before the window closes isn't lost.
 pub struct Settings {
+    /// As read at startup, with this window's changes. Another window's later changes show up at
+    /// the next start.
     preferences: Preferences,
     /// Whether a file was there at startup.
     found: bool,
@@ -53,27 +57,25 @@ impl Settings {
     }
 
     pub fn set_language(&mut self, language: Language) {
-        self.change(|preferences| preferences.language = Some(language));
+        self.change(Change::Language(language));
     }
 
     pub fn set_animation_paused(&mut self, paused: bool) {
-        self.change(|preferences| preferences.animation_paused = paused);
+        self.change(Change::AnimationPaused(paused));
     }
 
     pub fn set_music_paused(&mut self, paused: bool) {
-        self.change(|preferences| preferences.music_paused = paused);
+        self.change(Change::MusicPaused(paused));
     }
 
-    /// Applies `edit`, and saves if it changed anything.
-    fn change(&mut self, edit: impl FnOnce(&mut Preferences)) {
-        let before = self.preferences.clone();
-        edit(&mut self.preferences);
-        if self.preferences == before {
+    /// Applies `change`, and saves it if it changed anything.
+    fn change(&mut self, change: Change) {
+        if !change.apply(&mut self.preferences) {
             return;
         }
         if let Some(path) = &self.path {
             let writer = self.writer.get_or_insert_with(|| file::Writer::start(path.clone()));
-            writer.save(self.preferences.clone());
+            writer.save(change);
         }
     }
 }
@@ -81,7 +83,9 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Barrier;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::thread;
 
     use super::*;
 
@@ -166,17 +170,98 @@ mod tests {
     }
 
     #[test]
-    fn saving_leaves_only_the_file() {
+    fn saving_leaves_the_file_and_its_lock() {
         let folder = Folder::new();
         let mut settings = folder.open();
         settings.set_language(Language::Spanish);
         drop(settings);
 
-        let names: Vec<_> = fs::read_dir(&folder.0)
+        let mut names: Vec<_> = fs::read_dir(&folder.0)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
-        assert_eq!(names, ["settings.json"]);
+        names.sort();
+        assert_eq!(names, ["settings.json", "settings.lock"]);
+    }
+
+    #[test]
+    fn windows_keep_each_others_choices() {
+        let folder = Folder::new();
+        let mut first = folder.open();
+        let mut second = folder.open();
+        first.set_language(Language::Spanish);
+        drop(first);
+        // The second window started before the first chose a language, and only pauses.
+        second.set_animation_paused(true);
+        drop(second);
+
+        let expected = Preferences {
+            language: Some(Language::Spanish),
+            animation_paused: true,
+            music_paused: false,
+        };
+        assert_eq!(folder.open().preferences(), &expected);
+    }
+
+    #[test]
+    fn simultaneous_saves_lose_nothing() {
+        // Without the lock, two of three windows saving at once often keep only one choice.
+        for _ in 0..25 {
+            let folder = Folder::new();
+            let windows: Vec<Settings> = (0..3).map(|_| folder.open()).collect();
+            let start = Barrier::new(windows.len());
+            thread::scope(|scope| {
+                for (index, mut window) in windows.into_iter().enumerate() {
+                    let start = &start;
+                    scope.spawn(move || {
+                        start.wait();
+                        match index {
+                            0 => window.set_language(Language::SimplifiedChinese),
+                            1 => window.set_animation_paused(true),
+                            _ => window.set_music_paused(true),
+                        }
+                    });
+                }
+            });
+
+            let expected = Preferences {
+                language: Some(Language::SimplifiedChinese),
+                animation_paused: true,
+                music_paused: true,
+            };
+            assert_eq!(folder.open().preferences(), &expected);
+        }
+    }
+
+    #[test]
+    fn a_newer_format_is_left_as_it_is() {
+        let folder = Folder::new();
+        let newer = r#"{"format": 2, "language": "es", "added_later": [1, 2]}"#;
+        folder.write(newer);
+        let mut settings = folder.open();
+        assert_eq!(settings.preferences().language, Some(Language::Spanish));
+        settings.set_music_paused(true);
+        assert!(settings.preferences().music_paused);
+        drop(settings);
+        assert_eq!(fs::read_to_string(folder.file()).unwrap(), newer);
+    }
+
+    #[test]
+    fn unknown_fields_survive_a_save() {
+        let folder = Folder::new();
+        folder.write(r#"{"format": 1, "language": "es", "added_later": true}"#);
+        let mut settings = folder.open();
+        settings.set_animation_paused(true);
+        drop(settings);
+
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(folder.file()).unwrap()).unwrap();
+        let expected = serde_json::json!({
+            "format": 1,
+            "language": "es",
+            "animation_paused": true,
+            "added_later": true,
+        });
+        assert_eq!(saved, expected);
     }
 
     #[test]

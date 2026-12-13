@@ -1,29 +1,58 @@
 //! The onboarding's two columns in one frame, as on the website's sign-in page: the screen's content
-//! on the left and the manta's water on the right, outlined in dashed lines with a small square on
-//! each corner. Every split screen shares it; only the left content changes.
+//! on the left and the manta's water on the right, outlined in dashed lines with a small square where
+//! lines meet. Every split screen shares it; only the left content changes.
+//!
+//! The split is 45/55 whenever the content fits. In a small or zoomed-in window the content comes
+//! first: its column widens, then the water gives way and the margins tighten, and as a last resort
+//! the content scrolls.
 
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{Color32, Mesh, Pos2, Rect, Ui, UiBuilder, Vec2, pos2};
+use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2};
 
 use crate::theme::{self, Palette};
 
-/// The left column's share of the frame's width. The right column takes the rest.
+/// The left column's share of the frame's width when the content fits in it.
 const LEFT_SHARE: f32 = 0.45;
 
-/// Draws the frame over all of `ui` and lays out `content` in its left column.
-pub fn split<R>(ui: &mut Ui, palette: &Palette, content: impl FnOnce(&mut Ui) -> R) -> R {
-    let ppp = ui.pixels_per_point();
-    let frame = ui.max_rect().shrink(theme::FRAME_MARGIN).round_to_pixels(ppp);
-    let middle = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(ppp);
-    let left = Rect::from_min_max(frame.min, pos2(middle, frame.bottom()));
-    let right = Rect::from_min_max(pos2(middle, frame.top()), frame.max);
+/// Where the frame and its columns go, on whole pixels.
+#[derive(Debug, PartialEq)]
+struct Arrangement {
+    frame: Rect,
+    /// The line between the columns, or `None` when the content has the frame to itself.
+    middle: Option<f32>,
+    /// The content's room, inside the column's padding.
+    content: Rect,
+}
 
-    let mut water = Mesh::default();
-    water.add_colored_rect(right, palette.water);
-    ui.painter().add(water);
+/// Draws the frame over all of `ui` and lays out `content`, which needs at least `needs`.
+pub fn split<R>(ui: &mut Ui, palette: &Palette, needs: Vec2, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let ppp = ui.pixels_per_point();
+    let Arrangement {
+        frame,
+        middle,
+        content: room,
+    } = arrange(ui.max_rect(), needs, ppp);
+
+    if let Some(middle) = middle {
+        let mut water = Mesh::default();
+        water.add_colored_rect(Rect::from_min_max(pos2(middle, frame.top()), frame.max), palette.water);
+        ui.painter().add(water);
+    }
 
     let inner = ui
-        .scope_builder(UiBuilder::new().max_rect(left.shrink(theme::COLUMN_PADDING)), content)
+        .scope_builder(UiBuilder::new().max_rect(room), |ui| {
+            if room.width() >= needs.x && room.height() >= needs.y {
+                return content(ui);
+            }
+            ScrollArea::both()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    let size = needs.max(ui.available_size());
+                    let (room, _) = ui.allocate_exact_size(size, Sense::hover());
+                    ui.scope_builder(UiBuilder::new().max_rect(room), content).inner
+                })
+                .inner
+        })
         .inner;
 
     // Last, so the lines and squares stay on top of both columns.
@@ -31,9 +60,45 @@ pub fn split<R>(ui: &mut Ui, palette: &Palette, content: impl FnOnce(&mut Ui) ->
     inner
 }
 
-/// The dashed outline, the line between the columns and the six squares where lines meet. All of it
+/// 45/55 when the content fits; else a left column just wide enough, while the water keeps
+/// [`theme::MIN_WATER_WIDTH`]; else the content alone, with tighter margins.
+fn arrange(area: Rect, needs: Vec2, ppp: f32) -> Arrangement {
+    let frame = area.shrink(theme::FRAME_MARGIN).round_to_pixels(ppp);
+    let padding = theme::COLUMN_PADDING;
+    if frame.height() - 2.0 * padding >= needs.y {
+        let even = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(ppp);
+        let enough = ceil_to_pixel(frame.left() + needs.x + 2.0 * padding, ppp);
+        let middle = even.max(enough);
+        if frame.right() - middle >= theme::MIN_WATER_WIDTH {
+            let left = Rect::from_min_max(frame.min, pos2(middle, frame.bottom()));
+            return Arrangement {
+                frame,
+                middle: Some(middle),
+                content: left.shrink(padding),
+            };
+        }
+    }
+    // The content alone. Where even the compact margins would squeeze it, they shrink on that axis,
+    // and whatever is still missing scrolls.
+    let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
+    let inset = ((area.size() - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
+    Arrangement {
+        frame: area
+            .shrink2(inset * (theme::COMPACT_FRAME_MARGIN / full))
+            .round_to_pixels(ppp),
+        middle: None,
+        content: area.shrink2(inset).round_to_pixels(ppp),
+    }
+}
+
+/// The first whole pixel at or after `points`.
+fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
+    (points * ppp).ceil() / ppp
+}
+
+/// The dashed outline, the line between the columns and the squares where lines meet. All of it
 /// lands on whole pixels, so it stays sharp at any display scale.
-fn marks(frame: Rect, middle: f32, palette: &Palette, ppp: f32) -> Mesh {
+fn marks(frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) -> Mesh {
     // One point thick, and never thinner than a pixel.
     let thickness = ppp.round().max(1.0) / ppp;
     let mut mesh = Mesh::default();
@@ -42,8 +107,8 @@ fn marks(frame: Rect, middle: f32, palette: &Palette, ppp: f32) -> Mesh {
     let bottom = Rect::from_min_max(pos2(frame.left(), frame.bottom() - thickness), frame.right_bottom());
     let left = Rect::from_min_max(frame.left_top(), pos2(frame.left() + thickness, frame.bottom()));
     let right = Rect::from_min_max(pos2(frame.right() - thickness, frame.top()), frame.right_bottom());
-    let split = Rect::from_min_max(pos2(middle, frame.top()), pos2(middle + thickness, frame.bottom()));
-    for line in [top, bottom, left, right, split] {
+    let split = middle.map(|x| Rect::from_min_max(pos2(x, frame.top()), pos2(x + thickness, frame.bottom())));
+    for line in [top, bottom, left, right].into_iter().chain(split) {
         dashes(&mut mesh, line, palette.dash, ppp);
     }
 
@@ -52,10 +117,9 @@ fn marks(frame: Rect, middle: f32, palette: &Palette, ppp: f32) -> Mesh {
         frame.right_top(),
         frame.left_bottom(),
         frame.right_bottom(),
-        pos2(middle, frame.top()),
-        pos2(middle, frame.bottom()),
     ];
-    for corner in corners {
+    let ends = middle.map(|x| [pos2(x, frame.top()), pos2(x, frame.bottom())]);
+    for corner in corners.into_iter().chain(ends.into_iter().flatten()) {
         square(&mut mesh, corner, palette.accent, ppp);
     }
     mesh
@@ -91,63 +155,134 @@ fn square(mesh: &mut Mesh, center: Pos2, color: Color32, ppp: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{self, RawInput, vec2};
+    use crate::test_support::Window;
+    use eframe::egui::{self, vec2};
 
-    /// The rect that `split` gives its content, in a window of `size` points at `scale`.
-    fn content_rect(size: Vec2, scale: f32) -> Rect {
-        let ctx = egui::Context::default();
-        ctx.set_pixels_per_point(scale);
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            ..RawInput::default()
-        };
-        let mut content = Rect::NOTHING;
-        ctx.run_ui(input, |ui| {
-            let palette = Palette::of(ui.ctx());
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| split(ui, palette, |ui| content = ui.max_rect()));
-        })
-        .drop_without_applying_deltas();
-        content
-    }
+    /// About what the language screen needs in English.
+    const NEEDS: Vec2 = vec2(122.0, 81.0);
 
-    fn on_a_pixel(points: f32, scale: f32) -> bool {
-        let pixels = points * scale;
+    fn on_a_pixel(points: f32, ppp: f32) -> bool {
+        let pixels = points * ppp;
         (pixels - pixels.round()).abs() < 1e-3
     }
 
-    #[test]
-    fn the_left_column_takes_45_percent_of_the_frame() {
-        // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
-        let content = content_rect(vec2(1200.0, 760.0), 1.0);
-        assert_eq!(content, Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)));
+    /// egui keeps the window's size on its own grid of 1/32 point.
+    fn assert_close(seen: Rect, expected: Rect, context: &str) {
+        assert_eq!(seen, expected.round_ui(), "{context}");
+    }
+
+    fn area(width: f32, height: f32) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, vec2(width, height))
     }
 
     #[test]
-    fn the_columns_meet_on_a_whole_pixel_at_any_scale() {
-        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
-            let content = content_rect(vec2(997.0, 611.0), scale);
-            for edge in [content.left(), content.right(), content.top(), content.bottom()] {
-                assert!(on_a_pixel(edge, scale), "{edge} at {scale}");
+    fn the_left_column_takes_45_percent_when_the_content_fits() {
+        // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
+        let arrangement = arrange(area(1200.0, 760.0), NEEDS, 1.0);
+        assert_eq!(
+            arrangement,
+            Arrangement {
+                frame: Rect::from_min_max(pos2(24.0, 24.0), pos2(1176.0, 736.0)),
+                middle: Some(542.0),
+                content: Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)),
             }
-        }
+        );
+    }
+
+    #[test]
+    fn the_left_column_widens_before_the_water_goes() {
+        // 45 % would leave the content 110 points; it needs 122, and the water keeps 182.
+        let arrangement = arrange(area(400.0, 253.0), NEEDS, 1.0);
+        assert_eq!(arrangement.middle, Some(194.0));
+        assert_eq!(arrangement.content.width(), NEEDS.x);
+    }
+
+    #[test]
+    fn the_content_takes_the_frame_when_the_water_would_be_too_narrow() {
+        // 640 × 400 at 200 % zoom.
+        let arrangement = arrange(area(320.0, 200.0), NEEDS, 2.0);
+        assert_eq!(
+            arrangement,
+            Arrangement {
+                frame: Rect::from_min_max(pos2(8.0, 8.0), pos2(312.0, 192.0)),
+                middle: None,
+                content: Rect::from_min_max(pos2(20.0, 20.0), pos2(300.0, 180.0)),
+            }
+        );
+    }
+
+    #[test]
+    fn the_margins_give_way_before_the_content_scrolls() {
+        // 640 × 400 at egui's largest zoom: the content scrolls up and down, and fits across.
+        let arrangement = arrange(area(128.0, 80.0), vec2(117.0, 98.0), 5.0);
+        assert_eq!(arrangement.middle, None);
+        assert_eq!(arrangement.content.height(), 80.0);
+        assert!(arrangement.content.width() >= 117.0);
+        assert!(area(128.0, 80.0).contains_rect(arrangement.frame));
+    }
+
+    #[test]
+    fn a_short_window_gives_the_height_to_the_content() {
+        let arrangement = arrange(area(1200.0, 150.0), NEEDS, 1.0);
+        assert_eq!(arrangement.middle, None);
+        assert!(arrangement.content.height() >= NEEDS.y);
     }
 
     #[test]
     fn lines_and_squares_land_on_whole_pixels() {
         let palette = Palette::of(&egui::Context::default());
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+            for size in [vec2(997.0, 611.0), vec2(301.0, 177.0)] {
+                let arrangement = arrange(Rect::from_min_size(Pos2::ZERO, size), NEEDS, ppp);
+                let mesh = marks(arrangement.frame, arrangement.middle, palette, ppp);
+                assert!(!mesh.vertices.is_empty());
+                for vertex in &mesh.vertices {
+                    assert!(
+                        on_a_pixel(vertex.pos.x, ppp) && on_a_pixel(vertex.pos.y, ppp),
+                        "{:?} at {ppp}",
+                        vertex.pos
+                    );
+                }
+            }
+        }
+    }
+
+    /// The window egui saw and the room `split` gave the content, at a display `scale` and `zoom`.
+    fn content_room(physical: Vec2, scale: f32, zoom: f32) -> (Window, Rect, Rect, f32) {
+        let window = Window::new(physical, scale, zoom);
+        let (mut screen, mut room, mut ppp) = (Rect::NOTHING, Rect::NOTHING, 0.0);
+        window.frame(Vec::new(), |ui| {
+            screen = ui.ctx().content_rect();
+            ppp = ui.pixels_per_point();
+            let palette = Palette::of(ui.ctx());
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| split(ui, palette, NEEDS, |ui| room = ui.max_rect()));
+        });
+        (window, screen, room, ppp)
+    }
+
+    #[test]
+    fn display_scaling_keeps_the_window_size_and_whole_pixels() {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
-            let frame = Rect::from_min_max(pos2(24.0, 24.0), pos2(973.0, 587.0)).round_to_pixels(scale);
-            let middle = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(scale);
-            let mesh = marks(frame, middle, palette, scale);
-            assert!(!mesh.vertices.is_empty());
-            for vertex in &mesh.vertices {
-                assert!(
-                    on_a_pixel(vertex.pos.x, scale) && on_a_pixel(vertex.pos.y, scale),
-                    "{:?} at {scale}",
-                    vertex.pos
-                );
+            let (window, screen, room, ppp) = content_room(vec2(1246.0, 764.0), scale, 1.0);
+            assert_close(screen, window.screen(), &format!("at {scale}"));
+            assert_eq!(ppp, scale);
+            for edge in [room.left(), room.right(), room.top(), room.bottom()] {
+                assert!(on_a_pixel(edge, ppp), "{edge} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn zoom_shrinks_the_window_in_points_and_keeps_whole_pixels() {
+        for zoom in [1.5, 2.0, 3.0] {
+            let (window, screen, room, ppp) = content_room(vec2(1200.0, 760.0), 1.25, zoom);
+            assert_close(screen, window.screen(), &format!("at {zoom}"));
+            assert!((screen.width() - 1200.0 / (1.25 * zoom)).abs() <= 1.0 / 32.0);
+            assert_eq!(ppp, 1.25 * zoom);
+            for edge in [room.left(), room.right(), room.top(), room.bottom()] {
+                assert!(on_a_pixel(edge, ppp), "{edge} at {zoom}");
             }
         }
     }
