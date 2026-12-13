@@ -33,31 +33,34 @@ pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     theme::WINDOW_BAR_HEIGHT
 };
 
-/// Reserve space before the editor panels, then draw the controls after any modal.
-pub fn reserve_bar(ui: &mut Ui) -> Option<Rect> {
-    (!NATIVE_TITLE_BAR).then(|| {
-        egui::Panel::top("window_bar")
-            .exact_size(BAR_HEIGHT)
-            .show_separator_line(false)
-            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
-            .show(ui, |ui| ui.max_rect())
-            .inner
-    })
+/// Keep the editor's tab order. Only defer its controls when a modal will cover them.
+pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool) -> Option<Rect> {
+    if NATIVE_TITLE_BAR {
+        return None;
+    }
+    egui::Panel::top("window_bar")
+        .exact_size(BAR_HEIGHT)
+        .show_separator_line(false)
+        .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
+        .show(ui, |ui| {
+            let bar = ui.max_rect();
+            if modal_open {
+                return Some(bar);
+            }
+            drag_area(ui, bar);
+            controls(ui, bar, language);
+            None
+        })
+        .inner
 }
 
-pub fn show_bar_and_edges(ui: &mut Ui, bar: Rect, language: Language, modal: Option<egui::LayerId>) {
-    // Only the frame belongs above the backdrop. The editor stays on its blocked layer.
-    let mut overlay;
-    let ui = if let Some(layer) = modal {
-        overlay = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(bar));
-        overlay.painter().rect_filled(bar, 0.0, ui.visuals().panel_fill);
-        &mut overlay
-    } else {
-        ui
-    };
-    drag_area(ui, bar);
-    controls(ui, bar, language);
-    resize_edges(ui);
+/// Only the frame belongs above the backdrop. The editor stays on its blocked layer.
+pub fn above_modal(ui: &mut Ui, bar: Rect, language: Language, layer: egui::LayerId) {
+    let mut overlay = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(bar));
+    overlay.painter().rect_filled(bar, 0.0, ui.visuals().panel_fill);
+    drag_area(&mut overlay, bar);
+    controls(&mut overlay, bar, language);
+    resize_edges(&mut overlay);
 }
 
 /// Before the bar's content: the empty `bar` moves the window, and a double click on it maximizes
@@ -398,17 +401,16 @@ mod tests {
 
         let window = Window::new(SIZE, 1.0, 1.0);
         let offer = UpdateOffer::fake();
-        let mut dismissed = false;
-        let mut frame = |events| {
-            window
-                .run(events, |ui| {
-                    let bar = reserve_bar(ui).unwrap();
-                    egui::CentralPanel::default().show(ui, |_| {});
-                    let dialog = update_dialog::show(ui.ctx(), &offer, Language::English);
-                    dismissed |= dialog.should_close() || dialog.inner.is_some();
-                    show_bar_and_edges(ui, bar, Language::English, Some(dialog.response.layer_id));
-                })
-                .commands
+        let frame = |events| {
+            let mut dismissed = false;
+            let output = window.run(events, |ui| {
+                let bar = editor_bar(ui, Language::English, true).unwrap();
+                egui::CentralPanel::default().show(ui, |_| {});
+                let dialog = update_dialog::show(ui.ctx(), &offer, Language::English);
+                dismissed |= dialog.should_close() || dialog.inner.is_some();
+                above_modal(ui, bar, Language::English, dialog.response.layer_id);
+            });
+            (output.commands, dismissed)
         };
         // Let the modal finish its sizing pass before interacting.
         frame(Vec::new());
@@ -422,14 +424,25 @@ mod tests {
             (bar, ViewportCommand::StartDrag),
         ];
         for (pos, expected) in cases {
-            let mut commands = frame(pointer(pos, None));
-            commands.extend(frame(pointer(pos, Some(true))));
             let end = if pos == bar { pos + vec2(40.0, 20.0) } else { pos };
-            commands.extend(frame(pointer(end, None)));
-            commands.extend(frame(pointer(end, Some(false))));
+            let mut commands = Vec::new();
+            for events in [
+                pointer(pos, None),
+                pointer(pos, Some(true)),
+                pointer(end, None),
+                pointer(end, Some(false)),
+            ] {
+                let (actions, dismissed) = frame(events);
+                assert!(!dismissed);
+                commands.extend(actions);
+            }
             assert_eq!(commands, [expected]);
         }
-        assert!(!dismissed);
+        let backdrop = pos2(100.0, 200.0);
+        frame(pointer(backdrop, None));
+        frame(pointer(backdrop, Some(true)));
+        assert!(frame(pointer(backdrop, Some(false))).1);
+        assert!(frame(press(Key::Escape)).1);
     }
 
     #[test]

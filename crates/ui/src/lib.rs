@@ -57,7 +57,7 @@ impl App {
 
     /// The editor, or the sign-in screen until someone signs in, with the status bar below.
     fn show_main(&mut self, ui: &mut egui::Ui) {
-        let bar = window_frame::reserve_bar(ui);
+        let deferred_bar = window_frame::editor_bar(ui, self.language, self.update_offer.is_some());
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language) {
@@ -78,8 +78,10 @@ impl App {
             .update_offer
             .as_ref()
             .map(|offer| update_dialog::show(ui.ctx(), offer, self.language));
-        if let Some(bar) = bar {
-            window_frame::show_bar_and_edges(ui, bar, self.language, dialog.as_ref().map(|d| d.response.layer_id));
+        if let (Some(bar), Some(dialog)) = (deferred_bar, &dialog) {
+            window_frame::above_modal(ui, bar, self.language, dialog.response.layer_id);
+        } else {
+            window_frame::resize_edges(ui);
         }
         if let Some(dialog) = dialog
             && (dialog.inner.is_some() || dialog.should_close())
