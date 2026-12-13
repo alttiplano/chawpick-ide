@@ -11,9 +11,11 @@ The desktop UI uses egui through eframe 0.37.
 | [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
+| [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-ui](crates/ui/src/lib.rs) | Application state, provisional account screen, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account and brand. Account depends on brand.
+Settings has no internal dependencies. The language screen will be its first consumer.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -28,7 +30,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
 | L0 · Foundations | brand | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
@@ -88,6 +90,9 @@ The current [account view](crates/ui/src/account.rs) combines a valid session wi
   requirement. Authentication remains mandatory. Ignore results from superseded attempts.
 - Settings owns local choices and resumable progress. Persist stable IDs and a format version.
   Keep transient animation state, browser attempts and credentials out of preferences.
+  [Settings](crates/settings/src/lib.rs) reads `settings.json` once at startup and replaces it
+  off the UI thread after each change. It lives in `$XDG_CONFIG_HOME` or `~/.config` on Linux,
+  `~/Library/Application Support` on macOS and `%LOCALAPPDATA%` on Windows, under the app ID.
 - UI displays the current state. When an action starts work, dispatch it once, outside the
   per-frame drawing path. Workers notify the UI when their results are ready.
 
