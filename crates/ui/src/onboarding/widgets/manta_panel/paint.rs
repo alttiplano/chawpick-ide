@@ -373,12 +373,16 @@ fn sample_row(
         if in_active {
             i += 1;
         } else {
-            // Advance up to FLAT_STRIDE columns in flat water without skipping into the next active interval.
+            // Advance up to FLAT_STRIDE columns in flat water, stopping at the exact flat column before
+            // the next active interval and then stepping straight into its first active column.
             let mut next = (i + FLAT_STRIDE).min(last_col);
             if interval_idx < intervals.len() {
-                let enter_col = ((intervals[interval_idx].0 / CONTOUR_STEP).floor() as isize + 1).max(0) as usize;
-                if enter_col > i && enter_col < next {
-                    next = enter_col;
+                let first_active = ((intervals[interval_idx].0 / CONTOUR_STEP).ceil() as isize + 1).max(0) as usize;
+                let pre_entry = first_active.saturating_sub(1);
+                if pre_entry > i && pre_entry < next {
+                    next = pre_entry;
+                } else if first_active > i && first_active < next {
+                    next = first_active;
                 }
             }
             i = next;
@@ -508,4 +512,41 @@ fn miter_normal(n0: eframe::egui::Vec2, n1: eframe::egui::Vec2) -> eframe::egui:
     let unit = sum / len;
     let cos_half = unit.dot(n0).max(0.5);
     unit / cos_half
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_row_visits_every_active_column_regardless_of_fractional_interval_edges() {
+        for width in [633.3f32, 634.0, 635.7, 637.1] {
+            let mut sim = Simulation::with_seed(41);
+            sim.update(width, 704.0, 0.0, false);
+            let spacing = sim.spacing();
+            let lift = spacing * LIFT_IN_SPACINGS;
+            let lines = (sim.height() / spacing).ceil() as i32 + 4;
+            let mut intervals = Vec::new();
+            let mut sampled = Vec::new();
+
+            for n in 0..lines {
+                let base_y = (n as f32 + 0.5) * spacing;
+                let swell_down = (base_y * 0.013 - sim.sim_time() as f32 * 0.35).sin();
+                sim.row_active_intervals(base_y, &mut intervals);
+                sample_row(&sim, base_y, swell_down, lift, Pos2::ZERO, &intervals, &mut sampled);
+
+                for i in 0..sim.swell().len() {
+                    let x = (i as f32 - 1.0) * CONTOUR_STEP;
+                    let active = intervals.iter().any(|&(a, b)| x >= a && x <= b);
+                    if active {
+                        let found = sampled.iter().find(|p| (p.pos.x - x).abs() < 1e-4);
+                        assert!(
+                            found.is_some(),
+                            "missed active column x={x} at row {n} (base_y={base_y}) for width={width}, intervals={intervals:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
