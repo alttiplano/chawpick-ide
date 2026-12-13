@@ -83,7 +83,14 @@ We merge with *squash*: your PR lands in `dev` as a single commit.
 
 ## Performance
 
-Chawpick IDE has to feel fast. If your change can affect startup, typing, scrolling or memory,
+> *The best contribution may be what we manage to remove, simplify, or optimize.*
+
+**Keep Chawpick fast and lightweight.** Before adding a feature, ask whether you can solve the
+same problem by removing an unnecessary step, simplifying an existing control or making an
+operation faster. Every new button, sound or animation should help users enough to justify
+the extra complexity and resource use.
+
+If your change can affect startup, typing, scrolling or memory,
 measure before and after with `cargo run --release` and put the numbers in the PR.
 
 - **Never block the window.** Slow work (network, disk) goes on a separate thread.

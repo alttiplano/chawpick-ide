@@ -1,44 +1,89 @@
-# AGENTS.md
+# Working on Chawpick IDE
 
-Rules for AI assistants working in this repository. `ARCHITECTURE.md` has the project tree and the full layer table.
+This repository contains a native Rust desktop application using egui/eframe 0.37.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for dependency direction and module ownership.
+Check the actual code and Cargo manifests before assuming a planned module exists.
 
-## What this is
+## Work with the owner
 
-Chawpick IDE: A desktop app built with Rust and egui. Stack: Rust + **egui/eframe 0.37**.
+- “Te leo”, “I read you”, requests for an opinion or review, and similar discussion prompts
+  mean analysis only. Present findings and wait for an explicit go-ahead before editing.
+- Work one agreed step at a time. A plan describes future work. Implement only the authorized
+  scope. Preserve accepted behavior, text, visuals, timing and unrelated working-tree changes.
+- When working from a local plan, read the relevant step. Keep future steps pending until
+  requested. Report the files touched, checks actually run, remaining risks and next decision.
+- `NOTES.md` is the owner's personal notebook. Leave it out of routine project reviews.
+  Its ideas and checkboxes never authorize work. Edit it only when the owner explicitly
+  asks you to change that file. Keep technical checklists in the relevant plan.
+- The owner writes commits. Leave changes unstaged. Never stage, commit, reset, rebase, tag or
+  push. Never publish releases, open issues or PRs, or post comments on the owner's behalf.
+  Follow [CONTRIBUTING.md](CONTRIBUTING.md) for attribution and review.
+- Ask before installing system packages or making irreversible changes. Keep the product name,
+  icon, version and license decisions with the owner. Leave sibling repositories untouched
+  unless explicitly included. Use reference projects for ideas and respect asset licenses.
+- In Zen, discuss, research and plan. Wait for explicit approval before execution.
 
-## Commands
+## Place a change
 
-- Run: `cargo run`
-- Sign in against a local copy of the web (debug builds only): `APP_WEB_URL=http://localhost:3000 cargo run`
-- Linux dock name and icon: after changing `DISPLAY_NAME` or `assets/app-icon/app-icon.svg`, run
-  `scripts/install-desktop.sh` (`--remove` undoes it). Windows and macOS don't use it.
-- A change is done only when all of these pass:
-  `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
+1. Find the closest existing owner. Keep a single-use widget inside its screen, a feature-wide
+   widget inside its feature and a reusable control in UI components. Promote on actual reuse.
+2. Keep entry points small. Compose widgets in the parent and keep the shared state there.
+   Separate domain transitions from drawing. Keep egui in `crates/ui` and the desktop entry point.
+3. Use private modules and narrow exports. Each internal dependency must point down a layer.
+   Avoid cycles and catch-all helpers. Create an `app-*` crate with its first working use and tests.
+4. Justify each dependency. Check existing dependencies and feature flags, prefer minimal
+   features and declare versions in `[workspace.dependencies]`. Inherit workspace lints.
+5. Use `app_brand` for identity, version and web origin. Keep `MACHINE_NAME` consistent with
+   the desktop entry, Wayland ID and icon filename. Use OS directories for user data.
+6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
+   Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
 
-## Rules
+## Rust and presentation
 
-- **Layers** (see `ARCHITECTURE.md`): egui only in `crates/ui` and `apps/`. Logic crates
-  never draw.
-- **The name lives in `crates/brand`.** Never hard-code the product name, repo, version or website elsewhere.
-- **Never block the window.** Slow work (network, disk) goes on a background thread; call
-  `ctx.request_repaint()` when the result arrives.
-- **Few dependencies.** Justify every new crate; prefer `default-features = false`. Declare it once
-  in the root `Cargo.toml` under `[workspace.dependencies]`.
-- **Don't create empty crates.** A crate is created in the step that needs it.
+- Use English in code and public technical docs. Use Rust naming conventions, descriptive
+  `snake_case` files, `PascalCase` types and `SCREAMING_SNAKE_CASE` constants. Keep idiomatic
+  `lib.rs`, `main.rs` and module entry points. Let rustfmt handle layout.
+- Explain intent, constraints, units and non-obvious edge cases briefly. Use `//!` for module
+  context and `///` for API contracts when helpful. Keep phase numbers and dates out of code.
+- Keep user-facing strings localizable. Use stable keys, complete messages and named values.
+  Keep colors, typography, spacing and motion in the UI theme. Check contrast, keyboard focus,
+  scaling, long translations, Chinese glyphs and reduced motion when relevant.
+- For egui 0.37 implement `eframe::App::ui`. Place edge panels before the central panel.
+  Prefer the pinned source in Cargo's registry for version-specific APIs. Reuse the window.
+- Keep secrets, callback URLs with codes, raw tokens and user content out of logs, errors,
+  screenshots, fixtures and plans. Keep credential handling inside account. Test with fakes.
 
-## egui 0.37 notes
+## Performance and lifetime
 
-- The app implements `eframe::App::ui(&mut self, ui: &mut egui::Ui, frame)`, not `update`.
-- Panels: `egui::Panel::left("id")` / `right` / `top` / `bottom`, with `.default_size()`,
-  `.min_size()`, `.exact_size()`, `.resizable()`, then `.show(ui, |ui| ...)`. Add edge panels
-  **before** `egui::CentralPanel`. Panels can be nested inside another panel with the same `.show(ui, ..)`.
-- `egui::Id::new` is deprecated: use `egui::Id::unique(..)`.
-- Dialogs: `egui::Modal::new(id).show(ctx, ..)`; `should_close()` is true on Escape or a click outside.
-- When unsure, read the source in `~/.cargo/registry/src/*/egui-0.37.0/` instead of guessing.
+- Treat drawing as repeatable. Avoid per-frame I/O, spawning tasks from an idle render path or
+  rebuilding fonts, textures and audio devices every frame.
+- Start slow work on an event, off the UI thread. Return typed outcomes and wake egui with
+  `ctx.request_repaint()` through a notification callback. Handle cancellation, retries,
+  shutdown and late replies. Stop timers and release resources when their owner disappears.
+- Defer optional services. Pause hidden animation and avoid continuous idle repaint. Explain
+  added launch work, persistent memory and dependencies. Measure performance-sensitive changes
+  in comparable release builds and identify any measurements still pending.
+- Consider Linux, macOS and Windows. Isolate platform-specific code. Report platforms actually
+  tested separately from compatibility inferred by reading source.
 
-## Working with the owner
+## Validate from the workspace root
 
-- Keep each change small; say which files to look at and what to run.
-- Ask before anything public or hard to undo: `git push`, tags, releases, installing system packages.
-- No AI attribution in commits or PRs: no `Co-Authored-By` trailer naming an AI, no "Generated with" line.
-- Reference projects are for ideas only. Never copy their code, names, icons or art.
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+git diff --check
+```
+
+Use `cargo run` for desktop checks. For local web testing only, use
+`APP_WEB_URL=http://localhost:3000 cargo run` with the development website running.
+Account tests use local loopback sockets and simulated credentials.
+
+Use `cargo run --release` for an optimized build. After an approved name or icon change,
+the maintainer can refresh the Linux dock entry with `scripts/install-desktop.sh` and
+remove it with `scripts/install-desktop.sh --remove`. For icon changes on macOS or Windows,
+regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/app-icon.sh`.
+
+Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
+sizes, resize, keyboard navigation and repeated interactions. For stateful flows check restart,
+offline behavior, cancellation and retry. Distinguish automated checks from manual or live tests.

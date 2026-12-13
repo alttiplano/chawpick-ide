@@ -1,99 +1,153 @@
-# 🏗️ Chawpick IDE — Architecture
+# Chawpick IDE architecture
 
-A desktop app built with Rust and egui. Stack: Rust + **egui/eframe 0.37**.
+Chawpick is a **modular monolith**. One desktop application ships from a Rust workspace.
+Cargo crates separate responsibilities. Rust modules keep the pieces of each feature together.
+The desktop UI uses egui through eframe 0.37.
 
-## 📁 Project structure
+## What exists today
 
-```sh
-chawpick-ide/
-├── .cargo/
-│   └── config.toml                  # Cargo settings for this project (empty until needed)
-├── .config/                         # Settings for extra tools (nextest, typos…) — empty for now
-├── .github/
-│   └── workflows/                   # CI and release pipelines — empty for now
-├── apps/                            # Programs you run and ship
-│   └── chawpick-ide/
-│       ├── Cargo.toml               # The program's package
-│       └── src/main.rs              # Opens the window. No UI code, no logic
-├── crates/                          # Libraries that do the work, one job each
-│   ├── account/                     # The website account: signing in and staying signed in (no egui)
-│   │   └── src/
-│   │       ├── lib.rs               # What the UI uses: SignIn, Restore, Session, Error
-│   │       ├── sign_in.rs           # SignIn: one attempt the UI polls
-│   │       ├── session.rs           # Session: renews on its own thread; Restore: the saved one at start
-│   │       ├── store.rs             # The session kept between runs, in the system keychain
-│   │       ├── pkce.rs              # Verifier, challenge and state of each attempt
-│   │       ├── callback.rs          # The 127.0.0.1 listener the browser comes back to
-│   │       ├── api.rs               # The website's token and logout routes
-│   │       └── test_support.rs      # Fake website and browser for the tests
-│   ├── brand/
-│   │   └── src/lib.rs               # Name, repo, version, website — the only place the name is written
-│   └── ui/                          # Everything on screen (the only crate using egui)
-│       └── src/
-│           ├── lib.rs               # The App: state + panel layout
-│           ├── account.rs           # Saved session or sign-in screen, then the session
-│           ├── panels/
-│           │   ├── left_panel.rs    # Left: a list to pick from
-│           │   ├── center_panel.rs  # Middle: the main view
-│           │   ├── right_panel.rs   # Right: details of the selection
-│           │   └── status_bar.rs    # Bottom: name, version, account, "Offline", "Check for updates"
-│           └── update_dialog.rs     # Update dialog; takes its data as a parameter
-├── assets/                          # Icons, fonts, images the app ships with
-│   └── app-icon/                    # The app icon — see its README.md
-│       ├── app-icon.svg             # The master: the only icon file you edit
-│       ├── app-icon.png             # Generated: window icon (embedded by main.rs)
-│       └── hicolor/                 # Generated: Linux icon sizes, named after the app id
-├── packaging/                       # Turns the program into what users install, one folder per OS
-│   ├── linux/
-│   │   └── app.desktop.in           # Dock/menu entry template; name and id filled from brand
-│   ├── macos/README.md              # Not built yet: what goes here (.app, .dmg)
-│   └── windows/README.md            # Not built yet: what goes here (installer, .exe icon)
-├── scripts/                         # Developer shell helpers
-│   ├── app-icon.sh                  # Renders app-icon.svg into app-icon.png and hicolor/
-│   └── install-desktop.sh           # Registers the dev build: name + icon in the dock (--remove)
-├── target/                          # Build output (gitignored)
-├── .gitattributes                   # Line endings: LF everywhere
-├── .gitignore
-├── AGENTS.md                        # Rules for AI assistants
-├── ARCHITECTURE.md                  # This file
-├── CLAUDE.md                        # Points Claude Code to AGENTS.md
-├── Cargo.lock                       # Exact dependency versions (committed)
-├── Cargo.toml                       # Workspace: version, shared deps, lints, build profiles
-├── clippy.toml                      # Code-checker settings
-├── LICENSE                          # MIT: only crates whose Cargo.toml says license = "MIT"
-├── LICENSE-GPL                      # GPL-3.0-or-later: the IDE, default for every crate
-├── NOTES.md                         # Commands you type by hand: run, checks, name/icon
-├── README.md
-├── rust-toolchain.toml              # Rust compiler: stable + rustfmt + clippy
-└── rustfmt.toml                     # Code style: 120 columns
+| Entry point | Responsibility |
+|---|---|
+| [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
+| [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
+| [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
+| [app-ui](crates/ui/src/lib.rs) | Application state, provisional account screen, editor panels, status bar and update dialog |
+
+The binary depends on UI and brand. UI depends on account and brand. Account depends on brand.
+[Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
+[Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
+[Scripts](scripts/) support development and icon generation.
+
+## Dependency direction
+
+Each internal dependency must point to a **strictly lower** layer. Skipping layers is fine.
+The last column describes future responsibilities. Add a crate only with its first real consumer.
+
+| Layer | Current | Planned boundary |
+|---|---|---|
+| L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
+| L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
+| L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
+| L1 · Features | account | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L0 · Foundations | brand | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
+
+- L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
+  to downloads and a locale to i18n. Keep brand dependency-free.
+- Settings may use storage. Voice may use storage, downloads and audio. The coordinator passes
+  the selected voice ID to voice. Features never reach into another feature's private state.
+- Only L3 and the desktop entry point use egui. Lower layers expose typed data, actions, results
+  and notifications. A click, a shortcut and a future CLI can invoke the same operation.
+- Keep modules private by default. Expose a small API through the crate root. Prefer a module
+  inside its owner until an independent responsibility justifies a new crate.
+
+## UI ownership
+
+The following is the target layout inside [crates/ui/src](crates/ui/src). Migrate existing
+panels and dialogs only when working on them.
+
+```text
+lib.rs                         App lifetime and top-level view selection
+onboarding/
+  mod.rs                       Presentation state and actions
+  layout.rs                    Split or full-width composition
+  screens/
+    language/                  Language picker and its local pieces
+    voice/                     Voice selection and sample controls
+    theme/                     Appearance selection
+    get_started/               Entry to browser sign-in
+    waiting/                   Waiting scene and recovery actions
+  widgets/
+    manta_panel/               One background and one continuous animation
+    audio_controls/            Ambient sound and motion controls
+    navigation/                Shared navigation
+editor/                        Editor layout, panels and widgets
+settings/                      Future preferences dialog and sections
+components/                    Controls reused across features
+theme/                         Colors, typography, spacing and motion
 ```
 
-## 🧱 Layers
+Keep a piece beside its only caller. Move it to onboarding widgets when several steps use it,
+then to components if another feature uses it. A small screen can start as a single Rust file.
+A larger module's entry point composes its parts. The nearest common parent owns shared UI state.
 
-A crate may depend only on crates in **lower** layers.
+The onboarding layout keeps one manta scene alive across language, voice and theme. Only the
+left content changes. The two full-width steps stop the hidden scene's repaint loop.
+The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
+Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
+with a 640 × 400 minimum. Respect resizing and display scaling.
 
-| Layer | Crates | Role | egui? |
-|---|---|---|---|
-| L0 | `brand` | Name, repo, version, website. No dependencies | No |
-| L1 | one crate per feature's logic (`account`; later e.g. `update`, `project`, `settings`) | Pure logic; tested without a window | **No** |
-| L2 | later, e.g. `engine` | Combines L1 into the open session; owns the command list | **No** |
-| L3 | `ui` | Draws state; turns clicks and keys into calls to lower layers | Yes |
-| L4 | `apps/chawpick-ide` | Starts everything | Yes |
+## Session and onboarding
 
-A new feature means a new crate. A new program you install means a new app.
+The current [account view](crates/ui/src/account.rs) combines a valid session with a temporary
+`started` flag. Split these responsibilities when integrating onboarding.
 
-## 📏 Rules
+- Account owns authentication and credentials. A successful exchange and a restored session
+  are separate events. It knows nothing about language screens or model downloads.
+- The coordinator owns progress and entry to the editor. On first access it joins independent
+  sign-in and voice preparation results. An explicit voice exception may relax the download
+  requirement. Authentication remains mandatory. Ignore results from superseded attempts.
+- Settings owns local choices and resumable progress. Persist stable IDs and a format version.
+  Keep transient animation state, browser attempts and credentials out of preferences.
+- UI displays the current state. When an action starts work, dispatch it once, outside the
+  per-frame drawing path. Workers notify the UI when their results are ready.
 
-1. **egui only in L3 and L4.** Logic crates return data or send messages; they never draw.
-2. **L1 crates don't depend on each other** unless there is a clear reason.
-3. **One crate, one job.** If its description needs "and", split it.
-4. **`main.rs` stays small:** read arguments, build the state, open the window.
-5. **Internal crates are named `app-*`**, not after the product, so a rename touches few files.
-6. **Shared dependencies are declared once** in the root `Cargo.toml`; crates write `name.workspace = true`.
-7. **A new feature** = an L1 crate (with tests) + a panel in `ui` + one line in the app.
-8. **Never block the window.** Slow work runs on a background thread and reports back.
-9. **The app id ties the desktop together.** `MACHINE_NAME` is the Wayland app id, the `.desktop`
-   file name and the icon file name. If they differ, the dock shows the raw id and a generic icon.
-10. **License per crate.** Every crate is GPL-3.0-or-later (`license.workspace = true`). A crate
-    meant for others to reuse may be MIT instead (`license = "MIT"` in its `Cargo.toml`): ask the
-    owner first.
+### Desktop account contract
+
+[SignIn](crates/account/src/sign_in.rs) creates a fresh PKCE S256 attempt and listens on
+`127.0.0.1:0`. Only debug builds honor `APP_WEB_URL`. Production uses the brand origin.
+
+1. Open `GET /api/v1/auth/authorize?port=…&state=…&challenge=…`. Preserve the authorization
+   destination through web sign-in and username creation as one encoded `next` value.
+   [PKCE](crates/account/src/pkce.rs) uses 32 random bytes for the verifier and 16 for state,
+   encoded as unpadded base64url. Only the challenge and state travel through the browser.
+2. [Callback](crates/account/src/callback.rs) accepts `GET /callback?code=…&state=…` with the
+   expected state. Unrelated routes return 404. Invalid input returns 400 and leaves the attempt
+   pending. Stop listening on success, cancellation or the ten-minute deadline.
+3. [API](crates/account/src/api.rs) posts JSON to `/api/v1/auth/token` with grant type
+   `authorization_code`, `code` and `code_verifier`. The code is single-use and expires 60 seconds
+   after issuance. The server checks and consumes it atomically and creates a separate session
+   from the verified identity without sharing browser cookies. On success the browser goes to
+   `/@<username>?from=ide`. The profile notice has no role in desktop authentication.
+4. Both grants return `access_token`, `refresh_token`, Unix `expires_at` and `user` with stable
+   `id` and mutable `username`. Renew at the same endpoint with grant type `refresh_token` and
+   the refresh token, without a bearer header.
+5. [Session](crates/account/src/session.rs) owns authenticated requests. Sign-out calls
+   `POST /api/v1/auth/logout` with a bearer token and clears the matching local account even
+   offline. The browser session is independent. On 401, renew and retry at most once.
+
+[Store](crates/account/src/store.rs) persists only the account ID, username and refresh token
+in the OS keychain, keyed by service and web origin. Without a keychain, keep the session in
+memory and inform the user. A saved session opens offline while renewal retries. Re-read the
+keychain before renewal and before saving over the source token. On rejection clear only the
+matching token. These checks reduce races across processes but do not make keychain writes atomic.
+
+The session worker renews immediately on restore and then a minute before expiry, with at least
+30 seconds between scheduled renewals. It checks wall time at least every five minutes while
+awake. Network outages trigger retries starting at 10 seconds and doubling up to five minutes.
+Another window may only detect sign-out on renewal, about 59 minutes for a one-hour token.
+Exiting during token rotation can leave an older token in the keychain and require sign-in again.
+
+## Startup and resources
+
+Show the first usable view without waiting for the network. Resolve essential local preferences
+early to avoid a theme or language flash. Restore the session in the background. Hold a neutral
+frame while routing is undecided. Keep online work, file scans and audio decoding off the UI thread.
+
+Load optional engines on demand. Render static screens on events and animate visible scenes only.
+Compare release builds on the same machine. Record cold and warm time to first frame and first
+interaction, idle memory, idle CPU/GPU, animated load and artifact size before setting budgets.
+
+Bundle small previews, ambience and artwork. Keep installed assets in per-user local application
+data, scoped by app ID and reusable across projects. Separate disposable transfers, preferences
+and credentials. Use stable identifiers across locales and keep account-specific work isolated.
+
+## Future direction
+
+**Zen is a planning space.** Discuss goals, inspect context, compare approaches and prepare a plan.
+Execution starts only after explicit approval. Keep the planning conversation independent of
+the mechanism that eventually runs a command.
+
+A future CLI and keyboard shortcuts should use the same application actions as the UI. Consider
+a native terminal with the user's shell (including Fish), evaluate `alacritty_terminal`, and
+explore provider and CLI session management informed by F1. Editor tooling, workspaces, extensions,
+Git, translation and spellchecking remain future consumers. None is a startup dependency.
