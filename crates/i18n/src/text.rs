@@ -22,6 +22,8 @@ texts! {
     // Onboarding
     ChooseYourLanguage,
     Continue,
+    PauseAnimation,
+    PlayAnimation,
 
     // Sign-in
     SignIn,

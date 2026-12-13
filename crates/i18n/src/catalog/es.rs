@@ -9,6 +9,8 @@ pub fn text(text: Text) -> &'static str {
         Text::Close => "Cerrar",
         Text::ChooseYourLanguage => "Elige tu idioma",
         Text::Continue => "Continuar",
+        Text::PauseAnimation => "Pausar la animación",
+        Text::PlayAnimation => "Reproducir la animación",
         Text::SignIn => "Iniciar sesión",
         Text::TryAgain => "Reintentar",
         Text::SessionEnded => "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",

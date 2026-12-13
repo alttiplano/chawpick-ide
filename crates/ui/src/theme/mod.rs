@@ -1,25 +1,16 @@
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(any(not(target_os = "linux"), test))]
+mod reduced_motion;
 
 use eframe::egui::{self, Color32, Theme, Vec2, vec2};
 
-// ----------------------------- MARK: System theme
+// ----------------------------- MARK: System appearance
 
 #[cfg(target_os = "linux")]
-pub use portal::SystemTheme;
-
-// eframe follows the system theme directly on macOS and Windows.
+pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
-pub struct SystemTheme;
-
-#[cfg(not(target_os = "linux"))]
-impl SystemTheme {
-    pub fn follow(_ctx: &egui::Context) -> Self {
-        Self
-    }
-
-    pub fn update(&self, _ctx: &egui::Context) {}
-}
+pub use reduced_motion::SystemAppearance;
 
 // ----------------------------- MARK: Colors
 
@@ -33,6 +24,16 @@ pub struct Palette {
 
     pub dash: Color32,
     pub water: Color32,
+    pub water_glow: Color32,
+    pub water_shaft: Color32,
+    pub water_speck: Color32,
+    pub contour: Color32,
+    pub contour_rest_alpha: f32,
+    pub contour_lifted_alpha: f32,
+
+    pub playback_fill: Color32,
+    pub playback_border: Color32,
+    pub playback_icon: Color32,
 
     pub control_hover: Color32,
     pub control_pressed: Color32,
@@ -44,40 +45,60 @@ pub struct Palette {
 
 #[rustfmt::skip]
 const DARK: Palette = Palette {
-    background:      Color32::from_rgb(0x14, 0x14, 0x13),
-    foreground:      Color32::from_rgb(0xff, 0xff, 0xff),
-    muted:           Color32::from_rgb(0xa1, 0xa1, 0xa1),
-    hover:           Color32::from_rgb(0xdc, 0xdc, 0xdc),
-    accent:          Color32::from_rgb(0xa4, 0xb6, 0xcc),
+    background:           Color32::from_rgb(0x14, 0x14, 0x13),
+    foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
+    muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
+    hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
+    accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
 
-    dash:            Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
-    water:           Color32::from_rgb(0x1e, 0x1f, 0x20),
+    dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+    water:                Color32::from_rgb(0x1e, 0x1f, 0x20),
+    water_glow:           Color32::from_rgba_unmultiplied_const(0xa4, 0xb6, 0xcc, 71),
+    water_shaft:          Color32::from_rgba_unmultiplied_const(0xa4, 0xb6, 0xcc, 36),
+    water_speck:          Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 38),
+    contour:              Color32::from_rgb(0xb9, 0xc8, 0xda),
+    contour_rest_alpha:   0.10,
+    contour_lifted_alpha: 0.85,
 
-    control_hover:   Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
-    control_pressed: Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+    playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+    playback_icon:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 191),
 
-    close:           Color32::from_rgb(0xc4, 0x2b, 0x1c),
-    close_pressed:   Color32::from_rgb(0xa8, 0x25, 0x18),
-    on_close:        Color32::from_rgb(0xff, 0xff, 0xff),
+    control_hover:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
+    control_pressed:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+
+    close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
+    close_pressed:        Color32::from_rgb(0xa8, 0x25, 0x18),
+    on_close:             Color32::from_rgb(0xff, 0xff, 0xff),
 };
 
 #[rustfmt::skip]
 const LIGHT: Palette = Palette {
-    background:      Color32::from_rgb(0xf7, 0xf5, 0xef),
-    foreground:      Color32::from_rgb(0x3c, 0x3c, 0x40),
-    muted:           Color32::from_rgb(0x6b, 0x6a, 0x6c),
-    hover:           Color32::from_rgb(0x58, 0x58, 0x5a),
-    accent:          Color32::from_rgb(0x4e, 0x5a, 0x6e),
+    background:           Color32::from_rgb(0xf7, 0xf5, 0xef),
+    foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
+    muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
+    hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
+    accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
 
-    dash:            Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
-    water:           Color32::from_rgb(0xe4, 0xe4, 0xe1),
+    dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
+    water:                Color32::from_rgb(0xe4, 0xe4, 0xe1),
+    water_glow:           Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 217),
+    water_shaft:          Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 179),
+    water_speck:          Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 38),
+    contour:              Color32::from_rgb(0x2e, 0x37, 0x48),
+    contour_rest_alpha:   0.10,
+    contour_lifted_alpha: 0.80,
 
-    control_hover:   Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
-    control_pressed: Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 36),
+    playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
+    playback_icon:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 191),
 
-    close:           Color32::from_rgb(0xc4, 0x2b, 0x1c),
-    close_pressed:   Color32::from_rgb(0xa8, 0x25, 0x18),
-    on_close:        Color32::from_rgb(0xff, 0xff, 0xff),
+    control_hover:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
+    control_pressed:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 36),
+
+    close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
+    close_pressed:        Color32::from_rgb(0xa8, 0x25, 0x18),
+    on_close:             Color32::from_rgb(0xff, 0xff, 0xff),
 };
 
 impl Palette {
@@ -103,6 +124,21 @@ pub const TITLE_GAP: f32 = 24.0;
 
 pub const DASH: f32 = 10.0;
 pub const CORNER_SQUARE: f32 = 5.0;
+
+// ----------------------------- MARK: Manta panel
+
+pub const CONTOUR_LINE_WIDTH: f32 = 1.0;
+pub const CONTOUR_SPACING_SHARE: f32 = 1.0 / 72.0;
+pub const CONTOUR_SPACING_MIN: f32 = 9.0;
+pub const CONTOUR_SPACING_MAX: f32 = 13.0;
+
+pub const PLAYBACK_BUTTON_DIAMETER: f32 = 36.0;
+pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
+pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
+pub const PLAYBACK_FOCUS_OFFSET: f32 = 2.0;
+pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
+pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
 // ----------------------------- MARK: Continue button and focus
 

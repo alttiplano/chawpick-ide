@@ -24,6 +24,11 @@ impl Settings {
         Self::open(location::settings_file(app_id))
     }
 
+    /// Loads preferences from a specific file path, useful for isolated profiles and tests.
+    pub fn load_from(path: PathBuf) -> Self {
+        Self::open(Some(path))
+    }
+
     fn open(path: Option<PathBuf>) -> Self {
         let saved = path.as_deref().and_then(file::read);
         Self {

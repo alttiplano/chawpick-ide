@@ -9,6 +9,8 @@ pub fn text(text: Text) -> &'static str {
         Text::Close => "关闭",
         Text::ChooseYourLanguage => "选择语言",
         Text::Continue => "继续",
+        Text::PauseAnimation => "暂停动画",
+        Text::PlayAnimation => "播放动画",
         Text::SignIn => "登录",
         Text::TryAgain => "重试",
         Text::SessionEnded => "登录已失效，请重新登录以继续。",

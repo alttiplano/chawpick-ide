@@ -15,6 +15,7 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 app-account = { path = "crates/account" }
 app-brand = { path = "crates/brand" }
 app-i18n = { path = "crates/i18n" }
+app-settings = { path = "crates/settings" }
 app-ui = { path = "crates/ui" }
 eframe = "0.37"
 # The computer's preferred languages (app-i18n). eframe already builds it for its system fonts.

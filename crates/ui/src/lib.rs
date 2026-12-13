@@ -10,11 +10,13 @@ mod test_support;
 
 use account::Account;
 use app_i18n::Language;
+use app_settings::Settings;
 use components::window_frame;
 use eframe::egui;
+use onboarding::Onboarding;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
-use theme::SystemTheme;
+use theme::SystemAppearance;
 use update_dialog::UpdateOffer;
 
 /// Pass this to the viewport builder to avoid drawing two title bars.
@@ -24,25 +26,38 @@ pub struct App {
     left: LeftPanel,
     update_offer: Option<UpdateOffer>,
     account: Account,
+    settings: Settings,
     language: Language,
-    onboarding: bool,
-    system_theme: SystemTheme,
+    onboarding: Option<Onboarding>,
+    system: SystemAppearance,
 }
 
 impl App {
     /// Starts session restoration in the background before the first onboarding frame.
     pub fn new(web: String, ctx: &egui::Context) -> Self {
         let account = Account::new(web, ctx);
-        // Start restoration first so it can overlap the desktop theme query.
-        let system_theme = SystemTheme::follow(ctx);
+        let settings = Settings::load(app_brand::MACHINE_NAME);
+        // Start restoration first so it can overlap the desktop appearance query.
+        let system = SystemAppearance::follow(ctx);
         Self {
             left: LeftPanel::default(),
             update_offer: None,
             account,
+            settings,
             language: Language::detect(),
-            onboarding: true,
-            system_theme,
+            onboarding: Some(Onboarding::new()),
+            system,
         }
+    }
+
+    fn show_onboarding(&mut self, ui: &mut egui::Ui, reduced_motion: bool) {
+        drive_onboarding(
+            &mut self.onboarding,
+            &mut self.settings,
+            ui,
+            self.language,
+            reduced_motion,
+        );
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
@@ -100,17 +115,200 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.system_theme.update(ui.ctx());
+        self.system.update(ui.ctx());
         self.account.update();
 
-        if self.onboarding {
-            if onboarding::show(ui, self.language) {
-                self.onboarding = false;
-                ui.ctx().request_repaint();
-            }
-            window_frame::resize_edges(ui);
+        if self.onboarding.is_some() {
+            self.show_onboarding(ui, self.system.reduced_motion());
         } else {
             self.show_main(ui);
         }
+    }
+}
+
+fn drive_onboarding(
+    slot: &mut Option<Onboarding>,
+    settings: &mut Settings,
+    ui: &mut egui::Ui,
+    language: Language,
+    reduced_motion: bool,
+) {
+    let Some(onboarding) = slot else {
+        return;
+    };
+    let paused = settings.preferences().animation_paused;
+    let outcome = onboarding.show(ui, language, paused, reduced_motion);
+    if let Some(next_paused) = outcome.animation_paused {
+        settings.set_animation_paused(next_paused);
+    }
+    if outcome.continued {
+        *slot = None;
+        ui.ctx().request_repaint();
+    }
+    window_frame::resize_edges(ui);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::test_support::{Window, press};
+    use eframe::egui::{Key, vec2};
+
+    const WINDOW_SIZE: egui::Vec2 = vec2(1200.0, 760.0);
+
+    struct TempProfile(PathBuf);
+
+    impl TempProfile {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "chawpick-ui-64-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            Self(dir)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("settings.json")
+        }
+
+        fn write(&self, content: &str) {
+            fs::create_dir_all(&self.0).unwrap();
+            fs::write(self.file(), content).unwrap();
+        }
+    }
+
+    impl Drop for TempProfile {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn fresh_profile_animates_without_writing_settings_until_user_toggles() {
+        let profile = TempProfile::new();
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(101));
+
+        assert!(!settings.preferences().animation_paused);
+        let out = window.run_at(0.0, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+        });
+        assert!(out.repaint_delay < Duration::from_millis(50));
+        drop(settings);
+        assert!(!profile.file().exists());
+    }
+
+    #[test]
+    fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields() {
+        let profile = TempProfile::new();
+        profile
+            .write(r#"{"format":1,"language":"es","music_paused":true,"animation_paused":false,"custom_flag":"keep"}"#);
+
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(102));
+
+        // Tab -> Continue, Tab -> Playback button, Space -> Pause.
+        window.run_at(0.0, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+        });
+        window.run_at(0.02, press(Key::Tab), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+        });
+        window.run_at(0.04, press(Key::Tab), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+        });
+        window.run_at(0.06, press(Key::Space), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+        });
+        assert!(onboarding.is_some(), "toggling pause must never leave onboarding");
+        assert!(settings.preferences().animation_paused);
+        assert_eq!(settings.preferences().language, Some(Language::Spanish));
+        assert!(settings.preferences().music_paused);
+        drop(settings);
+
+        let saved_raw = fs::read_to_string(profile.file()).unwrap();
+        assert!(saved_raw.contains(r#""animation_paused": true"#), "{saved_raw}");
+        assert!(saved_raw.contains(r#""language": "es""#), "{saved_raw}");
+        assert!(saved_raw.contains(r#""music_paused": true"#), "{saved_raw}");
+        assert!(saved_raw.contains(r#""custom_flag": "keep""#), "{saved_raw}");
+
+        // Restarting honors saved pause from frame 0 without scheduling timed repaints.
+        let window2 = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut reloaded = Settings::load_from(profile.file());
+        let mut onboarding2 = Some(Onboarding::with_seed(102));
+        for t in [0.0, 0.5] {
+            window2.run_at(t, Vec::new(), |ui| {
+                drive_onboarding(&mut onboarding2, &mut reloaded, ui, Language::Spanish, false);
+            });
+        }
+        let settled = window2.run_at(1.0, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding2, &mut reloaded, ui, Language::Spanish, false);
+        });
+        assert_eq!(settled.repaint_delay, Duration::MAX);
+    }
+
+    #[test]
+    fn damaged_settings_recover_and_reduced_motion_does_not_overwrite_preference() {
+        let profile = TempProfile::new();
+        profile.write("{not valid json");
+
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(103));
+        assert!(!settings.preferences().animation_paused);
+
+        for t in [0.0, 0.5] {
+            window.run_at(t, Vec::new(), |ui| {
+                drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, true);
+            });
+        }
+        let reduced = window.run_at(1.0, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, true);
+        });
+        assert_eq!(reduced.repaint_delay, Duration::MAX);
+        assert!(!settings.preferences().animation_paused);
+        drop(settings);
+        // Reduced motion override never rewrites the damaged file.
+        assert_eq!(fs::read_to_string(profile.file()).unwrap(), "{not valid json");
+    }
+
+    #[test]
+    fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
+        let profile = TempProfile::new();
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(104));
+
+        window.run_at(0.0, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+        });
+        window.run_at(0.02, press(Key::Tab), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+        });
+        window.run_at(0.04, press(Key::Enter), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+        });
+        assert!(onboarding.is_none());
+
+        // Subsequent steady frames outside onboarding request no timed repaints.
+        window.run_at(0.1, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            egui::CentralPanel::default().show(ui, |_| {});
+        });
+        let after = window.run_at(0.5, Vec::new(), |ui| {
+            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            egui::CentralPanel::default().show(ui, |_| {});
+        });
+        assert_eq!(after.repaint_delay, Duration::MAX);
+        assert_eq!(settings.preferences().language, None);
     }
 }
