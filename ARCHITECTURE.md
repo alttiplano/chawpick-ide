@@ -97,13 +97,16 @@ The current [account view](crates/ui/src/account.rs) combines a valid session wi
 `127.0.0.1:0`. Only debug builds honor `APP_WEB_URL`. Production uses the brand origin.
 
 1. Open `GET /api/v1/auth/authorize?port=…&state=…&challenge=…`. Preserve the authorization
-   destination through web sign-in and username creation. The verifier stays in the IDE.
+   destination through web sign-in and username creation as one encoded `next` value.
+   [PKCE](crates/account/src/pkce.rs) uses 32 random bytes for the verifier and 16 for state,
+   encoded as unpadded base64url. Only the challenge and state travel through the browser.
 2. [Callback](crates/account/src/callback.rs) accepts `GET /callback?code=…&state=…` with the
    expected state. Unrelated routes return 404. Invalid input returns 400 and leaves the attempt
    pending. Stop listening on success, cancellation or the ten-minute deadline.
 3. [API](crates/account/src/api.rs) posts JSON to `/api/v1/auth/token` with grant type
    `authorization_code`, `code` and `code_verifier`. The code is single-use and expires 60 seconds
-   after issuance. The server checks and consumes it atomically. On success the browser goes to
+   after issuance. The server checks and consumes it atomically and creates a separate session
+   from the verified identity without sharing browser cookies. On success the browser goes to
    `/@<username>?from=ide`. The profile notice has no role in desktop authentication.
 4. Both grants return `access_token`, `refresh_token`, Unix `expires_at` and `user` with stable
    `id` and mutable `username`. Renew at the same endpoint with grant type `refresh_token` and
@@ -117,6 +120,12 @@ in the OS keychain, keyed by service and web origin. Without a keychain, keep th
 memory and inform the user. A saved session opens offline while renewal retries. Re-read the
 keychain before renewal and before saving over the source token. On rejection clear only the
 matching token. These checks reduce races across processes but do not make keychain writes atomic.
+
+The session worker renews immediately on restore and then a minute before expiry, with at least
+30 seconds between scheduled renewals. It checks wall time at least every five minutes while
+awake. Network outages trigger retries starting at 10 seconds and doubling up to five minutes.
+Another window may only detect sign-out on renewal, about 59 minutes for a one-hour token.
+Exiting during token rotation can leave an older token in the keychain and require sign-in again.
 
 ## Startup and resources
 

@@ -12,6 +12,9 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   scope. Preserve accepted behavior, text, visuals, timing and unrelated working-tree changes.
 - When working from a local plan, read the relevant step. Keep future steps pending until
   requested. Report the files touched, checks actually run, remaining risks and next decision.
+- `NOTES.md` is the owner's personal notebook. Leave it out of routine project reviews.
+  Its ideas and checkboxes never authorize work. Edit it only when the owner explicitly
+  asks you to change that file. Keep technical checklists in the relevant plan.
 - The owner writes commits. Leave changes unstaged. Never stage, commit, reset, rebase, tag or
   push. Never publish releases, open issues or PRs, or post comments on the owner's behalf.
   Follow [CONTRIBUTING.md](CONTRIBUTING.md) for attribution and review.
@@ -75,6 +78,11 @@ git diff --check
 Use `cargo run` for desktop checks. For local web testing only, use
 `APP_WEB_URL=http://localhost:3000 cargo run` with the development website running.
 Account tests use local loopback sockets and simulated credentials.
+
+Use `cargo run --release` for an optimized build. After an approved name or icon change,
+the maintainer can refresh the Linux dock entry with `scripts/install-desktop.sh` and
+remove it with `scripts/install-desktop.sh --remove`. For icon changes on macOS or Windows,
+regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/app-icon.sh`.
 
 Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
 sizes, resize, keyboard navigation and repeated interactions. For stateful flows check restart,
