@@ -87,3 +87,68 @@ fn square(mesh: &mut Mesh, center: Pos2, color: Color32, ppp: f32) {
     let square = Rect::from_center_size(center, Vec2::splat(theme::CORNER_SQUARE));
     mesh.add_colored_rect(square.round_to_pixels(ppp), color);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{self, RawInput, vec2};
+
+    /// The rect that `split` gives its content, in a window of `size` points at `scale`.
+    fn content_rect(size: Vec2, scale: f32) -> Rect {
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(scale);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..RawInput::default()
+        };
+        let mut content = Rect::NOTHING;
+        ctx.run_ui(input, |ui| {
+            let palette = Palette::of(ui.ctx());
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| split(ui, palette, |ui| content = ui.max_rect()));
+        })
+        .drop_without_applying_deltas();
+        content
+    }
+
+    fn on_a_pixel(points: f32, scale: f32) -> bool {
+        let pixels = points * scale;
+        (pixels - pixels.round()).abs() < 1e-3
+    }
+
+    #[test]
+    fn the_left_column_takes_45_percent_of_the_frame() {
+        // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
+        let content = content_rect(vec2(1200.0, 760.0), 1.0);
+        assert_eq!(content, Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)));
+    }
+
+    #[test]
+    fn the_columns_meet_on_a_whole_pixel_at_any_scale() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let content = content_rect(vec2(997.0, 611.0), scale);
+            for edge in [content.left(), content.right(), content.top(), content.bottom()] {
+                assert!(on_a_pixel(edge, scale), "{edge} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn lines_and_squares_land_on_whole_pixels() {
+        let palette = Palette::of(&egui::Context::default());
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let frame = Rect::from_min_max(pos2(24.0, 24.0), pos2(973.0, 587.0)).round_to_pixels(scale);
+            let middle = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(scale);
+            let mesh = marks(frame, middle, palette, scale);
+            assert!(!mesh.vertices.is_empty());
+            for vertex in &mesh.vertices {
+                assert!(
+                    on_a_pixel(vertex.pos.x, scale) && on_a_pixel(vertex.pos.y, scale),
+                    "{:?} at {scale}",
+                    vertex.pos
+                );
+            }
+        }
+    }
+}

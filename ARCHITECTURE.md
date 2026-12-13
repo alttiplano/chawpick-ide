@@ -13,7 +13,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
-| [app-ui](crates/ui/src/lib.rs) | Application state, provisional account screen, editor panels, status bar and update dialog |
+| [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account, i18n and brand. Account depends on
 brand. Settings depends on i18n. The language screen will be its first consumer.
@@ -138,6 +138,10 @@ Exiting during token rotation can leave an older token in the keychain and requi
 Show the first usable view without waiting for the network. Resolve essential local preferences
 early to avoid a theme or language flash. Restore the session in the background. Hold a neutral
 frame while routing is undecided. Keep online work, file scans and audio decoding off the UI thread.
+
+eframe follows the system's light or dark mode on macOS and Windows. On Linux winit reports none,
+so the [theme](crates/ui/src/theme/portal.rs) asks the XDG desktop portal over D-Bus. The first
+frame waits up to 100 ms for the answer, and later changes apply while the app runs.
 
 Load optional engines on demand. Render static screens on events and animate visible scenes only.
 Compare release builds on the same machine. Record cold and warm time to first frame and first
