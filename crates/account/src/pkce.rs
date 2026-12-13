@@ -1,16 +1,13 @@
-//! PKCE (RFC 7636, S256): proves that whoever trades the code is whoever started the sign-in.
-
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 
-/// The random values of one attempt, as base64url without padding.
+/// Per-attempt PKCE values using S256 (RFC 7636).
 pub struct Pkce {
-    /// 32 random bytes. Leaves the app only in the body of the exchange.
+    /// Send only in the token exchange. Keep it out of the browser URL.
     pub verifier: String,
-    /// SHA-256 of the verifier. The website keeps it next to the code it issues.
     pub challenge: String,
-    /// 16 random bytes the browser must bring back, so a stray request can't end the attempt.
+    /// Binds the browser callback to this sign-in attempt.
     pub state: String,
 }
 
@@ -25,7 +22,6 @@ impl Pkce {
     }
 }
 
-/// `N` random bytes from the operating system.
 fn random<const N: usize>() -> Result<String, getrandom::Error> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes)?;

@@ -1,6 +1,3 @@
-//! One attempt to sign in: the browser signs in on the website and comes back to `127.0.0.1`
-//! with a one-time code, which the attempt's thread trades for a session of the app's own.
-
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
@@ -13,11 +10,12 @@ use crate::callback::{self, Waited};
 use crate::pkce::Pkce;
 use crate::{Error, Notify, Session, api, profile_url};
 
-/// How long the browser has to come back, counted from when it opens.
+// The timeout starts when the attempt is created, before the browser opens.
 const WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// One attempt to sign in. Its thread waits for the browser and talks to the website.
-/// Dropping it cancels the attempt and closes the local listener.
+// ----------------------------- MARK: Sign-in attempt
+
+/// Dropping this handle requests cancellation of the pending sign-in.
 pub struct SignIn {
     url: String,
     outcome: Receiver<Result<Session, Error>>,
@@ -25,14 +23,13 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// Starts listening and returns at once. `notify` runs when there is an outcome to
-    /// [`poll`](Self::poll), and later whenever the session has news, for example to repaint.
+    /// Starts the listener. The callback signals a result and subsequent session changes.
     pub fn start(origin: &str, notify: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
         Self::start_with_wait(origin, WAIT, Arc::new(notify))
     }
 
     fn start_with_wait(origin: &str, wait: Duration, notify: Notify) -> io::Result<Self> {
-        // Loopback only: nothing else on the network can reach the listener.
+        // Restrict callbacks to the local machine.
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
@@ -57,18 +54,15 @@ impl SignIn {
         Ok(Self { url, outcome, cancel })
     }
 
-    /// The website's sign-in page for this attempt. Open it in the browser.
     pub fn url(&self) -> &str {
         &self.url
     }
 
-    /// `Some` once the attempt is over; drop the `SignIn` then. The session is already saved
-    /// in the keychain, if there is one.
+    /// Returns `None` while pending. Stop polling after the first result.
     pub fn poll(&self) -> Option<Result<Session, Error>> {
         match self.outcome.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
-            // The thread ended without an outcome, which only a panic does.
             Err(TryRecvError::Disconnected) => Some(Err(Error::Unexpected)),
         }
     }
@@ -80,8 +74,7 @@ impl Drop for SignIn {
     }
 }
 
-/// Waits for the browser, trades its code for a session, answers the browser and saves the
-/// session in the keychain. `None` when the attempt was cancelled.
+// Cancellation discards the result even if the exchange has already started.
 fn finish(
     listener: TcpListener,
     origin: &str,
@@ -95,7 +88,7 @@ fn finish(
         Waited::Cancelled => return None,
         Waited::TimedOut => return Some(Err(Error::TimedOut)),
     };
-    // One code per attempt: stop listening before the exchange.
+    // Accept only one code per attempt.
     drop(listener);
 
     let grant = match api::exchange(origin, &code, &pkce.verifier) {
@@ -106,7 +99,7 @@ fn finish(
         }
     };
     if cancel.load(Ordering::Relaxed) {
-        // Cancelled while the website answered: keep no session nobody is waiting for.
+        // Revoke the new session if cancellation arrived during the exchange.
         callback::failure_page(browser);
         let _ = api::logout(origin, &grant.access_token);
         return None;
@@ -115,6 +108,8 @@ fn finish(
     callback::redirect(browser, &format!("{profile}?from=ide"));
     Some(Ok(Session::begin(origin, grant, Arc::clone(notify))))
 }
+
+// ----------------------------- MARK: Browser sign-in tests
 
 #[cfg(test)]
 mod tests {
@@ -132,13 +127,11 @@ mod tests {
 
     const SESSION: &str = r#"{"access_token":"access-1","refresh_token":"refresh-1","expires_at":1,"user":{"id":"u","username":"zorin_1"}}"#;
 
-    /// Starts an attempt whose `notify` signals the returned channel.
     fn start(origin: &str, wait: Duration) -> (SignIn, Receiver<()>) {
         let (notify, news) = notifier();
         (SignIn::start_with_wait(origin, wait, notify).unwrap(), news)
     }
 
-    /// The `port`, `state` and `challenge` the browser carries to the website.
     fn params(sign_in: &SignIn) -> (u16, String, String) {
         let query = sign_in.url().split_once('?').unwrap().1;
         let value = |key: &str| {
@@ -187,7 +180,6 @@ mod tests {
         };
         assert_eq!(store::load(&origin).unwrap(), Some(saved));
 
-        // The website got the code and a verifier whose hash is the challenge the browser carried.
         let requests = web.join().unwrap();
         assert!(
             requests[0].starts_with("POST /api/v1/auth/token HTTP/1.1\r\n"),
@@ -253,13 +245,12 @@ mod tests {
         assert_eq!(sign_in.poll().unwrap().unwrap_err(), Error::Rejected);
         assert_eq!(store::load(&origin).unwrap(), None);
         web.join().unwrap();
-        // The listener closed before the exchange: a second try needs a new attempt.
         assert!(is_closed(port));
     }
 
     #[test]
     fn cancelling_while_the_website_answers_keeps_no_session() {
-        // A website answered by hand, so that the attempt is cancelled while the exchange is out.
+        // Hold the response until the client has cancelled the attempt.
         let (website, origin) = hand_web();
         let (sign_in, news) = start(&origin, WAIT);
         let (port, state, _) = params(&sign_in);
@@ -270,7 +261,6 @@ mod tests {
         drop(sign_in);
         answer(&exchange, "200 OK", SESSION);
 
-        // The session nobody waits for ends on the website, and the browser hears it didn't work.
         let (logout, _) = website.accept().unwrap();
         let request = read_request(&logout).to_ascii_lowercase();
         assert!(request.contains("\r\nauthorization: bearer access-1\r\n"), "{request}");
@@ -296,8 +286,7 @@ mod tests {
         let (port, _, _) = params(&sign_in);
         drop(sign_in);
 
-        // A cancelled attempt reports nothing: its `notify` is dropped without running,
-        // after the listener has closed.
+        // Disconnection confirms the worker exited without notifying the UI.
         assert_eq!(news.recv_timeout(PATIENCE), Err(mpsc::RecvTimeoutError::Disconnected));
         assert!(is_closed(port));
     }

@@ -1,5 +1,3 @@
-//! The messages in each language. A catalog that lacks a key doesn't compile.
-
 mod en;
 mod es;
 mod zh_cn;
@@ -18,7 +16,6 @@ pub fn text(language: Language, text: Text) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The `{name}`s in a message, sorted.
     fn names(message: &str) -> Vec<&str> {
         let mut names: Vec<_> = message
             .split('{')

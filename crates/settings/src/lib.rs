@@ -1,9 +1,3 @@
-//! The person's choices on this computer, kept between runs: the language and the onboarding's
-//! pause buttons. They live in `settings.json`, in the system's folder for app settings, read once
-//! at startup and saved on a background thread after each change. A save writes only what changed,
-//! so windows open at the same time keep each other's choices. Nothing here draws: the UI reads
-//! [`Settings::preferences`] and calls the setters.
-
 mod file;
 mod location;
 mod preferences;
@@ -15,23 +9,17 @@ use app_i18n::Language;
 use file::Change;
 pub use preferences::Preferences;
 
-/// This computer's preferences and the file that keeps them. Dropping it waits for the save in
-/// progress, so a change made just before the window closes isn't lost.
+/// Local preferences. Dropping the handle waits for pending writes.
 pub struct Settings {
-    /// As read at startup, with this window's changes. Another window's later changes show up at
-    /// the next start.
     preferences: Preferences,
-    /// Whether a file was there at startup.
     found: bool,
-    /// `None` when the system names no settings folder: then the choices last for this run.
+    // Without a settings directory, changes last only for this run.
     path: Option<PathBuf>,
-    /// Started by the first change, so a run that changes nothing writes nothing.
     writer: Option<file::Writer>,
 }
 
 impl Settings {
-    /// The preferences saved for `app_id`, such as `app_brand::MACHINE_NAME`. Reads them on the
-    /// calling thread: the file is tiny, and the first screen needs the language.
+    /// Reads synchronously so the first frame can use the saved language.
     pub fn load(app_id: &str) -> Self {
         Self::open(location::settings_file(app_id))
     }
@@ -50,8 +38,7 @@ impl Settings {
         &self.preferences
     }
 
-    /// Whether a preferences file was there at startup, even a damaged one. If not, this is the
-    /// first run, or only a version without preferences ran here before.
+    /// Reports whether a file existed at startup, including a damaged file.
     pub fn was_found(&self) -> bool {
         self.found
     }
@@ -68,7 +55,6 @@ impl Settings {
         self.change(Change::MusicPaused(paused));
     }
 
-    /// Applies `change`, and saves it if it changed anything.
     fn change(&mut self, change: Change) {
         if !change.apply(&mut self.preferences) {
             return;
@@ -80,6 +66,8 @@ impl Settings {
     }
 }
 
+// ----------------------------- MARK: Persistence tests
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -89,8 +77,7 @@ mod tests {
 
     use super::*;
 
-    /// A folder for one test in the system's temporary folder, removed when the test ends. It
-    /// doesn't exist until something saves into it.
+    // The directory must stay absent until the first write.
     struct Folder(PathBuf);
 
     impl Folder {
@@ -112,7 +99,6 @@ mod tests {
             Settings::open(Some(self.file()))
         }
 
-        /// Puts `text` where the settings file goes.
         fn write(&self, text: &str) {
             fs::create_dir_all(&self.0).unwrap();
             fs::write(self.file(), text).unwrap();
@@ -191,7 +177,7 @@ mod tests {
         let mut second = folder.open();
         first.set_language(Language::Spanish);
         drop(first);
-        // The second window started before the first chose a language, and only pauses.
+        // This window opened before the language changed.
         second.set_animation_paused(true);
         drop(second);
 
@@ -205,7 +191,6 @@ mod tests {
 
     #[test]
     fn simultaneous_saves_lose_nothing() {
-        // Without the lock, two of three windows saving at once often keep only one choice.
         for _ in 0..25 {
             let folder = Folder::new();
             let windows: Vec<Settings> = (0..3).map(|_| folder.open()).collect();
@@ -274,10 +259,28 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_file_is_not_read() {
+    fn an_oversized_file_is_neither_loaded_nor_replaced() {
         let folder = Folder::new();
-        folder.write(&format!(r#"{{"language": "es"{}}}"#, " ".repeat(70 * 1024)));
-        assert_eq!(folder.open().preferences(), &Preferences::default());
+        let json = r#"{"format":2,"language":"es"}"#;
+        let oversized = format!("{json}{}", " ".repeat(64 * 1024 + 1 - json.len()));
+        folder.write(&oversized);
+        let mut settings = folder.open();
+        assert_eq!(settings.preferences(), &Preferences::default());
+        settings.set_music_paused(true);
+        drop(settings);
+        assert!(fs::read_to_string(folder.file()).unwrap() == oversized);
+    }
+
+    #[test]
+    fn a_save_cannot_make_the_file_too_large_to_read() {
+        let folder = Folder::new();
+        let original = format!(r#"{{"language":"es","extra":"{}"}}"#, "x".repeat(64 * 1024 - 40));
+        folder.write(&original);
+        let mut settings = folder.open();
+        assert_eq!(settings.preferences().language, Some(Language::Spanish));
+        settings.set_music_paused(true);
+        drop(settings);
+        assert!(fs::read_to_string(folder.file()).unwrap() == original);
     }
 
     #[test]

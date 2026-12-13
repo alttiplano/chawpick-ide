@@ -1,6 +1,3 @@
-//! Headless frames for tests: a window of a given size, display scale and zoom, what the
-//! accessibility tree says each frame drew, and what each frame asked of the window.
-
 use std::cell::Cell;
 
 use eframe::egui::{
@@ -8,23 +5,20 @@ use eframe::egui::{
     accesskit,
 };
 
-/// A window that egui draws into without a screen.
 pub struct Window {
     ctx: egui::Context,
-    /// In points, after the display scale and the zoom.
+    // Logical points after display scaling and zoom.
     screen: Rect,
     native_pixels_per_point: f32,
     maximized: Cell<bool>,
 }
 
 impl Window {
-    /// A window `physical` pixels in size on a display that scales by `scale`, with egui's own zoom
-    /// (Ctrl + Plus) at `zoom`.
+    /// Creates a headless window with a physical size in pixels and independent UI zoom.
     pub fn new(physical: Vec2, scale: f32, zoom: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        // Set directly: `set_zoom_factor` waits for the next pass and then rescales the previous
-        // pass's screen, which before the first pass is egui's placeholder.
+        // set_zoom_factor would rescale egui's placeholder screen on the first pass.
         ctx.options_mut(|options| options.zoom_factor = zoom);
         Self {
             ctx,
@@ -34,22 +28,18 @@ impl Window {
         }
     }
 
-    /// Whether the system says the window is maximized, from the next frame on.
     pub fn set_maximized(&self, maximized: bool) {
         self.maximized.set(maximized);
     }
 
-    /// The window's size in points, as egui should see it.
     pub fn screen(&self) -> Rect {
         self.screen
     }
 
-    /// Runs one frame with `events` and returns the widgets it drew.
     pub fn frame(&self, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> Vec<Widget> {
         self.run(events, draw).widgets
     }
 
-    /// Runs one frame with `events` and returns all it gave back.
     pub fn run(&self, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) -> Output {
         let mut input = RawInput {
             screen_rect: Some(self.screen),
@@ -83,7 +73,7 @@ impl Window {
             .map(|viewport| viewport.commands)
             .unwrap_or_default()
             .into_iter()
-            // egui's own, on the first frame.
+            // Ignore the theme command egui emits on startup.
             .filter(|command| !matches!(command, ViewportCommand::SetTheme(_)))
             .collect();
         let cursor = output.platform_output.cursor_icon;
@@ -96,19 +86,18 @@ impl Window {
     }
 }
 
-/// What one frame gave back.
+// ----------------------------- MARK: Frame output
+
 pub struct Output {
     pub widgets: Vec<Widget>,
-    /// What the frame asked the window to do, such as to close.
     pub commands: Vec<ViewportCommand>,
     pub cursor: CursorIcon,
 }
 
-/// A widget as the accessibility tree sees it.
 #[derive(Debug)]
 pub struct Widget {
     pub role: accesskit::Role,
-    /// Its whole text, even when the screen shows it cut short.
+    /// Full accessible text, including any visually truncated suffix.
     pub text: String,
     /// In points.
     pub rect: Rect,
@@ -129,7 +118,6 @@ impl Widget {
     }
 }
 
-/// The widget whose whole text is `text`.
 pub fn find<'a>(widgets: &'a [Widget], text: &str) -> &'a Widget {
     widgets
         .iter()
@@ -137,7 +125,6 @@ pub fn find<'a>(widgets: &'a [Widget], text: &str) -> &'a Widget {
         .unwrap_or_else(|| panic!("no widget says {text:?} in {widgets:#?}"))
 }
 
-/// A key going down, as the keyboard sends it.
 pub fn press(key: Key) -> Vec<Event> {
     vec![Event::Key {
         key,

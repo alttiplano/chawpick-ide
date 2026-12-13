@@ -1,44 +1,30 @@
-//! Signing in: the screen shown until the editor opens, and the session after that.
-//! Provisional: the onboarding replaces this screen later.
-
 use app_account::{Error, Restore, Session, SignIn};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-/// Space between the lines of the screen.
 const GAP: f32 = 8.0;
-
-/// Width of every button on the screen.
 const BUTTON_WIDTH: f32 = 120.0;
 
-/// Where the person is in signing in.
+// ----------------------------- MARK: Sign-in state
+
 enum Step {
-    /// Looking for a session saved on this computer. Nothing is drawn meanwhile: it takes a
-    /// moment, unless the keychain asks to be unlocked.
     Restoring(Restore),
-    /// "Sign in", and why the person is signed out, when there's something to say.
     SignedOut(Why),
-    /// The browser is open on the website.
     Waiting { sign_in: SignIn, copied: bool },
-    /// "Welcome, @username" until "Get started" opens the editor. A restored session skips it.
+    // Restored sessions skip the welcome screen.
     SignedIn { session: Session, started: bool },
 }
 
-/// Why the sign-in screen shows.
 enum Why {
-    /// Nobody signed in yet, the attempt was cancelled, or "Sign out" was clicked.
+    // Initial state, cancellation and explicit sign-out share the same prompt.
     Nothing,
-    /// The website no longer accepts the session, or it was signed out in another window.
     Ended,
-    /// The last attempt failed.
     Failed(Failure),
 }
 
-/// What went wrong, kept as data so that its message follows the language.
 enum Failure {
-    /// The browser or the website.
     SignIn(Error),
-    /// The app couldn't start waiting for the browser. The system gives the reason, untranslated.
+    // The OS supplies this error in its own language.
     Start(String),
 }
 
@@ -59,20 +45,20 @@ impl Failure {
     }
 }
 
+// ----------------------------- MARK: Account
+
 pub struct Account {
-    /// The website to sign in with.
     web: String,
     step: Step,
 }
 
 impl Account {
-    /// Starts looking for a saved session right away.
     pub fn new(web: String, ctx: &egui::Context) -> Self {
         let step = Step::Restoring(Restore::start(&web, repaint(ctx)));
         Self { web, step }
     }
 
-    /// Takes in what the background threads found. Call it every frame, before drawing.
+    /// Poll before drawing, even while the sign-in screen is hidden.
     pub fn update(&mut self) {
         let next = match &mut self.step {
             Step::Restoring(restore) => restore.poll().map(|found| match found {
@@ -94,7 +80,7 @@ impl Account {
         }
     }
 
-    /// The session, once the editor is open.
+    /// A new session becomes available to the editor after Get started.
     pub fn session(&self) -> Option<&Session> {
         match &self.step {
             Step::SignedIn { session, started: true } => Some(session),
@@ -102,14 +88,12 @@ impl Account {
         }
     }
 
-    /// Back to the sign-in screen. The keychain entry and the website's session go in the background.
     pub fn sign_out(&mut self) {
         if let Step::SignedIn { session, .. } = std::mem::replace(&mut self.step, Step::SignedOut(Why::Nothing)) {
             session.sign_out();
         }
     }
 
-    /// Draws the sign-in screen in the middle of `ui`, in `language`.
     pub fn show(&mut self, ui: &mut egui::Ui, language: Language) {
         let mut next = None;
 
@@ -146,7 +130,6 @@ impl Account {
                     ui.label(language.text(Text::FinishInBrowser));
                     ui.add_space(GAP);
                     match buttons(ui, &[language.text(Text::Cancel), language.text(Text::CopyLink)]) {
-                        // Dropping the attempt closes its listener.
                         Some(0) => next = Some(Step::SignedOut(Why::Nothing)),
                         Some(_) => {
                             ui.ctx().copy_text(sign_in.url().to_owned());
@@ -179,7 +162,8 @@ impl Account {
     }
 }
 
-/// Starts an attempt and opens its page in the default browser.
+// ----------------------------- MARK: Browser and UI helpers
+
 fn start(web: &str, ctx: &egui::Context) -> Step {
     match SignIn::start(web, repaint(ctx)) {
         Ok(sign_in) => {
@@ -190,13 +174,11 @@ fn start(web: &str, ctx: &egui::Context) -> Step {
     }
 }
 
-/// Wakes the window, for background threads with news.
 fn repaint(ctx: &egui::Context) -> impl Fn() + Send + Sync + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
 }
 
-/// A centered row of buttons, all the same width. Returns the index of the one clicked.
 fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
     let size = egui::vec2(BUTTON_WIDTH, ui.spacing().interact_size.y);
     let gap = ui.spacing().item_spacing.x;

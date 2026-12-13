@@ -1,5 +1,3 @@
-//! English, the reference: the other catalogs keep its named values, such as `{username}`.
-
 use crate::Text;
 
 pub fn text(text: Text) -> &'static str {

@@ -1,24 +1,18 @@
-//! Bottom bar: app name and version on the left; the account and the update button on the right.
-
 use app_account::Session;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-/// A click in the bar.
 pub enum Clicked {
     CheckForUpdates,
     SignOut,
 }
 
-/// What the bar shows about the signed-in person.
 struct Account<'a> {
     username: &'a str,
     profile_url: String,
     offline: bool,
 }
 
-/// Draws the bar. With a `session`, it also shows the @username, "View profile" and "Sign out",
-/// and "Offline" while the website can't be reached.
 pub fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language) -> Option<Clicked> {
     let account = session.map(|session| Account {
         username: session.username(),
@@ -32,7 +26,6 @@ fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language) -> 
     ui.horizontal_centered(|ui| {
         ui.label(format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
 
-        // Right to left: the first widget added sits at the far right.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut clicked = None;
             if ui.small_button(language.text(Text::CheckForUpdates)).clicked() {
@@ -45,8 +38,7 @@ fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language) -> 
                 }
                 ui.hyperlink_to(language.text(Text::ViewProfile), account.profile_url);
 
-                // What's left up to the app's name goes to "Offline" first, then to the username,
-                // which ends in "…" when it doesn't fit. Its tooltip and the screen reader get it whole.
+                // Reserve space for Offline first. Only the visible username may be truncated.
                 let offline = account.offline.then(|| language.text(Text::Offline));
                 let reserved = offline.map_or(0.0, |text| text_width(ui, text) + ui.spacing().item_spacing.x);
                 let room = ui.available_width() - reserved;
@@ -67,7 +59,6 @@ fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language) -> 
     .inner
 }
 
-/// How wide `text` is in the bar's font, on one line.
 fn text_width(ui: &egui::Ui, text: &str) -> f32 {
     egui::WidgetText::from(text)
         .into_galley(
@@ -86,10 +77,9 @@ mod tests {
     use crate::test_support::{Widget, Window, find};
     use eframe::egui::{accesskit, vec2};
 
-    /// Sixteen characters, as long as a username gets.
+    // Maximum username length.
     const LONGEST_USERNAME: &str = "abcdefghijklmnop";
 
-    /// The bar in a window `width` points wide, signed in as `username`, offline.
     fn bar(language: Language, width: f32, username: &str) -> Vec<Widget> {
         let window = Window::new(vec2(width, 400.0), 1.0, 1.0);
         window.frame(Vec::new(), |ui| {

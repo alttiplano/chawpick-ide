@@ -1,20 +1,14 @@
-//! The update dialog. It only draws what it is given; it knows nothing about
-//! GitHub or downloads, so real update logic can plug in later without redrawing it.
-
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-/// What the dialog shows.
 pub struct UpdateOffer {
     pub app_name: String,
     pub current_version: String,
     pub new_version: String,
-    /// "What's new" link: the release page on GitHub.
     pub release_url: String,
 }
 
 impl UpdateOffer {
-    /// Placeholder data until a real update check exists.
     pub fn fake() -> Self {
         Self {
             app_name: app_brand::DISPLAY_NAME.to_owned(),
@@ -25,18 +19,15 @@ impl UpdateOffer {
     }
 }
 
-/// What the person chose.
 pub enum UpdateChoice {
     Later,
     UpdateAndRestart,
 }
 
-/// Draws the dialog. Returns `Some` on the frame a choice is made.
-/// Escape or a click outside the dialog counts as "Later".
-pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> Option<UpdateChoice> {
-    let mut choice = None;
-
-    let modal = egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
+/// The caller uses the modal layer to keep window controls above the backdrop.
+pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> egui::ModalResponse<Option<UpdateChoice>> {
+    egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
+        let mut choice = None;
         ui.set_width(320.0);
         ui.heading(language.text_with(Text::UpdateTitle, &[("app", &offer.app_name)]));
         ui.add_space(8.0);
@@ -52,10 +43,6 @@ pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> Opt
                 choice = Some(UpdateChoice::Later);
             }
         });
-    });
-
-    if choice.is_none() && modal.should_close() {
-        choice = Some(UpdateChoice::Later);
-    }
-    choice
+        choice
+    })
 }

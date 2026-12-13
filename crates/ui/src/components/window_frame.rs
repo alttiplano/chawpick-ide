@@ -1,17 +1,5 @@
-//! The window's own title bar, where the app draws one. On Linux and Windows the system's bar is
-//! off, so the app's background reaches the top edge, and the app does what the bar did: the empty
-//! bar moves the window and a double click on it maximizes or restores it; minimize, maximize or
-//! restore, and close sit at its right end; and the window's edges and corners resize it. Moving
-//! and resizing are handed to the system, so snapping to screen edges still works. The system
-//! keeps the window's title for the taskbar and the window switcher.
-//!
-//! macOS keeps its native title bar and buttons.
-//!
-//! Nothing here takes a click from what's drawn over it, as long as the calls come in this order:
-//! [`drag_area`] before the bar's content, [`controls`] after it, and [`resize_edges`] once, after
-//! everything else in the window.
-
 use app_i18n::{Language, Text};
+use eframe::egui;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
@@ -21,24 +9,51 @@ use eframe::egui::{
 
 use crate::theme::{self, Palette};
 
-/// Whether the system draws the title bar. macOS keeps its own: its buttons sit at the top left,
-/// where the onboarding's frame starts.
 pub const NATIVE_TITLE_BAR: bool = cfg!(target_os = "macos");
 
-/// The height [`controls`] take at the top of the window: none where the system draws the bar.
-pub const CONTROLS_HEIGHT: f32 = if NATIVE_TITLE_BAR {
+pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     0.0
 } else {
-    theme::WINDOW_BUTTON_SIZE.y
+    theme::WINDOW_BAR_HEIGHT
 };
 
-/// Before the bar's content: the empty `bar` moves the window, and a double click on it maximizes
-/// or restores it.
+// ----------------------------- MARK: Title bar
+
+/// Returns the bar bounds when a modal needs to draw the controls on its layer.
+pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool) -> Option<Rect> {
+    if NATIVE_TITLE_BAR {
+        return None;
+    }
+    egui::Panel::top("window_bar")
+        .exact_size(BAR_HEIGHT)
+        .show_separator_line(false)
+        .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
+        .show(ui, |ui| {
+            let bar = ui.max_rect();
+            if modal_open {
+                return Some(bar);
+            }
+            drag_area(ui, bar);
+            controls(ui, bar, language);
+            None
+        })
+        .inner
+}
+
+/// Keep the frame interactive while the modal blocks the editor.
+pub fn above_modal(ui: &mut Ui, bar: Rect, language: Language, layer: egui::LayerId) {
+    let mut overlay = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(bar));
+    overlay.painter().rect_filled(bar, 0.0, ui.visuals().panel_fill);
+    drag_area(&mut overlay, bar);
+    controls(&mut overlay, bar, language);
+    resize_edges(&mut overlay);
+}
+
+/// Register before the content so overlapping widgets receive clicks first.
 pub fn drag_area(ui: &mut Ui, bar: Rect) {
     if NATIVE_TITLE_BAR {
         return;
     }
-    // Not focusable: there's nothing here for the keyboard.
     let response = ui.interact(bar, Id::unique("window_drag_area"), Sense::CLICK | Sense::DRAG);
     if response.double_clicked() {
         let maximized = is_maximized(ui);
@@ -48,8 +63,7 @@ pub fn drag_area(ui: &mut Ui, bar: Rect) {
     }
 }
 
-/// After the bar's content: minimize, maximize or restore, and close, side by side at the right
-/// end of `bar` and centered in its height. Tab reaches them after the content.
+/// Register after the content to keep the window buttons last in tab order.
 pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
     if NATIVE_TITLE_BAR {
         return;
@@ -72,8 +86,9 @@ pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
     }
 }
 
-/// Once, after everything else in the window: its edges and corners resize it. Not while it's
-/// maximized or full screen.
+// ----------------------------- MARK: Resize handles
+
+/// Register last so resize handles take priority along the window boundary.
 pub fn resize_edges(ui: &mut Ui) {
     if NATIVE_TITLE_BAR {
         return;
@@ -94,7 +109,7 @@ pub fn resize_edges(ui: &mut Ui) {
         (Side::Right, window.with_min_x(window.right() - edge)),
     ];
     for (side, band) in bands {
-        // Drags only: a press here never clicks what lies under it.
+        // A drag on the edge must not activate a button beneath it.
         let response = ui.interact(band, Id::unique(("window_resize_edge", side)), Sense::DRAG);
         let Some(pointer) = response.hover_pos().or(response.interact_pointer_pos()) else {
             continue;
@@ -119,7 +134,6 @@ enum Side {
     Right,
 }
 
-/// Which way `pointer`, on `side` of `window`, resizes the window: diagonally near a corner.
 fn direction_at(window: Rect, side: Side, pointer: Pos2) -> ResizeDirection {
     use ResizeDirection::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
     let corner = theme::RESIZE_CORNER;
@@ -156,6 +170,8 @@ fn cursor(direction: ResizeDirection) -> CursorIcon {
     }
 }
 
+// ----------------------------- MARK: Window buttons
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Button {
     Minimize,
@@ -183,8 +199,7 @@ impl Button {
         }
     }
 
-    /// Maximize and restore share one, so the keyboard stays on the button when it turns into the
-    /// other.
+    // Share the ID so focus survives a maximize or restore.
     fn id(self) -> Id {
         Id::unique(match self {
             Self::Minimize => "window_minimize",
@@ -194,10 +209,8 @@ impl Button {
     }
 }
 
-/// An icon with no background until the pointer is over it: a faint one, or red for close.
-/// Enter and Space press it while it has the keyboard, which a ring shows.
 fn window_button(ui: &mut Ui, rect: Rect, button: Button, palette: &Palette, language: Language) -> Response {
-    // Senses drags too, so dragging from a button never moves the window.
+    // Capture drags so the window stays put when a drag starts on a button.
     let response = ui.interact(rect, button.id(), Sense::click_and_drag());
     let label = language.text(button.label());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
@@ -232,8 +245,7 @@ fn window_button(ui: &mut Ui, rect: Rect, button: Button, palette: &Palette, lan
     response
 }
 
-/// The button's icon in thin lines, centered on `center`. Straight lines land on whole pixels,
-/// one pixel thick per point, so they stay sharp at any display scale.
+// Snap strokes to physical pixels to keep thin icons sharp at fractional scales.
 fn icon(painter: &Painter, center: Pos2, button: Button, color: Color32, ppp: f32) {
     let line = ppp.round().max(1.0) / ppp;
     let square = icon_square(center, ppp);
@@ -248,7 +260,6 @@ fn icon(painter: &Painter, center: Pos2, button: Button, color: Color32, ppp: f3
             painter.rect_stroke(square, 0.0, stroke, StrokeKind::Inside);
         }
         Button::Restore => {
-            // A window in front, and the top and right edges of one behind it.
             let step = (2.0 * ppp).round() / ppp;
             let front = Rect::from_min_max(
                 pos2(square.left(), square.top() + step),
@@ -269,7 +280,6 @@ fn icon(painter: &Painter, center: Pos2, button: Button, color: Color32, ppp: f3
     }
 }
 
-/// The icon's box: [`theme::WINDOW_ICON`] across, rounded to whole pixels, around `center`.
 fn icon_square(center: Pos2, ppp: f32) -> Rect {
     let side = (theme::WINDOW_ICON * ppp).round() / ppp;
     Rect::from_min_size(
@@ -277,6 +287,8 @@ fn icon_square(center: Pos2, ppp: f32) -> Rect {
         Vec2::splat(side),
     )
 }
+
+// ----------------------------- MARK: Frame interaction tests
 
 #[cfg(all(test, not(target_os = "macos")))]
 mod tests {
@@ -286,7 +298,6 @@ mod tests {
 
     const SIZE: Vec2 = vec2(1200.0, 760.0);
 
-    /// A bar across the top of the window, as tall as the editor's.
     fn draw(ui: &mut Ui) {
         let bar = Rect::from_min_size(Pos2::ZERO, vec2(ui.max_rect().width(), theme::WINDOW_BAR_HEIGHT));
         drag_area(ui, bar);
@@ -307,7 +318,7 @@ mod tests {
         events
     }
 
-    /// Clicks at `pos`, over three frames, and returns what the window was asked to do.
+    // A click spans hover, press and release frames.
     fn click(window: &Window, pos: Pos2) -> Vec<ViewportCommand> {
         [None, Some(true), Some(false)]
             .into_iter()
@@ -315,7 +326,6 @@ mod tests {
             .collect()
     }
 
-    /// Presses at `from` and drags to `to`.
     fn drag(window: &Window, from: Pos2, to: Pos2) -> Vec<ViewportCommand> {
         let mut commands = window.run(pointer(from, None), draw).commands;
         commands.extend(window.run(pointer(from, Some(true)), draw).commands);
@@ -362,6 +372,56 @@ mod tests {
             click(&window, find(&widgets, "Restore").rect.center()),
             [ViewportCommand::Maximized(false)]
         );
+    }
+
+    #[test]
+    fn the_update_dialog_leaves_window_controls_and_edges_active() {
+        use crate::update_dialog::{self, UpdateOffer};
+
+        let window = Window::new(SIZE, 1.0, 1.0);
+        let offer = UpdateOffer::fake();
+        let frame = |events| {
+            let mut dismissed = false;
+            let output = window.run(events, |ui| {
+                let bar = editor_bar(ui, Language::English, true).unwrap();
+                egui::CentralPanel::default().show(ui, |_| {});
+                let dialog = update_dialog::show(ui.ctx(), &offer, Language::English);
+                dismissed |= dialog.should_close() || dialog.inner.is_some();
+                above_modal(ui, bar, Language::English, dialog.response.layer_id);
+            });
+            (output.commands, dismissed)
+        };
+        // Let the modal finish its sizing pass before interacting.
+        frame(Vec::new());
+        frame(Vec::new());
+        let bar = pos2(400.0, 16.0);
+        let cases = [
+            (pos2(1110.0, 16.0), ViewportCommand::Minimized(true)),
+            (pos2(1146.0, 16.0), ViewportCommand::Maximized(true)),
+            (pos2(1182.0, 16.0), ViewportCommand::Close),
+            (pos2(1.0, 200.0), ViewportCommand::BeginResize(ResizeDirection::West)),
+            (bar, ViewportCommand::StartDrag),
+        ];
+        for (pos, expected) in cases {
+            let end = if pos == bar { pos + vec2(40.0, 20.0) } else { pos };
+            let mut commands = Vec::new();
+            for events in [
+                pointer(pos, None),
+                pointer(pos, Some(true)),
+                pointer(end, None),
+                pointer(end, Some(false)),
+            ] {
+                let (actions, dismissed) = frame(events);
+                assert!(!dismissed);
+                commands.extend(actions);
+            }
+            assert_eq!(commands, [expected]);
+        }
+        let backdrop = pos2(100.0, 200.0);
+        frame(pointer(backdrop, None));
+        frame(pointer(backdrop, Some(true)));
+        assert!(frame(pointer(backdrop, Some(false))).1);
+        assert!(frame(press(Key::Escape)).1);
     }
 
     #[test]
@@ -416,7 +476,7 @@ mod tests {
     #[test]
     fn the_pointer_shows_which_way_an_edge_resizes() {
         let window = Window::new(SIZE, 1.0, 1.0);
-        // egui finds what's under the pointer among the widgets of the frame before.
+        // egui hit-tests against the previous frame.
         window.run(Vec::new(), draw);
         let output = window.run(pointer(pos2(1198.0, 300.0), None), draw);
         assert_eq!(output.cursor, CursorIcon::ResizeEast);
@@ -428,7 +488,6 @@ mod tests {
     fn a_maximized_window_has_no_edges_to_resize() {
         let window = Window::new(SIZE, 1.0, 1.0);
         window.set_maximized(true);
-        // The close button's right end is a resize edge no longer.
         assert_eq!(click(&window, pos2(1198.0, 8.0)), [ViewportCommand::Close]);
         assert_eq!(click(&window, pos2(2.0, 300.0)), []);
     }

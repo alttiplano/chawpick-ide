@@ -1,5 +1,3 @@
-//! The website's desktop routes: trading a code or a refresh token for a session, and ending it.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -7,27 +5,24 @@ use ureq::http::Response;
 
 use crate::Error;
 
-/// The longest one request may take, so a dead connection can't hold a thread forever.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A session from the website. Every grant brings a new refresh token: the old one stops working.
+/// Each grant rotates the refresh token.
 #[derive(Deserialize)]
 pub struct Grant {
     pub access_token: String,
     pub refresh_token: String,
-    /// When the access token expires, in Unix seconds.
+    /// Access token expiry in Unix seconds.
     pub expires_at: u64,
     pub user: User,
 }
 
-/// Who signed in. The `id` never changes; the username can, on the website.
 #[derive(Deserialize)]
 pub struct User {
     pub id: String,
     pub username: String,
 }
 
-/// The two ways to get a session, as `{"grant_type":"…", …}`.
 #[derive(Serialize)]
 #[serde(tag = "grant_type", rename_all = "snake_case")]
 enum TokenRequest<'a> {
@@ -40,7 +35,8 @@ struct Refusal {
     error: String,
 }
 
-/// `POST /api/v1/auth/token` with the code from the browser and the verifier only this app knows.
+// ----------------------------- MARK: Session requests
+
 pub fn exchange(origin: &str, code: &str, verifier: &str) -> Result<Grant, Error> {
     token(
         origin,
@@ -51,12 +47,11 @@ pub fn exchange(origin: &str, code: &str, verifier: &str) -> Result<Grant, Error
     )
 }
 
-/// `POST /api/v1/auth/token` with the refresh token, for a new access token.
 pub fn refresh(origin: &str, refresh_token: &str) -> Result<Grant, Error> {
     token(origin, &TokenRequest::RefreshToken { refresh_token })
 }
 
-/// `POST /api/v1/auth/logout`: ends this app's session only. The browser stays signed in.
+/// Ends the desktop session while leaving the browser signed in.
 pub fn logout(origin: &str, access_token: &str) -> Result<(), Error> {
     let mut response = agent()
         .post(format!("{origin}/api/v1/auth/logout"))
@@ -74,7 +69,7 @@ fn token(origin: &str, request: &TokenRequest) -> Result<Grant, Error> {
     check(&mut response)?;
 
     let grant: Grant = response.body_mut().read_json().map_err(|_| Error::Unexpected)?;
-    // The username ends up in a URL: accept only the shape the website's database allows.
+    // The username becomes a URL path segment.
     if !is_username(&grant.user.username) {
         return Err(Error::Unexpected);
     }
@@ -83,14 +78,15 @@ fn token(origin: &str, request: &TokenRequest) -> Result<Grant, Error> {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        // Refusals carry a JSON `error` that says what to do next, so read them like any answer.
+        // Keep error responses available so we can distinguish a rejected grant from a transient failure.
         .http_status_as_error(false)
         .timeout_global(Some(TIMEOUT))
         .build()
         .into()
 }
 
-/// `Err` unless the website answered 200.
+// ----------------------------- MARK: Response validation
+
 fn check(response: &mut Response<ureq::Body>) -> Result<(), Error> {
     let status = response.status().as_u16();
     if status == 200 {
@@ -103,17 +99,15 @@ fn check(response: &mut Response<ureq::Body>) -> Result<(), Error> {
     ))
 }
 
-/// The website's refusals, as listed in its desktop routes.
 fn error_for(status: u16, error: Option<&str>) -> Error {
     match (status, error) {
-        // A refused code or refresh token, or an access token the website no longer accepts.
         (400, Some("invalid_grant")) | (401, _) => Error::Rejected,
         (429 | 500.., _) => Error::Unavailable,
         _ => Error::Unexpected,
     }
 }
 
-/// `^[a-z0-9_]{1,16}$`, like the `profiles_username_shape` check in the website's database.
+// Match the website's profiles_username_shape constraint.
 fn is_username(name: &str) -> bool {
     (1..=16).contains(&name.len())
         && name
