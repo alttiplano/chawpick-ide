@@ -13,7 +13,9 @@ fn main() -> eframe::Result {
         // this raw id and a generic icon.
         .with_app_id(app_brand::MACHINE_NAME)
         .with_inner_size([1200.0, 760.0])
-        .with_min_inner_size([640.0, 400.0]);
+        .with_min_inner_size([640.0, 400.0])
+        // Off where the app draws its own title bar: its background then reaches the top edge.
+        .with_decorations(app_ui::NATIVE_TITLE_BAR);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON_PNG) {
         viewport = viewport.with_icon(icon);
     }

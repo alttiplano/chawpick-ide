@@ -77,7 +77,10 @@ The onboarding layout keeps one manta scene alive across language, voice and the
 left content changes. The two full-width steps stop the hidden scene's repaint loop.
 The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
-with a 640 × 400 minimum. Respect resizing and display scaling.
+with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
+title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
+a drag area, minimize, maximize or restore, close, and resize edges, handing moves and resizes back
+to the system. macOS keeps its native title bar.
 
 ## Session and onboarding
 

@@ -4,6 +4,10 @@ use crate::Text;
 
 pub fn text(text: Text) -> &'static str {
     match text {
+        Text::Minimize => "最小化",
+        Text::Maximize => "最大化",
+        Text::Restore => "还原",
+        Text::Close => "关闭",
         Text::ChooseYourLanguage => "选择语言",
         Text::Continue => "继续",
         Text::SignIn => "登录",

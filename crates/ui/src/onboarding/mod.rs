@@ -16,7 +16,9 @@ pub fn show(ui: &mut egui::Ui, language: Language) -> bool {
         .frame(egui::Frame::NONE.fill(palette.background))
         .show(ui, |ui| {
             let needs = screens::language::needs(ui, palette, language);
-            layout::split(ui, palette, needs, |ui| screens::language::show(ui, palette, language))
+            layout::split(ui, palette, language, needs, |ui| {
+                screens::language::show(ui, palette, language)
+            })
         })
         .inner
 }
@@ -25,6 +27,8 @@ pub fn show(ui: &mut egui::Ui, language: Language) -> bool {
 mod tests {
     use super::*;
     use crate::test_support::{Widget, Window, find, press};
+    use crate::theme;
+    use app_i18n::Text;
     use eframe::egui::{Key, Vec2, vec2};
 
     /// The minimum window, in pixels on a display at 100 %.
@@ -76,7 +80,49 @@ mod tests {
                 let at = format!("{language:?} at scale {scale}, zoom {zoom}: {button:?}");
                 assert!(window.screen().contains_rect(button.rect), "{at}");
                 assert!(button.rect.width() >= needs.x - 0.01, "{at} needs {needs:?}");
+                // The window's buttons too, clear of the content.
+                for control in window_buttons(&widgets, language) {
+                    assert!(window.screen().contains_rect(control.rect), "{at}: {control:?}");
+                    assert!(!control.rect.intersects(button.rect), "{at}: {control:?}");
+                }
             }
+        }
+    }
+
+    /// Minimize, maximize and close, where the app draws them.
+    fn window_buttons(widgets: &[Widget], language: Language) -> Vec<&Widget> {
+        if crate::components::window_frame::NATIVE_TITLE_BAR {
+            return Vec::new();
+        }
+        [Text::Minimize, Text::Maximize, Text::Close]
+            .map(|text| find(widgets, language.text(text)))
+            .into()
+    }
+
+    #[test]
+    fn the_window_buttons_sit_above_the_frame_and_end_with_it() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let (widgets, _, _) = frame(&window, Language::English, Vec::new());
+        let buttons = window_buttons(&widgets, Language::English);
+        for button in &buttons {
+            assert_eq!((button.rect.top(), button.rect.bottom()), (0.0, theme::FRAME_MARGIN));
+        }
+        if let Some(close) = buttons.last() {
+            assert_eq!(close.rect.right(), 1200.0 - theme::FRAME_MARGIN);
+        }
+    }
+
+    #[test]
+    fn tab_reaches_continue_before_the_window_buttons() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        frame(&window, Language::English, Vec::new());
+        frame(&window, Language::English, press(Key::Tab));
+        frame(&window, Language::English, press(Key::Tab));
+        let mut finished = false;
+        let output = window.run(press(Key::Enter), |ui| finished = show(ui, Language::English));
+        assert!(!finished);
+        if !crate::components::window_frame::NATIVE_TITLE_BAR {
+            assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
         }
     }
 

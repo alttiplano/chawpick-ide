@@ -1,6 +1,7 @@
 //! Everything that is drawn on screen lives in this crate.
 
 mod account;
+mod components;
 mod onboarding;
 mod panels;
 mod theme;
@@ -11,11 +12,16 @@ mod test_support;
 
 use account::Account;
 use app_i18n::Language;
+use components::window_frame;
 use eframe::egui;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::SystemTheme;
 use update_dialog::{UpdateChoice, UpdateOffer};
+
+/// Whether the system draws the window's title bar. Elsewhere the app draws its own, so the
+/// desktop entry point turns the system's off.
+pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 
 /// The whole app's state. It lives as long as the window is open.
 pub struct App {
@@ -46,6 +52,46 @@ impl App {
             language: Language::detect(),
             onboarding: true,
             system_theme,
+        }
+    }
+
+    /// The editor, or the sign-in screen until someone signs in, with the status bar below.
+    fn show_main(&mut self, ui: &mut egui::Ui) {
+        if !NATIVE_TITLE_BAR {
+            // The same color as the panels below, with no line between: one surface up to the top.
+            egui::Panel::top("window_bar")
+                .exact_size(theme::WINDOW_BAR_HEIGHT)
+                .show_separator_line(false)
+                .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
+                .show(ui, |ui| {
+                    let bar = ui.max_rect();
+                    window_frame::drag_area(ui, bar);
+                    window_frame::controls(ui, bar, self.language);
+                });
+        }
+
+        egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
+            match status_bar::show(ui, self.account.session(), self.language) {
+                Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
+                Some(Clicked::SignOut) => self.account.sign_out(),
+                None => {}
+            }
+        });
+
+        if self.account.session().is_some() {
+            self.show_editor(ui);
+        } else {
+            // Until someone signs in, the sign-in screen fills the window above the status bar.
+            egui::CentralPanel::default().show(ui, |ui| self.account.show(ui, self.language));
+        }
+
+        if let Some(offer) = &self.update_offer
+            && let Some(choice) = update_dialog::show(ui.ctx(), offer, self.language)
+        {
+            // The real update logic plugs in here; for now both buttons just close the dialog.
+            match choice {
+                UpdateChoice::Later | UpdateChoice::UpdateAndRestart => self.update_offer = None,
+            }
         }
     }
 
@@ -82,31 +128,9 @@ impl eframe::App for App {
                 self.onboarding = false;
                 ui.ctx().request_repaint();
             }
-            return;
-        }
-
-        egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
-            match status_bar::show(ui, self.account.session(), self.language) {
-                Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
-                Some(Clicked::SignOut) => self.account.sign_out(),
-                None => {}
-            }
-        });
-
-        if self.account.session().is_some() {
-            self.show_editor(ui);
         } else {
-            // Until someone signs in, the sign-in screen fills the window above the status bar.
-            egui::CentralPanel::default().show(ui, |ui| self.account.show(ui, self.language));
+            self.show_main(ui);
         }
-
-        if let Some(offer) = &self.update_offer
-            && let Some(choice) = update_dialog::show(ui.ctx(), offer, self.language)
-        {
-            // The real update logic plugs in here; for now both buttons just close the dialog.
-            match choice {
-                UpdateChoice::Later | UpdateChoice::UpdateAndRestart => self.update_offer = None,
-            }
-        }
+        window_frame::resize_edges(ui);
     }
 }

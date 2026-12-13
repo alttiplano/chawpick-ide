@@ -17,6 +17,11 @@ macro_rules! texts {
 }
 
 texts! {
+    // The window's own title bar
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
     // Onboarding
     ChooseYourLanguage,
     Continue,

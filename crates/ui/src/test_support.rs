@@ -1,7 +1,12 @@
-//! Headless frames for tests: a window of a given size, display scale and zoom, and what the
-//! accessibility tree says each frame drew.
+//! Headless frames for tests: a window of a given size, display scale and zoom, what the
+//! accessibility tree says each frame drew, and what each frame asked of the window.
 
-use eframe::egui::{self, Event, Key, Modifiers, Pos2, RawInput, Rect, Ui, Vec2, ViewportId, ViewportInfo, accesskit};
+use std::cell::Cell;
+
+use eframe::egui::{
+    self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Ui, Vec2, ViewportCommand, ViewportId, ViewportInfo,
+    accesskit,
+};
 
 /// A window that egui draws into without a screen.
 pub struct Window {
@@ -9,6 +14,7 @@ pub struct Window {
     /// In points, after the display scale and the zoom.
     screen: Rect,
     native_pixels_per_point: f32,
+    maximized: Cell<bool>,
 }
 
 impl Window {
@@ -24,7 +30,13 @@ impl Window {
             ctx,
             screen: Rect::from_min_size(Pos2::ZERO, physical / (scale * zoom)),
             native_pixels_per_point: scale,
+            maximized: Cell::new(false),
         }
+    }
+
+    /// Whether the system says the window is maximized, from the next frame on.
+    pub fn set_maximized(&self, maximized: bool) {
+        self.maximized.set(maximized);
     }
 
     /// The window's size in points, as egui should see it.
@@ -33,7 +45,12 @@ impl Window {
     }
 
     /// Runs one frame with `events` and returns the widgets it drew.
-    pub fn frame(&self, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) -> Vec<Widget> {
+    pub fn frame(&self, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> Vec<Widget> {
+        self.run(events, draw).widgets
+    }
+
+    /// Runs one frame with `events` and returns all it gave back.
+    pub fn run(&self, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) -> Output {
         let mut input = RawInput {
             screen_rect: Some(self.screen),
             events,
@@ -43,6 +60,7 @@ impl Window {
             ViewportId::ROOT,
             ViewportInfo {
                 native_pixels_per_point: Some(self.native_pixels_per_point),
+                maximized: Some(self.maximized.get()),
                 ..ViewportInfo::default()
             },
         );
@@ -59,9 +77,31 @@ impl Window {
                     .collect()
             })
             .unwrap_or_default();
+        let commands = output
+            .viewport_output
+            .remove(&ViewportId::ROOT)
+            .map(|viewport| viewport.commands)
+            .unwrap_or_default()
+            .into_iter()
+            // egui's own, on the first frame.
+            .filter(|command| !matches!(command, ViewportCommand::SetTheme(_)))
+            .collect();
+        let cursor = output.platform_output.cursor_icon;
         output.drop_without_applying_deltas();
-        widgets
+        Output {
+            widgets,
+            commands,
+            cursor,
+        }
     }
+}
+
+/// What one frame gave back.
+pub struct Output {
+    pub widgets: Vec<Widget>,
+    /// What the frame asked the window to do, such as to close.
+    pub commands: Vec<ViewportCommand>,
+    pub cursor: CursorIcon,
 }
 
 /// A widget as the accessibility tree sees it.

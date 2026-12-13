@@ -5,10 +5,15 @@
 //! The split is 45/55 whenever the content fits. In a small or zoomed-in window the content comes
 //! first: its column widens, then the water gives way and the margins tighten, and as a last resort
 //! the content scrolls.
+//!
+//! The margin above the frame is the window's title bar, where the app draws one: it moves the
+//! window, and the window's buttons sit in it, ending where the frame ends.
 
+use app_i18n::Language;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2};
+use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
+use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
 /// The left column's share of the frame's width when the content fits in it.
@@ -25,13 +30,24 @@ struct Arrangement {
 }
 
 /// Draws the frame over all of `ui` and lays out `content`, which needs at least `needs`.
-pub fn split<R>(ui: &mut Ui, palette: &Palette, needs: Vec2, content: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn split<R>(
+    ui: &mut Ui,
+    palette: &Palette,
+    language: Language,
+    needs: Vec2,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let ppp = ui.pixels_per_point();
+    let area = ui.max_rect();
     let Arrangement {
         frame,
         middle,
         content: room,
-    } = arrange(ui.max_rect(), needs, ppp);
+    } = arrange(area, needs, window_frame::CONTROLS_HEIGHT, ppp);
+
+    // First, so the content wins wherever the two could meet.
+    let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
+    window_frame::drag_area(ui, bar);
 
     if let Some(middle) = middle {
         let mut water = Mesh::default();
@@ -44,8 +60,11 @@ pub fn split<R>(ui: &mut Ui, palette: &Palette, needs: Vec2, content: impl FnOnc
             if room.width() >= needs.x && room.height() >= needs.y {
                 return content(ui);
             }
+            // As small as the room: by default a scroll area keeps 64 points, past a short window.
             ScrollArea::both()
                 .auto_shrink(false)
+                .min_scrolled_width(0.0)
+                .min_scrolled_height(0.0)
                 .show(ui, |ui| {
                     let size = needs.max(ui.available_size());
                     let (room, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -55,14 +74,21 @@ pub fn split<R>(ui: &mut Ui, palette: &Palette, needs: Vec2, content: impl FnOnc
         })
         .inner;
 
-    // Last, so the lines and squares stay on top of both columns.
+    // So the lines and squares stay on top of both columns.
     ui.painter().add(marks(frame, middle, palette, ppp));
+    // Last, so the keyboard reaches them after the content.
+    let controls = Rect::from_min_max(
+        area.min,
+        pos2(frame.right(), area.top() + window_frame::CONTROLS_HEIGHT),
+    );
+    window_frame::controls(ui, controls, language);
     inner
 }
 
 /// 45/55 when the content fits; else a left column just wide enough, while the water keeps
-/// [`theme::MIN_WATER_WIDTH`]; else the content alone, with tighter margins.
-fn arrange(area: Rect, needs: Vec2, ppp: f32) -> Arrangement {
+/// [`theme::MIN_WATER_WIDTH`]; else the content alone, with tighter margins. The frame starts at
+/// least `bar` below the top, clear of the window's buttons; the usual margin already is.
+fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     let frame = area.shrink(theme::FRAME_MARGIN).round_to_pixels(ppp);
     let padding = theme::COLUMN_PADDING;
     if frame.height() - 2.0 * padding >= needs.y {
@@ -81,13 +107,16 @@ fn arrange(area: Rect, needs: Vec2, ppp: f32) -> Arrangement {
     // The content alone. Where even the compact margins would squeeze it, they shrink on that axis,
     // and whatever is still missing scrolls.
     let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
-    let inset = ((area.size() - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
+    let inset = ((area.size() - vec2(0.0, bar) - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
+    let margin = inset * (theme::COMPACT_FRAME_MARGIN / full);
+    let frame = Rect::from_min_max(
+        pos2(area.left() + margin.x, area.top() + margin.y.max(bar)),
+        area.max - margin,
+    );
     Arrangement {
-        frame: area
-            .shrink2(inset * (theme::COMPACT_FRAME_MARGIN / full))
-            .round_to_pixels(ppp),
+        frame: frame.round_to_pixels(ppp),
         middle: None,
-        content: area.shrink2(inset).round_to_pixels(ppp),
+        content: frame.shrink2(inset - margin).round_to_pixels(ppp),
     }
 }
 
@@ -171,6 +200,9 @@ mod tests {
         assert_eq!(seen, expected.round_ui(), "{context}");
     }
 
+    /// The window's buttons above the frame, where the app draws its own title bar.
+    const BAR: f32 = theme::WINDOW_BUTTON_SIZE.y;
+
     fn area(width: f32, height: f32) -> Rect {
         Rect::from_min_size(Pos2::ZERO, vec2(width, height))
     }
@@ -178,52 +210,62 @@ mod tests {
     #[test]
     fn the_left_column_takes_45_percent_when_the_content_fits() {
         // The frame spans 24 to 1176, and 45 % of its 1152 points ends at 542.
-        let arrangement = arrange(area(1200.0, 760.0), NEEDS, 1.0);
-        assert_eq!(
-            arrangement,
-            Arrangement {
-                frame: Rect::from_min_max(pos2(24.0, 24.0), pos2(1176.0, 736.0)),
-                middle: Some(542.0),
-                content: Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)),
-            }
-        );
+        let expected = Arrangement {
+            frame: Rect::from_min_max(pos2(24.0, 24.0), pos2(1176.0, 736.0)),
+            middle: Some(542.0),
+            content: Rect::from_min_max(pos2(48.0, 48.0), pos2(518.0, 712.0)),
+        };
+        // The window's buttons fit in the margin above the frame: with them or without, the same.
+        for bar in [0.0, BAR] {
+            assert_eq!(arrange(area(1200.0, 760.0), NEEDS, bar, 1.0), expected, "{bar}");
+        }
     }
 
     #[test]
     fn the_left_column_widens_before_the_water_goes() {
         // 45 % would leave the content 110 points; it needs 122, and the water keeps 182.
-        let arrangement = arrange(area(400.0, 253.0), NEEDS, 1.0);
+        let arrangement = arrange(area(400.0, 253.0), NEEDS, BAR, 1.0);
         assert_eq!(arrangement.middle, Some(194.0));
         assert_eq!(arrangement.content.width(), NEEDS.x);
     }
 
     #[test]
     fn the_content_takes_the_frame_when_the_water_would_be_too_narrow() {
-        // 640 × 400 at 200 % zoom.
-        let arrangement = arrange(area(320.0, 200.0), NEEDS, 2.0);
+        // 640 × 400 at 200 % zoom. Where the system draws the title bar, the margins are even.
         assert_eq!(
-            arrangement,
+            arrange(area(320.0, 200.0), NEEDS, 0.0, 2.0),
             Arrangement {
                 frame: Rect::from_min_max(pos2(8.0, 8.0), pos2(312.0, 192.0)),
                 middle: None,
                 content: Rect::from_min_max(pos2(20.0, 20.0), pos2(300.0, 180.0)),
             }
         );
+        // Where the app draws it, the frame starts below the window's buttons.
+        assert_eq!(
+            arrange(area(320.0, 200.0), NEEDS, BAR, 2.0),
+            Arrangement {
+                frame: Rect::from_min_max(pos2(8.0, 24.0), pos2(312.0, 192.0)),
+                middle: None,
+                content: Rect::from_min_max(pos2(20.0, 36.0), pos2(300.0, 180.0)),
+            }
+        );
     }
 
     #[test]
     fn the_margins_give_way_before_the_content_scrolls() {
-        // 640 × 400 at egui's largest zoom: the content scrolls up and down, and fits across.
-        let arrangement = arrange(area(128.0, 80.0), vec2(117.0, 98.0), 5.0);
+        // 640 × 400 at egui's largest zoom: the content scrolls up and down, below the window's
+        // buttons, and fits across.
+        let arrangement = arrange(area(128.0, 80.0), vec2(117.0, 98.0), BAR, 5.0);
         assert_eq!(arrangement.middle, None);
-        assert_eq!(arrangement.content.height(), 80.0);
+        assert_eq!(arrangement.frame.top(), BAR);
+        assert_eq!((arrangement.content.top(), arrangement.content.bottom()), (BAR, 80.0));
         assert!(arrangement.content.width() >= 117.0);
         assert!(area(128.0, 80.0).contains_rect(arrangement.frame));
     }
 
     #[test]
     fn a_short_window_gives_the_height_to_the_content() {
-        let arrangement = arrange(area(1200.0, 150.0), NEEDS, 1.0);
+        let arrangement = arrange(area(1200.0, 150.0), NEEDS, BAR, 1.0);
         assert_eq!(arrangement.middle, None);
         assert!(arrangement.content.height() >= NEEDS.y);
     }
@@ -233,7 +275,7 @@ mod tests {
         let palette = Palette::of(&egui::Context::default());
         for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
             for size in [vec2(997.0, 611.0), vec2(301.0, 177.0)] {
-                let arrangement = arrange(Rect::from_min_size(Pos2::ZERO, size), NEEDS, ppp);
+                let arrangement = arrange(Rect::from_min_size(Pos2::ZERO, size), NEEDS, BAR, ppp);
                 let mesh = marks(arrangement.frame, arrangement.middle, palette, ppp);
                 assert!(!mesh.vertices.is_empty());
                 for vertex in &mesh.vertices {
@@ -255,9 +297,9 @@ mod tests {
             screen = ui.ctx().content_rect();
             ppp = ui.pixels_per_point();
             let palette = Palette::of(ui.ctx());
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| split(ui, palette, NEEDS, |ui| room = ui.max_rect()));
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                split(ui, palette, Language::English, NEEDS, |ui| room = ui.max_rect())
+            });
         });
         (window, screen, room, ppp)
     }
