@@ -38,13 +38,25 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
    Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
 
+## Comments and formatting
+
+- Write comments in English. Start files with attributes, imports or declarations. Use
+  `//!` at the top only when the module needs context, and `///` for meaningful API contracts.
+- Explain a decision, constraint, unit or edge case once, where it matters. Prefer one or
+  two lines. Skip narration, obvious field descriptions and comments written just for agents.
+  Keep phase numbers, dates and plans out of code.
+- In longer files, separate major sections with a blank line and a short heading such as
+  `// ----------------------------- MARK: Onboarding layout`. Avoid headings for individual
+  functions, constants or small files.
+- Use rustfmt by default. Reserve `#[rustfmt::skip]` for individual palettes or data tables
+  where aligned columns help comparison. Keep related palettes in the same order and groups.
+  Run `cargo fmt --check` across the workspace.
+
 ## Rust and presentation
 
 - Use English in code and public technical docs. Use Rust naming conventions, descriptive
   `snake_case` files, `PascalCase` types and `SCREAMING_SNAKE_CASE` constants. Keep idiomatic
-  `lib.rs`, `main.rs` and module entry points. Let rustfmt handle layout.
-- Explain intent, constraints, units and non-obvious edge cases briefly. Use `//!` for module
-  context and `///` for API contracts when helpful. Keep phase numbers and dates out of code.
+  `lib.rs`, `main.rs` and module entry points.
 - Keep user-facing strings localizable. Use stable keys, complete messages and named values.
   Keep colors, typography, spacing and motion in the UI theme. Check contrast, keyboard focus,
   scaling, long translations, Chinese glyphs and reduced motion when relevant.
