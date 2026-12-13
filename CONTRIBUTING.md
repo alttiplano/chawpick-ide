@@ -83,6 +83,8 @@ We merge with *squash*: your PR lands in `dev` as a single commit.
 
 ## Performance
 
+> *The best contribution may be what we manage to remove, simplify, or optimize.*
+
 **Keep Chawpick fast and lightweight.** Before adding a feature, ask whether you can solve the
 same problem by removing an unnecessary step, simplifying an existing control or making an
 operation faster. Every new button, sound or animation should help users enough to justify
