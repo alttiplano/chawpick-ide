@@ -1,6 +1,7 @@
 //! The update dialog. It only draws what it is given; it knows nothing about
 //! GitHub or downloads, so real update logic can plug in later without redrawing it.
 
+use app_i18n::{Language, Text};
 use eframe::egui;
 
 /// What the dialog shows.
@@ -32,22 +33,22 @@ pub enum UpdateChoice {
 
 /// Draws the dialog. Returns `Some` on the frame a choice is made.
 /// Escape or a click outside the dialog counts as "Later".
-pub fn show(ctx: &egui::Context, offer: &UpdateOffer) -> Option<UpdateChoice> {
+pub fn show(ctx: &egui::Context, offer: &UpdateOffer, language: Language) -> Option<UpdateChoice> {
     let mut choice = None;
 
     let modal = egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
         ui.set_width(320.0);
-        ui.heading(format!("Update {}", offer.app_name));
+        ui.heading(language.text_with(Text::UpdateTitle, &[("app", &offer.app_name)]));
         ui.add_space(8.0);
         ui.label(egui::RichText::new(format!("{} → {}", offer.current_version, offer.new_version)).size(18.0));
-        ui.hyperlink_to("What's new", &offer.release_url);
+        ui.hyperlink_to(language.text(Text::WhatsNew), &offer.release_url);
         ui.add_space(12.0);
 
         ui.horizontal(|ui| {
-            if ui.button("Update and restart").clicked() {
+            if ui.button(language.text(Text::UpdateAndRestart)).clicked() {
                 choice = Some(UpdateChoice::UpdateAndRestart);
             }
-            if ui.button("Later").clicked() {
+            if ui.button(language.text(Text::Later)).clicked() {
                 choice = Some(UpdateChoice::Later);
             }
         });

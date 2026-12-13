@@ -20,7 +20,9 @@ use std::thread::{self, JoinHandle};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{Language, Preferences};
+use app_i18n::Language;
+
+use crate::Preferences;
 
 /// The file's layout. Raise it when a field changes meaning, and teach [`parse`] the older one.
 const FORMAT: u32 = 1;
@@ -65,7 +67,7 @@ fn parse(text: &str) -> Preferences {
         language: fields
             .get("language")
             .and_then(Value::as_str)
-            .and_then(Language::from_id),
+            .and_then(Language::from_tag),
         animation_paused: flag("animation_paused"),
         music_paused: flag("music_paused"),
     }
@@ -74,7 +76,7 @@ fn parse(text: &str) -> Preferences {
 fn to_text(preferences: &Preferences) -> serde_json::Result<String> {
     let saved = Saved {
         format: FORMAT,
-        language: preferences.language.map(Language::id),
+        language: preferences.language.map(Language::tag),
         animation_paused: preferences.animation_paused,
         music_paused: preferences.music_paused,
     };

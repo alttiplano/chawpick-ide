@@ -9,7 +9,9 @@ mod preferences;
 
 use std::path::PathBuf;
 
-pub use preferences::{Language, Preferences};
+use app_i18n::Language;
+
+pub use preferences::Preferences;
 
 /// This computer's preferences and the file that keeps them. Dropping it waits for the save in
 /// progress, so a change made just before the window closes isn't lost.

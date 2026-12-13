@@ -5,6 +5,7 @@ mod panels;
 mod update_dialog;
 
 use account::Account;
+use app_i18n::Language;
 use eframe::egui;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
@@ -17,6 +18,8 @@ pub struct App {
     update_offer: Option<UpdateOffer>,
     /// Signing in and the session. The editor shows while it holds one.
     account: Account,
+    /// What the app speaks: the computer's language when the app has it, or else English.
+    language: Language,
 }
 
 impl App {
@@ -27,6 +30,7 @@ impl App {
             left: LeftPanel::default(),
             update_offer: None,
             account: Account::new(web, ctx),
+            language: Language::detect(),
         }
     }
 
@@ -57,7 +61,7 @@ impl eframe::App for App {
         self.account.update();
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
-            match status_bar::show(ui, self.account.session()) {
+            match status_bar::show(ui, self.account.session(), self.language) {
                 Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
                 Some(Clicked::SignOut) => self.account.sign_out(),
                 None => {}
@@ -68,11 +72,11 @@ impl eframe::App for App {
             self.show_editor(ui);
         } else {
             // Until someone signs in, the sign-in screen fills the window above the status bar.
-            egui::CentralPanel::default().show(ui, |ui| self.account.show(ui));
+            egui::CentralPanel::default().show(ui, |ui| self.account.show(ui, self.language));
         }
 
         if let Some(offer) = &self.update_offer
-            && let Some(choice) = update_dialog::show(ui.ctx(), offer)
+            && let Some(choice) = update_dialog::show(ui.ctx(), offer, self.language)
         {
             // The real update logic plugs in here; for now both buttons just close the dialog.
             match choice {

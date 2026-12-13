@@ -15,7 +15,6 @@ mod store;
 #[cfg(test)]
 mod test_support;
 
-use std::fmt;
 use std::sync::Arc;
 
 pub use session::{Restore, Session};
@@ -29,7 +28,7 @@ fn profile_url(origin: &str, username: &str) -> String {
     format!("{origin}/@{username}")
 }
 
-/// Why signing in failed. Every case is solved by trying again.
+/// Why signing in failed. Every case is solved by trying again. The UI words it in the person's language.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     /// The browser didn't come back in time.
@@ -42,16 +41,4 @@ pub enum Error {
     Network,
     /// The website answered something this version doesn't understand.
     Unexpected,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::TimedOut => "The browser took too long to come back.",
-            Self::Rejected => "The sign-in code expired or was already used.",
-            Self::Unavailable => "The website is busy or down right now.",
-            Self::Network => "Couldn't reach the website. Check your connection.",
-            Self::Unexpected => "The website sent an answer this version doesn't understand.",
-        })
-    }
 }

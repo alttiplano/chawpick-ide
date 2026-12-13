@@ -14,8 +14,11 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 [workspace.dependencies]
 app-account = { path = "crates/account" }
 app-brand = { path = "crates/brand" }
+app-i18n = { path = "crates/i18n" }
 app-ui = { path = "crates/ui" }
 eframe = "0.37"
+# The computer's preferred languages (app-i18n). eframe already builds it for its system fonts.
+sys-locale = "0.3"
 
 # Signing in (app-account). getrandom already comes with egui and base64 with ureq, so they add nothing.
 base64 = { version = "0.23", default-features = false, features = ["alloc"] } # base64url for PKCE

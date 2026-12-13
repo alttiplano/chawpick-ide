@@ -10,12 +10,13 @@ The desktop UI uses egui through eframe 0.37.
 |---|---|
 | [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
+| [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-ui](crates/ui/src/lib.rs) | Application state, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account and brand. Account depends on brand.
-Settings has no internal dependencies. The language screen will be its first consumer.
+The binary depends on UI and brand. UI depends on account, i18n and brand. Account depends on
+brand. Settings depends on i18n. The language screen will be its first consumer.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -31,7 +32,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
 | L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
-| L0 · Foundations | brand | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
+| L0 · Foundations | brand, i18n | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
   to downloads and a locale to i18n. Keep brand dependency-free.
@@ -145,6 +146,10 @@ interaction, idle memory, idle CPU/GPU, animated load and artifact size before s
 Bundle small previews, ambience and artwork. Keep installed assets in per-user local application
 data, scoped by app ID and reusable across projects. Separate disposable transfers, preferences
 and credentials. Use stable identifiers across locales and keep account-specific work isolated.
+
+Messages are compiled into [i18n](crates/i18n/src/lib.rs), so every language works offline.
+The UI translates typed errors from lower layers. Chinese text uses the system's CJK font through
+eframe's font fallback, which picks Simplified Chinese glyphs when the system locale is Chinese.
 
 ## Future direction
 

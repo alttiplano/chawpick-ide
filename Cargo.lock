@@ -225,9 +225,17 @@ name = "app-brand"
 version = "0.0.1"
 
 [[package]]
+name = "app-i18n"
+version = "0.0.1"
+dependencies = [
+ "sys-locale",
+]
+
+[[package]]
 name = "app-settings"
 version = "0.0.1"
 dependencies = [
+ "app-i18n",
  "serde",
  "serde_json",
 ]
@@ -238,6 +246,7 @@ version = "0.0.1"
 dependencies = [
  "app-account",
  "app-brand",
+ "app-i18n",
  "eframe",
 ]
 
