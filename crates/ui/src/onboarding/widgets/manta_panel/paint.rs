@@ -278,6 +278,7 @@ struct RowContext<'a> {
     origin: Pos2,
     intervals: &'a [(f32, f32)],
     row_mask: RowMask,
+    rest_color: Color32,
 }
 
 #[derive(Clone, Copy)]
@@ -340,14 +341,18 @@ fn build_contours(
                 origin,
                 intervals,
                 row_mask,
+                rest_color: color_lut[0],
             },
             row_points,
         );
         if row_points.len() < 2 {
             continue;
         }
-        shade_row(row_points, color_lut);
-        compact_row(row_points);
+        // Pure swell stays below 0.04 strength and already uses the longest allowed stride.
+        if !intervals.is_empty() {
+            shade_row(row_points, color_lut);
+            compact_row(row_points);
+        }
         emit_ribbon(mesh, row_points, ribbon);
     }
 }
@@ -390,7 +395,7 @@ fn sample_row(row: RowContext<'_>, out: &mut Vec<RowPoint>) {
             pos: pos2(row.origin.x + x, row.origin.y + row.base_y - h * row.lift),
             height: h,
             strength: 0.0,
-            color: Color32::TRANSPARENT,
+            color: row.rest_color,
         });
 
         if i == last_col {
@@ -416,18 +421,20 @@ fn sample_row(row: RowContext<'_>, out: &mut Vec<RowPoint>) {
 }
 
 fn shade_row(points: &mut [RowPoint], lut: &[Color32; 256]) {
-    for k in 1..points.len() {
-        let dx = (points[k].pos.x - points[k - 1].pos.x).max(1e-3);
-        let h0 = points[k - 1].height;
-        let h1 = points[k].height;
-        let slope = (h1 - h0) / dx;
-        let strength = (h0.max(h1) * 1.1 + slope.abs() * 6.0).clamp(0.0, 1.0);
-        points[k - 1].strength = points[k - 1].strength.max(strength);
-        points[k].strength = points[k].strength.max(strength);
-    }
-    for point in points {
-        let idx = (point.strength * 255.0).round().clamp(0.0, 255.0) as usize;
-        point.color = lut[idx];
+    let mut incoming = 0.0_f32;
+    for i in 0..points.len() {
+        let point = points[i];
+        let outgoing = if let Some(next) = points.get(i + 1) {
+            let dx = (next.pos.x - point.pos.x).max(1e-3);
+            let slope = (next.height - point.height) / dx;
+            point.height.max(next.height) * 1.1 + slope.abs() * 6.0
+        } else {
+            0.0
+        };
+        let strength = incoming.max(outgoing).clamp(0.0, 1.0);
+        points[i].strength = strength;
+        points[i].color = lut[(strength * 255.0 + 0.5) as usize];
+        incoming = outgoing;
     }
 }
 
@@ -444,13 +451,12 @@ fn compact_row(points: &mut Vec<RowPoint>) {
         let cur = points[read];
         let next = points[read + 1];
         let span = next.pos.x - prev.pos.x;
-        let uniform_shade = (prev.strength <= 0.04 && cur.strength <= 0.04 && next.strength <= 0.04)
-            || ((cur.strength - prev.strength).abs() < 1e-4 && (cur.strength - next.strength).abs() < 1e-4);
-        let collinear = uniform_shade
+        let collinear = span <= COMPACT_MAX_SPAN
+            && span > 1e-4
             && cur.color == prev.color
             && cur.color == next.color
-            && span <= COMPACT_MAX_SPAN
-            && span > 1e-4
+            && ((prev.strength <= 0.04 && cur.strength <= 0.04 && next.strength <= 0.04)
+                || ((cur.strength - prev.strength).abs() < 1e-4 && (cur.strength - next.strength).abs() < 1e-4))
             && {
                 let slope = (next.pos.y - prev.pos.y) / span;
                 points[anchor + 1..=read].iter().all(|pt| {
@@ -495,20 +501,21 @@ fn emit_ribbon(mesh: &mut Mesh, points: &[RowPoint], ribbon: RibbonStyle) {
             } else {
                 color
             };
-            mesh.vertices
-                .push(Vertex::untextured(p + normal * ribbon.outer_rad, Color32::TRANSPARENT));
-            mesh.vertices.push(Vertex::untextured(p, mid_color));
-            mesh.vertices
-                .push(Vertex::untextured(p - normal * ribbon.outer_rad, Color32::TRANSPARENT));
+            let outer = normal * ribbon.outer_rad;
+            mesh.vertices.extend_from_slice(&[
+                Vertex::untextured(p + outer, Color32::TRANSPARENT),
+                Vertex::untextured(p, mid_color),
+                Vertex::untextured(p - outer, Color32::TRANSPARENT),
+            ]);
         } else {
-            mesh.vertices
-                .push(Vertex::untextured(p + normal * ribbon.outer_rad, Color32::TRANSPARENT));
-            mesh.vertices
-                .push(Vertex::untextured(p + normal * ribbon.inner_rad, color));
-            mesh.vertices
-                .push(Vertex::untextured(p - normal * ribbon.inner_rad, color));
-            mesh.vertices
-                .push(Vertex::untextured(p - normal * ribbon.outer_rad, Color32::TRANSPARENT));
+            let outer = normal * ribbon.outer_rad;
+            let inner = normal * ribbon.inner_rad;
+            mesh.vertices.extend_from_slice(&[
+                Vertex::untextured(p + outer, Color32::TRANSPARENT),
+                Vertex::untextured(p + inner, color),
+                Vertex::untextured(p - inner, color),
+                Vertex::untextured(p - outer, Color32::TRANSPARENT),
+            ]);
         }
 
         if k > 0 {
@@ -610,6 +617,7 @@ mod tests {
                         origin: Pos2::ZERO,
                         intervals: &intervals,
                         row_mask,
+                        rest_color: Color32::TRANSPARENT,
                     },
                     &mut sampled,
                 );
@@ -625,6 +633,37 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn plain_swell_needs_neither_shading_nor_compaction() {
+        let lut = build_contour_lut(Palette::of(&eframe::egui::Context::default()));
+        let mut sim = Simulation::with_seed(41);
+        let mut points = Vec::new();
+        for width in [310.0, 634.0, 1000.0] {
+            sim.update(width, 704.0, 0.0, MotionMode::Paused);
+            for swell_down in [-1.0, 0.0, 1.0] {
+                sample_row(
+                    RowContext {
+                        sim: &sim,
+                        base_y: 0.0,
+                        swell_down,
+                        lift: sim.spacing() * LIFT_IN_SPACINGS,
+                        origin: Pos2::ZERO,
+                        intervals: &[],
+                        row_mask: RowMask::default(),
+                        rest_color: lut[0],
+                    },
+                    &mut points,
+                );
+                let count = points.len();
+                assert!(points.iter().all(|p| p.color == lut[0]));
+                shade_row(&mut points, &lut);
+                compact_row(&mut points);
+                assert_eq!(points.len(), count);
+                assert!(points.iter().all(|p| p.color == lut[0]));
             }
         }
     }
@@ -661,6 +700,7 @@ mod tests {
                     origin: Pos2::ZERO,
                     intervals: &intervals,
                     row_mask,
+                    rest_color: lut[0],
                 },
                 &mut original,
             );
