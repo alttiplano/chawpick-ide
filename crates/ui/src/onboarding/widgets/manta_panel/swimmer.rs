@@ -1,50 +1,42 @@
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use super::mask::Outline;
+use super::assets::Outline;
 use super::math::{Rng, angle_diff, damp};
 
 // ----------------------------- MARK: Constants
 
 pub const TAIL_NODES: usize = 14;
-/// Wingspan as a share of the panel's shorter side, clamped in logical points.
 const SPAN_SHARE: f64 = 0.52;
 const SPAN_MIN: f64 = 220.0;
 const SPAN_MAX: f64 = 420.0;
-/// Whip length in body lengths from nose to tail root.
+// Cap the minimum wingspan in compact rectangles so the wings stay framed inside the water.
+const NARROW_SPAN_SHARE: f64 = 0.65;
+const ABSOLUTE_SPAN_MIN: f64 = 72.0;
+
+// Whip length in nose-to-tail-root body lengths.
 const TAIL_LENGTH: f64 = 1.2;
-/// Seconds the ray takes to emerge when arriving.
 const FADE_SECONDS: f64 = 1.6;
-/// Fastest turn in radians per second: wide wings bank slowly.
+// Fastest turn in rad/s and cruising speed in wingspans/s.
 const MAX_TURN: f64 = 0.6;
-/// Cruising speed in wingspans per second.
 const CRUISE: f64 = 0.16;
 
 // ----------------------------- MARK: Swimmer
 
-/// The ray's body swimming slow loops: wave-like wingbeats alternating with glides,
-/// banking into turns and trailing a multi-joint whip tail.
+/// Manta body state: slow figure roaming, alternating wingbeats and glides, banking and trailing whip.
 #[derive(Clone, Debug)]
 pub struct Swimmer {
     pub outline: Outline,
-    /// Rises 0 -> 1 while the ray arrives.
     pub presence: f64,
-    /// Pivot position in panel-local logical points, and nose heading in radians.
     pub x: f64,
     pub y: f64,
     pub heading: f64,
-    /// Wingspan in logical points.
     pub span: f64,
-    /// Wingbeat phase and intensity (1 flapping, 0 gliding).
     pub flap: f64,
     pub beat: f64,
-    /// Wing swing amplitude in radians at the tip.
     pub amplitude: f64,
-    /// Smoothed turn rate (rad/s) and bank roll.
     pub turn: f64,
     pub roll: f64,
-    /// Per-visit roam phase offset.
     pub phase: f64,
-    /// Tail joints `(x, y)` in logical points, and their swaying rendered positions.
     pub tail: [[f64; 2]; TAIL_NODES],
     pub whip: [[f64; 2]; TAIL_NODES],
 
@@ -101,7 +93,7 @@ impl Swimmer {
         self.span / (2.0 * self.outline.half_span)
     }
 
-    /// Scales position and tail proportionally when the water panel resizes.
+    /// Scales position and tail proportionally across panel resizes without sudden jumps.
     pub fn resize(&mut self, previous_width: f64, previous_height: f64, width: f64, height: f64) {
         if previous_width < 1.0 || previous_height < 1.0 || self.span <= 0.0 {
             return;
@@ -122,7 +114,6 @@ impl Swimmer {
     pub fn step(&mut self, dt: f64, time: f64, width: f64, height: f64, rng: &mut Rng) {
         self.presence = (self.presence + dt / FADE_SECONDS).min(1.0);
 
-        // Alternate slow wingbeat bouts with extended glides.
         if time > self.next_switch {
             self.flapping = !self.flapping;
             let duration = if self.flapping {
@@ -143,14 +134,6 @@ impl Swimmer {
         self.trail_tail();
     }
 
-    /// Wing angle at its tip on logo row `y`: a traveling wave from leading edge back.
-    #[inline]
-    pub fn lift_at(&self, y: f64) -> f64 {
-        let o = self.outline;
-        self.amplitude * (self.flap - (1.1 * (y - o.nose)) / o.half_span).sin() + 0.05
-    }
-
-    /// Computes swaying whip joints from the trailed tail nodes.
     pub fn sway_whip(&mut self, time: f64) {
         let unit = self.unit_px;
         for n in 0..TAIL_NODES {
@@ -167,11 +150,9 @@ impl Swimmer {
         }
     }
 
-    /// Follows a slow figure inside the panel, keeping margin from edges for the wings.
     fn roam(&mut self, dt: f64, time: f64, width: f64, height: f64) -> f64 {
         let t = time + self.phase;
-        let range_x = (width * 0.5 - self.span * 0.55).clamp(0.0, width * 0.2);
-        let range_y = (height * 0.5 - self.span * 0.45).clamp(0.0, height * 0.26);
+        let (range_x, range_y) = roam_bounds(width, height, self.span);
         let dx = width * 0.5 + range_x * (t * 0.13).sin() - self.x;
         let dy = height * 0.5 + range_y * (t * 0.087 + 1.3).sin() - self.y;
         let limit = MAX_TURN * dt;
@@ -240,6 +221,57 @@ impl Swimmer {
     }
 }
 
-fn span_for(width: f64, height: f64) -> f64 {
-    (width.min(height) * SPAN_SHARE).clamp(SPAN_MIN, SPAN_MAX)
+/// Effective wingspan in logical points: matches normal desktop proportions while scaling down in narrow water.
+pub fn span_for(width: f64, height: f64) -> f64 {
+    let min_side = width.min(height).max(0.0);
+    let floor = (min_side * NARROW_SPAN_SHARE).clamp(ABSOLUTE_SPAN_MIN.min(min_side), SPAN_MIN);
+    (min_side * SPAN_SHARE).clamp(floor, SPAN_MAX)
+}
+
+fn roam_bounds(width: f64, height: f64, span: f64) -> (f64, f64) {
+    let range_x = (width * 0.5 - span * 0.55).clamp(0.0, width * 0.2);
+    let range_y = (height * 0.5 - span * 0.45).clamp(0.0, height * 0.26);
+    (range_x, range_y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normal_desktop_sizes_preserve_original_wingspan_and_max_cap() {
+        // 1200×760 water panel (~634×704) and 900×600 (~469×544) stay at 52% of min side.
+        assert!((span_for(634.0, 704.0) - 634.0 * 0.52).abs() < 1e-6);
+        assert!((span_for(469.0, 544.0) - 469.0 * 0.52).abs() < 1e-6);
+        // Very large monitors respect SPAN_MAX = 420.
+        assert_eq!(span_for(1600.0, 1200.0), SPAN_MAX);
+    }
+
+    #[test]
+    fn narrow_and_zoomed_panels_scale_wingspan_continuously_without_overflow() {
+        // 640×400 at 100%, 125%, 150% zoom and minimum visible 160 pt water panel.
+        for (w, h) in [
+            (326.0, 344.0),
+            (255.0, 264.0),
+            (209.0, 211.0),
+            (160.0, 240.0),
+            (320.0, 160.0),
+        ] {
+            let span = span_for(w, h);
+            let min_side = w.min(h);
+            assert!(span <= min_side * NARROW_SPAN_SHARE + 1e-6, "{w}×{h}: span={span}");
+            assert!(span >= ABSOLUTE_SPAN_MIN, "{w}×{h}: span={span}");
+            let (rx, ry) = roam_bounds(w, h, span);
+            assert!(rx > 0.0 && ry > 0.0, "{w}×{h}: span={span}, roam=({rx}, {ry})");
+            assert!(rx + span * 0.5 <= w * 0.5, "{w}×{h}: horizontal wings fit");
+        }
+
+        // Continuity check: resizing 1 pt at a time never causes a sudden jump.
+        let mut prev = span_for(120.0, 240.0);
+        for w in 121..=900 {
+            let next = span_for(w as f64, 700.0);
+            assert!(next >= prev && next - prev <= 1.0, "jump at w={w}: {prev} -> {next}");
+            prev = next;
+        }
+    }
 }

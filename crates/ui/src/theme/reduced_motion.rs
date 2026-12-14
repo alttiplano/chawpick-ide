@@ -1,23 +1,29 @@
 #[cfg(not(target_os = "linux"))]
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 #[cfg(not(target_os = "linux"))]
 use std::thread;
 #[cfg(not(target_os = "linux"))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "linux"))]
 use eframe::egui;
 
 #[cfg(not(target_os = "linux"))]
+use super::MotionPreference;
+
+#[cfg(not(target_os = "linux"))]
 const FIRST_ANSWER: Duration = Duration::from_millis(100);
+#[cfg(not(target_os = "linux"))]
+const MAX_PENDING: Duration = Duration::from_secs(2);
 
 // ----------------------------- MARK: Non-Linux startup probe
 
 // eframe follows the system theme directly on macOS and Windows; probe reduced motion once off the UI thread.
 #[cfg(not(target_os = "linux"))]
 pub struct SystemAppearance {
-    answers: Option<Receiver<bool>>,
-    reduced_motion: bool,
+    answers: Option<Receiver<Option<bool>>>,
+    motion: MotionPreference,
+    pending_since: Option<Instant>,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -28,9 +34,8 @@ impl SystemAppearance {
         let spawned = thread::Builder::new()
             .name("reduced motion".to_owned())
             .spawn(move || {
-                if let Some(reduced) = detect_reduced_motion()
-                    && sender.send(reduced).is_ok()
-                {
+                let reduced = detect_reduced_motion();
+                if sender.send(reduced).is_ok() {
                     repaint.request_repaint();
                 }
             })
@@ -38,28 +43,67 @@ impl SystemAppearance {
         if !spawned {
             return Self {
                 answers: None,
-                reduced_motion: false,
+                motion: MotionPreference::Normal,
+                pending_since: None,
             };
         }
-        let reduced_motion = answers.recv_timeout(FIRST_ANSWER).unwrap_or(false);
-        Self {
-            answers: Some(answers),
-            reduced_motion,
+        match answers.recv_timeout(FIRST_ANSWER) {
+            Ok(reduced) => Self {
+                answers: None,
+                motion: motion_from(reduced.unwrap_or(false)),
+                pending_since: None,
+            },
+            Err(RecvTimeoutError::Disconnected) => Self {
+                answers: None,
+                motion: MotionPreference::Normal,
+                pending_since: None,
+            },
+            Err(RecvTimeoutError::Timeout) => Self {
+                answers: Some(answers),
+                motion: MotionPreference::Pending,
+                pending_since: Some(Instant::now()),
+            },
         }
     }
 
-    pub fn update(&mut self, _ctx: &egui::Context) {
-        let Some(answers) = &self.answers else {
-            return;
-        };
-        if let Ok(reduced) = answers.try_recv() {
-            self.reduced_motion = reduced;
-            self.answers = None;
+    pub fn update(&mut self, ctx: &egui::Context) {
+        if let Some(answers) = &self.answers {
+            match answers.try_recv() {
+                Ok(reduced) => {
+                    self.motion = motion_from(reduced.unwrap_or(false));
+                    self.answers = None;
+                    self.pending_since = None;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.motion = MotionPreference::Normal;
+                    self.answers = None;
+                    self.pending_since = None;
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(started) = self.pending_since {
+            let elapsed = started.elapsed();
+            if elapsed >= MAX_PENDING {
+                self.motion = MotionPreference::Normal;
+                self.pending_since = None;
+            } else {
+                ctx.request_repaint_after(MAX_PENDING - elapsed);
+            }
         }
     }
 
-    pub fn reduced_motion(&self) -> bool {
-        self.reduced_motion
+    pub fn motion_preference(&self) -> MotionPreference {
+        self.motion
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn motion_from(reduced: bool) -> MotionPreference {
+    if reduced {
+        MotionPreference::Reduced
+    } else {
+        MotionPreference::Normal
     }
 }
 

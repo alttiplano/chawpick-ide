@@ -4,10 +4,8 @@ use eframe::egui::{CursorIcon, Id, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, V
 
 use crate::theme::{self, Palette};
 
-// ----------------------------- MARK: Playback control
-
 /// Circular play/pause control tucked into the top-right of the water panel.
-/// Returns `true` when activated by mouse click, Enter or Space.
+/// Returns `true` when activated by click, Enter or Space.
 pub fn show(ui: &mut Ui, water: Rect, palette: &Palette, language: Language, paused: bool) -> bool {
     let rect = button_rect(water);
     if !water.contains_rect(rect) {
@@ -92,10 +90,9 @@ fn paint_glyph(
     color: eframe::egui::Color32,
     ppp: f32,
 ) {
-    // 15-point glyph geometry matching Lucide `Play` and `Pause` (`size=15 strokeWidth=2 fill=currentColor`).
     let unit = (theme::PLAYBACK_ICON_SIZE / 24.0) * scale;
     if paused {
-        // Play triangle shifted slightly right for optical centering inside the circular frame.
+        // Shift slightly right for optical centering inside the circular frame.
         let points = vec![
             center + vec2(-5.5 * unit, -8.5 * unit),
             center + vec2(8.5 * unit, 0.0),
@@ -103,7 +100,6 @@ fn paint_glyph(
         ];
         painter.add(Shape::convex_polygon(points, color, Stroke::new(2.0 * unit, color)));
     } else {
-        // Two rounded vertical pause bars snapped to physical pixels.
         let bar_w = (5.0 * unit * ppp).round().max(1.0) / ppp;
         let bar_h = (17.0 * unit * ppp).round().max(1.0) / ppp;
         let offset_x = (4.5 * unit * ppp).round() / ppp;

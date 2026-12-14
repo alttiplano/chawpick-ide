@@ -16,7 +16,7 @@ use eframe::egui;
 use onboarding::Onboarding;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
-use theme::SystemAppearance;
+use theme::{MotionPreference, SystemAppearance};
 use update_dialog::UpdateOffer;
 
 /// Pass this to the viewport builder to avoid drawing two title bars.
@@ -50,14 +50,8 @@ impl App {
         }
     }
 
-    fn show_onboarding(&mut self, ui: &mut egui::Ui, reduced_motion: bool) {
-        drive_onboarding(
-            &mut self.onboarding,
-            &mut self.settings,
-            ui,
-            self.language,
-            reduced_motion,
-        );
+    fn show_onboarding(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
+        drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion);
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
@@ -119,7 +113,7 @@ impl eframe::App for App {
         self.account.update();
 
         if self.onboarding.is_some() {
-            self.show_onboarding(ui, self.system.reduced_motion());
+            self.show_onboarding(ui, self.system.motion_preference());
         } else {
             self.show_main(ui);
         }
@@ -131,13 +125,13 @@ fn drive_onboarding(
     settings: &mut Settings,
     ui: &mut egui::Ui,
     language: Language,
-    reduced_motion: bool,
+    motion: MotionPreference,
 ) {
     let Some(onboarding) = slot else {
         return;
     };
     let paused = settings.preferences().animation_paused;
-    let outcome = onboarding.show(ui, language, paused, reduced_motion);
+    let outcome = onboarding.show(ui, language, paused, motion);
     if let Some(next_paused) = outcome.animation_paused {
         settings.set_animation_paused(next_paused);
     }
@@ -199,7 +193,13 @@ mod tests {
 
         assert!(!settings.preferences().animation_paused);
         let out = window.run_at(0.0, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
         });
         assert!(out.repaint_delay < Duration::from_millis(50));
         drop(settings);
@@ -218,16 +218,40 @@ mod tests {
 
         // Tab -> Continue, Tab -> Playback button, Space -> Pause.
         window.run_at(0.0, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::Spanish,
+                MotionPreference::Normal,
+            );
         });
         window.run_at(0.02, press(Key::Tab), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::Spanish,
+                MotionPreference::Normal,
+            );
         });
         window.run_at(0.04, press(Key::Tab), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::Spanish,
+                MotionPreference::Normal,
+            );
         });
         window.run_at(0.06, press(Key::Space), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::Spanish, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::Spanish,
+                MotionPreference::Normal,
+            );
         });
         assert!(onboarding.is_some(), "toggling pause must never leave onboarding");
         assert!(settings.preferences().animation_paused);
@@ -247,11 +271,23 @@ mod tests {
         let mut onboarding2 = Some(Onboarding::with_seed(102));
         for t in [0.0, 0.5] {
             window2.run_at(t, Vec::new(), |ui| {
-                drive_onboarding(&mut onboarding2, &mut reloaded, ui, Language::Spanish, false);
+                drive_onboarding(
+                    &mut onboarding2,
+                    &mut reloaded,
+                    ui,
+                    Language::Spanish,
+                    MotionPreference::Normal,
+                );
             });
         }
         let settled = window2.run_at(1.0, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding2, &mut reloaded, ui, Language::Spanish, false);
+            drive_onboarding(
+                &mut onboarding2,
+                &mut reloaded,
+                ui,
+                Language::Spanish,
+                MotionPreference::Normal,
+            );
         });
         assert_eq!(settled.repaint_delay, Duration::MAX);
     }
@@ -268,17 +304,60 @@ mod tests {
 
         for t in [0.0, 0.5] {
             window.run_at(t, Vec::new(), |ui| {
-                drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, true);
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::English,
+                    MotionPreference::Reduced,
+                );
             });
         }
         let reduced = window.run_at(1.0, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, true);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Reduced,
+            );
         });
         assert_eq!(reduced.repaint_delay, Duration::MAX);
         assert!(!settings.preferences().animation_paused);
         drop(settings);
         // Reduced motion override never rewrites the damaged file.
         assert_eq!(fs::read_to_string(profile.file()).unwrap(), "{not valid json");
+    }
+
+    #[test]
+    fn explicit_pause_preference_survives_system_reduced_motion_override() {
+        let profile = TempProfile::new();
+        profile.write(r#"{"format":1,"animation_paused":true}"#);
+
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(105));
+
+        for (t, motion) in [
+            (0.0, MotionPreference::Pending),
+            (0.5, MotionPreference::Reduced),
+            (1.0, MotionPreference::Normal),
+        ] {
+            window.run_at(t, Vec::new(), |ui| {
+                drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, motion);
+            });
+        }
+        let steady = window.run_at(1.5, Vec::new(), |ui| {
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
+        });
+        assert_eq!(steady.repaint_delay, Duration::MAX);
+        assert!(settings.preferences().animation_paused);
     }
 
     #[test]
@@ -289,23 +368,53 @@ mod tests {
         let mut onboarding = Some(Onboarding::with_seed(104));
 
         window.run_at(0.0, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
         });
         window.run_at(0.02, press(Key::Tab), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
         });
         window.run_at(0.04, press(Key::Enter), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
         });
         assert!(onboarding.is_none());
 
         // Subsequent steady frames outside onboarding request no timed repaints.
         window.run_at(0.1, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
             egui::CentralPanel::default().show(ui, |_| {});
         });
         let after = window.run_at(0.5, Vec::new(), |ui| {
-            drive_onboarding(&mut onboarding, &mut settings, ui, Language::English, false);
+            drive_onboarding(
+                &mut onboarding,
+                &mut settings,
+                ui,
+                Language::English,
+                MotionPreference::Normal,
+            );
             egui::CentralPanel::default().show(ui, |_| {});
         });
         assert_eq!(after.repaint_delay, Duration::MAX);

@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 // ----------------------------- MARK: Numeric helpers
 
-/// Share of the way to a target covered in `dt` seconds at rate `k`, independent of frame rate.
+/// Fraction of the distance to a target covered in `dt` seconds at rate `k`.
 #[inline]
 pub fn damp(k: f64, dt: f64) -> f64 {
     1.0 - (-k * dt).exp()
@@ -29,10 +29,9 @@ pub fn angle_diff(a: f64, b: f64) -> f64 {
     delta
 }
 
-/// Evaluates CSS `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`) for `x` in `[0, 1]`.
+/// Evaluates `cubic-bezier(0.42, 0, 0.58, 1)` for `x` in `[0, 1]`.
 pub fn ease_in_out(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
-    // Solve B_x(t) = x with Newton-Raphson; B_x is strictly monotonic on [0, 1].
     let mut t = x;
     for _ in 0..5 {
         let u = 1.0 - t;
@@ -49,7 +48,7 @@ pub fn ease_in_out(x: f64) -> f64 {
 
 // ----------------------------- MARK: Deterministic PRNG
 
-/// Small SplitMix64 generator so runtime visits vary while tests stay repeatable.
+/// Small SplitMix64 generator so visits vary while seeded tests stay repeatable.
 #[derive(Clone, Debug)]
 pub struct Rng {
     state: u64,
@@ -57,12 +56,10 @@ pub struct Rng {
 
 impl Rng {
     pub fn from_entropy() -> Self {
-        let seed = RandomState::new().hash_one(SystemTime::now());
-        Self::new(seed)
+        Self::new(RandomState::new().hash_one(SystemTime::now()))
     }
 
     pub fn new(seed: u64) -> Self {
-        // Avoid the degenerate zero state.
         Self {
             state: seed ^ 0x9E37_79B9_7F4A_7C15,
         }
@@ -76,9 +73,7 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    /// Uniform value in `[0, 1)`.
     pub fn unit(&mut self) -> f64 {
-        // 53 bits of precision match IEEE-754 f64 significand.
         (self.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64))
     }
 

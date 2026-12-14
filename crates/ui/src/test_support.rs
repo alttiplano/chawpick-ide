@@ -49,6 +49,12 @@ impl Window {
         self.ctx.set_theme(theme);
     }
 
+    pub fn resize(&mut self, physical: Vec2, scale: f32, zoom: f32) {
+        self.ctx.options_mut(|options| options.zoom_factor = zoom);
+        self.screen = Rect::from_min_size(Pos2::ZERO, physical / (scale * zoom));
+        self.native_pixels_per_point = scale;
+    }
+
     pub fn screen(&self) -> Rect {
         self.screen
     }

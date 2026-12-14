@@ -1,20 +1,19 @@
 use std::sync::Arc;
 
 use eframe::egui::epaint::{Mesh, Vertex};
-use eframe::egui::{Color32, ColorImage, Pos2, Rect, Shape, TextureId, Ui, pos2, vec2};
+use eframe::egui::{Color32, ColorImage, Pos2, Rect, Shape, TextureId, Theme, Ui, pos2, vec2};
 
 use crate::theme::{self, Palette};
 
 use super::math::ease_in_out;
-use super::simulation::{CONTOUR_STEP, LIFT_IN_SPACINGS, Simulation};
+use super::simulation::{CONTOUR_STEP, LIFT_IN_SPACINGS, RowMask, Simulation};
 
 // ----------------------------- MARK: Constants
 
-/// Dimensions of the shared half-ellipse radial falloff texture (centered peak at col 64, row 0).
+// Half-ellipse radial falloff texture with peak centered at col 64, row 0.
 const GLOW_TEX_W: usize = 129;
 const GLOW_TEX_H: usize = 65;
 
-/// Three swaying surface light shafts matching `manta-panel.tsx`.
 struct LightShaft {
     left: f32,
     width: f32,
@@ -22,28 +21,14 @@ struct LightShaft {
     duration: f64,
 }
 
+#[rustfmt::skip]
 const LIGHT_SHAFTS: [LightShaft; 3] = [
-    LightShaft {
-        left: 0.12,
-        width: 0.22,
-        tilt_deg: 7.0,
-        duration: 13.0,
-    },
-    LightShaft {
-        left: 0.40,
-        width: 0.16,
-        tilt_deg: -5.0,
-        duration: 17.0,
-    },
-    LightShaft {
-        left: 0.64,
-        width: 0.26,
-        tilt_deg: 6.0,
-        duration: 11.0,
-    },
+    LightShaft { left: 0.12, width: 0.22, tilt_deg:  7.0, duration: 13.0 },
+    LightShaft { left: 0.40, width: 0.16, tilt_deg: -5.0, duration: 17.0 },
+    LightShaft { left: 0.64, width: 0.26, tilt_deg:  6.0, duration: 11.0 },
 ];
 
-/// Drifting speck tile layers matching `manta-panel.tsx` (360 pt / 24 s = 15 pt/s).
+// Specks drift downward by 360 pt every 24 s (a common multiple of both tile heights).
 const SPECK_SPEED: f64 = 15.0;
 
 struct SpeckGrid {
@@ -54,39 +39,30 @@ struct SpeckGrid {
     outer_radius: f32,
 }
 
+#[rustfmt::skip]
 const SPECK_GRIDS: [SpeckGrid; 2] = [
-    SpeckGrid {
-        tile_x: 120.0,
-        tile_y: 120.0,
-        phase_x: 60.0,
-        phase_y: 60.0,
-        outer_radius: 1.6,
-    },
-    SpeckGrid {
-        tile_x: 72.0,
-        tile_y: 90.0,
-        phase_x: 0.0,
-        phase_y: 0.0,
-        outer_radius: 1.3,
-    },
+    SpeckGrid { tile_x: 120.0, tile_y: 120.0, phase_x: 60.0, phase_y: 60.0, outer_radius: 1.6 },
+    SpeckGrid { tile_x:  72.0, tile_y:  90.0, phase_x:  0.0, phase_y:  0.0, outer_radius: 1.3 },
 ];
 
-/// Precomputed 6-gon unit directions for soft anti-aliased speck discs.
+#[rustfmt::skip]
 const HEXAGON: [(f32, f32); 6] = [
-    (1.0, 0.0),
-    (0.5, 0.866_025_4),
-    (-0.5, 0.866_025_4),
-    (-1.0, 0.0),
+    ( 1.0,  0.0),
+    ( 0.5,  0.866_025_4),
+    (-0.5,  0.866_025_4),
+    (-1.0,  0.0),
     (-0.5, -0.866_025_4),
-    (0.5, -0.866_025_4),
+    ( 0.5, -0.866_025_4),
 ];
 
-/// Flat water swell sampling stride in multiples of `CONTOUR_STEP` (chord error ~0.02 pt).
+// Flat water swell stride in multiples of CONTOUR_STEP (chord error ~0.02 pt).
 const FLAT_STRIDE: usize = 8;
+const COMPACT_MAX_SPAN: f32 = CONTOUR_STEP * FLAT_STRIDE as f32;
+const COMPACT_Y_TOLERANCE: f32 = 0.03;
 
 // ----------------------------- MARK: Radial glow texture
 
-/// Generates the shared radial falloff image (`alpha = clamp(1 - r, 0, 1)`) for glow and light shafts.
+/// Generates the shared radial falloff image (`alpha = clamp(1 - r, 0, 1)`) for surface glow and shafts.
 pub fn radial_glow_image() -> ColorImage {
     let mut pixels = Vec::with_capacity(GLOW_TEX_W * GLOW_TEX_H);
     let half_w = (GLOW_TEX_W - 1) as f32 * 0.5;
@@ -113,12 +89,14 @@ struct RowPoint {
     color: Color32,
 }
 
-/// Reusable scratch and mesh buffers kept across frames to avoid per-segment allocations.
+/// Reusable scratch and mesh buffers kept across frames to avoid per-frame allocations.
 pub struct PaintBuffers {
     glow_mesh: Arc<Mesh>,
     foreground_mesh: Arc<Mesh>,
     intervals: Vec<(f32, f32)>,
     row_points: Vec<RowPoint>,
+    lut_theme: Option<Theme>,
+    contour_lut: [Color32; 256],
 }
 
 impl PaintBuffers {
@@ -126,13 +104,27 @@ impl PaintBuffers {
         Self {
             glow_mesh: Arc::new(Mesh::default()),
             foreground_mesh: Arc::new(Mesh::default()),
-            intervals: Vec::with_capacity(12),
+            intervals: Vec::with_capacity(16),
             row_points: Vec::with_capacity(256),
+            lut_theme: None,
+            contour_lut: [Color32::TRANSPARENT; 256],
         }
     }
 
-    /// Rebuilds the glow/shafts and specks/contours meshes for the current simulation pose.
-    pub fn rebuild(&mut self, sim: &Simulation, water: Rect, palette: &Palette, glow_texture: TextureId, ppp: f32) {
+    pub fn rebuild(
+        &mut self,
+        sim: &Simulation,
+        water: Rect,
+        theme: Theme,
+        palette: &Palette,
+        glow_texture: TextureId,
+        ppp: f32,
+    ) {
+        if self.lut_theme != Some(theme) {
+            self.contour_lut = build_contour_lut(palette);
+            self.lut_theme = Some(theme);
+        }
+
         let glow = Arc::make_mut(&mut self.glow_mesh);
         // Clear lengths directly; `Mesh::clear()` replaces `vertices` and drops its allocation.
         glow.vertices.clear();
@@ -145,10 +137,17 @@ impl PaintBuffers {
         fg.indices.clear();
         fg.texture_id = TextureId::default();
         build_specks(fg, water, palette.water_speck, sim.ambient_time());
-        build_contours(fg, sim, water, palette, ppp, &mut self.intervals, &mut self.row_points);
+        build_contours(
+            fg,
+            sim,
+            water,
+            &self.contour_lut,
+            ppp,
+            &mut self.intervals,
+            &mut self.row_points,
+        );
     }
 
-    /// Submits the cached water fill, ambient light, specks and contour meshes clipped to `water`.
     pub fn paint(&self, ui: &Ui, water: Rect, palette: &Palette) {
         let painter = ui.painter().with_clip_rect(water);
         painter.rect_filled(water, 0.0, palette.water);
@@ -172,11 +171,9 @@ fn build_light_layers(mesh: &mut Mesh, water: Rect, palette: &Palette, ambient_t
     let w = water.width();
     let h = water.height();
 
-    // Wide surface glow: ellipse 80% × 65% of the top 75% band, anchored at top center.
     let glow_origin = pos2(water.left() + 0.5 * w, water.top());
     push_glow_quad(mesh, glow_origin, 0.80 * w, 0.4875 * h, 0.0, palette.water_glow);
 
-    // Three slowly swaying light shafts anchored above the top edge (`-top-[10%] h-[85%]`).
     for shaft in &LIGHT_SHAFTS {
         let origin = pos2(
             water.left() + (shaft.left + shaft.width * 0.5) * w,
@@ -271,50 +268,87 @@ fn push_feathered_disc(mesh: &mut Mesh, center: Pos2, radius: f32, color: Color3
     }
 }
 
-// ----------------------------- MARK: Contour sheet
+// ----------------------------- MARK: Contour rendering
+
+struct RowContext<'a> {
+    sim: &'a Simulation,
+    base_y: f32,
+    swell_down: f32,
+    lift: f32,
+    origin: Pos2,
+    intervals: &'a [(f32, f32)],
+    row_mask: RowMask,
+}
+
+#[derive(Clone, Copy)]
+struct RibbonStyle {
+    inner_rad: f32,
+    outer_rad: f32,
+    thin: bool,
+    thin_opacity: f32,
+}
+
+impl RibbonStyle {
+    fn for_ppp(ppp: f32) -> Self {
+        let feather = 1.0 / ppp.max(0.5);
+        let stroke_width = theme::CONTOUR_LINE_WIDTH;
+        let inner_rad = 0.5 * (stroke_width - feather);
+        let outer_rad = 0.5 * (stroke_width + feather);
+        Self {
+            inner_rad,
+            outer_rad,
+            thin: inner_rad <= 0.01,
+            thin_opacity: (stroke_width / feather).min(1.0),
+        }
+    }
+}
 
 fn build_contours(
     mesh: &mut Mesh,
     sim: &Simulation,
     water: Rect,
-    palette: &Palette,
+    color_lut: &[Color32; 256],
     ppp: f32,
     intervals: &mut Vec<(f32, f32)>,
     row_points: &mut Vec<RowPoint>,
 ) {
-    let swell = sim.swell();
-    let cols = swell.len();
-    if cols < 2 {
+    if sim.swell().len() < 2 {
         return;
     }
 
-    let color_lut = build_contour_lut(palette);
     let spacing = sim.spacing();
     let lift = spacing * LIFT_IN_SPACINGS;
     let lines = (sim.height() / spacing).ceil() as i32 + 4;
     let time_f32 = sim.sim_time() as f32;
     let origin = water.min;
-
-    let feather = 1.0 / ppp.max(0.5);
-    let stroke_width = theme::CONTOUR_LINE_WIDTH;
-    let inner_rad = 0.5 * (stroke_width - feather);
-    let outer_rad = 0.5 * (stroke_width + feather);
+    let ribbon = RibbonStyle::for_ppp(ppp);
 
     for n in -1..lines {
         let base_y = (n as f32 + 0.5) * spacing;
-        sim.row_active_intervals(base_y, intervals);
-        // Skip rows that stay strictly outside the clipped water band.
+        let row_mask = sim.row_active_intervals(base_y, intervals);
         if intervals.is_empty() && (base_y < -1.0 || base_y > sim.height() + 2.0) {
             continue;
         }
         let swell_down = (base_y * 0.013 - time_f32 * 0.35).sin();
 
-        sample_row(sim, base_y, swell_down, lift, origin, intervals, row_points);
+        sample_row(
+            RowContext {
+                sim,
+                base_y,
+                swell_down,
+                lift,
+                origin,
+                intervals,
+                row_mask,
+            },
+            row_points,
+        );
         if row_points.len() < 2 {
             continue;
         }
-        shade_row(row_points, &color_lut);
-        emit_ribbon(mesh, row_points, inner_rad, outer_rad, feather, stroke_width);
+        shade_row(row_points, color_lut);
+        compact_row(row_points);
+        emit_ribbon(mesh, row_points, ribbon);
     }
 }
 
@@ -325,7 +359,7 @@ fn build_contour_lut(palette: &Palette) -> [Color32; 256] {
     let mut lut = [Color32::TRANSPARENT; 256];
     for (idx, slot) in lut.iter_mut().enumerate() {
         let s = idx as f32 / 255.0;
-        // Keep the faint background swell on the calm resting alpha, matching the reference's bottom bucket.
+        // Hold the faint background swell on the resting opacity while smoothly lifting slopes and body.
         let shaped = ((s - 0.04) / 0.96).clamp(0.0, 1.0);
         let alpha = ((rest + span * shaped) * 255.0).round().clamp(0.0, 255.0) as u8;
         *slot = Color32::from_rgba_unmultiplied(r, g, b, alpha);
@@ -333,35 +367,27 @@ fn build_contour_lut(palette: &Palette) -> [Color32; 256] {
     lut
 }
 
-fn sample_row(
-    sim: &Simulation,
-    base_y: f32,
-    swell_down: f32,
-    lift: f32,
-    origin: Pos2,
-    intervals: &[(f32, f32)],
-    out: &mut Vec<RowPoint>,
-) {
+fn sample_row(row: RowContext<'_>, out: &mut Vec<RowPoint>) {
     out.clear();
-    let swell = sim.swell();
+    let swell = row.sim.swell();
     let last_col = swell.len() - 1;
     let mut interval_idx = 0usize;
 
     let mut i = 0usize;
     while i <= last_col {
         let x = (i as f32 - 1.0) * CONTOUR_STEP;
-        while interval_idx < intervals.len() && x > intervals[interval_idx].1 {
+        while interval_idx < row.intervals.len() && x > row.intervals[interval_idx].1 {
             interval_idx += 1;
         }
-        let in_active = interval_idx < intervals.len() && x >= intervals[interval_idx].0;
-        let base_swell = swell[i] * swell_down;
+        let in_active = interval_idx < row.intervals.len() && x >= row.intervals[interval_idx].0;
+        let base_swell = swell[i] * row.swell_down;
         let h = if in_active {
-            sim.height_at(x, base_y, base_swell)
+            row.sim.height_at(x, row.base_y, base_swell, row.row_mask)
         } else {
             base_swell
         };
         out.push(RowPoint {
-            pos: pos2(origin.x + x, origin.y + base_y - h * lift),
+            pos: pos2(row.origin.x + x, row.origin.y + row.base_y - h * row.lift),
             height: h,
             strength: 0.0,
             color: Color32::TRANSPARENT,
@@ -373,11 +399,10 @@ fn sample_row(
         if in_active {
             i += 1;
         } else {
-            // Advance up to FLAT_STRIDE columns in flat water, stopping at the exact flat column before
-            // the next active interval and then stepping straight into its first active column.
+            // Step across flat swell by FLAT_STRIDE, landing on the flat column right before any active interval.
             let mut next = (i + FLAT_STRIDE).min(last_col);
-            if interval_idx < intervals.len() {
-                let first_active = ((intervals[interval_idx].0 / CONTOUR_STEP).ceil() as isize + 1).max(0) as usize;
+            if interval_idx < row.intervals.len() {
+                let first_active = ((row.intervals[interval_idx].0 / CONTOUR_STEP).ceil() as isize + 1).max(0) as usize;
                 let pre_entry = first_active.saturating_sub(1);
                 if pre_entry > i && pre_entry < next {
                     next = pre_entry;
@@ -406,16 +431,49 @@ fn shade_row(points: &mut [RowPoint], lut: &[Color32; 256]) {
     }
 }
 
-/// Tessellates one monotonically increasing horizontal contour line directly into `mesh`.
-fn emit_ribbon(mesh: &mut Mesh, points: &[RowPoint], inner_rad: f32, outer_rad: f32, feather: f32, stroke_width: f32) {
-    let n = points.len();
-    let thin = inner_rad <= 0.01;
-    let thin_opacity = (stroke_width / feather).min(1.0);
+// Drop interior vertices on flat, uniformly-shaded segments whose skipped points all stay within COMPACT_Y_TOLERANCE.
+fn compact_row(points: &mut Vec<RowPoint>) {
+    let len = points.len();
+    if len <= 2 {
+        return;
+    }
+    let mut write = 1usize;
+    let mut anchor = 0usize;
+    for read in 1..len - 1 {
+        let prev = points[write - 1];
+        let cur = points[read];
+        let next = points[read + 1];
+        let span = next.pos.x - prev.pos.x;
+        let uniform_shade = (prev.strength <= 0.04 && cur.strength <= 0.04 && next.strength <= 0.04)
+            || ((cur.strength - prev.strength).abs() < 1e-4 && (cur.strength - next.strength).abs() < 1e-4);
+        let collinear = uniform_shade
+            && cur.color == prev.color
+            && cur.color == next.color
+            && span <= COMPACT_MAX_SPAN
+            && span > 1e-4
+            && {
+                let slope = (next.pos.y - prev.pos.y) / span;
+                points[anchor + 1..=read].iter().all(|pt| {
+                    let interp_y = prev.pos.y + (pt.pos.x - prev.pos.x) * slope;
+                    (pt.pos.y - interp_y).abs() <= COMPACT_Y_TOLERANCE
+                })
+            };
+        if !collinear {
+            points[write] = cur;
+            write += 1;
+            anchor = read;
+        }
+    }
+    points[write] = points[len - 1];
+    points.truncate(write + 1);
+}
 
-    let stride = if thin { 3u32 } else { 4u32 };
+fn emit_ribbon(mesh: &mut Mesh, points: &[RowPoint], ribbon: RibbonStyle) {
+    let n = points.len();
+    let stride = if ribbon.thin { 3u32 } else { 4u32 };
     let base = mesh.vertices.len() as u32;
     mesh.vertices.reserve(n * stride as usize);
-    mesh.indices.reserve((n - 1) * if thin { 12 } else { 18 });
+    mesh.indices.reserve((n - 1) * if ribbon.thin { 12 } else { 18 });
 
     let mut prev_normal = segment_normal(points[0].pos, points[1].pos);
 
@@ -431,30 +489,32 @@ fn emit_ribbon(mesh: &mut Mesh, points: &[RowPoint], inner_rad: f32, outer_rad: 
 
         let p = points[k].pos;
         let color = points[k].color;
-        if thin {
-            let mid_color = if thin_opacity < 0.999 {
-                color.gamma_multiply(thin_opacity)
+        if ribbon.thin {
+            let mid_color = if ribbon.thin_opacity < 0.999 {
+                color.gamma_multiply(ribbon.thin_opacity)
             } else {
                 color
             };
             mesh.vertices
-                .push(Vertex::untextured(p + normal * outer_rad, Color32::TRANSPARENT));
+                .push(Vertex::untextured(p + normal * ribbon.outer_rad, Color32::TRANSPARENT));
             mesh.vertices.push(Vertex::untextured(p, mid_color));
             mesh.vertices
-                .push(Vertex::untextured(p - normal * outer_rad, Color32::TRANSPARENT));
+                .push(Vertex::untextured(p - normal * ribbon.outer_rad, Color32::TRANSPARENT));
         } else {
             mesh.vertices
-                .push(Vertex::untextured(p + normal * outer_rad, Color32::TRANSPARENT));
-            mesh.vertices.push(Vertex::untextured(p + normal * inner_rad, color));
-            mesh.vertices.push(Vertex::untextured(p - normal * inner_rad, color));
+                .push(Vertex::untextured(p + normal * ribbon.outer_rad, Color32::TRANSPARENT));
             mesh.vertices
-                .push(Vertex::untextured(p - normal * outer_rad, Color32::TRANSPARENT));
+                .push(Vertex::untextured(p + normal * ribbon.inner_rad, color));
+            mesh.vertices
+                .push(Vertex::untextured(p - normal * ribbon.inner_rad, color));
+            mesh.vertices
+                .push(Vertex::untextured(p - normal * ribbon.outer_rad, Color32::TRANSPARENT));
         }
 
         if k > 0 {
             let b0 = base + (k as u32 - 1) * stride;
             let b1 = base + (k as u32) * stride;
-            if thin {
+            if ribbon.thin {
                 mesh.indices.extend_from_slice(&[
                     b0,
                     b0 + 1,
@@ -497,13 +557,20 @@ fn emit_ribbon(mesh: &mut Mesh, points: &[RowPoint], inner_rad: f32, outer_rad: 
 
 #[inline]
 fn segment_normal(a: Pos2, b: Pos2) -> eframe::egui::Vec2 {
-    let delta = b - a;
-    let len = delta.length().max(1e-6);
-    vec2(-delta.y / len, delta.x / len)
+    let dy = b.y - a.y;
+    if dy.abs() < 1e-4 {
+        return vec2(0.0, 1.0);
+    }
+    let dx = b.x - a.x;
+    let inv_len = 1.0 / (dx * dx + dy * dy).sqrt().max(1e-6);
+    vec2(-dy * inv_len, dx * inv_len)
 }
 
 #[inline]
 fn miter_normal(n0: eframe::egui::Vec2, n1: eframe::egui::Vec2) -> eframe::egui::Vec2 {
+    if (n0.x - n1.x).abs() < 1e-4 {
+        return n0;
+    }
     let sum = n0 + n1;
     let len = sum.length();
     if len < 1e-6 {
@@ -517,12 +584,13 @@ fn miter_normal(n0: eframe::egui::Vec2, n1: eframe::egui::Vec2) -> eframe::egui:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::onboarding::widgets::manta_panel::simulation::MotionMode;
 
     #[test]
     fn sample_row_visits_every_active_column_regardless_of_fractional_interval_edges() {
         for width in [633.3f32, 634.0, 635.7, 637.1] {
             let mut sim = Simulation::with_seed(41);
-            sim.update(width, 704.0, 0.0, false);
+            sim.update(width, 704.0, 0.0, MotionMode::Paused);
             let spacing = sim.spacing();
             let lift = spacing * LIFT_IN_SPACINGS;
             let lines = (sim.height() / spacing).ceil() as i32 + 4;
@@ -532,8 +600,19 @@ mod tests {
             for n in 0..lines {
                 let base_y = (n as f32 + 0.5) * spacing;
                 let swell_down = (base_y * 0.013 - sim.sim_time() as f32 * 0.35).sin();
-                sim.row_active_intervals(base_y, &mut intervals);
-                sample_row(&sim, base_y, swell_down, lift, Pos2::ZERO, &intervals, &mut sampled);
+                let row_mask = sim.row_active_intervals(base_y, &mut intervals);
+                sample_row(
+                    RowContext {
+                        sim: &sim,
+                        base_y,
+                        swell_down,
+                        lift,
+                        origin: Pos2::ZERO,
+                        intervals: &intervals,
+                        row_mask,
+                    },
+                    &mut sampled,
+                );
 
                 for i in 0..sim.swell().len() {
                     let x = (i as f32 - 1.0) * CONTOUR_STEP;
@@ -545,6 +624,80 @@ mod tests {
                             "missed active column x={x} at row {n} (base_y={base_y}) for width={width}, intervals={intervals:?}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_row_preserves_color_boundaries_and_subpixel_geometry() {
+        let ctx = eframe::egui::Context::default();
+        let lut = build_contour_lut(Palette::of(&ctx));
+        let mut sim = Simulation::with_seed(42);
+        for frame in 0..200 {
+            sim.update(
+                634.0,
+                704.0,
+                frame as f64 * super::super::simulation::FIXED_STEP,
+                MotionMode::Playing,
+            );
+        }
+        let spacing = sim.spacing();
+        let lift = spacing * LIFT_IN_SPACINGS;
+        let lines = (sim.height() / spacing).ceil() as i32 + 4;
+        let mut intervals = Vec::new();
+        let mut original = Vec::new();
+
+        for n in 0..lines {
+            let base_y = (n as f32 + 0.5) * spacing;
+            let swell_down = (base_y * 0.013 - sim.sim_time() as f32 * 0.35).sin();
+            let row_mask = sim.row_active_intervals(base_y, &mut intervals);
+            sample_row(
+                RowContext {
+                    sim: &sim,
+                    base_y,
+                    swell_down,
+                    lift,
+                    origin: Pos2::ZERO,
+                    intervals: &intervals,
+                    row_mask,
+                },
+                &mut original,
+            );
+            if original.len() < 2 {
+                continue;
+            }
+            shade_row(&mut original, &lut);
+            let mut compacted = original.clone();
+            compact_row(&mut compacted);
+
+            assert_eq!(compacted.first().unwrap().pos, original.first().unwrap().pos);
+            assert_eq!(compacted.last().unwrap().pos, original.last().unwrap().pos);
+            assert!(compacted.len() <= original.len());
+
+            let mut seg = 0usize;
+            for pt in &original {
+                while seg + 1 < compacted.len() && compacted[seg + 1].pos.x < pt.pos.x {
+                    seg += 1;
+                }
+                let a = compacted[seg];
+                let b = compacted[(seg + 1).min(compacted.len() - 1)];
+                if (pt.pos.x - a.pos.x).abs() < 1e-4 {
+                    assert_eq!(pt.pos.y, a.pos.y);
+                    assert_eq!(pt.color, a.color);
+                } else if (pt.pos.x - b.pos.x).abs() < 1e-4 {
+                    assert_eq!(pt.pos.y, b.pos.y);
+                    assert_eq!(pt.color, b.color);
+                } else {
+                    let t = (pt.pos.x - a.pos.x) / (b.pos.x - a.pos.x);
+                    let interp_y = a.pos.y + (b.pos.y - a.pos.y) * t;
+                    assert!(
+                        (pt.pos.y - interp_y).abs() <= COMPACT_Y_TOLERANCE + 1e-4,
+                        "row {n}: deviation {} exceeded {COMPACT_Y_TOLERANCE} pt",
+                        (pt.pos.y - interp_y).abs()
+                    );
+                    assert_eq!(pt.color, a.color);
+                    assert_eq!(pt.color, b.color);
                 }
             }
         }

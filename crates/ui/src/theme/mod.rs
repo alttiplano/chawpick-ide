@@ -7,6 +7,15 @@ use eframe::egui::{self, Color32, Theme, Vec2, vec2};
 
 // ----------------------------- MARK: System appearance
 
+/// System reduced-motion status reported asynchronously at startup and on live OS changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionPreference {
+    /// Startup query is still in flight; hold a settled static frame until it resolves.
+    Pending,
+    Normal,
+    Reduced,
+}
+
 #[cfg(target_os = "linux")]
 pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]

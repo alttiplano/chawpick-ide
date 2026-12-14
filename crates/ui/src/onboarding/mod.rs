@@ -5,7 +5,7 @@ mod widgets;
 use app_i18n::Language;
 use eframe::egui;
 
-use crate::theme::Palette;
+use crate::theme::{MotionPreference, Palette};
 use widgets::manta_panel::MantaPanel;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,7 +38,7 @@ impl Onboarding {
         ui: &mut egui::Ui,
         language: Language,
         animation_paused: bool,
-        reduced_motion: bool,
+        motion: MotionPreference,
     ) -> Outcome {
         let palette = Palette::of(ui.ctx());
         let (continued, animation_paused) = egui::CentralPanel::default()
@@ -55,12 +55,9 @@ impl Onboarding {
                     params,
                     |ui| screens::language::show(ui, palette, language),
                     |ui, water| {
-                        self.manta
-                            .paint_scene(ui, water, palette, animation_paused, reduced_motion);
+                        self.manta.paint_scene(ui, water, palette, animation_paused, motion);
                     },
-                    |ui, water| {
-                        MantaPanel::show_control(ui, water, palette, language, animation_paused, reduced_motion)
-                    },
+                    |ui, water| MantaPanel::show_control(ui, water, palette, language, animation_paused, motion),
                 )
             })
             .inner;
@@ -94,11 +91,19 @@ mod tests {
         let mut onboarding = Onboarding::with_seed(1);
         for _ in 0..3 {
             window.frame(Vec::new(), |ui| {
-                assert!(!onboarding.show(ui, Language::English, true, false).continued);
+                assert!(
+                    !onboarding
+                        .show(ui, Language::English, true, MotionPreference::Normal)
+                        .continued
+                );
             });
         }
         window.frame(press(Key::Enter), |ui| {
-            assert!(!onboarding.show(ui, Language::English, true, false).continued);
+            assert!(
+                !onboarding
+                    .show(ui, Language::English, true, MotionPreference::Normal)
+                    .continued
+            );
         });
     }
 
@@ -108,14 +113,24 @@ mod tests {
             let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
             let mut onboarding = Onboarding::with_seed(2);
             window.frame(Vec::new(), |ui| {
-                assert!(!onboarding.show(ui, Language::English, true, false).continued);
+                assert!(
+                    !onboarding
+                        .show(ui, Language::English, true, MotionPreference::Normal)
+                        .continued
+                );
             });
             window.frame(press(Key::Tab), |ui| {
-                assert!(!onboarding.show(ui, Language::English, true, false).continued);
+                assert!(
+                    !onboarding
+                        .show(ui, Language::English, true, MotionPreference::Normal)
+                        .continued
+                );
             });
             let mut finished = false;
             window.frame(press(key), |ui| {
-                finished = onboarding.show(ui, Language::English, true, false).continued;
+                finished = onboarding
+                    .show(ui, Language::English, true, MotionPreference::Normal)
+                    .continued;
             });
             assert!(finished, "{key:?}");
         }
@@ -126,13 +141,13 @@ mod tests {
         onboarding: &mut Onboarding,
         language: Language,
         paused: bool,
-        reduced: bool,
+        motion: MotionPreference,
         events: Vec<egui::Event>,
     ) -> (Vec<Widget>, Vec2, Outcome) {
         let (mut needs, mut outcome) = (Vec2::ZERO, Outcome::default());
         let widgets = window.frame(events, |ui| {
             needs = screens::language::needs(ui, Palette::of(ui.ctx()), language);
-            outcome = onboarding.show(ui, language, paused, reduced);
+            outcome = onboarding.show(ui, language, paused, motion);
         });
         (widgets, needs, outcome)
     }
@@ -143,7 +158,14 @@ mod tests {
             for (scale, zoom) in [(1.0, 1.0), (1.0, 1.5), (1.0, 2.0), (1.0, 3.0), (2.0, 1.0), (1.25, 2.0)] {
                 let window = Window::new(SMALLEST * scale, scale, zoom);
                 let mut onboarding = Onboarding::with_seed(3);
-                let (widgets, needs, _) = frame(&window, &mut onboarding, language, true, false, Vec::new());
+                let (widgets, needs, _) = frame(
+                    &window,
+                    &mut onboarding,
+                    language,
+                    true,
+                    MotionPreference::Normal,
+                    Vec::new(),
+                );
                 let button = find(&widgets, continue_label(language));
                 let at = format!("{language:?} at scale {scale}, zoom {zoom}: {button:?}");
                 assert!(window.screen().contains_rect(button.rect), "{at}");
@@ -171,7 +193,14 @@ mod tests {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 let window = Window::new(size * scale, scale, 1.0);
                 let mut onboarding = Onboarding::with_seed(4);
-                let (widgets, _, _) = frame(&window, &mut onboarding, Language::English, true, false, Vec::new());
+                let (widgets, _, _) = frame(
+                    &window,
+                    &mut onboarding,
+                    Language::English,
+                    true,
+                    MotionPreference::Normal,
+                    Vec::new(),
+                );
                 let buttons = window_buttons(&widgets, Language::English);
                 for button in &buttons {
                     assert_eq!(button.rect.center().y, theme::WINDOW_BAR_HEIGHT / 2.0);
@@ -193,14 +222,21 @@ mod tests {
         let mut onboarding = Onboarding::with_seed(5);
         let mut paused = false;
 
-        frame(&window, &mut onboarding, Language::English, paused, false, Vec::new());
+        frame(
+            &window,
+            &mut onboarding,
+            Language::English,
+            paused,
+            MotionPreference::Normal,
+            Vec::new(),
+        );
         // First Tab reaches Continue; second Tab reaches the visible playback toggle.
         frame(
             &window,
             &mut onboarding,
             Language::English,
             paused,
-            false,
+            MotionPreference::Normal,
             press(Key::Tab),
         );
         frame(
@@ -208,7 +244,7 @@ mod tests {
             &mut onboarding,
             Language::English,
             paused,
-            false,
+            MotionPreference::Normal,
             press(Key::Tab),
         );
         let (_, _, outcome) = frame(
@@ -216,7 +252,7 @@ mod tests {
             &mut onboarding,
             Language::English,
             paused,
-            false,
+            MotionPreference::Normal,
             press(Key::Space),
         );
         assert!(!outcome.continued);
@@ -229,12 +265,12 @@ mod tests {
             &mut onboarding,
             Language::English,
             paused,
-            false,
+            MotionPreference::Normal,
             press(Key::Tab),
         );
         let mut outcome = Outcome::default();
         let output = window.run(press(Key::Enter), |ui| {
-            outcome = onboarding.show(ui, Language::English, paused, false);
+            outcome = onboarding.show(ui, Language::English, paused, MotionPreference::Normal);
         });
         assert!(!outcome.continued);
         assert_eq!(outcome.animation_paused, None);
@@ -245,16 +281,21 @@ mod tests {
 
     #[test]
     fn hidden_playback_control_never_intercepts_tab_in_compact_or_reduced_motion() {
-        for (size, zoom, reduced) in [(vec2(1200.0, 760.0), 1.0, true), (SMALLEST, 2.0, false)] {
+        let cases = [
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Reduced),
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Pending),
+            (SMALLEST, 2.0, MotionPreference::Normal),
+        ];
+        for (size, zoom, motion) in cases {
             let window = Window::new(size, 1.0, zoom);
             let mut onboarding = Onboarding::with_seed(6);
             for t in [0.0, 0.5] {
                 window.run_at(t, Vec::new(), |ui| {
-                    onboarding.show(ui, Language::English, false, reduced);
+                    onboarding.show(ui, Language::English, false, motion);
                 });
             }
             let output = window.run_at(1.0, Vec::new(), |ui| {
-                onboarding.show(ui, Language::English, false, reduced);
+                onboarding.show(ui, Language::English, false, motion);
             });
             assert_eq!(output.repaint_delay, Duration::MAX);
             assert!(
@@ -263,7 +304,7 @@ mod tests {
                     .iter()
                     .any(|w| w.text == Language::English.text(Text::PauseAnimation)
                         || w.text == Language::English.text(Text::PlayAnimation)),
-                "playback control should be hidden for size={size:?}, zoom={zoom}, reduced={reduced}"
+                "playback control should be hidden for size={size:?}, zoom={zoom}, motion={motion:?}"
             );
 
             // Tab 1 = Continue, Tab 2 = Minimize (skipping hidden playback control).
@@ -272,7 +313,7 @@ mod tests {
                 &mut onboarding,
                 Language::English,
                 false,
-                reduced,
+                motion,
                 press(Key::Tab),
             );
             frame(
@@ -280,12 +321,12 @@ mod tests {
                 &mut onboarding,
                 Language::English,
                 false,
-                reduced,
+                motion,
                 press(Key::Tab),
             );
             let mut outcome = Outcome::default();
             let output = window.run(press(Key::Enter), |ui| {
-                outcome = onboarding.show(ui, Language::English, false, reduced);
+                outcome = onboarding.show(ui, Language::English, false, motion);
             });
             assert!(!outcome.continued);
             assert_eq!(outcome.animation_paused, None);
@@ -296,22 +337,123 @@ mod tests {
     }
 
     #[test]
+    fn manta_scales_responsively_across_sizes_zooms_fractional_scales_and_layout_toggles() {
+        let sizes = [vec2(1200.0, 760.0), vec2(900.0, 600.0), SMALLEST];
+        let zooms = [1.0f32, 1.25, 1.5, 1.75, 2.0];
+        let scales = [1.0f32, 1.25, 1.5];
+
+        for size in sizes {
+            for scale in scales {
+                for zoom in zooms {
+                    let window = Window::new(size * scale, scale, zoom);
+                    let mut onboarding = Onboarding::with_seed(19);
+                    let output = window.run_at(0.0, Vec::new(), |ui| {
+                        onboarding.show(ui, Language::English, true, MotionPreference::Normal);
+                    });
+                    // Left-column Continue button always remains intact regardless of manta scale.
+                    let button = find(&output.widgets, continue_label(Language::English));
+                    assert!(window.screen().contains_rect(button.rect));
+
+                    if let Some(span) = onboarding.manta.swimmer_span() {
+                        assert!((72.0 - 1e-6..=420.0 + 1e-6).contains(&span), "span={span}");
+                        let (glow, fg) = onboarding.manta.meshes();
+                        assert!(glow.is_valid() && !glow.is_empty());
+                        assert!(fg.is_valid() && !fg.is_empty());
+                    }
+                }
+            }
+        }
+
+        // Repeated toggling between full split layout and compact mode preserves valid state without jumps.
+        let mut onboarding = Onboarding::with_seed(23);
+        let mut window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut t = 0.0;
+        for _ in 0..4 {
+            window.resize(vec2(1200.0, 760.0), 1.0, 1.0);
+            window.run_at(t, Vec::new(), |ui| {
+                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+            });
+            let span_full = onboarding.manta.swimmer_span().unwrap();
+            assert!((220.0..=420.0).contains(&span_full));
+            let sim_before_compact = onboarding.manta.sim_time();
+
+            window.resize(SMALLEST, 1.0, 2.0);
+            // Allow egui's layout settle passes after zoom/size change, then verify steady idle.
+            for dt in [0.1, 0.2, 0.3] {
+                window.run_at(t + dt, Vec::new(), |ui| {
+                    onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+                });
+            }
+            let collapsed = window.run_at(t + 0.5, Vec::new(), |ui| {
+                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+            });
+            assert_eq!(collapsed.repaint_delay, Duration::MAX);
+            assert_eq!(onboarding.manta.sim_time(), sim_before_compact);
+
+            t += 2.0;
+            window.resize(vec2(1200.0, 760.0), 1.0, 1.0);
+            let restored = window.run_at(t, Vec::new(), |ui| {
+                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+            });
+            assert!(restored.repaint_delay < Duration::from_millis(50));
+            assert_eq!(onboarding.manta.sim_time(), sim_before_compact);
+            assert!((onboarding.manta.swimmer_span().unwrap() - span_full).abs() < 1e-6);
+            t += 0.02;
+        }
+    }
+
+    #[test]
     fn the_keyboard_reaches_continue_when_the_screen_must_scroll() {
         for language in Language::ALL {
             let window = Window::new(SMALLEST, 1.0, 5.0);
             let mut onboarding = Onboarding::with_seed(7);
-            frame(&window, &mut onboarding, language, true, false, Vec::new());
-            frame(&window, &mut onboarding, language, true, false, press(Key::Tab));
+            frame(
+                &window,
+                &mut onboarding,
+                language,
+                true,
+                MotionPreference::Normal,
+                Vec::new(),
+            );
+            frame(
+                &window,
+                &mut onboarding,
+                language,
+                true,
+                MotionPreference::Normal,
+                press(Key::Tab),
+            );
             // egui applies the scroll request on the next frame.
-            frame(&window, &mut onboarding, language, true, false, Vec::new());
-            let (widgets, needs, _) = frame(&window, &mut onboarding, language, true, false, Vec::new());
+            frame(
+                &window,
+                &mut onboarding,
+                language,
+                true,
+                MotionPreference::Normal,
+                Vec::new(),
+            );
+            let (widgets, needs, _) = frame(
+                &window,
+                &mut onboarding,
+                language,
+                true,
+                MotionPreference::Normal,
+                Vec::new(),
+            );
             let button = find(&widgets, continue_label(language));
             assert!(window.screen().contains_rect(button.rect), "{language:?}: {button:?}");
             assert!(button.rect.width() >= needs.x - 0.01, "{language:?}: {button:?}");
             assert!(
-                frame(&window, &mut onboarding, language, true, false, press(Key::Enter))
-                    .2
-                    .continued,
+                frame(
+                    &window,
+                    &mut onboarding,
+                    language,
+                    true,
+                    MotionPreference::Normal,
+                    press(Key::Enter),
+                )
+                .2
+                .continued,
                 "{language:?}"
             );
         }
