@@ -168,10 +168,13 @@ pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
 // ----------------------------- MARK: Continue button and focus
 
-pub const BUTTON_SIZE: Vec2 = vec2(268.0, 40.0);
-pub const BUTTON_ARROW: f32 = 12.0;
-pub const BUTTON_ARROW_STROKE: f32 = 1.5;
-pub const BUTTON_ARROW_GAP: f32 = 8.0;
+pub const BUTTON_HEIGHT: f32 = 32.0;
+pub const BUTTON_PADDING: f32 = 16.0;
+pub const BUTTON_RADIUS: f32 = 6.0;
+// The Enter key glyph after the label.
+pub const BUTTON_ICON: Vec2 = vec2(12.0, 9.0);
+pub const BUTTON_ICON_STROKE: f32 = 1.5;
+pub const BUTTON_ICON_GAP: f32 = 8.0;
 
 pub const FOCUS_RING: f32 = 2.0;
 pub const FOCUS_RING_OFFSET: f32 = 4.0;

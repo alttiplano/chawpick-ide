@@ -7,58 +7,63 @@ use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Event, FontId, Galley, Key, Label, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Color32, Event, FontId, Galley, Key, Label, Painter, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::{self, MotionPreference, Palette};
 
+// Continue's focus ring stays inside the column.
+const RING: f32 = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
+
 /// Minimum size for an unbroken button label and a title wrapped to the same width.
 pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
-    let width = button_width(ui, palette, language.text(Text::Continue)).max(theme::PICKER_MIN_WIDTH);
+    let width = (continue_width(ui, palette, language) + RING).max(theme::PICKER_MIN_WIDTH);
     let title = title(ui, palette, language, width);
     vec2(
         width,
-        title.size().y
-            + 2.0 * theme::PICKER_MIN_GAP
-            + 3.0 * theme::PICKER_MIN_ROW
-            + theme::BUTTON_SIZE.y
-            + theme::FOCUS_RING_OFFSET
-            + theme::FOCUS_RING,
+        title.size().y + 2.0 * theme::PICKER_MIN_GAP + 3.0 * theme::PICKER_MIN_ROW + theme::BUTTON_HEIGHT + RING,
     )
 }
 
+/// The width Continue takes without truncating its label.
+pub fn continue_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+    button_width(ui, palette, language.text(Text::Continue))
+}
+
+/// Centers the title and the wheel in the column, and puts Continue in its bottom-right corner.
 pub fn show(ui: &mut Ui, palette: &Palette, language: Language, picker: &mut Picker, motion: MotionPreference) -> bool {
-    let column = ui
-        .max_rect()
-        .shrink2(vec2(0.0, (theme::FOCUS_RING_OFFSET + theme::FOCUS_RING) / 2.0));
-    let center = column.center();
+    let column = ui.max_rect();
+    let button_top = column.bottom() - RING - theme::BUTTON_HEIGHT;
+    let above = button_top - theme::PICKER_MIN_GAP;
     let title_height = title(ui, palette, language, column.width()).size().y;
-    let space = column.height() - title_height - theme::BUTTON_SIZE.y;
-    let row = ((space - 2.0 * theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
-    let gap = ((space - 3.0 * row) / 2.0).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
-    let wheel = Rect::from_center_size(
-        center + vec2(0.0, (title_height - theme::BUTTON_SIZE.y) / 2.0),
-        vec2(
-            column
-                .width()
-                .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH),
-            3.0 * row,
-        ),
+    let space = above - column.top() - title_height;
+    let row = ((space - theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
+    let gap = (space - 3.0 * row).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
+    // Rise above the center only when the group would crowd the button.
+    let height = title_height + gap + 3.0 * row;
+    let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
+    let wheel_width = column
+        .width()
+        .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH);
+    let wheel = Rect::from_min_size(
+        pos2(column.center().x - wheel_width / 2.0, top + title_height + gap),
+        vec2(wheel_width, 3.0 * row),
     );
     let (selected, wheel_response) = picker.show(ui, wheel, palette, language, motion);
     let title = title(ui, palette, selected, column.width());
-    let title_rect = Rect::from_center_size(pos2(center.x, wheel.top() - gap - title.size().y / 2.0), title.size());
+    let title_rect = Rect::from_center_size(
+        pos2(column.center().x, wheel.top() - gap - title.size().y / 2.0),
+        title.size(),
+    );
     ui.put(title_rect, Label::new(title).selectable(false));
 
     let label = selected.text(Text::Continue);
-    let width = theme::BUTTON_SIZE
-        .x
-        .max(button_width(ui, palette, label))
-        .min(column.width());
-    let button = Rect::from_min_size(
-        pos2(center.x - width / 2.0, wheel.bottom() + gap),
-        vec2(width, theme::BUTTON_SIZE.y),
+    let right = column.right() - RING;
+    let width = button_width(ui, palette, label).min(right - column.left());
+    let button = Rect::from_min_max(
+        pos2(right - width, button_top),
+        pos2(right, button_top + theme::BUTTON_HEIGHT),
     );
     continue_button(ui, button, palette, label).clicked() || confirmed(ui, &wheel_response)
 }
@@ -104,10 +109,10 @@ fn button_label(ui: &Ui, palette: &Palette, label: &str, wrap: TextWrapping) -> 
 
 fn button_width(ui: &Ui, palette: &Palette, label: &str) -> f32 {
     let text = button_label(ui, palette, label, TextWrapping::no_max_width());
-    text.size().x + theme::BUTTON_ARROW_GAP + theme::BUTTON_ARROW + theme::BUTTON_SIZE.y
+    text.size().x + theme::BUTTON_ICON_GAP + theme::BUTTON_ICON.x + 2.0 * theme::BUTTON_PADDING
 }
 
-// Keep the arrow visible even if the label must be truncated.
+// Keep the Enter glyph visible even if the label must be truncated.
 fn continue_button(ui: &mut Ui, rect: Rect, palette: &Palette, label: &str) -> Response {
     let response = ui.allocate_rect(rect, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
@@ -125,33 +130,49 @@ fn continue_button(ui: &mut Ui, rect: Rect, palette: &Palette, label: &str) -> R
     } else {
         palette.foreground
     };
-    painter.rect_filled(rect, rect.height() / 2.0, fill);
+    painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     if response.has_focus() {
         let ring = rect.expand(theme::FOCUS_RING_OFFSET);
         let stroke = Stroke::new(theme::FOCUS_RING, palette.foreground);
-        painter.rect_stroke(ring, ring.height() / 2.0, stroke, StrokeKind::Outside);
+        painter.rect_stroke(
+            ring,
+            theme::BUTTON_RADIUS + theme::FOCUS_RING_OFFSET,
+            stroke,
+            StrokeKind::Outside,
+        );
     }
 
-    // Center the label and arrow as a single unit.
-    let arrow = theme::BUTTON_ARROW;
-    let room = rect.width() - rect.height() - theme::BUTTON_ARROW_GAP - arrow;
+    // Center the label and the glyph as a single unit.
+    let icon = theme::BUTTON_ICON;
+    let room = rect.width() - 2.0 * theme::BUTTON_PADDING - theme::BUTTON_ICON_GAP - icon.x;
     let text = button_label(ui, palette, label, TextWrapping::truncate_at_width(room));
-    let start = rect.center().x - (text.size().x + theme::BUTTON_ARROW_GAP + arrow) / 2.0;
-    let arrow_start = start + text.size().x + theme::BUTTON_ARROW_GAP;
+    let start = rect.center().x - (text.size().x + theme::BUTTON_ICON_GAP + icon.x) / 2.0;
+    let icon_left = start + text.size().x + theme::BUTTON_ICON_GAP;
     painter.galley(
         pos2(start, rect.center().y - text.size().y / 2.0),
         text,
         palette.background,
     );
+    let glyph = Rect::from_min_size(pos2(icon_left, rect.center().y - icon.y / 2.0), icon);
+    enter_glyph(painter, glyph, palette.background);
+    response
+}
 
-    let y = rect.center().y;
-    let tip = pos2(arrow_start + arrow, y);
-    let barb = arrow * 0.4;
-    let stroke = Stroke::new(theme::BUTTON_ARROW_STROKE, palette.background);
-    painter.line_segment([pos2(arrow_start, y), tip], stroke);
+// A return key: down from the top right, then left to an arrowhead.
+fn enter_glyph(painter: &Painter, rect: Rect, color: Color32) {
+    let stroke = Stroke::new(theme::BUTTON_ICON_STROKE, color);
+    let barb = rect.width() * 0.3;
+    let y = rect.bottom() - barb;
     painter.add(Shape::line(
-        vec![pos2(tip.x - barb, y - barb), tip, pos2(tip.x - barb, y + barb)],
+        vec![rect.right_top(), pos2(rect.right(), y), pos2(rect.left(), y)],
         stroke,
     ));
-    response
+    painter.add(Shape::line(
+        vec![
+            pos2(rect.left() + barb, y - barb),
+            pos2(rect.left(), y),
+            pos2(rect.left() + barb, y + barb),
+        ],
+        stroke,
+    ));
 }

@@ -100,7 +100,7 @@ mod tests {
     use crate::test_support::{Widget, Window, find, press};
     use crate::theme;
     use app_i18n::Text;
-    use eframe::egui::{Key, Modifiers, Vec2, vec2};
+    use eframe::egui::{Key, Modifiers, Vec2, accesskit, pos2, vec2};
 
     // Physical pixels at 100% display scaling.
     const SMALLEST: Vec2 = vec2(640.0, 400.0);
@@ -212,13 +212,44 @@ mod tests {
         paused: bool,
         motion: MotionPreference,
         events: Vec<egui::Event>,
-    ) -> (Vec<Widget>, Vec2, Outcome) {
-        let (mut needs, mut outcome) = (Vec2::ZERO, Outcome::default());
+    ) -> (Vec<Widget>, f32, Outcome) {
+        let (mut whole, mut outcome) = (0.0, Outcome::default());
         let widgets = window.frame(events, |ui| {
-            needs = screens::language::needs(ui, Palette::of(ui.ctx()), language);
+            whole = screens::language::continue_width(ui, Palette::of(ui.ctx()), language);
             outcome = onboarding.show(ui, language, playback(paused), motion);
         });
-        (widgets, needs, outcome)
+        (widgets, whole, outcome)
+    }
+
+    #[test]
+    fn continue_sits_in_the_bottom_right_corner_of_the_left_column() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut onboarding = Onboarding::with_seed(9);
+        for language in Language::ALL {
+            let (widgets, whole, _) = frame(
+                &window,
+                &mut onboarding,
+                language,
+                true,
+                MotionPreference::Normal,
+                Vec::new(),
+            );
+            let button = find(&widgets, continue_label(language)).rect;
+            let wheel = widgets
+                .iter()
+                .find(|w| w.role == accesskit::Role::SpinButton)
+                .unwrap()
+                .rect;
+            // The column ends at the middle of the window, inside the padding and the focus ring.
+            let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
+            let corner = pos2(600.0, 736.0) - Vec2::splat(theme::COLUMN_PADDING + ring);
+            assert_eq!(button.right_bottom(), corner, "{language:?}");
+            assert_eq!(button.size(), vec2(whole, theme::BUTTON_HEIGHT), "{language:?}");
+            assert!(
+                wheel.bottom() + theme::TITLE_GAP <= button.top(),
+                "{language:?}: {wheel:?}"
+            );
+        }
     }
 
     #[test]
@@ -227,7 +258,7 @@ mod tests {
             for (scale, zoom) in [(1.0, 1.0), (1.0, 1.5), (1.0, 2.0), (2.0, 1.0), (1.25, 2.0)] {
                 let window = Window::new(SMALLEST * scale, scale, zoom);
                 let mut onboarding = Onboarding::with_seed(3);
-                let (widgets, needs, _) = frame(
+                let (widgets, whole, _) = frame(
                     &window,
                     &mut onboarding,
                     language,
@@ -238,7 +269,7 @@ mod tests {
                 let button = find(&widgets, continue_label(language));
                 let at = format!("{language:?} at scale {scale}, zoom {zoom}: {button:?}");
                 assert!(window.screen().contains_rect(button.rect), "{at}");
-                assert!(button.rect.width() >= needs.x - 0.01, "{at} needs {needs:?}");
+                assert!(button.rect.width() >= whole - 0.01, "{at} needs {whole}");
                 for control in window_buttons(&widgets, language) {
                     assert!(window.screen().contains_rect(control.rect), "{at}: {control:?}");
                     assert!(!control.rect.intersects(button.rect), "{at}: {control:?}");
@@ -485,7 +516,7 @@ mod tests {
                     MotionPreference::Normal,
                     Vec::new(),
                 );
-                let (widgets, needs, _) = frame(
+                let (widgets, whole, _) = frame(
                     &window,
                     &mut onboarding,
                     language,
@@ -495,7 +526,7 @@ mod tests {
                 );
                 let button = find(&widgets, continue_label(language));
                 assert!(window.screen().contains_rect(button.rect), "{language:?}: {button:?}");
-                assert!(button.rect.width() >= needs.x - 0.01, "{language:?}: {button:?}");
+                assert!(button.rect.width() >= whole - 0.01, "{language:?}: {button:?}");
                 assert!(
                     frame(
                         &window,
