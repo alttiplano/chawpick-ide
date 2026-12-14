@@ -41,6 +41,7 @@ pub struct Palette {
     pub contour_lifted_alpha: f32,
 
     pub playback_fill: Color32,
+    pub playback_border: Color32,
     pub playback_icon: Color32,
 
     pub control_hover: Color32,
@@ -69,6 +70,7 @@ const DARK: Palette = Palette {
     contour_lifted_alpha: 0.85,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
     playback_icon:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 191),
 
     control_hover:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
@@ -97,6 +99,7 @@ const LIGHT: Palette = Palette {
     contour_lifted_alpha: 0.80,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
     playback_icon:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 191),
 
     control_hover:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
@@ -159,6 +162,7 @@ pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
 pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
+pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
 pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
 pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
