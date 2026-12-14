@@ -144,13 +144,13 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     let arrow = theme::PICKER_ARROW_WIDTH;
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
     let selection = rect.shrink2(vec2(inset, row));
-    painter.add(band(selection, palette.control_hover));
-    // One-pixel lines border the band from inside and fade out with it, so no corners appear.
-    // Keyboard focus brightens them.
+    painter.add(band(selection, palette.control_hover, theme::PICKER_BAND_FADE));
+    // One-pixel lines border the band from inside. A longer fade than the band's keeps them
+    // fine and shows no corners. Keyboard focus brightens them.
     let ppp = ui.pixels_per_point();
     let pixel = 1.0 / ppp;
     let opacity = if keyboard_focus {
-        1.0
+        theme::PICKER_LINE_FOCUS_OPACITY
     } else {
         theme::PICKER_LINE_OPACITY
     };
@@ -160,7 +160,11 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     );
     for edge in [top..=top + pixel, bottom - pixel..=bottom] {
         let line = Rect::from_x_y_ranges(selection.x_range(), edge);
-        painter.add(band(line, palette.foreground.gamma_multiply(opacity)));
+        painter.add(band(
+            line,
+            palette.foreground.gamma_multiply(opacity),
+            theme::PICKER_LINE_FADE,
+        ));
     }
 
     for index in -2..=2 {
@@ -214,10 +218,10 @@ fn row_look(palette: &Palette, distance: f32) -> (Color32, f32) {
     (text, lerp(1.0..=theme::PICKER_FLAG_OPACITY, near) * far)
 }
 
-/// The selection band, solid in the middle and fading out at both sides instead of showing corners.
-fn band(rect: Rect, color: Color32) -> Mesh {
+/// Solid in the middle and fading out over `share` of the width on each side instead of showing corners.
+fn band(rect: Rect, color: Color32, share: f32) -> Mesh {
     const STEPS: usize = 8;
-    let fade = rect.width() * theme::PICKER_BAND_FADE;
+    let fade = rect.width() * share;
     let ramp = (0..=STEPS).map(|step| step as f32 / STEPS as f32);
     let left = ramp.clone().map(|t| (rect.left() + t * fade, t));
     let right = ramp.rev().map(|t| (rect.right() - t * fade, t));
@@ -267,28 +271,30 @@ mod tests {
     }
 
     #[test]
-    fn the_band_fades_out_at_both_sides_and_stays_solid_between() {
+    fn the_band_and_its_lines_fade_out_at_both_sides_and_stay_solid_between() {
         let rect = Rect::from_min_max(pos2(10.0, 0.0), pos2(310.0, 42.0));
         let color = Color32::from_rgba_unmultiplied(255, 255, 255, 20);
-        let mesh = band(rect, color);
-        assert!(mesh.is_valid());
-        assert_eq!(mesh.calc_bounds(), rect);
+        for share in [theme::PICKER_BAND_FADE, theme::PICKER_LINE_FADE] {
+            let mesh = band(rect, color, share);
+            assert!(mesh.is_valid());
+            assert_eq!(mesh.calc_bounds(), rect);
 
-        let fade = rect.width() * theme::PICKER_BAND_FADE;
-        for vertex in &mesh.vertices {
-            let x = vertex.pos.x;
-            if x == rect.left() || x == rect.right() {
-                assert_eq!(vertex.color, Color32::TRANSPARENT, "{x}");
+            let fade = rect.width() * share;
+            for vertex in &mesh.vertices {
+                let x = vertex.pos.x;
+                if x == rect.left() || x == rect.right() {
+                    assert_eq!(vertex.color, Color32::TRANSPARENT, "{share}: {x}");
+                }
+                if (rect.left() + fade..=rect.right() - fade).contains(&x) {
+                    assert_eq!(vertex.color, color, "{share}: {x}");
+                }
             }
-            if (rect.left() + fade..=rect.right() - fade).contains(&x) {
-                assert_eq!(vertex.color, color, "{x}");
-            }
+            // One shade per column, rising from the left side and falling toward the right.
+            let shades: Vec<u8> = mesh.vertices.iter().step_by(2).map(|vertex| vertex.color.a()).collect();
+            let (rising, falling) = shades.split_at(shades.len() / 2);
+            assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{share}: {shades:?}");
+            assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{share}: {shades:?}");
         }
-        // One shade per column, rising from the left side and falling toward the right.
-        let shades: Vec<u8> = mesh.vertices.iter().step_by(2).map(|vertex| vertex.color.a()).collect();
-        let (rising, falling) = shades.split_at(shades.len() / 2);
-        assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{shades:?}");
-        assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{shades:?}");
     }
 
     #[test]
@@ -309,7 +315,7 @@ mod tests {
                 let output = window.run(events, |ui| {
                     let initial = picker.selected.unwrap_or(Language::English);
                     let palette = Palette::of(ui.ctx());
-                    color = palette.foreground;
+                    color = palette.foreground.gamma_multiply(theme::PICKER_LINE_FOCUS_OPACITY);
                     picker.show(ui, rect, palette, initial, MotionPreference::Reduced);
                 });
                 let thin = |mesh: &Mesh| (mesh.calc_bounds().height() * scale - 1.0).abs() < 1e-3;
