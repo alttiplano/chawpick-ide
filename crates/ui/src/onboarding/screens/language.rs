@@ -7,7 +7,8 @@ use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    FontId, Galley, Label, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Event, FontId, Galley, Key, Label, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use crate::theme::{self, MotionPreference, Palette};
@@ -45,7 +46,7 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language, picker: &mut Pic
             3.0 * row,
         ),
     );
-    let selected = picker.show(ui, wheel, palette, language, motion);
+    let (selected, wheel_response) = picker.show(ui, wheel, palette, language, motion);
     let title = title(ui, palette, selected, column.width());
     let title_rect = Rect::from_center_size(pos2(center.x, wheel.top() - gap - title.size().y / 2.0), title.size());
     ui.put(title_rect, Label::new(title).selectable(false));
@@ -59,7 +60,25 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language, picker: &mut Pic
         pos2(center.x - width / 2.0, wheel.bottom() + gap),
         vec2(width, theme::BUTTON_SIZE.y),
     );
-    continue_button(ui, button, palette, label).clicked()
+    continue_button(ui, button, palette, label).clicked() || confirmed(ui, &wheel_response)
+}
+
+// Enter accepts the shown language unless another control has focus. Auto-repeat from a
+// held key is ignored, so holding Enter never skips a screen.
+fn confirmed(ui: &Ui, wheel: &Response) -> bool {
+    if !ui.memory(|memory| memory.focused().is_none_or(|id| id == wheel.id)) {
+        return false;
+    }
+    ui.input_mut(|input| {
+        let before = input.events.len();
+        input.events.retain(|event| {
+            !matches!(
+                event,
+                Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none()
+            )
+        });
+        input.events.len() < before
+    })
 }
 
 fn title(ui: &Ui, palette: &Palette, language: Language, width: f32) -> Arc<Galley> {

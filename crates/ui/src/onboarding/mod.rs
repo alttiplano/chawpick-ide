@@ -84,7 +84,7 @@ mod tests {
     use crate::test_support::{Widget, Window, find, press};
     use crate::theme;
     use app_i18n::Text;
-    use eframe::egui::{Key, Vec2, vec2};
+    use eframe::egui::{Key, Modifiers, Vec2, vec2};
 
     // Physical pixels at 100% display scaling.
     const SMALLEST: Vec2 = vec2(640.0, 400.0);
@@ -97,8 +97,25 @@ mod tests {
     fn it_waits_for_the_person() {
         let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
         let mut onboarding = Onboarding::with_seed(1);
-        for _ in 0..3 {
-            window.frame(Vec::new(), |ui| {
+        let enter = |repeat, modifiers| {
+            vec![egui::Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers,
+            }]
+        };
+        // Idle frames, a shortcut and the auto-repeat of its held Enter never continue.
+        let events = [
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            enter(false, Modifiers::CTRL),
+            enter(true, Modifiers::NONE),
+        ];
+        for events in events {
+            window.frame(events, |ui| {
                 assert!(
                     !onboarding
                         .show(ui, Language::English, true, MotionPreference::Normal)
@@ -106,13 +123,32 @@ mod tests {
                 );
             });
         }
-        window.frame(press(Key::Enter), |ui| {
-            assert!(
-                !onboarding
-                    .show(ui, Language::English, true, MotionPreference::Normal)
-                    .continued
-            );
-        });
+    }
+
+    #[test]
+    fn enter_continues_with_the_shown_language_without_tabbing() {
+        for (choice, expected) in [(None, Language::English), (Some(Key::ArrowDown), Language::Spanish)] {
+            let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+            let mut onboarding = Onboarding::with_seed(8);
+            let mut show = |events| {
+                frame(
+                    &window,
+                    &mut onboarding,
+                    Language::English,
+                    true,
+                    MotionPreference::Reduced,
+                    events,
+                )
+                .2
+                .continued
+            };
+            assert!(!show(Vec::new()));
+            if let Some(key) = choice {
+                assert!(!show(press(key)));
+            }
+            assert!(show(press(Key::Enter)), "{choice:?}");
+            assert_eq!(onboarding.language(Language::English), expected);
+        }
     }
 
     #[test]
@@ -263,6 +299,10 @@ mod tests {
         assert!(!outcome.continued);
         assert_eq!(outcome.animation_paused, Some(true));
         paused = true;
+        // Without window buttons Tab wraps to the picker, where Enter continues.
+        if crate::components::window_frame::NATIVE_TITLE_BAR {
+            return;
+        }
 
         // Next is Minimize.
         frame(
@@ -279,9 +319,7 @@ mod tests {
         });
         assert!(!outcome.continued);
         assert_eq!(outcome.animation_paused, None);
-        if !crate::components::window_frame::NATIVE_TITLE_BAR {
-            assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
-        }
+        assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
     }
 
     #[test]
@@ -311,6 +349,10 @@ mod tests {
                         || w.text == Language::English.text(Text::PlayAnimation)),
                 "playback control should be hidden for size={size:?}, zoom={zoom}, motion={motion:?}"
             );
+            // Without window buttons Tab wraps to the picker, where Enter continues.
+            if crate::components::window_frame::NATIVE_TITLE_BAR {
+                continue;
+            }
 
             // Picker, Continue, then Minimize.
             for _ in 0..3 {
@@ -330,9 +372,7 @@ mod tests {
             });
             assert!(!outcome.continued);
             assert_eq!(outcome.animation_paused, None);
-            if !crate::components::window_frame::NATIVE_TITLE_BAR {
-                assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
-            }
+            assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
         }
     }
 

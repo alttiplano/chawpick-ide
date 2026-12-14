@@ -23,6 +23,7 @@ fn offset(language: Language, steps: i32) -> Language {
 }
 
 impl Picker {
+    /// Returns the shown language and the wheel's response.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -30,7 +31,7 @@ impl Picker {
         palette: &Palette,
         initial: Language,
         motion: MotionPreference,
-    ) -> Language {
+    ) -> (Language, Response) {
         let mut response = ui.allocate_rect(rect, Sense::click());
         let now = ui.input(|input| input.time);
         let step = self.step(ui, &response);
@@ -61,7 +62,7 @@ impl Picker {
             }
         }
         draw(ui, &response, palette, selected, shift);
-        selected
+        (selected, response)
     }
 
     fn step(&mut self, ui: &Ui, response: &Response) -> i32 {
@@ -191,7 +192,7 @@ mod tests {
                 let mut selected = Language::English;
                 let output = window.run_at(time, events, |ui| {
                     let initial = picker.selected.unwrap_or(Language::English);
-                    selected = picker.show(ui, ui.max_rect(), Palette::of(ui.ctx()), initial, motion);
+                    selected = picker.show(ui, ui.max_rect(), Palette::of(ui.ctx()), initial, motion).0;
                 });
                 (selected, picker.transition.is_some(), output.repaint_delay)
             };
