@@ -134,6 +134,19 @@ pub const TITLE_GAP: f32 = 24.0;
 pub const DASH: f32 = 10.0;
 pub const CORNER_SQUARE: f32 = 5.0;
 
+// ----------------------------- MARK: Language picker
+
+pub const PICKER_MIN_WIDTH: f32 = 120.0;
+pub const PICKER_WIDTH: f32 = 300.0;
+pub const PICKER_ROW: f32 = 42.0;
+pub const PICKER_MIN_ROW: f32 = 26.0;
+pub const PICKER_MIN_GAP: f32 = 6.0;
+pub const PICKER_ARROW_WIDTH: f32 = 32.0;
+pub const PICKER_TEXT: f32 = 17.0;
+pub const PICKER_SELECTED_TEXT: f32 = 21.0;
+pub const PICKER_SECONDS: f64 = 0.16;
+pub const PICKER_RADIUS: f32 = 7.0;
+
 // ----------------------------- MARK: Manta panel
 
 pub const CONTOUR_LINE_WIDTH: f32 = 1.0;

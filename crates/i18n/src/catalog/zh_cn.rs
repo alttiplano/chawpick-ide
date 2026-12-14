@@ -7,6 +7,7 @@ pub fn text(text: Text) -> &'static str {
         Text::Maximize => "最大化",
         Text::Restore => "还原",
         Text::Close => "关闭",
+        Text::LanguageName => "简体中文",
         Text::ChooseYourLanguage => "选择语言",
         Text::Continue => "继续",
         Text::PauseAnimation => "暂停动画",

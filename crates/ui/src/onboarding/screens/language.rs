@@ -1,3 +1,6 @@
+mod picker;
+
+pub use picker::Picker;
 use std::sync::Arc;
 
 use app_i18n::{Language, Text};
@@ -7,40 +10,56 @@ use eframe::egui::{
     FontId, Galley, Label, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use crate::theme::{self, Palette};
+use crate::theme::{self, MotionPreference, Palette};
 
 /// Minimum size for an unbroken button label and a title wrapped to the same width.
 pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
-    let width = button_width(ui, palette, language.text(Text::Continue));
+    let width = button_width(ui, palette, language.text(Text::Continue)).max(theme::PICKER_MIN_WIDTH);
     let title = title(ui, palette, language, width);
-    vec2(width, title.size().y + theme::TITLE_GAP + theme::BUTTON_SIZE.y)
+    vec2(
+        width,
+        title.size().y
+            + 2.0 * theme::PICKER_MIN_GAP
+            + 3.0 * theme::PICKER_MIN_ROW
+            + theme::BUTTON_SIZE.y
+            + theme::FOCUS_RING_OFFSET
+            + theme::FOCUS_RING,
+    )
 }
 
-pub fn show(ui: &mut Ui, palette: &Palette, language: Language) -> bool {
-    let column = ui.max_rect();
-    let label = language.text(Text::Continue);
-    let title = title(ui, palette, language, column.width());
-    let button = vec2(
-        theme::BUTTON_SIZE
-            .x
-            .max(button_width(ui, palette, label))
-            .min(column.width()),
-        theme::BUTTON_SIZE.y,
-    );
-
-    let height = title.size().y + theme::TITLE_GAP + button.y;
-    let top = (column.center().y - height / 2.0).max(column.top());
-    let title_rect = Rect::from_min_size(pos2(column.center().x - title.size().x / 2.0, top), title.size());
-    let button_rect = Rect::from_min_size(
-        pos2(
-            column.center().x - button.x / 2.0,
-            title_rect.bottom() + theme::TITLE_GAP,
+pub fn show(ui: &mut Ui, palette: &Palette, language: Language, picker: &mut Picker, motion: MotionPreference) -> bool {
+    let column = ui
+        .max_rect()
+        .shrink2(vec2(0.0, (theme::FOCUS_RING_OFFSET + theme::FOCUS_RING) / 2.0));
+    let center = column.center();
+    let title_height = title(ui, palette, language, column.width()).size().y;
+    let space = column.height() - title_height - theme::BUTTON_SIZE.y;
+    let row = ((space - 2.0 * theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
+    let gap = ((space - 3.0 * row) / 2.0).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
+    let wheel = Rect::from_center_size(
+        center + vec2(0.0, (title_height - theme::BUTTON_SIZE.y) / 2.0),
+        vec2(
+            column
+                .width()
+                .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH),
+            3.0 * row,
         ),
-        button,
     );
-
+    let selected = picker.show(ui, wheel, palette, language, motion);
+    let title = title(ui, palette, selected, column.width());
+    let title_rect = Rect::from_center_size(pos2(center.x, wheel.top() - gap - title.size().y / 2.0), title.size());
     ui.put(title_rect, Label::new(title).selectable(false));
-    continue_button(ui, button_rect, palette, label).clicked()
+
+    let label = selected.text(Text::Continue);
+    let width = theme::BUTTON_SIZE
+        .x
+        .max(button_width(ui, palette, label))
+        .min(column.width());
+    let button = Rect::from_min_size(
+        pos2(center.x - width / 2.0, wheel.bottom() + gap),
+        vec2(width, theme::BUTTON_SIZE.y),
+    );
+    continue_button(ui, button, palette, label).clicked()
 }
 
 fn title(ui: &Ui, palette: &Palette, language: Language, width: f32) -> Arc<Galley> {

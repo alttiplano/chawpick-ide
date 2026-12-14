@@ -43,8 +43,8 @@ impl App {
             left: LeftPanel::default(),
             update_offer: None,
             account,
+            language: settings.preferences().language.unwrap_or_else(Language::detect),
             settings,
-            language: Language::detect(),
             onboarding: Some(Onboarding::new()),
             system,
         }
@@ -52,6 +52,9 @@ impl App {
 
     fn show_onboarding(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
         drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion);
+        if self.onboarding.is_none() {
+            self.language = self.settings.preferences().language.unwrap_or(self.language);
+        }
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
@@ -136,6 +139,7 @@ fn drive_onboarding(
         settings.set_animation_paused(next_paused);
     }
     if outcome.continued {
+        settings.set_language(onboarding.language(language));
         *slot = None;
         ui.ctx().request_repaint();
     }
@@ -216,7 +220,7 @@ mod tests {
         let mut settings = Settings::load_from(profile.file());
         let mut onboarding = Some(Onboarding::with_seed(102));
 
-        // Tab -> Continue, Tab -> Playback button, Space -> Pause.
+        // Tab -> picker, Tab -> Continue, Tab -> Playback button, Space -> Pause.
         window.run_at(0.0, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
@@ -226,24 +230,17 @@ mod tests {
                 MotionPreference::Normal,
             );
         });
-        window.run_at(0.02, press(Key::Tab), |ui| {
-            drive_onboarding(
-                &mut onboarding,
-                &mut settings,
-                ui,
-                Language::Spanish,
-                MotionPreference::Normal,
-            );
-        });
-        window.run_at(0.04, press(Key::Tab), |ui| {
-            drive_onboarding(
-                &mut onboarding,
-                &mut settings,
-                ui,
-                Language::Spanish,
-                MotionPreference::Normal,
-            );
-        });
+        for time in [0.01, 0.02, 0.04] {
+            window.run_at(time, press(Key::Tab), |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::Spanish,
+                    MotionPreference::Normal,
+                );
+            });
+        }
         window.run_at(0.06, press(Key::Space), |ui| {
             drive_onboarding(
                 &mut onboarding,
@@ -361,6 +358,38 @@ mod tests {
     }
 
     #[test]
+    fn language_preview_is_saved_only_on_continue() {
+        let profile = TempProfile::new();
+        profile.write(r#"{"format":1,"language":"es","music_paused":true}"#);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(106));
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut draw = |events, settings: &mut Settings| {
+            window.frame(events, |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    settings,
+                    ui,
+                    Language::Spanish,
+                    MotionPreference::Reduced,
+                );
+            })
+        };
+        draw(vec![], &mut settings);
+        let widgets = draw(press(Key::ArrowDown), &mut settings);
+        let chinese = Language::SimplifiedChinese;
+        crate::test_support::find(&widgets, chinese.text(app_i18n::Text::Continue));
+        assert_eq!(settings.preferences().language, Some(Language::Spanish));
+        draw(press(Key::Tab), &mut settings);
+        draw(press(Key::Enter), &mut settings);
+        assert!(onboarding.is_none());
+        drop(settings);
+        let restored = Settings::load_from(profile.file());
+        assert_eq!(restored.preferences().language, Some(chinese));
+        assert!(restored.preferences().music_paused);
+    }
+
+    #[test]
     fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         let profile = TempProfile::new();
         let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
@@ -376,15 +405,17 @@ mod tests {
                 MotionPreference::Normal,
             );
         });
-        window.run_at(0.02, press(Key::Tab), |ui| {
-            drive_onboarding(
-                &mut onboarding,
-                &mut settings,
-                ui,
-                Language::English,
-                MotionPreference::Normal,
-            );
-        });
+        for time in [0.01, 0.02] {
+            window.run_at(time, press(Key::Tab), |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::English,
+                    MotionPreference::Normal,
+                );
+            });
+        }
         window.run_at(0.04, press(Key::Enter), |ui| {
             drive_onboarding(
                 &mut onboarding,
@@ -418,6 +449,6 @@ mod tests {
             egui::CentralPanel::default().show(ui, |_| {});
         });
         assert_eq!(after.repaint_delay, Duration::MAX);
-        assert_eq!(settings.preferences().language, None);
+        assert_eq!(settings.preferences().language, Some(Language::English));
     }
 }

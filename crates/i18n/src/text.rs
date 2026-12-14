@@ -21,6 +21,7 @@ texts! {
 
     // Onboarding
     ChooseYourLanguage,
+    LanguageName,
     Continue,
     PauseAnimation,
     PlayAnimation,

@@ -7,6 +7,7 @@ pub fn text(text: Text) -> &'static str {
         Text::Maximize => "Maximizar",
         Text::Restore => "Restaurar",
         Text::Close => "Cerrar",
+        Text::LanguageName => "Español",
         Text::ChooseYourLanguage => "Elige tu idioma",
         Text::Continue => "Continuar",
         Text::PauseAnimation => "Pausar la animación",
