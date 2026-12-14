@@ -28,6 +28,8 @@ pub struct Palette {
     pub foreground: Color32,
     /// Keep at least 4.5:1 contrast against the background in both themes.
     pub muted: Color32,
+    /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
+    pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
 
@@ -57,6 +59,7 @@ const DARK: Palette = Palette {
     background:           Color32::from_rgb(0x14, 0x14, 0x13),
     foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
+    faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
 
@@ -86,6 +89,7 @@ const LIGHT: Palette = Palette {
     background:           Color32::from_rgb(0xf7, 0xf5, 0xef),
     foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
+    faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
 
@@ -145,7 +149,11 @@ pub const PICKER_ARROW_WIDTH: f32 = 32.0;
 pub const PICKER_TEXT: f32 = 17.0;
 pub const PICKER_SELECTED_TEXT: f32 = 21.0;
 pub const PICKER_SECONDS: f64 = 0.16;
-pub const PICKER_RADIUS: f32 = 7.0;
+pub const PICKER_FLAG_OPACITY: f32 = 0.6;
+// Rows two steps from the selection, once more languages fill the wheel.
+pub const PICKER_FAR_OPACITY: f32 = 0.35;
+// Share of the selection band that fades out on each side.
+pub const PICKER_BAND_FADE: f32 = 0.3;
 
 // ----------------------------- MARK: Manta panel
 
@@ -189,3 +197,29 @@ pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;
 pub const RESIZE_CORNER: f32 = 12.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Rgba;
+
+    // WCAG contrast ratio from relative luminance.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |color: Color32| {
+            let linear = Rgba::from(color);
+            0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn quiet_text_stays_readable_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            for color in [palette.muted, palette.faded] {
+                let ratio = contrast(color, palette.background);
+                assert!(ratio >= 4.5, "{color:?} at {ratio}");
+            }
+        }
+    }
+}
