@@ -24,12 +24,13 @@ pub struct SplitParams<'a> {
 }
 
 /// Use two columns when possible and scroll only if the content cannot fit on its own.
+/// Playback controls get the water, or a title bar slot beside the window buttons without it.
 pub fn split<R, O>(
     ui: &mut Ui,
     params: SplitParams<'_>,
     content: impl FnOnce(&mut Ui) -> R,
     water_background: impl FnOnce(&mut Ui, Option<Rect>),
-    water_controls: impl FnOnce(&mut Ui, Option<Rect>) -> O,
+    water_controls: impl FnOnce(&mut Ui, Option<Rect>, Option<Rect>) -> O,
 ) -> (R, O) {
     let SplitParams {
         palette,
@@ -71,16 +72,27 @@ pub fn split<R, O>(
 
     // Paint frame marks above the water scene, then register playback and window controls in tab order.
     ui.painter().add(marks(frame, middle, palette, ppp));
-    let right_output = water_controls(ui, water);
     // Align the close icon with the corner without overlapping the resize handle.
     let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
+    let size = theme::WINDOW_BUTTON_SIZE;
+    let slot = Rect::from_min_size(
+        pos2(
+            right - window_frame::CONTROLS_WIDTH - size.x,
+            bar.center().y - size.y / 2.0,
+        ),
+        size,
+    )
+    .round_to_pixels(ppp);
+    let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
+    let right_output = water_controls(ui, water, (water.is_none() && fits).then_some(slot));
     window_frame::controls(ui, bar.with_max_x(right), language);
     (inner, right_output)
 }
 
 // ----------------------------- MARK: Responsive sizing
 
-// Widen the left column before hiding the water. Reserve the title bar in both layouts.
+// Widen the left column before hiding the water. Reserve the title bar in both layouts. The compact
+// one keeps it even with a native title bar, for the music toggle that leaves the water.
 fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     let frame = area
         .shrink(theme::FRAME_MARGIN)
@@ -102,6 +114,7 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     }
     // Shrink compact margins independently on each axis before enabling scroll.
     let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
+    let bar = bar.max(theme::WINDOW_BAR_HEIGHT);
     let inset = ((area.size() - vec2(0.0, bar) - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
     let margin = inset * (theme::COMPACT_FRAME_MARGIN / full);
     let frame = Rect::from_min_max(
@@ -223,23 +236,18 @@ mod tests {
 
     #[test]
     fn the_content_takes_the_frame_when_the_water_would_be_too_narrow() {
-        // Minimum window at 200% zoom, with native and custom title bars.
-        assert_eq!(
-            arrange(area(320.0, 200.0), NEEDS, 0.0, 2.0),
-            Arrangement {
-                frame: Rect::from_min_max(pos2(8.0, 8.0), pos2(312.0, 192.0)),
-                middle: None,
-                content: Rect::from_min_max(pos2(20.0, 20.0), pos2(300.0, 180.0)),
-            }
-        );
-        assert_eq!(
-            arrange(area(320.0, 200.0), NEEDS, BAR, 2.0),
-            Arrangement {
-                frame: Rect::from_min_max(pos2(8.0, 32.0), pos2(312.0, 192.0)),
-                middle: None,
-                content: Rect::from_min_max(pos2(20.0, 44.0), pos2(300.0, 180.0)),
-            }
-        );
+        // Minimum window at 200% zoom. A native title bar still leaves the strip for the music toggle.
+        for bar in [0.0, BAR] {
+            assert_eq!(
+                arrange(area(320.0, 200.0), NEEDS, bar, 2.0),
+                Arrangement {
+                    frame: Rect::from_min_max(pos2(8.0, 32.0), pos2(312.0, 192.0)),
+                    middle: None,
+                    content: Rect::from_min_max(pos2(20.0, 44.0), pos2(300.0, 180.0)),
+                },
+                "{bar}"
+            );
+        }
     }
 
     #[test]
@@ -292,7 +300,7 @@ mod tests {
                     language: Language::English,
                     needs: NEEDS,
                 };
-                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _| {})
+                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _, _| {})
             });
         });
         (window, screen, room, ppp)

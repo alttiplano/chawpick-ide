@@ -6,7 +6,7 @@ use app_i18n::Language;
 use eframe::egui;
 
 use crate::theme::{MotionPreference, Palette};
-use widgets::audio_controls::{self, Toggled};
+use widgets::audio_controls::{self, Spot, Toggled};
 use widgets::manta_panel::MantaPanel;
 
 pub use audio_controls::Playback;
@@ -80,7 +80,10 @@ impl Onboarding {
                         self.manta
                             .paint_scene(ui, water, palette, playback.animation_paused, motion);
                     },
-                    |ui, water| audio_controls::show(ui, water, palette, language, playback, motion),
+                    |ui, water, slot| {
+                        let spot = water.map(Spot::Water).or(slot.map(Spot::TitleBar));
+                        audio_controls::show(ui, spot, palette, language, playback, motion)
+                    },
                 )
             })
             .inner;
@@ -432,13 +435,13 @@ mod tests {
 
     #[test]
     fn hidden_toggles_never_intercept_tab_in_compact_or_reduced_motion() {
-        // The music toggle stays with the water; only normal motion adds the animation toggle.
+        // The music toggle always stays; only normal motion beside the water adds the animation toggle.
         let cases = [
-            (vec2(1200.0, 760.0), 1.0, MotionPreference::Reduced, true),
-            (vec2(1200.0, 760.0), 1.0, MotionPreference::Pending, true),
-            (SMALLEST, 2.0, MotionPreference::Normal, false),
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Reduced),
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Pending),
+            (SMALLEST, 2.0, MotionPreference::Normal),
         ];
-        for (size, zoom, motion, music_shown) in cases {
+        for (size, zoom, motion) in cases {
             let window = Window::new(size, 1.0, zoom);
             let mut onboarding = Onboarding::with_seed(6);
             for t in [0.0, 0.5] {
@@ -453,14 +456,14 @@ mod tests {
             let shown = |text| output.widgets.iter().any(|w| w.text == Language::English.text(text));
             let at = format!("size={size:?}, zoom={zoom}, motion={motion:?}");
             assert!(!shown(Text::PauseAnimation) && !shown(Text::PlayAnimation), "{at}");
-            assert_eq!(shown(Text::MuteMusic), music_shown, "{at}");
+            assert!(shown(Text::MuteMusic), "{at}");
             // Without window buttons Tab wraps to the picker, where Enter continues.
             if crate::components::window_frame::NATIVE_TITLE_BAR {
                 continue;
             }
 
-            // Picker, Continue, the music toggle when shown, then Minimize.
-            for _ in 0..3 + usize::from(music_shown) {
+            // Picker, Continue, the music toggle, then Minimize.
+            for _ in 0..4 {
                 frame(
                     &window,
                     &mut onboarding,
@@ -544,6 +547,107 @@ mod tests {
             assert!((onboarding.manta.swimmer_span().unwrap() - span_full).abs() < 1e-6);
             t += 0.02;
         }
+    }
+
+    // The music toggle in the title bar while the water is hidden, as Tab and the app see it.
+    struct Compact {
+        window: Window,
+        onboarding: Onboarding,
+        playback: Playback,
+    }
+
+    impl Compact {
+        fn new(size: Vec2, scale: f32, zoom: f32) -> Self {
+            Self {
+                window: Window::new(size * scale, scale, zoom),
+                onboarding: Onboarding::with_seed(10),
+                playback: Playback::default(),
+            }
+        }
+
+        // Applies a toggle the way the app saves it.
+        fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<Widget>, Outcome) {
+            let mut outcome = Outcome::default();
+            let output = self.window.run(events, |ui| {
+                outcome = self
+                    .onboarding
+                    .show(ui, Language::English, self.playback, MotionPreference::Normal);
+            });
+            self.playback.music_paused = outcome.music_paused.unwrap_or(self.playback.music_paused);
+            (output.widgets, outcome)
+        }
+    }
+
+    #[test]
+    fn without_the_water_the_music_toggle_joins_the_window_buttons() {
+        for (size, scale, zoom) in [(SMALLEST, 1.0, 2.0), (SMALLEST, 1.25, 2.0), (SMALLEST, 1.0, 3.0)] {
+            for mode in [egui::Theme::Dark, egui::Theme::Light] {
+                let mut compact = Compact::new(size, scale, zoom);
+                compact.window.set_theme(mode);
+                let (widgets, _) = compact.frame(Vec::new());
+                let at = format!("{size:?} at scale {scale}, zoom {zoom}, {mode:?}");
+                let music = find(&widgets, Language::English.text(Text::MuteMusic)).rect;
+                assert!(compact.window.screen().contains_rect(music), "{at}: {music:?}");
+                assert!(music.bottom() <= theme::WINDOW_BAR_HEIGHT, "{at}: {music:?}");
+                let others = widgets.iter().filter(|w| w.rect != music);
+                for widget in others {
+                    // Touching Minimize is fine; covering anything is not.
+                    assert!(widget.rect.intersect(music).area() <= 0.0, "{at}: {widget:?}");
+                }
+                if let Some(minimize) = window_buttons(&widgets, Language::English).first() {
+                    assert_eq!(music.right(), minimize.rect.left(), "{at}");
+                    assert_eq!(music.center().y, minimize.rect.center().y, "{at}");
+                }
+                let toggles = [Text::PauseAnimation, Text::PlayAnimation];
+                assert!(
+                    toggles
+                        .iter()
+                        .all(|&text| widgets.iter().all(|w| w.text != Language::English.text(text)))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_compact_music_toggle_takes_keys_and_clicks_and_its_choice_is_saved() {
+        let mut compact = Compact::new(SMALLEST, 1.0, 2.0);
+        compact.frame(Vec::new());
+        // Picker, Continue, then the music toggle.
+        for _ in 0..3 {
+            compact.frame(press(Key::Tab));
+        }
+        let (_, outcome) = compact.frame(press(Key::Space));
+        assert_eq!(outcome.music_paused, Some(true));
+        // Focus stays on the toggle, so Space toggles it back.
+        compact.frame(Vec::new());
+        assert_eq!(compact.frame(press(Key::Space)).1.music_paused, Some(false));
+        assert_eq!(compact.frame(press(Key::Space)).1.music_paused, Some(true));
+        let (widgets, _) = compact.frame(Vec::new());
+        let music = find(&widgets, Language::English.text(Text::UnmuteMusic)).rect;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: music.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        compact.frame(vec![egui::Event::PointerMoved(music.center()), button(true)]);
+        let (_, outcome) = compact.frame(vec![button(false)]);
+        assert_eq!(outcome.music_paused, Some(false));
+        find(&compact.frame(Vec::new()).0, Language::English.text(Text::MuteMusic));
+    }
+
+    #[test]
+    fn focus_follows_the_music_toggle_when_a_resize_hides_the_water() {
+        let mut compact = Compact::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        compact.frame(Vec::new());
+        for _ in 0..3 {
+            compact.frame(press(Key::Tab));
+        }
+        compact.window.resize(SMALLEST, 1.0, 2.0);
+        let (widgets, _) = compact.frame(Vec::new());
+        let music = find(&widgets, Language::English.text(Text::MuteMusic)).rect;
+        assert!(music.bottom() <= theme::WINDOW_BAR_HEIGHT, "{music:?}");
+        assert_eq!(compact.frame(press(Key::Enter)).1.music_paused, Some(true));
     }
 
     #[test]

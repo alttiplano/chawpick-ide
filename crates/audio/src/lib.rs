@@ -15,42 +15,62 @@ use track::{CHANNELS, RATE, Track};
 pub struct Sound {
     commands: Option<mpsc::Sender<Command>>,
     music_paused: bool,
+    started: Option<Instant>,
 }
 
+#[derive(Debug, PartialEq)]
 enum Command {
     MusicPaused(bool),
     Effect,
 }
 
+// A worker whose device fails is replaced on the next request to play, but at most this often,
+// so quick requests without a device never start a thread each.
+const RETRY_DELAY: Duration = Duration::from_secs(2);
+
 impl Sound {
     pub fn new(music_paused: bool) -> Self {
-        Self {
-            commands: (!music_paused).then(|| spawn(false)),
+        let mut sound = Self {
+            commands: None,
             music_paused,
+            started: None,
+        };
+        if !music_paused {
+            sound.request(Command::MusicPaused(false), Instant::now(), spawn);
         }
+        sound
     }
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.music_paused = paused;
-        let delivered = self
-            .commands
-            .as_ref()
-            .is_some_and(|sender| sender.send(Command::MusicPaused(paused)).is_ok());
-        // A missing device is nonfatal. Only a new request to play music retries it.
-        if !delivered && !paused {
-            self.commands = Some(spawn(false));
-        }
+        self.request(Command::MusicPaused(paused), Instant::now(), spawn);
     }
 
     /// Plays even while the music is muted. The first request opens the device.
     pub fn play_language_change(&mut self) {
-        let music_paused = self.music_paused;
-        let sender = self.commands.get_or_insert_with(|| spawn(music_paused));
-        let _ = sender.send(Command::Effect);
+        self.request(Command::Effect, Instant::now(), spawn);
+    }
+
+    // Pausing never needs a device, so only a request to play starts a worker.
+    fn request(&mut self, command: Command, now: Instant, start: impl FnOnce(bool) -> mpsc::Sender<Command>) {
+        let command = match &self.commands {
+            Some(sender) => match sender.send(command) {
+                Ok(()) => return,
+                Err(mpsc::SendError(command)) => command,
+            },
+            None => command,
+        };
+        let rested = self.started.is_none_or(|at| now.duration_since(at) >= RETRY_DELAY);
+        if command != Command::MusicPaused(true) && rested {
+            let sender = start(self.music_paused);
+            let _ = sender.send(command);
+            self.commands = Some(sender);
+            self.started = Some(now);
+        }
     }
 }
 
-// A failed spawn drops the receiver, so the next request to play music retries.
+// A failed spawn drops the receiver, so the next request to play retries.
 fn spawn(music_paused: bool) -> mpsc::Sender<Command> {
     let (sender, receiver) = mpsc::channel();
     let _ = thread::Builder::new()
@@ -267,17 +287,67 @@ mod tests {
         assert!(Sound::new(true).commands.is_none());
     }
 
-    #[test]
-    fn an_effect_never_retries_a_failed_device() {
-        let (sender, receiver) = mpsc::channel();
-        drop(receiver);
-        let mut sound = Sound {
-            commands: Some(sender),
+    fn muted() -> Sound {
+        Sound {
+            commands: None,
             music_paused: true,
-        };
-        sound.play_language_change();
-        let sender = sound.commands.as_ref().unwrap();
-        assert!(sender.send(Command::Effect).is_err());
+            started: None,
+        }
+    }
+
+    // Starts a worker that fails at once, as without an output device.
+    fn failing(starts: &mut Vec<bool>) -> impl FnOnce(bool) -> mpsc::Sender<Command> + '_ {
+        |music_paused| {
+            starts.push(music_paused);
+            mpsc::channel().0
+        }
+    }
+
+    #[test]
+    fn effects_retry_a_failed_device_without_unmuting_and_at_most_once_per_delay() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let start = Instant::now();
+        for (after, command) in [
+            (0, Command::Effect),
+            (100, Command::Effect),
+            (1500, Command::Effect),
+            (1900, Command::MusicPaused(true)),
+            (2000, Command::Effect),
+            (2500, Command::Effect),
+        ] {
+            sound.request(command, start + Duration::from_millis(after), failing(&mut starts));
+        }
+        // The music stays muted in both attempts.
+        assert_eq!(starts, [true, true]);
+    }
+
+    #[test]
+    fn a_live_worker_takes_every_request_and_pausing_never_starts_one() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let now = Instant::now();
+        sound.request(Command::MusicPaused(true), now, failing(&mut starts));
+        assert!(starts.is_empty() && sound.commands.is_none());
+
+        let (sender, receiver) = mpsc::channel();
+        sound.request(Command::Effect, now, |_| sender);
+        sound.request(Command::MusicPaused(false), now, failing(&mut starts));
+        sound.request(Command::Effect, now, failing(&mut starts));
+        assert!(starts.is_empty());
+        let received: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(
+            received,
+            [Command::Effect, Command::MusicPaused(false), Command::Effect]
+        );
+    }
+
+    #[test]
+    fn unmuting_also_retries_and_brings_the_music_back() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let start = Instant::now();
+        sound.request(Command::Effect, start, failing(&mut starts));
+        sound.music_paused = false;
+        sound.request(Command::MusicPaused(false), start + RETRY_DELAY, failing(&mut starts));
+        assert_eq!(starts, [true, false]);
     }
 
     #[test]

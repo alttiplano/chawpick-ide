@@ -1,6 +1,7 @@
 mod flags;
 
 use app_i18n::{Language, Text};
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
     Color32, Event, FocusDirection, FontId, Key, Mesh, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape,
@@ -14,6 +15,9 @@ pub struct Picker {
     pub selected: Option<Language>,
     transition: Option<(f64, i32)>,
     scroll: f32,
+    focused: bool,
+    // Pointer input hides the focus ring until the keyboard is used again.
+    keyboard: bool,
 }
 
 fn offset(language: Language, steps: i32) -> Language {
@@ -35,6 +39,12 @@ impl Picker {
         let mut response = ui.allocate_rect(rect, Sense::click());
         let now = ui.input(|input| input.time);
         let step = self.step(ui, &response);
+        let focused = response.has_focus();
+        if focused && !self.focused {
+            // Tab, the arrow keys and assistive technology show the ring; a click does not.
+            self.keyboard = !response.clicked();
+        }
+        self.focused = focused;
         let selected = offset(initial, step);
         if step != 0 {
             self.selected = Some(selected);
@@ -61,7 +71,7 @@ impl Picker {
                 self.transition = None;
             }
         }
-        draw(ui, &response, palette, selected, shift);
+        draw(ui, &response, palette, selected, shift, focused && self.keyboard);
         (selected, response)
     }
 
@@ -75,6 +85,7 @@ impl Picker {
                     - i32::from(i.consume_key(Modifiers::NONE, Key::ArrowUp))
             });
             if step != 0 {
+                self.keyboard = true;
                 // egui queues directional focus before the widget can consume the key.
                 ui.memory_mut(|m| m.move_focus(FocusDirection::None));
                 if !response.has_focus() {
@@ -87,6 +98,7 @@ impl Picker {
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
         {
+            self.keyboard = false;
             response.request_focus();
             let dy = p.y - rect.center().y;
             if p.x > rect.right() - theme::PICKER_ARROW_WIDTH || dy.abs() > rect.height() / 6.0 {
@@ -98,7 +110,7 @@ impl Picker {
             return 0;
         }
         // Use raw wheel events so egui's smoothing tail never advances extra rows.
-        ui.input_mut(|input| {
+        let step = ui.input_mut(|input| {
             if !input.modifiers.is_none() {
                 return 0;
             }
@@ -114,20 +126,34 @@ impl Picker {
             let step = self.scroll.trunc() as i32;
             self.scroll = self.scroll.fract();
             step.signum()
-        })
+        });
+        if step != 0 {
+            self.keyboard = false;
+        }
+        step
     }
 }
 
 // ----------------------------- MARK: Wheel
 
-fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32) {
+fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32, focus_ring: bool) {
     let rect = response.rect;
     let row = rect.height() / 3.0;
     let center = rect.center();
     let painter = ui.painter_at(rect);
     let arrow = theme::PICKER_ARROW_WIDTH;
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
-    painter.add(band(rect.shrink2(vec2(inset, row)), palette.control_hover));
+    let selection = rect.shrink2(vec2(inset, row));
+    painter.add(band(selection, palette.control_hover));
+    if focus_ring {
+        // Border the band from inside, fading out with it so no corners appear.
+        let width = theme::FOCUS_RING;
+        let (top, bottom) = (selection.top(), selection.bottom());
+        for edge in [top..=top + width, bottom - width..=bottom] {
+            let line = Rect::from_x_y_ranges(selection.x_range(), edge);
+            painter.add(band(line.round_to_pixels(ui.pixels_per_point()), palette.foreground));
+        }
+    }
 
     for index in -2..=2 {
         let distance = index as f32 + shift;
@@ -255,6 +281,66 @@ mod tests {
         let (rising, falling) = shades.split_at(shades.len() / 2);
         assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{shades:?}");
         assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{shades:?}");
+    }
+
+    #[test]
+    fn only_keyboard_focus_borders_the_selection() {
+        for mode in [Theme::Dark, Theme::Light] {
+            let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+            window.set_theme(mode);
+            let mut picker = Picker::default();
+            let rect = Rect::from_center_size(window.screen().center(), vec2(360.0, 126.0));
+            // Counts the border's lines: thin meshes in the theme's foreground color.
+            let mut lines = |events| {
+                let mut color = Color32::TRANSPARENT;
+                let output = window.run(events, |ui| {
+                    let initial = picker.selected.unwrap_or(Language::English);
+                    let palette = Palette::of(ui.ctx());
+                    color = palette.foreground;
+                    picker.show(ui, rect, palette, initial, MotionPreference::Reduced);
+                });
+                let thin = |mesh: &Mesh| mesh.calc_bounds().height() <= theme::FOCUS_RING;
+                let lit = |mesh: &Mesh| mesh.vertices.iter().any(|vertex| vertex.color == color);
+                output
+                    .shapes
+                    .iter()
+                    .filter(|clipped| matches!(&clipped.shape, Shape::Mesh(mesh) if thin(mesh) && lit(mesh)))
+                    .count()
+            };
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let top_row = rect.center() - vec2(0.0, 42.0);
+            let outside = rect.left_top() - vec2(20.0, 20.0);
+            let wheel = Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, -1.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            };
+            let steps = [
+                (Vec::new(), 0),
+                (press(Key::Tab), 2),
+                (Vec::new(), 2),
+                (vec![Event::PointerMoved(top_row), button(top_row, true)], 2),
+                (vec![button(top_row, false)], 0),
+                (Vec::new(), 0),
+                (press(Key::ArrowDown), 2),
+                (vec![Event::PointerMoved(rect.center()), wheel], 0),
+                (press(Key::ArrowUp), 2),
+                (vec![Event::PointerMoved(outside), button(outside, true)], 2),
+                (vec![button(outside, false)], 0),
+                // Arrows without any focus still reach the wheel, and the ring returns.
+                (press(Key::ArrowDown), 2),
+            ];
+            for (step, (events, expected)) in steps.into_iter().enumerate() {
+                assert_eq!(lines(events), expected, "{mode:?}, step {step}");
+            }
+        }
     }
 
     #[test]

@@ -193,6 +193,8 @@ pub const WINDOW_BUTTON_SIZE: Vec2 = vec2(36.0, 24.0);
 pub const WINDOW_BUTTON_INSET: Vec2 = vec2(2.0, 2.0);
 pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
+// The speaker beside the window buttons, scaled down to their icons' size.
+pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;

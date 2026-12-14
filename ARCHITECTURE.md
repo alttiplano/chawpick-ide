@@ -75,7 +75,9 @@ then to components if another feature uses it. A small screen can start as a sin
 A larger module's entry point composes its parts. The nearest common parent owns shared UI state.
 
 The onboarding layout keeps one manta scene alive across language, voice and theme. Only the
-left content changes. The two full-width steps stop the hidden scene's repaint loop.
+left content changes. The two full-width steps stop the hidden scene's repaint loop. When the
+window is too small for the water, the animation toggle hides and the music toggle moves to the
+title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
@@ -92,8 +94,10 @@ miniaudio callback consumes music samples, applies fades and mixes one effect vo
 language change restarts that voice after a 3 ms fade, so sounds never overlap. Muting the
 music leaves effects audible. With the music paused, the device stops 2 s after the last
 effect and the worker parks. Leaving the scene disconnects the handle and releases the device
-after a short fade. Output failures leave navigation usable. Only unmuting retries a failed device. Linux loads the audio backend at runtime. Native builds outside
-x86-64 use bindgen and need libclang.
+after a short fade. Output failures leave navigation usable. The next request to play, an
+effect or unmuting, replaces a failed worker, at most once every 2 s, so effects recover
+without touching the music and quick requests never start a thread each. Linux loads the audio
+backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 
 ## Session and onboarding
 
