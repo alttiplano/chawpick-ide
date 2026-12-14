@@ -154,6 +154,8 @@ pub const PICKER_FLAG_OPACITY: f32 = 0.6;
 pub const PICKER_FAR_OPACITY: f32 = 0.35;
 // Share of the selection band that fades out on each side.
 pub const PICKER_BAND_FADE: f32 = 0.3;
+// The lines around the selection at rest; keyboard focus shows them at full strength.
+pub const PICKER_LINE_OPACITY: f32 = 0.35;
 
 // ----------------------------- MARK: Manta panel
 

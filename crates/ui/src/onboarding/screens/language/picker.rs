@@ -16,7 +16,7 @@ pub struct Picker {
     transition: Option<(f64, i32)>,
     scroll: f32,
     focused: bool,
-    // Pointer input hides the focus ring until the keyboard is used again.
+    // Pointer input dims the focused lines until the keyboard is used again.
     keyboard: bool,
 }
 
@@ -41,7 +41,7 @@ impl Picker {
         let step = self.step(ui, &response);
         let focused = response.has_focus();
         if focused && !self.focused {
-            // Tab, the arrow keys and assistive technology show the ring; a click does not.
+            // Tab, the arrow keys and assistive technology brighten the lines; a click does not.
             self.keyboard = !response.clicked();
         }
         self.focused = focused;
@@ -136,7 +136,7 @@ impl Picker {
 
 // ----------------------------- MARK: Wheel
 
-fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32, focus_ring: bool) {
+fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32, keyboard_focus: bool) {
     let rect = response.rect;
     let row = rect.height() / 3.0;
     let center = rect.center();
@@ -145,14 +145,22 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
     let selection = rect.shrink2(vec2(inset, row));
     painter.add(band(selection, palette.control_hover));
-    if focus_ring {
-        // Border the band from inside, fading out with it so no corners appear.
-        let width = theme::FOCUS_RING;
-        let (top, bottom) = (selection.top(), selection.bottom());
-        for edge in [top..=top + width, bottom - width..=bottom] {
-            let line = Rect::from_x_y_ranges(selection.x_range(), edge);
-            painter.add(band(line.round_to_pixels(ui.pixels_per_point()), palette.foreground));
-        }
+    // One-pixel lines border the band from inside and fade out with it, so no corners appear.
+    // Keyboard focus brightens them.
+    let ppp = ui.pixels_per_point();
+    let pixel = 1.0 / ppp;
+    let opacity = if keyboard_focus {
+        1.0
+    } else {
+        theme::PICKER_LINE_OPACITY
+    };
+    let (top, bottom) = (
+        selection.top().round_to_pixels(ppp),
+        selection.bottom().round_to_pixels(ppp),
+    );
+    for edge in [top..=top + pixel, bottom - pixel..=bottom] {
+        let line = Rect::from_x_y_ranges(selection.x_range(), edge);
+        painter.add(band(line, palette.foreground.gamma_multiply(opacity)));
     }
 
     for index in -2..=2 {
@@ -284,13 +292,18 @@ mod tests {
     }
 
     #[test]
-    fn only_keyboard_focus_borders_the_selection() {
-        for mode in [Theme::Dark, Theme::Light] {
-            let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+    fn keyboard_focus_brightens_the_one_pixel_lines_around_the_selection() {
+        for (mode, scale) in [
+            (Theme::Dark, 1.0),
+            (Theme::Light, 1.0),
+            (Theme::Dark, 1.25),
+            (Theme::Light, 2.0),
+        ] {
+            let window = Window::new(vec2(640.0, 400.0) * scale, scale, 1.0);
             window.set_theme(mode);
             let mut picker = Picker::default();
             let rect = Rect::from_center_size(window.screen().center(), vec2(360.0, 126.0));
-            // Counts the border's lines: thin meshes in the theme's foreground color.
+            // Counts the lines brightened by keyboard focus, after checking both are drawn one pixel thick.
             let mut lines = |events| {
                 let mut color = Color32::TRANSPARENT;
                 let output = window.run(events, |ui| {
@@ -299,13 +312,18 @@ mod tests {
                     color = palette.foreground;
                     picker.show(ui, rect, palette, initial, MotionPreference::Reduced);
                 });
-                let thin = |mesh: &Mesh| mesh.calc_bounds().height() <= theme::FOCUS_RING;
+                let thin = |mesh: &Mesh| (mesh.calc_bounds().height() * scale - 1.0).abs() < 1e-3;
                 let lit = |mesh: &Mesh| mesh.vertices.iter().any(|vertex| vertex.color == color);
-                output
+                let lines: Vec<_> = output
                     .shapes
                     .iter()
-                    .filter(|clipped| matches!(&clipped.shape, Shape::Mesh(mesh) if thin(mesh) && lit(mesh)))
-                    .count()
+                    .filter_map(|clipped| match &clipped.shape {
+                        Shape::Mesh(mesh) if thin(mesh) => Some(mesh),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(lines.len(), 2, "{mode:?} at {scale}");
+                lines.into_iter().filter(|mesh| lit(mesh)).count()
             };
             let button = |pos, pressed| Event::PointerButton {
                 pos,
@@ -338,7 +356,7 @@ mod tests {
                 (press(Key::ArrowDown), 2),
             ];
             for (step, (events, expected)) in steps.into_iter().enumerate() {
-                assert_eq!(lines(events), expected, "{mode:?}, step {step}");
+                assert_eq!(lines(events), expected, "{mode:?} at {scale}, step {step}");
             }
         }
     }
