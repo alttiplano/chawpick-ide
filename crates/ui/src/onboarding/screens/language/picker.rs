@@ -3,8 +3,8 @@ mod flags;
 use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Event, FocusDirection, FontId, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape, Stroke, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, Event, FocusDirection, FontId, Key, Mesh, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape,
+    Stroke, Ui, WidgetInfo, lerp, pos2, vec2,
 };
 
 use crate::theme::{self, MotionPreference, Palette};
@@ -127,8 +127,7 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     let painter = ui.painter_at(rect);
     let arrow = theme::PICKER_ARROW_WIDTH;
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
-    let band = rect.shrink2(vec2(inset, row));
-    painter.rect_filled(band, theme::PICKER_RADIUS, palette.control_hover);
+    painter.add(band(rect.shrink2(vec2(inset, row)), palette.control_hover));
 
     for index in -2..=2 {
         let distance = index as f32 + shift;
@@ -141,11 +140,7 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
             .min(row * 0.65)
             .min(rect.width() / 8.0)
             .round();
-        let color = if weight > 0.5 {
-            palette.foreground
-        } else {
-            palette.muted
-        };
+        let (color, flag_opacity) = row_look(palette, distance);
         let text = painter.layout_no_wrap(
             language.text(Text::LanguageName).to_owned(),
             FontId::proportional(size),
@@ -155,7 +150,7 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
         let flag_width = size * 1.12;
         let x = center.x - (text.size().x + flag_width + 8.0) / 2.0;
         let flag = Rect::from_center_size(pos2(x + flag_width / 2.0, y), vec2(flag_width, flag_width * 0.66));
-        flags::paint(&painter, flag, language, weight);
+        flags::paint(&painter, flag, language, flag_opacity);
         painter.galley(pos2(flag.right() + 8.0, y - text.size().y / 2.0), text, color);
     }
 
@@ -173,11 +168,94 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     }
 }
 
+/// Text color and flag opacity for a row `distance` rows away from the selection.
+fn row_look(palette: &Palette, distance: f32) -> (Color32, f32) {
+    let near = distance.abs().min(1.0);
+    // Rows beyond the neighbors keep fading.
+    let far = lerp(1.0..=theme::PICKER_FAR_OPACITY, (distance.abs() - 1.0).clamp(0.0, 1.0));
+    let text = palette
+        .foreground
+        .lerp_to_gamma(palette.faded, near)
+        .gamma_multiply(far);
+    (text, lerp(1.0..=theme::PICKER_FLAG_OPACITY, near) * far)
+}
+
+/// The selection band, solid in the middle and fading out at both sides instead of showing corners.
+fn band(rect: Rect, color: Color32) -> Mesh {
+    const STEPS: usize = 8;
+    let fade = rect.width() * theme::PICKER_BAND_FADE;
+    let ramp = (0..=STEPS).map(|step| step as f32 / STEPS as f32);
+    let left = ramp.clone().map(|t| (rect.left() + t * fade, t));
+    let right = ramp.rev().map(|t| (rect.right() - t * fade, t));
+
+    let mut mesh = Mesh::default();
+    for (x, t) in left.chain(right) {
+        // Ease the ramp so neither end shows a visible edge.
+        let shade = color.gamma_multiply(t * t * (3.0 - 2.0 * t));
+        mesh.colored_vertex(pos2(x, rect.top()), shade);
+        mesh.colored_vertex(pos2(x, rect.bottom()), shade);
+    }
+    for column in 0..mesh.vertices.len() as u32 / 2 - 1 {
+        let (top, bottom) = (2 * column, 2 * column + 1);
+        mesh.add_triangle(top, bottom, top + 2);
+        mesh.add_triangle(bottom, top + 2, bottom + 2);
+    }
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::{Window, press};
-    use eframe::egui::{self, MouseWheelSource, PointerButton, TouchPhase};
+    use eframe::egui::{self, MouseWheelSource, PointerButton, Theme, TouchPhase};
+
+    #[test]
+    fn rows_fade_with_their_distance_from_the_selection() {
+        for mode in [Theme::Dark, Theme::Light] {
+            let ctx = egui::Context::default();
+            ctx.set_theme(mode);
+            let palette = Palette::of(&ctx);
+            assert_eq!(row_look(palette, 0.0), (palette.foreground, 1.0));
+            for side in [-1.0, 1.0] {
+                assert_eq!(row_look(palette, side), (palette.faded, theme::PICKER_FLAG_OPACITY));
+            }
+            let flags: Vec<f32> = (0..20).map(|step| row_look(palette, step as f32 / 10.0).1).collect();
+            assert!(flags.windows(2).all(|pair| pair[1] < pair[0]), "{mode:?}: {flags:?}");
+            // Two rows out, both the text and the flag reach the far opacity.
+            let (text, flag) = row_look(palette, 1.99);
+            let far = theme::PICKER_FAR_OPACITY;
+            assert!((f32::from(text.a()) / 255.0 - far).abs() < 0.02, "{mode:?}: {text:?}");
+            assert!(
+                (flag - theme::PICKER_FLAG_OPACITY * far).abs() < 0.01,
+                "{mode:?}: {flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_band_fades_out_at_both_sides_and_stays_solid_between() {
+        let rect = Rect::from_min_max(pos2(10.0, 0.0), pos2(310.0, 42.0));
+        let color = Color32::from_rgba_unmultiplied(255, 255, 255, 20);
+        let mesh = band(rect, color);
+        assert!(mesh.is_valid());
+        assert_eq!(mesh.calc_bounds(), rect);
+
+        let fade = rect.width() * theme::PICKER_BAND_FADE;
+        for vertex in &mesh.vertices {
+            let x = vertex.pos.x;
+            if x == rect.left() || x == rect.right() {
+                assert_eq!(vertex.color, Color32::TRANSPARENT, "{x}");
+            }
+            if (rect.left() + fade..=rect.right() - fade).contains(&x) {
+                assert_eq!(vertex.color, color, "{x}");
+            }
+        }
+        // One shade per column, rising from the left side and falling toward the right.
+        let shades: Vec<u8> = mesh.vertices.iter().step_by(2).map(|vertex| vertex.color.a()).collect();
+        let (rising, falling) = shades.split_at(shades.len() / 2);
+        assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{shades:?}");
+        assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{shades:?}");
+    }
 
     #[test]
     fn arrows_wrap_and_stop_repainting_after_the_transition() {

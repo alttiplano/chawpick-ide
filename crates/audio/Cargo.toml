@@ -1,0 +1,18 @@
+[package]
+name = "app-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+miniaudio.workspace = true
+symphonia.workspace = true
+
+[lints]
+workspace = true
+
+# The upstream package only ships bindings for x86-64.
+[target.'cfg(not(target_arch = "x86_64"))'.dependencies]
+miniaudio = { workspace = true, features = ["bindgen"] }

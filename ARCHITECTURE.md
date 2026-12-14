@@ -12,10 +12,11 @@ The desktop UI uses egui through eframe 0.37.
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
+| [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, settings, i18n and brand. Account
+The binary depends on UI and brand. UI depends on account, audio, settings, i18n and brand. Account
 depends on brand. Settings depends on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
@@ -32,7 +33,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
 | L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
-| L0 · Foundations | brand, i18n | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
+| L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
   to downloads and a locale to i18n. Keep brand dependency-free.
@@ -81,6 +82,18 @@ with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Wi
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
 a drag area, minimize, maximize or restore, close, and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.
+
+The onboarding scene owns the sound handle. One worker and one output device serve the
+music and the effects. A saved pause skips device initialization until the first effect.
+The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
+into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
+[language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
+miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
+language change restarts that voice after a 3 ms fade, so sounds never overlap. Muting the
+music leaves effects audible. With the music paused, the device stops 2 s after the last
+effect and the worker parks. Leaving the scene disconnects the handle and releases the device
+after a short fade. Output failures leave navigation usable. Only unmuting retries a failed device. Linux loads the audio backend at runtime. Native builds outside
+x86-64 use bindgen and need libclang.
 
 ## Session and onboarding
 

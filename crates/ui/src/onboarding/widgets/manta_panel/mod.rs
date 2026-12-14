@@ -1,5 +1,4 @@
 mod assets;
-mod control;
 mod math;
 mod paint;
 mod simulation;
@@ -8,7 +7,6 @@ mod swimmer;
 
 use std::time::{Duration, Instant};
 
-use app_i18n::Language;
 use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui};
 
 use crate::theme::{MotionPreference, Palette};
@@ -166,28 +164,6 @@ impl MantaPanel {
         }
     }
 
-    /// Shows the circular playback toggle when the water is visible and normal motion is confirmed.
-    /// Returns `Some(new_paused)` on an explicit toggle.
-    pub fn show_control(
-        ui: &mut Ui,
-        water: Option<Rect>,
-        palette: &Palette,
-        language: Language,
-        paused: bool,
-        motion: MotionPreference,
-    ) -> Option<bool> {
-        if motion != MotionPreference::Normal {
-            return None;
-        }
-        let water_rect = water.filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0)?;
-        if control::show(ui, water_rect, palette, language, paused) {
-            ui.ctx().request_repaint();
-            Some(!paused)
-        } else {
-            None
-        }
-    }
-
     #[cfg(test)]
     pub fn sim_time(&self) -> f64 {
         self.simulation.sim_time()
@@ -227,11 +203,10 @@ impl MantaPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Window, find, press};
-    use app_i18n::Text;
-    use eframe::egui::{Color32, Event, Key, Modifiers, PointerButton, pos2, vec2};
+    use crate::test_support::Window;
+    use eframe::egui::{Color32, pos2, vec2};
 
-    const WATER: Rect = Rect::from_min_max(pos2(542.0, 32.0), pos2(1176.0, 736.0));
+    const WATER: Rect = Rect::from_min_max(pos2(600.0, 32.0), pos2(1176.0, 736.0));
     const WINDOW_SIZE: eframe::egui::Vec2 = vec2(1200.0, 760.0);
 
     fn assert_rgb_close(actual: Color32, expected: Color32, context: &str) {
@@ -299,17 +274,6 @@ mod tests {
                 window.run_at(t, Vec::new(), |ui| {
                     let palette = Palette::of(ui.ctx());
                     panel.paint_scene(ui, Some(WATER), palette, false, MotionPreference::Pending);
-                    assert_eq!(
-                        MantaPanel::show_control(
-                            ui,
-                            Some(WATER),
-                            palette,
-                            Language::English,
-                            false,
-                            MotionPreference::Pending
-                        ),
-                        None
-                    );
                 });
             }
             let pose = panel.swimmer_pos();
@@ -659,117 +623,6 @@ mod tests {
                 "rect={rect:?}: lb={lb:?}"
             );
             assert_valid_meshes(&panel);
-        }
-    }
-
-    #[test]
-    fn playback_control_localizes_activates_with_mouse_and_keyboard_and_hides_when_not_normal() {
-        for language in Language::ALL {
-            let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-            let mut paused = false;
-
-            let out = window.run_at(0.0, Vec::new(), |ui| {
-                MantaPanel::show_control(
-                    ui,
-                    Some(WATER),
-                    Palette::of(ui.ctx()),
-                    language,
-                    paused,
-                    MotionPreference::Normal,
-                );
-            });
-            let pause_widget = find(&out.widgets, language.text(Text::PauseAnimation));
-            assert!(WATER.contains_rect(pause_widget.rect));
-            assert_eq!(pause_widget.rect, control::button_rect(WATER));
-
-            // Tab focuses the control; Space toggles pause; Enter toggles back to playing.
-            window.run_at(0.1, press(Key::Tab), |ui| {
-                MantaPanel::show_control(
-                    ui,
-                    Some(WATER),
-                    Palette::of(ui.ctx()),
-                    language,
-                    paused,
-                    MotionPreference::Normal,
-                );
-            });
-            window.run_at(0.2, press(Key::Space), |ui| {
-                if let Some(next) = MantaPanel::show_control(
-                    ui,
-                    Some(WATER),
-                    Palette::of(ui.ctx()),
-                    language,
-                    paused,
-                    MotionPreference::Normal,
-                ) {
-                    paused = next;
-                }
-            });
-            assert!(paused, "{language:?}");
-
-            let paused_out = window.run_at(0.3, Vec::new(), |ui| {
-                MantaPanel::show_control(
-                    ui,
-                    Some(WATER),
-                    Palette::of(ui.ctx()),
-                    language,
-                    paused,
-                    MotionPreference::Normal,
-                );
-            });
-            find(&paused_out.widgets, language.text(Text::PlayAnimation));
-
-            window.run_at(0.4, press(Key::Enter), |ui| {
-                if let Some(next) = MantaPanel::show_control(
-                    ui,
-                    Some(WATER),
-                    Palette::of(ui.ctx()),
-                    language,
-                    paused,
-                    MotionPreference::Normal,
-                ) {
-                    paused = next;
-                }
-            });
-            assert!(!paused, "{language:?}");
-
-            // Mouse click toggles as well.
-            let center = control::button_rect(WATER).center();
-            for pressed_flag in [None, Some(true), Some(false)] {
-                let mut events = vec![Event::PointerMoved(center)];
-                if let Some(flag) = pressed_flag {
-                    events.push(Event::PointerButton {
-                        pos: center,
-                        button: PointerButton::Primary,
-                        pressed: flag,
-                        modifiers: Modifiers::NONE,
-                    });
-                }
-                window.run_at(0.5, events, |ui| {
-                    if let Some(next) = MantaPanel::show_control(
-                        ui,
-                        Some(WATER),
-                        Palette::of(ui.ctx()),
-                        language,
-                        paused,
-                        MotionPreference::Normal,
-                    ) {
-                        paused = next;
-                    }
-                });
-            }
-            assert!(paused, "mouse click should toggle for {language:?}");
-
-            // Under reduced or pending motion the control is absent and cannot receive focus.
-            for motion in [MotionPreference::Reduced, MotionPreference::Pending] {
-                let hidden_out = window.run_at(0.6, press(Key::Tab), |ui| {
-                    assert_eq!(
-                        MantaPanel::show_control(ui, Some(WATER), Palette::of(ui.ctx()), language, paused, motion),
-                        None
-                    );
-                });
-                assert!(hidden_out.widgets.is_empty(), "{language:?}, {motion:?}");
-            }
         }
     }
 }

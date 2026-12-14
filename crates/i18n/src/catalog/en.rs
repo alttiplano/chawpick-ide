@@ -11,6 +11,8 @@ pub fn text(text: Text) -> &'static str {
         Text::Continue => "Continue",
         Text::PauseAnimation => "Pause the animation",
         Text::PlayAnimation => "Play the animation",
+        Text::MuteMusic => "Mute the music",
+        Text::UnmuteMusic => "Unmute the music",
         Text::SignIn => "Sign in",
         Text::TryAgain => "Try again",
         Text::SessionEnded => "Your session ended. Sign in again to continue.",

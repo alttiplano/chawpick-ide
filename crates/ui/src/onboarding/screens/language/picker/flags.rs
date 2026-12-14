@@ -1,9 +1,9 @@
 use app_i18n::Language;
 use eframe::egui::{Color32, Painter, Rect, pos2};
 
-pub(super) fn paint(painter: &Painter, rect: Rect, language: Language, weight: f32) {
+pub(super) fn paint(painter: &Painter, rect: Rect, language: Language, opacity: f32) {
     let mut painter = painter.clone();
-    painter.multiply_opacity(0.7 + 0.3 * weight);
+    painter.multiply_opacity(opacity);
     let at = |x: f32, y: f32| pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
     let fill = |x, y, w, h, color| {
         painter.rect_filled(Rect::from_min_max(at(x, y), at(x + w, y + h)), 0.0, color);

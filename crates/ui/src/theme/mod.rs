@@ -28,6 +28,8 @@ pub struct Palette {
     pub foreground: Color32,
     /// Keep at least 4.5:1 contrast against the background in both themes.
     pub muted: Color32,
+    /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
+    pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
 
@@ -57,6 +59,7 @@ const DARK: Palette = Palette {
     background:           Color32::from_rgb(0x14, 0x14, 0x13),
     foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
+    faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
 
@@ -70,7 +73,7 @@ const DARK: Palette = Palette {
     contour_lifted_alpha: 0.85,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
-    playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
     playback_icon:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 191),
 
     control_hover:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
@@ -86,6 +89,7 @@ const LIGHT: Palette = Palette {
     background:           Color32::from_rgb(0xf7, 0xf5, 0xef),
     foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
+    faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
 
@@ -99,7 +103,7 @@ const LIGHT: Palette = Palette {
     contour_lifted_alpha: 0.80,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
-    playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
     playback_icon:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 191),
 
     control_hover:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
@@ -145,7 +149,11 @@ pub const PICKER_ARROW_WIDTH: f32 = 32.0;
 pub const PICKER_TEXT: f32 = 17.0;
 pub const PICKER_SELECTED_TEXT: f32 = 21.0;
 pub const PICKER_SECONDS: f64 = 0.16;
-pub const PICKER_RADIUS: f32 = 7.0;
+pub const PICKER_FLAG_OPACITY: f32 = 0.6;
+// Rows two steps from the selection, once more languages fill the wheel.
+pub const PICKER_FAR_OPACITY: f32 = 0.35;
+// Share of the selection band that fades out on each side.
+pub const PICKER_BAND_FADE: f32 = 0.3;
 
 // ----------------------------- MARK: Manta panel
 
@@ -154,20 +162,27 @@ pub const CONTOUR_SPACING_SHARE: f32 = 1.0 / 72.0;
 pub const CONTOUR_SPACING_MIN: f32 = 9.0;
 pub const CONTOUR_SPACING_MAX: f32 = 13.0;
 
-pub const PLAYBACK_BUTTON_DIAMETER: f32 = 36.0;
+// ----------------------------- MARK: Playback controls
+
+pub const PLAYBACK_BUTTON_SIZE: Vec2 = vec2(40.0, 36.0);
+// Only the pair's outer corners are rounded. egui takes whole points.
+pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
-pub const PLAYBACK_FOCUS_OFFSET: f32 = 2.0;
 pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
 pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
 // ----------------------------- MARK: Continue button and focus
 
-pub const BUTTON_SIZE: Vec2 = vec2(268.0, 40.0);
-pub const BUTTON_ARROW: f32 = 12.0;
-pub const BUTTON_ARROW_STROKE: f32 = 1.5;
-pub const BUTTON_ARROW_GAP: f32 = 8.0;
+pub const BUTTON_HEIGHT: f32 = 32.0;
+pub const BUTTON_PADDING: f32 = 16.0;
+pub const BUTTON_RADIUS: f32 = 6.0;
+// The Enter key glyph after the label.
+pub const BUTTON_ICON: Vec2 = vec2(12.0, 9.0);
+pub const BUTTON_ICON_STROKE: f32 = 1.5;
+pub const BUTTON_ICON_GAP: f32 = 8.0;
 
 pub const FOCUS_RING: f32 = 2.0;
 pub const FOCUS_RING_OFFSET: f32 = 4.0;
@@ -182,3 +197,29 @@ pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;
 pub const RESIZE_CORNER: f32 = 12.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Rgba;
+
+    // WCAG contrast ratio from relative luminance.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |color: Color32| {
+            let linear = Rgba::from(color);
+            0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn quiet_text_stays_readable_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            for color in [palette.muted, palette.faded] {
+                let ratio = contrast(color, palette.background);
+                assert!(ratio >= 4.5, "{color:?} at {ratio}");
+            }
+        }
+    }
+}
