@@ -1,23 +1,17 @@
-//! The session kept between runs, in the system keychain: the Secret Service on Linux (GNOME
-//! Keyring, KWallet), Keychain on macOS and Credential Manager on Windows. One entry per website,
-//! so signing in to a local copy of the web never replaces the real session.
-
 use serde::{Deserialize, Serialize};
 
-/// What survives a restart: enough to show the account offline and to renew the session.
+/// Enough to restore the offline profile and renew without storing the access token.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
-    /// Tells this account from another one signed in later on the same computer.
     pub user_id: String,
     pub username: String,
     pub refresh_token: String,
 }
 
-/// The keychain is missing, locked or refused the request.
 #[derive(Debug)]
 pub struct NoKeychain;
 
-/// The session saved for `origin`, if any. An entry that can't be read counts as nothing saved.
+/// Malformed entries count as absent. Keychain failures remain distinguishable.
 pub fn load(origin: &str) -> Result<Option<Saved>, NoKeychain> {
     Ok(keychain::get(origin)?.and_then(|json| serde_json::from_str(&json).ok()))
 }
@@ -27,9 +21,7 @@ pub fn save(origin: &str, saved: &Saved) -> Result<(), NoKeychain> {
     keychain::set(origin, &json)
 }
 
-/// Removes the session saved for `origin` if `matches` accepts it: another window may have saved
-/// a session of its own since. Nothing saved is not an error. The keychain can't read and remove in
-/// one step, so another window could still save in between, but only in that instant.
+/// Check the current entry before deletion. The keychain cannot perform both steps atomically.
 pub fn delete_if(origin: &str, matches: impl FnOnce(&Saved) -> bool) -> Result<(), NoKeychain> {
     match load(origin)? {
         Some(saved) if matches(&saved) => delete(origin),
@@ -41,7 +33,8 @@ fn delete(origin: &str) -> Result<(), NoKeychain> {
     keychain::delete(origin)
 }
 
-/// The operating system's keychain.
+// ----------------------------- MARK: System keychain
+
 #[cfg(not(test))]
 mod keychain {
     use super::NoKeychain;
@@ -65,13 +58,14 @@ mod keychain {
         }
     }
 
-    /// The service names the app and the account names the website.
+    // Key by origin so a local sign-in cannot replace a production session.
     fn entry(origin: &str) -> Result<keyring::Entry, NoKeychain> {
         keyring::Entry::new(app_brand::MACHINE_NAME, origin).map_err(|_| NoKeychain)
     }
 }
 
-/// A keychain in memory, so that tests never touch the real one.
+// ----------------------------- MARK: In-memory test keychain
+
 #[cfg(test)]
 pub mod keychain {
     use std::collections::{BTreeMap, BTreeSet};
@@ -82,7 +76,7 @@ pub mod keychain {
     static ENTRIES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
     static MISSING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-    /// From now on, `origin` behaves like a computer without a keychain.
+    /// Simulates an unavailable keychain for this origin.
     pub fn remove_for(origin: &str) {
         lock(&MISSING).insert(origin.to_owned());
     }

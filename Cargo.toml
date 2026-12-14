@@ -13,9 +13,17 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 # Shared dependency versions: declared once here, used with `name.workspace = true`.
 [workspace.dependencies]
 app-account = { path = "crates/account" }
+app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
+app-i18n = { path = "crates/i18n" }
+app-settings = { path = "crates/settings" }
 app-ui = { path = "crates/ui" }
 eframe = "0.37"
+# Native output with runtime device discovery, and only the Ogg/Vorbis decoder.
+miniaudio = { package = "om-fork-miniaudio", version = "0.12.2", default-features = false, features = ["ma-no-decoding", "ma-no-null", "ma-no-jack"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis"] }
+# The computer's preferred languages (app-i18n). eframe already builds it for its system fonts.
+sys-locale = "0.3"
 
 # Signing in (app-account). getrandom already comes with egui and base64 with ureq, so they add nothing.
 base64 = { version = "0.23", default-features = false, features = ["alloc"] } # base64url for PKCE
@@ -23,10 +31,14 @@ getrandom = { version = "0.4", features = ["std"] } # PKCE verifier and state fr
 # The session between runs, in the OS keychain. On Linux it talks to the Secret Service through zbus, which egui's
 # accessibility already builds, so no system packages are needed.
 keyring = { version = "4", default-features = false, features = ["v1"] }
-serde = { version = "1", default-features = false, features = ["std", "derive"] } # the website's JSON
-serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session; ureq already builds it
+serde = { version = "1", default-features = false, features = ["std", "derive"] } # the website's JSON, the preferences file
+serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session, the preferences file; ureq already builds it
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] } # blocking HTTPS, no async runtime
+
+# The desktop's light or dark mode on Linux (app-ui), from the XDG portal. egui's accessibility and
+# the keychain already build zbus with these features.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 # `cargo run`: our code lightly optimised, dependencies (egui) fully optimised so the UI is smooth.
 [profile.dev]

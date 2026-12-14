@@ -1,0 +1,110 @@
+macro_rules! texts {
+    ($($(#[$attribute:meta])* $key:ident,)*) => {
+        /// Stable message keys shared by all language catalogs.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Text {
+            $($(#[$attribute])* $key,)*
+        }
+
+        impl Text {
+            pub const ALL: &[Self] = &[$(Self::$key,)*];
+        }
+    };
+}
+
+texts! {
+    // Window controls
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+
+    // Onboarding
+    ChooseYourLanguage,
+    LanguageName,
+    Continue,
+    PauseAnimation,
+    PlayAnimation,
+    MuteMusic,
+    UnmuteMusic,
+
+    // Sign-in
+    SignIn,
+    TryAgain,
+    SessionEnded,
+    /// `{error}` contains the operating system's message.
+    CouldNotStartSignIn,
+    WaitingForBrowser,
+    FinishInBrowser,
+    Cancel,
+    CopyLink,
+    LinkCopied,
+    /// `{username}` excludes the leading `@`.
+    Welcome,
+    SessionNotSaved,
+    GetStarted,
+
+    // Sign-in errors
+    SignInTimedOut,
+    SignInRejected,
+    WebsiteUnavailable,
+    WebsiteUnreachable,
+    WebsiteUnexpected,
+
+    // Status bar
+    CheckForUpdates,
+    SignOut,
+    ViewProfile,
+    Offline,
+    OfflineDetail,
+
+    // Update dialog
+    /// `{app}` is the display name.
+    UpdateTitle,
+    WhatsNew,
+    UpdateAndRestart,
+    Later,
+}
+
+// Preserve unknown placeholders and never expand braces inside replacement values.
+pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut filled = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let named = after.split_once('}').and_then(|(name, tail)| {
+            let (_, value) = values.iter().find(|(known, _)| *known == name)?;
+            Some((*value, tail))
+        });
+        match named {
+            Some((value, tail)) => {
+                filled.push_str(value);
+                rest = tail;
+            }
+            None => {
+                filled.push('{');
+                rest = after;
+            }
+        }
+    }
+    filled.push_str(rest);
+    filled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_values_go_wherever_the_message_puts_them() {
+        assert_eq!(fill("Welcome, @{username}", &[("username", "ana")]), "Welcome, @ana");
+        assert_eq!(fill("{b} y {a}", &[("a", "1"), ("b", "2")]), "2 y 1");
+    }
+
+    #[test]
+    fn unknown_names_and_stray_braces_stay() {
+        assert_eq!(fill("{missing} { }", &[]), "{missing} { }");
+        assert_eq!(fill("{a}", &[("a", "{a}")]), "{a}");
+    }
+}

@@ -1,12 +1,9 @@
-//! Left panel: a list to pick from. Becomes files, layers, tracks… depending on the app.
-
 use eframe::egui;
 
 const ITEMS: &[&str] = &["First item", "Second item", "Third item", "Fourth item"];
 
 #[derive(Default)]
 pub struct LeftPanel {
-    /// Index into `ITEMS` of the selected item, if any.
     selected: Option<usize>,
 }
 

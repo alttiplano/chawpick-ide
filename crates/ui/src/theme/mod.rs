@@ -1,0 +1,225 @@
+#[cfg(target_os = "linux")]
+mod portal;
+#[cfg(any(not(target_os = "linux"), test))]
+mod reduced_motion;
+
+use eframe::egui::{self, Color32, Theme, Vec2, vec2};
+
+// ----------------------------- MARK: System appearance
+
+/// System reduced-motion status reported asynchronously at startup and on live OS changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionPreference {
+    /// Startup query is still in flight; hold a settled static frame until it resolves.
+    Pending,
+    Normal,
+    Reduced,
+}
+
+#[cfg(target_os = "linux")]
+pub use portal::SystemAppearance;
+#[cfg(not(target_os = "linux"))]
+pub use reduced_motion::SystemAppearance;
+
+// ----------------------------- MARK: Colors
+
+pub struct Palette {
+    pub background: Color32,
+    pub foreground: Color32,
+    /// Keep at least 4.5:1 contrast against the background in both themes.
+    pub muted: Color32,
+    /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
+    pub faded: Color32,
+    pub hover: Color32,
+    pub accent: Color32,
+
+    pub dash: Color32,
+    pub water: Color32,
+    pub water_glow: Color32,
+    pub water_shaft: Color32,
+    pub water_speck: Color32,
+    pub contour: Color32,
+    pub contour_rest_alpha: f32,
+    pub contour_lifted_alpha: f32,
+
+    pub playback_fill: Color32,
+    pub playback_border: Color32,
+    pub playback_icon: Color32,
+
+    pub control_hover: Color32,
+    pub control_pressed: Color32,
+
+    pub close: Color32,
+    pub close_pressed: Color32,
+    pub on_close: Color32,
+}
+
+#[rustfmt::skip]
+const DARK: Palette = Palette {
+    background:           Color32::from_rgb(0x14, 0x14, 0x13),
+    foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
+    muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
+    faded:                Color32::from_rgb(0x85, 0x85, 0x85),
+    hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
+    accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
+
+    dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+    water:                Color32::from_rgb(0x1e, 0x1f, 0x20),
+    water_glow:           Color32::from_rgba_unmultiplied_const(0xa4, 0xb6, 0xcc, 71),
+    water_shaft:          Color32::from_rgba_unmultiplied_const(0xa4, 0xb6, 0xcc, 36),
+    water_speck:          Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 38),
+    contour:              Color32::from_rgb(0xb9, 0xc8, 0xda),
+    contour_rest_alpha:   0.10,
+    contour_lifted_alpha: 0.85,
+
+    playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
+    playback_icon:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 191),
+
+    control_hover:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
+    control_pressed:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
+
+    close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
+    close_pressed:        Color32::from_rgb(0xa8, 0x25, 0x18),
+    on_close:             Color32::from_rgb(0xff, 0xff, 0xff),
+};
+
+#[rustfmt::skip]
+const LIGHT: Palette = Palette {
+    background:           Color32::from_rgb(0xf7, 0xf5, 0xef),
+    foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
+    muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
+    faded:                Color32::from_rgb(0x70, 0x70, 0x71),
+    hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
+    accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
+
+    dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
+    water:                Color32::from_rgb(0xe4, 0xe4, 0xe1),
+    water_glow:           Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 217),
+    water_shaft:          Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 179),
+    water_speck:          Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 38),
+    contour:              Color32::from_rgb(0x2e, 0x37, 0x48),
+    contour_rest_alpha:   0.10,
+    contour_lifted_alpha: 0.80,
+
+    playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
+    playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
+    playback_icon:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 191),
+
+    control_hover:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
+    control_pressed:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 36),
+
+    close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
+    close_pressed:        Color32::from_rgb(0xa8, 0x25, 0x18),
+    on_close:             Color32::from_rgb(0xff, 0xff, 0xff),
+};
+
+impl Palette {
+    pub fn of(ctx: &egui::Context) -> &'static Self {
+        match ctx.theme() {
+            Theme::Dark => &DARK,
+            Theme::Light => &LIGHT,
+        }
+    }
+}
+
+// ----------------------------- MARK: Onboarding layout
+
+// All sizes are in logical points.
+pub const TEXT_SIZE: f32 = 14.0;
+pub const FRAME_MARGIN: f32 = 24.0;
+pub const COLUMN_PADDING: f32 = 24.0;
+pub const COMPACT_FRAME_MARGIN: f32 = 8.0;
+pub const COMPACT_COLUMN_PADDING: f32 = 12.0;
+// Below this width, the illustration gives way to the controls.
+pub const MIN_WATER_WIDTH: f32 = 160.0;
+pub const TITLE_GAP: f32 = 24.0;
+
+pub const DASH: f32 = 10.0;
+pub const CORNER_SQUARE: f32 = 5.0;
+
+// ----------------------------- MARK: Language picker
+
+pub const PICKER_MIN_WIDTH: f32 = 120.0;
+pub const PICKER_WIDTH: f32 = 300.0;
+pub const PICKER_ROW: f32 = 42.0;
+pub const PICKER_MIN_ROW: f32 = 26.0;
+pub const PICKER_MIN_GAP: f32 = 6.0;
+pub const PICKER_ARROW_WIDTH: f32 = 32.0;
+pub const PICKER_TEXT: f32 = 17.0;
+pub const PICKER_SELECTED_TEXT: f32 = 21.0;
+pub const PICKER_SECONDS: f64 = 0.16;
+pub const PICKER_FLAG_OPACITY: f32 = 0.6;
+// Rows two steps from the selection, once more languages fill the wheel.
+pub const PICKER_FAR_OPACITY: f32 = 0.35;
+// Share of the selection band that fades out on each side.
+pub const PICKER_BAND_FADE: f32 = 0.3;
+
+// ----------------------------- MARK: Manta panel
+
+pub const CONTOUR_LINE_WIDTH: f32 = 1.0;
+pub const CONTOUR_SPACING_SHARE: f32 = 1.0 / 72.0;
+pub const CONTOUR_SPACING_MIN: f32 = 9.0;
+pub const CONTOUR_SPACING_MAX: f32 = 13.0;
+
+// ----------------------------- MARK: Playback controls
+
+pub const PLAYBACK_BUTTON_SIZE: Vec2 = vec2(40.0, 36.0);
+// Only the pair's outer corners are rounded. egui takes whole points.
+pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
+pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
+pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
+pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
+pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
+pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
+
+// ----------------------------- MARK: Continue button and focus
+
+pub const BUTTON_HEIGHT: f32 = 32.0;
+pub const BUTTON_PADDING: f32 = 16.0;
+pub const BUTTON_RADIUS: f32 = 6.0;
+// The Enter key glyph after the label.
+pub const BUTTON_ICON: Vec2 = vec2(12.0, 9.0);
+pub const BUTTON_ICON_STROKE: f32 = 1.5;
+pub const BUTTON_ICON_GAP: f32 = 8.0;
+
+pub const FOCUS_RING: f32 = 2.0;
+pub const FOCUS_RING_OFFSET: f32 = 4.0;
+
+// ----------------------------- MARK: Window controls
+
+pub const WINDOW_BUTTON_SIZE: Vec2 = vec2(36.0, 24.0);
+pub const WINDOW_BUTTON_INSET: Vec2 = vec2(2.0, 2.0);
+pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
+pub const WINDOW_ICON: f32 = 10.0;
+pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
+
+pub const RESIZE_EDGE: f32 = 5.0;
+pub const RESIZE_CORNER: f32 = 12.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Rgba;
+
+    // WCAG contrast ratio from relative luminance.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |color: Color32| {
+            let linear = Rgba::from(color);
+            0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn quiet_text_stays_readable_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            for color in [palette.muted, palette.faded] {
+                let ratio = contrast(color, palette.background);
+                assert!(ratio >= 4.5, "{color:?} at {ratio}");
+            }
+        }
+    }
+}

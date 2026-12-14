@@ -1,52 +1,64 @@
-//! Signing in: the screen shown until the editor opens, and the session after that.
-//! Provisional: the onboarding replaces this screen later.
-
-use app_account::{Restore, Session, SignIn};
+use app_account::{Error, Restore, Session, SignIn};
+use app_i18n::{Language, Text};
 use eframe::egui;
 
-/// Space between the lines of the screen.
 const GAP: f32 = 8.0;
-
-/// Width of every button on the screen.
 const BUTTON_WIDTH: f32 = 120.0;
 
-/// Where the person is in signing in.
+// ----------------------------- MARK: Sign-in state
+
 enum Step {
-    /// Looking for a session saved on this computer. Nothing is drawn meanwhile: it takes a
-    /// moment, unless the keychain asks to be unlocked.
     Restoring(Restore),
-    /// "Sign in", and why the person is signed out, when there's something to say.
     SignedOut(Why),
-    /// The browser is open on the website.
     Waiting { sign_in: SignIn, copied: bool },
-    /// "Welcome, @username" until "Get started" opens the editor. A restored session skips it.
+    // Restored sessions skip the welcome screen.
     SignedIn { session: Session, started: bool },
 }
 
-/// Why the sign-in screen shows.
 enum Why {
-    /// Nobody signed in yet, the attempt was cancelled, or "Sign out" was clicked.
+    // Initial state, cancellation and explicit sign-out share the same prompt.
     Nothing,
-    /// The website no longer accepts the session, or it was signed out in another window.
     Ended,
-    /// The last attempt failed.
-    Failed(String),
+    Failed(Failure),
 }
 
+enum Failure {
+    SignIn(Error),
+    // The OS supplies this error in its own language.
+    Start(String),
+}
+
+impl Failure {
+    fn message(&self, language: Language) -> String {
+        match self {
+            Self::SignIn(error) => language
+                .text(match error {
+                    Error::TimedOut => Text::SignInTimedOut,
+                    Error::Rejected => Text::SignInRejected,
+                    Error::Unavailable => Text::WebsiteUnavailable,
+                    Error::Network => Text::WebsiteUnreachable,
+                    Error::Unexpected => Text::WebsiteUnexpected,
+                })
+                .to_owned(),
+            Self::Start(reason) => language.text_with(Text::CouldNotStartSignIn, &[("error", reason)]),
+        }
+    }
+}
+
+// ----------------------------- MARK: Account
+
 pub struct Account {
-    /// The website to sign in with.
     web: String,
     step: Step,
 }
 
 impl Account {
-    /// Starts looking for a saved session right away.
     pub fn new(web: String, ctx: &egui::Context) -> Self {
         let step = Step::Restoring(Restore::start(&web, repaint(ctx)));
         Self { web, step }
     }
 
-    /// Takes in what the background threads found. Call it every frame, before drawing.
+    /// Poll before drawing, even while the sign-in screen is hidden.
     pub fn update(&mut self) {
         let next = match &mut self.step {
             Step::Restoring(restore) => restore.poll().map(|found| match found {
@@ -58,7 +70,7 @@ impl Account {
                     session,
                     started: false,
                 },
-                Err(error) => Step::SignedOut(Why::Failed(error.to_string())),
+                Err(error) => Step::SignedOut(Why::Failed(Failure::SignIn(error))),
             }),
             Step::SignedIn { session, .. } => session.has_ended().then_some(Step::SignedOut(Why::Ended)),
             Step::SignedOut(_) => None,
@@ -68,7 +80,7 @@ impl Account {
         }
     }
 
-    /// The session, once the editor is open.
+    /// A new session becomes available to the editor after Get started.
     pub fn session(&self) -> Option<&Session> {
         match &self.step {
             Step::SignedIn { session, started: true } => Some(session),
@@ -76,15 +88,13 @@ impl Account {
         }
     }
 
-    /// Back to the sign-in screen. The keychain entry and the website's session go in the background.
     pub fn sign_out(&mut self) {
         if let Step::SignedIn { session, .. } = std::mem::replace(&mut self.step, Step::SignedOut(Why::Nothing)) {
             session.sign_out();
         }
     }
 
-    /// Draws the sign-in screen in the middle of `ui`.
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    pub fn show(&mut self, ui: &mut egui::Ui, language: Language) {
         let mut next = None;
 
         ui.vertical_centered(|ui| {
@@ -97,30 +107,29 @@ impl Account {
                     match why {
                         Why::Nothing => {}
                         Why::Ended => {
-                            ui.label("Your session ended. Sign in again to continue.");
+                            ui.label(language.text(Text::SessionEnded));
                             ui.add_space(GAP);
                         }
-                        Why::Failed(error) => {
-                            ui.colored_label(ui.visuals().error_fg_color, error.as_str());
+                        Why::Failed(failure) => {
+                            ui.colored_label(ui.visuals().error_fg_color, failure.message(language));
                             ui.add_space(GAP);
                         }
                     }
                     let label = if matches!(why, Why::Failed(_)) {
-                        "Try again"
+                        Text::TryAgain
                     } else {
-                        "Sign in"
+                        Text::SignIn
                     };
-                    if buttons(ui, &[label]).is_some() {
+                    if buttons(ui, &[language.text(label)]).is_some() {
                         next = Some(start(&self.web, ui.ctx()));
                     }
                 }
                 Step::Waiting { sign_in, copied } => {
                     ui.spinner();
-                    ui.heading("Waiting for the browser…");
-                    ui.label("Finish signing in on the page that opened, then come back here.");
+                    ui.heading(language.text(Text::WaitingForBrowser));
+                    ui.label(language.text(Text::FinishInBrowser));
                     ui.add_space(GAP);
-                    match buttons(ui, &["Cancel", "Copy link"]) {
-                        // Dropping the attempt closes its listener.
+                    match buttons(ui, &[language.text(Text::Cancel), language.text(Text::CopyLink)]) {
                         Some(0) => next = Some(Step::SignedOut(Why::Nothing)),
                         Some(_) => {
                             ui.ctx().copy_text(sign_in.url().to_owned());
@@ -130,17 +139,17 @@ impl Account {
                     }
                     if *copied {
                         ui.add_space(GAP);
-                        ui.weak("Link copied. Open it in the browser you sign in with.");
+                        ui.weak(language.text(Text::LinkCopied));
                     }
                 }
                 Step::SignedIn { session, started } => {
-                    ui.heading(format!("Welcome, @{}", session.username()));
+                    ui.heading(language.text_with(Text::Welcome, &[("username", session.username())]));
                     ui.add_space(GAP);
                     if !session.is_saved() {
-                        ui.weak("The keychain couldn't keep this session: you'll sign in again next time.");
+                        ui.weak(language.text(Text::SessionNotSaved));
                         ui.add_space(GAP);
                     }
-                    if buttons(ui, &["Get started"]).is_some() {
+                    if buttons(ui, &[language.text(Text::GetStarted)]).is_some() {
                         *started = true;
                     }
                 }
@@ -153,24 +162,23 @@ impl Account {
     }
 }
 
-/// Starts an attempt and opens its page in the default browser.
+// ----------------------------- MARK: Browser and UI helpers
+
 fn start(web: &str, ctx: &egui::Context) -> Step {
     match SignIn::start(web, repaint(ctx)) {
         Ok(sign_in) => {
             ctx.open_url(egui::OpenUrl::new_tab(sign_in.url()));
             Step::Waiting { sign_in, copied: false }
         }
-        Err(error) => Step::SignedOut(Why::Failed(format!("Couldn't start signing in: {error}"))),
+        Err(error) => Step::SignedOut(Why::Failed(Failure::Start(error.to_string()))),
     }
 }
 
-/// Wakes the window, for background threads with news.
 fn repaint(ctx: &egui::Context) -> impl Fn() + Send + Sync + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
 }
 
-/// A centered row of buttons, all the same width. Returns the index of the one clicked.
 fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
     let size = egui::vec2(BUTTON_WIDTH, ui.spacing().interact_size.y);
     let gap = ui.spacing().item_spacing.x;

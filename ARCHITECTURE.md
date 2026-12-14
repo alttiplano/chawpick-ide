@@ -10,10 +10,14 @@ The desktop UI uses egui through eframe 0.37.
 |---|---|
 | [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
+| [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
-| [app-ui](crates/ui/src/lib.rs) | Application state, provisional account screen, editor panels, status bar and update dialog |
+| [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
+| [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
+| [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account and brand. Account depends on brand.
+The binary depends on UI and brand. UI depends on account, audio, settings, i18n and brand. Account
+depends on brand. Settings depends on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -28,8 +32,8 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account | settings owns preferences and validation. voice selects, installs and uses voice models |
-| L0 · Foundations | brand | storage resolves OS paths, downloads transfers files, audio plays and mixes sound, i18n resolves messages |
+| L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
   to downloads and a locale to i18n. Keep brand dependency-free.
@@ -74,7 +78,22 @@ The onboarding layout keeps one manta scene alive across language, voice and the
 left content changes. The two full-width steps stop the hidden scene's repaint loop.
 The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
-with a 640 × 400 minimum. Respect resizing and display scaling.
+with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
+title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
+a drag area, minimize, maximize or restore, close, and resize edges, handing moves and resizes back
+to the system. macOS keeps its native title bar.
+
+The onboarding scene owns the sound handle. One worker and one output device serve the
+music and the effects. A saved pause skips device initialization until the first effect.
+The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
+into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
+[language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
+miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
+language change restarts that voice after a 3 ms fade, so sounds never overlap. Muting the
+music leaves effects audible. With the music paused, the device stops 2 s after the last
+effect and the worker parks. Leaving the scene disconnects the handle and releases the device
+after a short fade. Output failures leave navigation usable. Only unmuting retries a failed device. Linux loads the audio backend at runtime. Native builds outside
+x86-64 use bindgen and need libclang.
 
 ## Session and onboarding
 
@@ -88,6 +107,9 @@ The current [account view](crates/ui/src/account.rs) combines a valid session wi
   requirement. Authentication remains mandatory. Ignore results from superseded attempts.
 - Settings owns local choices and resumable progress. Persist stable IDs and a format version.
   Keep transient animation state, browser attempts and credentials out of preferences.
+  [Settings](crates/settings/src/lib.rs) reads `settings.json` once at startup and replaces it
+  off the UI thread after each change. It lives in `$XDG_CONFIG_HOME` or `~/.config` on Linux,
+  `~/Library/Application Support` on macOS and `%LOCALAPPDATA%` on Windows, under the app ID.
 - UI displays the current state. When an action starts work, dispatch it once, outside the
   per-frame drawing path. Workers notify the UI when their results are ready.
 
@@ -133,6 +155,10 @@ Show the first usable view without waiting for the network. Resolve essential lo
 early to avoid a theme or language flash. Restore the session in the background. Hold a neutral
 frame while routing is undecided. Keep online work, file scans and audio decoding off the UI thread.
 
+eframe follows the system's light or dark mode on macOS and Windows. On Linux winit reports none,
+so the [theme](crates/ui/src/theme/portal.rs) asks the XDG desktop portal over D-Bus. The first
+frame waits up to 100 ms for the answer, and later changes apply while the app runs.
+
 Load optional engines on demand. Render static screens on events and animate visible scenes only.
 Compare release builds on the same machine. Record cold and warm time to first frame and first
 interaction, idle memory, idle CPU/GPU, animated load and artifact size before setting budgets.
@@ -140,6 +166,10 @@ interaction, idle memory, idle CPU/GPU, animated load and artifact size before s
 Bundle small previews, ambience and artwork. Keep installed assets in per-user local application
 data, scoped by app ID and reusable across projects. Separate disposable transfers, preferences
 and credentials. Use stable identifiers across locales and keep account-specific work isolated.
+
+Messages are compiled into [i18n](crates/i18n/src/lib.rs), so every language works offline.
+The UI translates typed errors from lower layers. Chinese text uses the system's CJK font through
+eframe's font fallback, which picks Simplified Chinese glyphs when the system locale is Chinese.
 
 ## Future direction
 

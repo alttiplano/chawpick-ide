@@ -1,5 +1,3 @@
-//! Center panel: the app's main view (an editor, a canvas, a timeline…).
-
 use eframe::egui;
 
 pub fn show(ui: &mut egui::Ui, selected: Option<&str>) {
