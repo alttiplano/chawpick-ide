@@ -16,12 +16,33 @@ pub struct Track {
     offset: usize,
 }
 
+fn reader(bytes: &'static [u8]) -> Option<(OggReader<'static>, VorbisDecoder)> {
+    let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let stream = OggReader::try_new(source, Default::default()).ok()?;
+    let params = stream.default_track(TrackType::Audio)?.codec_params.as_ref()?.audio()?;
+    let decoder = VorbisDecoder::try_new(params, &Default::default()).ok()?;
+    Some((stream, decoder))
+}
+
+/// Decodes a short mono sound whole, so it can play many times without decoding again.
+pub fn decode_mono(bytes: &'static [u8]) -> Option<Box<[f32]>> {
+    let (mut stream, mut decoder) = reader(bytes)?;
+    let mut samples = Vec::new();
+    while let Some(packet) = stream.next_packet().ok()? {
+        let audio = decoder.decode(&packet).ok()?;
+        if audio.spec().rate() != RATE || audio.spec().channels().count() != 1 {
+            return None;
+        }
+        let start = samples.len();
+        samples.resize(start + audio.samples_interleaved(), 0.0);
+        audio.copy_to_slice_interleaved(&mut samples[start..]);
+    }
+    Some(samples.into())
+}
+
 impl Track {
     pub fn open() -> Option<Self> {
-        let source = MediaSourceStream::new(Box::new(Cursor::new(MUSIC)), Default::default());
-        let stream = OggReader::try_new(source, Default::default()).ok()?;
-        let params = stream.default_track(TrackType::Audio)?.codec_params.as_ref()?.audio()?;
-        let decoder = VorbisDecoder::try_new(params, &Default::default()).ok()?;
+        let (stream, decoder) = reader(MUSIC)?;
         Some(Self {
             stream,
             decoder,
@@ -63,6 +84,15 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_effect_decodes_once_into_a_short_mono_sound() {
+        let samples = decode_mono(crate::effect::LANGUAGE).unwrap();
+        let frames = RATE as usize / 10..RATE as usize / 4;
+        assert!(frames.contains(&samples.len()), "{}", samples.len());
+        assert!(samples.iter().any(|s| s.abs() > 0.1));
+        assert_eq!(decode_mono(MUSIC), None);
+    }
 
     #[test]
     fn bundled_music_loops_in_the_middle_of_a_buffer_after_two_minutes() {

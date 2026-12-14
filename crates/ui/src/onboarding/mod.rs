@@ -22,7 +22,7 @@ pub struct Outcome {
 /// Persistent onboarding presentation state shared across split-layout screens.
 pub struct Onboarding {
     manta: MantaPanel,
-    music: Option<app_audio::Music>,
+    sound: Option<app_audio::Sound>,
     picker: screens::language::Picker,
 }
 
@@ -31,7 +31,7 @@ impl Onboarding {
         Self {
             picker: screens::language::Picker::default(),
             manta: MantaPanel::new(),
-            music: Some(app_audio::Music::new(music_paused)),
+            sound: Some(app_audio::Sound::new(music_paused)),
         }
     }
 
@@ -40,13 +40,13 @@ impl Onboarding {
         Self {
             picker: screens::language::Picker::default(),
             manta: MantaPanel::with_seed(seed),
-            music: None,
+            sound: None,
         }
     }
 
     pub fn set_music_paused(&mut self, paused: bool) {
-        if let Some(music) = &mut self.music {
-            music.set_paused(paused);
+        if let Some(sound) = &mut self.sound {
+            sound.set_music_paused(paused);
         }
     }
 
@@ -84,6 +84,12 @@ impl Onboarding {
                 )
             })
             .inner;
+        // Only an actual change sounds: never the first frame, a redraw or the same language.
+        if self.language(language) != language
+            && let Some(sound) = &mut self.sound
+        {
+            sound.play_language_change();
+        }
         Outcome {
             continued,
             animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
@@ -171,6 +177,64 @@ mod tests {
             }
             assert!(show(press(Key::Enter)), "{choice:?}");
             assert_eq!(onboarding.language(Language::English), expected);
+        }
+    }
+
+    // The language sound plays on exactly these changes.
+    #[test]
+    fn the_language_changes_once_per_step_and_never_on_a_redraw() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut onboarding = Onboarding::with_seed(6);
+        let mut show = |events| {
+            let (widgets, _, _) = frame(
+                &window,
+                &mut onboarding,
+                Language::English,
+                true,
+                MotionPreference::Normal,
+                events,
+            );
+            let wheel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
+            (onboarding.language(Language::English), wheel.unwrap().rect)
+        };
+        let (mut shown, wheel) = show(Vec::new());
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let scroll = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, -1.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        };
+        let top_row = wheel.center_top() + vec2(0.0, 8.0);
+        let mut changes = 0;
+        for (step, (events, expected)) in [
+            (Vec::new(), 0),
+            (
+                vec![egui::Event::PointerMoved(wheel.center()), button(wheel.center(), true)],
+                0,
+            ),
+            (vec![button(wheel.center(), false)], 0),
+            (press(Key::ArrowDown), 1),
+            // The transition keeps redrawing.
+            (Vec::new(), 1),
+            (Vec::new(), 1),
+            (vec![scroll], 2),
+            (vec![egui::Event::PointerMoved(top_row), button(top_row, true)], 2),
+            (vec![button(top_row, false)], 3),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = show(events).0;
+            changes += usize::from(now != shown);
+            shown = now;
+            assert_eq!(changes, expected, "step {step}");
         }
     }
 

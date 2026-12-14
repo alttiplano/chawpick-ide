@@ -1,46 +1,62 @@
+mod effect;
 mod track;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv};
+use effect::Effect;
+use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv, RingBufferSend};
 use track::{CHANNELS, RATE, Track};
 
 /// The onboarding owns this handle. Dropping it lets the worker fade out and close the device.
-#[derive(Default)]
-pub struct Music {
-    commands: Option<mpsc::Sender<bool>>,
+/// Music and effects share one device, but muting the music never silences an effect.
+pub struct Sound {
+    commands: Option<mpsc::Sender<Command>>,
+    music_paused: bool,
 }
 
-impl Music {
-    pub fn new(paused: bool) -> Self {
-        let mut music = Self::default();
-        music.set_paused(paused);
-        music
+enum Command {
+    MusicPaused(bool),
+    Effect,
+}
+
+impl Sound {
+    pub fn new(music_paused: bool) -> Self {
+        Self {
+            commands: (!music_paused).then(|| spawn(false)),
+            music_paused,
+        }
     }
 
-    pub fn set_paused(&mut self, paused: bool) {
-        if let Some(sender) = &self.commands
-            && sender.send(paused).is_ok()
-        {
-            return;
-        }
-        // A missing device is nonfatal. Retry only on a new request to play.
-        if !paused {
-            let (sender, receiver) = mpsc::channel();
-            if thread::Builder::new()
-                .name("ambient".into())
-                .spawn(move || {
-                    play(receiver);
-                })
-                .is_ok()
-            {
-                self.commands = Some(sender);
-            }
+    pub fn set_music_paused(&mut self, paused: bool) {
+        self.music_paused = paused;
+        let delivered = self
+            .commands
+            .as_ref()
+            .is_some_and(|sender| sender.send(Command::MusicPaused(paused)).is_ok());
+        // A missing device is nonfatal. Only a new request to play music retries it.
+        if !delivered && !paused {
+            self.commands = Some(spawn(false));
         }
     }
+
+    /// Plays even while the music is muted. The first request opens the device.
+    pub fn play_language_change(&mut self) {
+        let music_paused = self.music_paused;
+        let sender = self.commands.get_or_insert_with(|| spawn(music_paused));
+        let _ = sender.send(Command::Effect);
+    }
+}
+
+// A failed spawn drops the receiver, so the next request to play music retries.
+fn spawn(music_paused: bool) -> mpsc::Sender<Command> {
+    let (sender, receiver) = mpsc::channel();
+    let _ = thread::Builder::new()
+        .name("audio".into())
+        .spawn(move || run(receiver, music_paused));
+    sender
 }
 
 // Buffer a quarter second so packet decoding and rewinding stay off the device callback.
@@ -48,54 +64,143 @@ const BLOCK: usize = RATE as usize * CHANNELS / 16;
 const VOLUME: f32 = 0.15;
 const INTRO_FRAMES: usize = RATE as usize * 2;
 const TOGGLE_FRAMES: usize = RATE as usize / 8;
+const REFILL: Duration = Duration::from_millis(60);
 // Leave enough time for the short ramp and the device's last period.
 const DRAIN: Duration = Duration::from_millis(180);
+// Keep the device running a little after an effect, so quick changes reuse it.
+const EFFECT_HOLD: Duration = Duration::from_secs(2);
 
-fn play(commands: mpsc::Receiver<bool>) -> Option<()> {
-    let mut track = Track::open()?;
+/// Read by the device callback, which must never wait for the worker.
+struct Shared {
+    music_muted: AtomicBool,
+    effect: AtomicBool,
+}
+
+fn run(commands: mpsc::Receiver<Command>, music_paused: bool) -> Option<()> {
+    // A sound that fails to decode stays silent and leaves the music alone.
+    let effect = Effect::new(track::decode_mono(effect::LANGUAGE).unwrap_or_default());
+    let mut state = State::new(music_paused, effect.length());
     let (mut writer, reader) = miniaudio::ring_buffer::<f32>(BLOCK * 4, 1).ok()?;
-    let muted = Arc::new(AtomicBool::new(false));
-    let device = output(reader, muted.clone()).ok()?;
-    let mut paused = false;
+    let shared = Arc::new(Shared {
+        music_muted: AtomicBool::new(music_paused),
+        effect: AtomicBool::new(false),
+    });
+    let device = output(reader, shared.clone(), effect).ok()?;
+    // The music decoder opens only once the music plays.
+    let mut track = None;
+    let mut running = false;
     loop {
-        wait_for_play(&commands, paused)?;
-        muted.store(false, Ordering::Relaxed);
-        loop {
-            while writer.available() >= BLOCK {
-                let mut filled = None;
-                writer.write_with(BLOCK, |buf| filled = track.fill(buf));
-                filled?;
-            }
-            if !device.is_started() {
+        if !state.music_paused {
+            feed(&mut writer, &mut track)?;
+        }
+        let now = Instant::now();
+        // The system stops a device it lost.
+        if running && !device.is_started() {
+            return None;
+        }
+        if state.running(now) != running {
+            if running {
+                device.stop().ok()?;
+            } else {
                 device.start().ok()?;
             }
-            match commands.recv_timeout(Duration::from_millis(60)) {
-                Ok(false) => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) if device.is_started() => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) => return None,
-                Ok(true) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
+            running = !running;
         }
-        muted.store(true, Ordering::Relaxed);
+        let open = state.receive(&commands, now).is_some();
+        shared.music_muted.store(state.music_paused, Ordering::Relaxed);
+        if !open {
+            break;
+        }
+        if std::mem::take(&mut state.effect) {
+            shared.effect.store(true, Ordering::Relaxed);
+        }
+    }
+    if running {
         thread::sleep(DRAIN);
         device.stop().ok()?;
-        paused = true;
     }
+    Some(())
 }
 
-// Collapse requests queued during device startup or a fade. Never start after the scene closed.
-fn wait_for_play(commands: &mpsc::Receiver<bool>, mut paused: bool) -> Option<()> {
-    loop {
-        match commands.try_recv() {
-            Ok(next) => paused = next,
-            Err(mpsc::TryRecvError::Empty) if paused => paused = commands.recv().ok()?,
-            Err(mpsc::TryRecvError::Empty) => return Some(()),
-            Err(mpsc::TryRecvError::Disconnected) => return None,
+fn feed(writer: &mut RingBufferSend<f32>, track: &mut Option<Track>) -> Option<()> {
+    if track.is_none() {
+        *track = Some(Track::open()?);
+    }
+    let track = track.as_mut()?;
+    while writer.available() >= BLOCK {
+        let mut filled = None;
+        writer.write_with(BLOCK, |buf| filled = track.fill(buf));
+        filled?;
+    }
+    Some(())
+}
+
+/// What the device should do, from the requests read so far.
+struct State {
+    music_paused: bool,
+    /// Requested since the callback last heard of one.
+    effect: bool,
+    /// Keeps the device running for a fade or an effect while the music is paused.
+    hold: Instant,
+    effect_length: Duration,
+}
+
+impl State {
+    fn new(music_paused: bool, effect_length: Duration) -> Self {
+        Self {
+            music_paused,
+            effect: false,
+            hold: Instant::now(),
+            effect_length,
+        }
+    }
+
+    fn running(&self, now: Instant) -> bool {
+        !self.music_paused || now < self.hold
+    }
+
+    /// Waits for a request, then reads every queued one. None once the handle is gone.
+    fn receive(&mut self, commands: &mpsc::Receiver<Command>, now: Instant) -> Option<()> {
+        let first = if !self.music_paused {
+            commands.recv_timeout(REFILL)
+        } else if now < self.hold {
+            commands.recv_timeout(self.hold - now)
+        } else {
+            commands.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        };
+        match first {
+            Ok(command) => self.apply(command),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Some(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+        // Collapse requests queued during device startup. Never start after the scene closed.
+        loop {
+            match commands.try_recv() {
+                Ok(command) => self.apply(command),
+                Err(mpsc::TryRecvError::Empty) => return Some(()),
+                Err(mpsc::TryRecvError::Disconnected) => return None,
+            }
+        }
+    }
+
+    fn apply(&mut self, command: Command) {
+        let now = Instant::now();
+        match command {
+            Command::MusicPaused(paused) => {
+                if paused && !self.music_paused {
+                    self.hold = self.hold.max(now + DRAIN);
+                }
+                self.music_paused = paused;
+            }
+            Command::Effect => {
+                self.effect = true;
+                self.hold = self.hold.max(now + self.effect_length + EFFECT_HOLD);
+            }
         }
     }
 }
 
-fn output(samples: RingBufferRecv<f32>, muted: Arc<AtomicBool>) -> Result<Device, miniaudio::Error> {
+fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -> Result<Device, miniaudio::Error> {
     let mut config = DeviceConfig::new(DeviceType::Playback);
     config.playback_mut().set_format(Format::F32);
     config.playback_mut().set_channels(CHANNELS as u32);
@@ -103,7 +208,9 @@ fn output(samples: RingBufferRecv<f32>, muted: Arc<AtomicBool>) -> Result<Device
     let mut device = Device::new(None, &config)?;
     let mut fade = Fade::default();
     device.set_data_callback(move |_, frames, _| {
-        fade.render(&samples, frames.as_samples_mut(), muted.load(Ordering::Relaxed));
+        let out = frames.as_samples_mut();
+        fade.render(&music, out, shared.music_muted.load(Ordering::Relaxed));
+        effect.mix(out, shared.effect.swap(false, Ordering::Relaxed));
     });
     Ok(device)
 }
@@ -118,7 +225,8 @@ impl Fade {
     fn render(&mut self, source: &RingBufferRecv<f32>, out: &mut [f32], muted: bool) {
         const STEP: usize = INTRO_FRAMES / TOGGLE_FRAMES;
         let count = if muted {
-            self.resumed = true;
+            // A device started for an effect alone keeps the music's first intro.
+            self.resumed |= self.level > 0;
             out.len().min(self.level.div_ceil(STEP) * CHANNELS)
         } else {
             out.len()
@@ -152,21 +260,67 @@ impl Fade {
 mod tests {
     use super::*;
 
+    const EFFECT: Duration = Duration::from_millis(180);
+
     #[test]
     fn saved_pause_does_not_start_a_worker() {
-        assert!(Music::new(true).commands.is_none());
+        assert!(Sound::new(true).commands.is_none());
     }
 
     #[test]
-    fn closing_beats_queued_resume_and_pause_requests() {
+    fn an_effect_never_retries_a_failed_device() {
         let (sender, receiver) = mpsc::channel();
-        for paused in [false, true, false] {
-            sender.send(paused).unwrap();
+        drop(receiver);
+        let mut sound = Sound {
+            commands: Some(sender),
+            music_paused: true,
+        };
+        sound.play_language_change();
+        let sender = sound.commands.as_ref().unwrap();
+        assert!(sender.send(Command::Effect).is_err());
+    }
+
+    #[test]
+    fn queued_requests_collapse_and_closing_beats_them() {
+        let (sender, receiver) = mpsc::channel();
+        let mut state = State::new(true, EFFECT);
+        for command in [
+            Command::Effect,
+            Command::MusicPaused(false),
+            Command::Effect,
+            Command::MusicPaused(true),
+        ] {
+            sender.send(command).unwrap();
         }
-        assert_eq!(wait_for_play(&receiver, true), Some(()));
-        sender.send(false).unwrap();
+        assert_eq!(state.receive(&receiver, Instant::now()), Some(()));
+        assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(state.effect && state.music_paused);
+        sender.send(Command::MusicPaused(false)).unwrap();
         drop(sender);
-        assert_eq!(wait_for_play(&receiver, true), None);
+        assert_eq!(state.receive(&receiver, Instant::now()), None);
+    }
+
+    #[test]
+    fn a_muted_device_runs_for_an_effect_and_then_stops() {
+        let mut state = State::new(true, EFFECT);
+        assert!(!state.running(Instant::now()));
+        state.apply(Command::Effect);
+        let after = Instant::now();
+        assert!(state.music_paused && state.running(after));
+        assert!(!state.running(after + EFFECT + EFFECT_HOLD));
+    }
+
+    #[test]
+    fn pausing_the_music_keeps_the_device_only_for_the_fade() {
+        let mut state = State::new(false, EFFECT);
+        state.apply(Command::MusicPaused(true));
+        let after = Instant::now();
+        assert!(state.running(after));
+        assert!(!state.running(after + DRAIN));
+        // Pausing again does not stretch the hold.
+        state.hold = after;
+        state.apply(Command::MusicPaused(true));
+        assert!(!state.running(after));
     }
 
     #[test]
@@ -192,6 +346,19 @@ mod tests {
         fade.render(&reader, &mut samples, false);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
         assert_eq!(reader.available(), 0);
+    }
+
+    #[test]
+    fn music_muted_before_it_ever_played_keeps_its_slow_intro() {
+        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let mut fade = Fade::default();
+        let mut samples = [1.0; BLOCK];
+        fade.render(&reader, &mut samples, true);
+        assert_eq!(samples, [0.0; BLOCK]);
+        assert!(!fade.resumed);
+        writer.write(&[1.0; BLOCK]);
+        fade.render(&reader, &mut samples, false);
+        assert_eq!(fade.level, BLOCK / CHANNELS);
     }
 
     #[test]
