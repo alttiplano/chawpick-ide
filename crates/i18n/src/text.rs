@@ -25,6 +25,8 @@ texts! {
     Continue,
     PauseAnimation,
     PlayAnimation,
+    MuteMusic,
+    UnmuteMusic,
 
     // Sign-in
     SignIn,

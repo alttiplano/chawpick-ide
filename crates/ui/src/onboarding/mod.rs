@@ -6,12 +6,17 @@ use app_i18n::Language;
 use eframe::egui;
 
 use crate::theme::{MotionPreference, Palette};
+use widgets::audio_controls::{self, Toggled};
 use widgets::manta_panel::MantaPanel;
 
+pub use audio_controls::Playback;
+
+/// What the person chose this frame. A changed pause carries its new value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub continued: bool,
     pub animation_paused: Option<bool>,
+    pub music_paused: Option<bool>,
 }
 
 /// Persistent onboarding presentation state shared across split-layout screens.
@@ -44,12 +49,12 @@ impl Onboarding {
         &mut self,
         ui: &mut egui::Ui,
         language: Language,
-        animation_paused: bool,
+        playback: Playback,
         motion: MotionPreference,
     ) -> Outcome {
         let language = self.language(language);
         let palette = Palette::of(ui.ctx());
-        let (continued, animation_paused) = egui::CentralPanel::default()
+        let (continued, toggled) = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| {
                 let needs = screens::language::needs(ui, palette, language);
@@ -63,15 +68,17 @@ impl Onboarding {
                     params,
                     |ui| screens::language::show(ui, palette, language, &mut self.picker, motion),
                     |ui, water| {
-                        self.manta.paint_scene(ui, water, palette, animation_paused, motion);
+                        self.manta
+                            .paint_scene(ui, water, palette, playback.animation_paused, motion);
                     },
-                    |ui, water| MantaPanel::show_control(ui, water, palette, language, animation_paused, motion),
+                    |ui, water| audio_controls::show(ui, water, palette, language, playback, motion),
                 )
             })
             .inner;
         Outcome {
             continued,
-            animation_paused,
+            animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
+            music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
         }
     }
 }
@@ -88,6 +95,13 @@ mod tests {
 
     // Physical pixels at 100% display scaling.
     const SMALLEST: Vec2 = vec2(640.0, 400.0);
+
+    fn playback(animation_paused: bool) -> Playback {
+        Playback {
+            animation_paused,
+            music_paused: false,
+        }
+    }
 
     fn continue_label(language: Language) -> &'static str {
         language.text(Text::Continue)
@@ -118,7 +132,7 @@ mod tests {
             window.frame(events, |ui| {
                 assert!(
                     !onboarding
-                        .show(ui, Language::English, true, MotionPreference::Normal)
+                        .show(ui, Language::English, playback(true), MotionPreference::Normal)
                         .continued
                 );
             });
@@ -159,7 +173,7 @@ mod tests {
             window.frame(Vec::new(), |ui| {
                 assert!(
                     !onboarding
-                        .show(ui, Language::English, true, MotionPreference::Normal)
+                        .show(ui, Language::English, playback(true), MotionPreference::Normal)
                         .continued
                 );
             });
@@ -167,7 +181,7 @@ mod tests {
                 window.frame(press(Key::Tab), |ui| {
                     assert!(
                         !onboarding
-                            .show(ui, Language::English, true, MotionPreference::Normal)
+                            .show(ui, Language::English, playback(true), MotionPreference::Normal)
                             .continued
                     );
                 });
@@ -175,7 +189,7 @@ mod tests {
             let mut finished = false;
             window.frame(press(key), |ui| {
                 finished = onboarding
-                    .show(ui, Language::English, true, MotionPreference::Normal)
+                    .show(ui, Language::English, playback(true), MotionPreference::Normal)
                     .continued;
             });
             assert!(finished, "{key:?}");
@@ -193,7 +207,7 @@ mod tests {
         let (mut needs, mut outcome) = (Vec2::ZERO, Outcome::default());
         let widgets = window.frame(events, |ui| {
             needs = screens::language::needs(ui, Palette::of(ui.ctx()), language);
-            outcome = onboarding.show(ui, language, paused, motion);
+            outcome = onboarding.show(ui, language, playback(paused), motion);
         });
         (widgets, needs, outcome)
     }
@@ -263,99 +277,86 @@ mod tests {
     }
 
     #[test]
-    fn tab_order_is_picker_then_continue_then_playback_control_then_window_buttons() {
+    fn tab_order_is_picker_then_continue_then_music_then_animation_then_window_buttons() {
         let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
         let mut onboarding = Onboarding::with_seed(5);
-        let mut paused = false;
+        let mut playback = Playback::default();
+        let mut show = |events| {
+            let mut outcome = Outcome::default();
+            let output = window.run(events, |ui| {
+                outcome = onboarding.show(ui, Language::English, playback, MotionPreference::Normal);
+            });
+            playback.animation_paused = outcome.animation_paused.unwrap_or(playback.animation_paused);
+            playback.music_paused = outcome.music_paused.unwrap_or(playback.music_paused);
+            (outcome, output.commands)
+        };
 
-        frame(
-            &window,
-            &mut onboarding,
-            Language::English,
-            paused,
-            MotionPreference::Normal,
-            Vec::new(),
-        );
-        // Picker, Continue, then the visible playback toggle.
+        show(Vec::new());
+        // Picker, Continue, then the music toggle.
         for _ in 0..3 {
-            frame(
-                &window,
-                &mut onboarding,
-                Language::English,
-                paused,
-                MotionPreference::Normal,
-                press(Key::Tab),
-            );
+            show(press(Key::Tab));
         }
-
-        let (_, _, outcome) = frame(
-            &window,
-            &mut onboarding,
-            Language::English,
-            paused,
-            MotionPreference::Normal,
-            press(Key::Space),
+        let (outcome, _) = show(press(Key::Space));
+        assert_eq!(
+            outcome,
+            Outcome {
+                music_paused: Some(true),
+                ..Outcome::default()
+            }
         );
-        assert!(!outcome.continued);
-        assert_eq!(outcome.animation_paused, Some(true));
-        paused = true;
+
+        show(press(Key::Tab));
+        let (outcome, _) = show(press(Key::Space));
+        assert_eq!(
+            outcome,
+            Outcome {
+                animation_paused: Some(true),
+                ..Outcome::default()
+            }
+        );
         // Without window buttons Tab wraps to the picker, where Enter continues.
         if crate::components::window_frame::NATIVE_TITLE_BAR {
             return;
         }
 
         // Next is Minimize.
-        frame(
-            &window,
-            &mut onboarding,
-            Language::English,
-            paused,
-            MotionPreference::Normal,
-            press(Key::Tab),
-        );
-        let mut outcome = Outcome::default();
-        let output = window.run(press(Key::Enter), |ui| {
-            outcome = onboarding.show(ui, Language::English, paused, MotionPreference::Normal);
-        });
-        assert!(!outcome.continued);
-        assert_eq!(outcome.animation_paused, None);
-        assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
+        show(press(Key::Tab));
+        let (outcome, commands) = show(press(Key::Enter));
+        assert_eq!(outcome, Outcome::default());
+        assert_eq!(commands, [egui::ViewportCommand::Minimized(true)]);
     }
 
     #[test]
-    fn hidden_playback_control_never_intercepts_tab_in_compact_or_reduced_motion() {
+    fn hidden_toggles_never_intercept_tab_in_compact_or_reduced_motion() {
+        // The music toggle stays with the water; only normal motion adds the animation toggle.
         let cases = [
-            (vec2(1200.0, 760.0), 1.0, MotionPreference::Reduced),
-            (vec2(1200.0, 760.0), 1.0, MotionPreference::Pending),
-            (SMALLEST, 2.0, MotionPreference::Normal),
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Reduced, true),
+            (vec2(1200.0, 760.0), 1.0, MotionPreference::Pending, true),
+            (SMALLEST, 2.0, MotionPreference::Normal, false),
         ];
-        for (size, zoom, motion) in cases {
+        for (size, zoom, motion, music_shown) in cases {
             let window = Window::new(size, 1.0, zoom);
             let mut onboarding = Onboarding::with_seed(6);
             for t in [0.0, 0.5] {
                 window.run_at(t, Vec::new(), |ui| {
-                    onboarding.show(ui, Language::English, false, motion);
+                    onboarding.show(ui, Language::English, playback(false), motion);
                 });
             }
             let output = window.run_at(1.0, Vec::new(), |ui| {
-                onboarding.show(ui, Language::English, false, motion);
+                onboarding.show(ui, Language::English, playback(false), motion);
             });
             assert_eq!(output.repaint_delay, Duration::MAX);
-            assert!(
-                !output
-                    .widgets
-                    .iter()
-                    .any(|w| w.text == Language::English.text(Text::PauseAnimation)
-                        || w.text == Language::English.text(Text::PlayAnimation)),
-                "playback control should be hidden for size={size:?}, zoom={zoom}, motion={motion:?}"
-            );
+            let shown = |text| output.widgets.iter().any(|w| w.text == Language::English.text(text));
+            let at = format!("size={size:?}, zoom={zoom}, motion={motion:?}");
+            assert!(!shown(Text::PauseAnimation) && !shown(Text::PlayAnimation), "{at}");
+            assert_eq!(shown(Text::MuteMusic), music_shown, "{at}");
             // Without window buttons Tab wraps to the picker, where Enter continues.
             if crate::components::window_frame::NATIVE_TITLE_BAR {
                 continue;
             }
 
-            // Picker, Continue, then Minimize.
-            for _ in 0..3 {
+            // Picker, Continue, the music toggle when shown, then Minimize.
+            for _ in 0..3 + usize::from(music_shown) {
                 frame(
                     &window,
                     &mut onboarding,
@@ -368,11 +369,10 @@ mod tests {
 
             let mut outcome = Outcome::default();
             let output = window.run(press(Key::Enter), |ui| {
-                outcome = onboarding.show(ui, Language::English, false, motion);
+                outcome = onboarding.show(ui, Language::English, playback(false), motion);
             });
-            assert!(!outcome.continued);
-            assert_eq!(outcome.animation_paused, None);
-            assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)]);
+            assert_eq!(outcome, Outcome::default(), "{at}");
+            assert_eq!(output.commands, [egui::ViewportCommand::Minimized(true)], "{at}");
         }
     }
 
@@ -388,7 +388,7 @@ mod tests {
                     let window = Window::new(size * scale, scale, zoom);
                     let mut onboarding = Onboarding::with_seed(19);
                     let output = window.run_at(0.0, Vec::new(), |ui| {
-                        onboarding.show(ui, Language::English, true, MotionPreference::Normal);
+                        onboarding.show(ui, Language::English, playback(true), MotionPreference::Normal);
                     });
                     // Left-column Continue button always remains intact regardless of manta scale.
                     let button = find(&output.widgets, continue_label(Language::English));
@@ -411,7 +411,7 @@ mod tests {
         for _ in 0..4 {
             window.resize(vec2(1200.0, 760.0), 1.0, 1.0);
             window.run_at(t, Vec::new(), |ui| {
-                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+                onboarding.show(ui, Language::English, playback(false), MotionPreference::Normal);
             });
             let span_full = onboarding.manta.swimmer_span().unwrap();
             assert!((220.0..=420.0).contains(&span_full));
@@ -421,11 +421,11 @@ mod tests {
             // Allow egui's layout settle passes after zoom/size change, then verify steady idle.
             for dt in [0.1, 0.2, 0.3] {
                 window.run_at(t + dt, Vec::new(), |ui| {
-                    onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+                    onboarding.show(ui, Language::English, playback(false), MotionPreference::Normal);
                 });
             }
             let collapsed = window.run_at(t + 0.5, Vec::new(), |ui| {
-                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+                onboarding.show(ui, Language::English, playback(false), MotionPreference::Normal);
             });
             assert_eq!(collapsed.repaint_delay, Duration::MAX);
             assert_eq!(onboarding.manta.sim_time(), sim_before_compact);
@@ -433,7 +433,7 @@ mod tests {
             t += 2.0;
             window.resize(vec2(1200.0, 760.0), 1.0, 1.0);
             let restored = window.run_at(t, Vec::new(), |ui| {
-                onboarding.show(ui, Language::English, false, MotionPreference::Normal);
+                onboarding.show(ui, Language::English, playback(false), MotionPreference::Normal);
             });
             assert!(restored.repaint_delay < Duration::from_millis(50));
             assert_eq!(onboarding.manta.sim_time(), sim_before_compact);

@@ -133,10 +133,17 @@ fn drive_onboarding(
     let Some(onboarding) = slot else {
         return;
     };
-    let paused = settings.preferences().animation_paused;
-    let outcome = onboarding.show(ui, language, paused, motion);
-    if let Some(next_paused) = outcome.animation_paused {
-        settings.set_animation_paused(next_paused);
+    let preferences = settings.preferences();
+    let playback = onboarding::Playback {
+        animation_paused: preferences.animation_paused,
+        music_paused: preferences.music_paused,
+    };
+    let outcome = onboarding.show(ui, language, playback, motion);
+    if let Some(paused) = outcome.animation_paused {
+        settings.set_animation_paused(paused);
+    }
+    if let Some(paused) = outcome.music_paused {
+        settings.set_music_paused(paused);
     }
     if outcome.continued {
         settings.set_language(onboarding.language(language));
@@ -220,7 +227,7 @@ mod tests {
         let mut settings = Settings::load_from(profile.file());
         let mut onboarding = Some(Onboarding::with_seed(102));
 
-        // Tab -> picker, Tab -> Continue, Tab -> Playback button, Space -> Pause.
+        // Tab -> picker, Continue, music toggle, animation toggle. Space -> Pause.
         window.run_at(0.0, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
@@ -230,7 +237,7 @@ mod tests {
                 MotionPreference::Normal,
             );
         });
-        for time in [0.01, 0.02, 0.04] {
+        for time in [0.01, 0.02, 0.03, 0.04] {
             window.run_at(time, press(Key::Tab), |ui| {
                 drive_onboarding(
                     &mut onboarding,
@@ -287,6 +294,49 @@ mod tests {
             );
         });
         assert_eq!(settled.repaint_delay, Duration::MAX);
+    }
+
+    #[test]
+    fn the_music_toggle_is_saved_and_reaches_its_button_after_a_restart() {
+        let profile = TempProfile::new();
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut settings = Settings::load_from(profile.file());
+        let mut onboarding = Some(Onboarding::with_seed(107));
+        let mut draw = |events, settings: &mut Settings| {
+            window.frame(events, |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    settings,
+                    ui,
+                    Language::English,
+                    MotionPreference::Reduced,
+                );
+            })
+        };
+
+        // Picker, Continue, then the music toggle: reduced motion hides the animation toggle.
+        draw(Vec::new(), &mut settings);
+        for _ in 0..3 {
+            draw(press(Key::Tab), &mut settings);
+        }
+        draw(press(Key::Space), &mut settings);
+        assert!(settings.preferences().music_paused);
+        assert!(!settings.preferences().animation_paused);
+        drop(settings);
+
+        let mut restored = Settings::load_from(profile.file());
+        assert!(restored.preferences().music_paused);
+        let mut onboarding = Some(Onboarding::with_seed(107));
+        let widgets = Window::new(WINDOW_SIZE, 1.0, 1.0).frame(Vec::new(), |ui| {
+            drive_onboarding(
+                &mut onboarding,
+                &mut restored,
+                ui,
+                Language::English,
+                MotionPreference::Reduced,
+            );
+        });
+        crate::test_support::find(&widgets, Language::English.text(app_i18n::Text::UnmuteMusic));
     }
 
     #[test]

@@ -154,8 +154,11 @@ pub const CONTOUR_SPACING_SHARE: f32 = 1.0 / 72.0;
 pub const CONTOUR_SPACING_MIN: f32 = 9.0;
 pub const CONTOUR_SPACING_MAX: f32 = 13.0;
 
+// ----------------------------- MARK: Playback controls
+
 pub const PLAYBACK_BUTTON_DIAMETER: f32 = 36.0;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_BUTTON_GAP: f32 = 8.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
 pub const PLAYBACK_FOCUS_OFFSET: f32 = 2.0;
