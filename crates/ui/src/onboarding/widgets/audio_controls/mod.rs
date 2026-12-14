@@ -2,7 +2,7 @@ mod button;
 mod glyph;
 
 use app_i18n::{Language, Text};
-use eframe::egui::{Id, Rect, Ui, Vec2, pos2, vec2};
+use eframe::egui::{Id, Rect, Ui, Vec2, vec2};
 
 use crate::theme::{self, MotionPreference, Palette};
 use button::Rounded;
@@ -98,11 +98,8 @@ pub fn show(
 fn button_rects(water: Rect) -> (Rect, Rect) {
     let size = theme::PLAYBACK_BUTTON_SIZE;
     let inset = theme::PLAYBACK_BUTTON_INSET;
-    let corner = Rect::from_min_size(
-        pos2(water.right() - inset - size, water.bottom() - inset - size),
-        Vec2::splat(size),
-    );
-    let beside = corner.translate(vec2(-(size + theme::PLAYBACK_BUTTON_GAP), 0.0));
+    let corner = Rect::from_min_size(water.right_bottom() - Vec2::splat(inset) - size, size);
+    let beside = corner.translate(vec2(-(size.x + theme::PLAYBACK_BUTTON_GAP), 0.0));
     (corner, beside)
 }
 
@@ -112,7 +109,7 @@ fn button_rects(water: Rect) -> (Rect, Rect) {
 mod tests {
     use super::*;
     use crate::test_support::{Widget, Window, find, press};
-    use eframe::egui::{CornerRadius, Event, Key, Modifiers, PointerButton, Shape};
+    use eframe::egui::{CornerRadius, Event, Key, Modifiers, PointerButton, Shape, pos2};
 
     const WATER: Rect = Rect::from_min_max(pos2(542.0, 32.0), pos2(1176.0, 736.0));
     const WINDOW_SIZE: Vec2 = vec2(1200.0, 760.0);
@@ -238,7 +235,7 @@ mod tests {
                     .shapes
                     .into_iter()
                     .filter_map(|clipped| match clipped.shape {
-                        Shape::Rect(shape) if shape.rect.height() == theme::PLAYBACK_BUTTON_SIZE => Some(shape),
+                        Shape::Rect(shape) if shape.rect.size() == theme::PLAYBACK_BUTTON_SIZE => Some(shape),
                         _ => None,
                     })
                     .collect();

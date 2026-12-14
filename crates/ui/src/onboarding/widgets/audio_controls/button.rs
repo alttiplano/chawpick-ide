@@ -58,14 +58,11 @@ pub fn paint(ui: &Ui, clip: Rect, response: &Response, palette: &Palette, reveal
         palette.playback_fill
     }
     .gamma_multiply(alpha);
-    // The focus ring replaces the border inside the shape, so it never covers the other half.
+    // Only focus draws an outline, inside the shape so it never covers the other half.
     let stroke = if focused {
         Stroke::new(theme::FOCUS_RING, palette.foreground)
     } else {
-        Stroke::new(
-            theme::PLAYBACK_BORDER_WIDTH,
-            palette.playback_border.gamma_multiply(alpha),
-        )
+        Stroke::NONE
     };
     let icon_color = if hovered || pressed || focused {
         palette.foreground
