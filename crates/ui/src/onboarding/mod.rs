@@ -22,14 +22,16 @@ pub struct Outcome {
 /// Persistent onboarding presentation state shared across split-layout screens.
 pub struct Onboarding {
     manta: MantaPanel,
+    music: Option<app_audio::Music>,
     picker: screens::language::Picker,
 }
 
 impl Onboarding {
-    pub fn new() -> Self {
+    pub fn new(music_paused: bool) -> Self {
         Self {
             picker: screens::language::Picker::default(),
             manta: MantaPanel::new(),
+            music: Some(app_audio::Music::new(music_paused)),
         }
     }
 
@@ -38,6 +40,13 @@ impl Onboarding {
         Self {
             picker: screens::language::Picker::default(),
             manta: MantaPanel::with_seed(seed),
+            music: None,
+        }
+    }
+
+    pub fn set_music_paused(&mut self, paused: bool) {
+        if let Some(music) = &mut self.music {
+            music.set_paused(paused);
         }
     }
 

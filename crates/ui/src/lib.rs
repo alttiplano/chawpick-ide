@@ -44,8 +44,8 @@ impl App {
             update_offer: None,
             account,
             language: settings.preferences().language.unwrap_or_else(Language::detect),
+            onboarding: Some(Onboarding::new(settings.preferences().music_paused)),
             settings,
-            onboarding: Some(Onboarding::new()),
             system,
         }
     }
@@ -144,6 +144,7 @@ fn drive_onboarding(
     }
     if let Some(paused) = outcome.music_paused {
         settings.set_music_paused(paused);
+        onboarding.set_music_paused(paused);
     }
     if outcome.continued {
         settings.set_language(onboarding.language(language));
