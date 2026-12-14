@@ -206,7 +206,7 @@ mod tests {
     use crate::test_support::Window;
     use eframe::egui::{Color32, pos2, vec2};
 
-    const WATER: Rect = Rect::from_min_max(pos2(542.0, 32.0), pos2(1176.0, 736.0));
+    const WATER: Rect = Rect::from_min_max(pos2(600.0, 32.0), pos2(1176.0, 736.0));
     const WINDOW_SIZE: eframe::egui::Vec2 = vec2(1200.0, 760.0);
 
     fn assert_rgb_close(actual: Color32, expected: Color32, context: &str) {

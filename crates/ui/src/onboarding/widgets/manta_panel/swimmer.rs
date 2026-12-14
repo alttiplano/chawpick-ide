@@ -240,9 +240,9 @@ mod tests {
 
     #[test]
     fn normal_desktop_sizes_preserve_original_wingspan_and_max_cap() {
-        // 1200×760 water panel (~634×704) and 900×600 (~469×544) stay at 52% of min side.
-        assert!((span_for(634.0, 704.0) - 634.0 * 0.52).abs() < 1e-6);
-        assert!((span_for(469.0, 544.0) - 469.0 * 0.52).abs() < 1e-6);
+        // 1200×760 water panel (576×704) and 900×600 (426×544) stay at 52% of min side.
+        assert!((span_for(576.0, 704.0) - 576.0 * 0.52).abs() < 1e-6);
+        assert!((span_for(426.0, 544.0) - 426.0 * 0.52).abs() < 1e-6);
         // Very large monitors respect SPAN_MAX = 420.
         assert_eq!(span_for(1600.0, 1200.0), SPAN_MAX);
     }
@@ -251,9 +251,9 @@ mod tests {
     fn narrow_and_zoomed_panels_scale_wingspan_continuously_without_overflow() {
         // 640×400 at 100%, 125%, 150% zoom and minimum visible 160 pt water panel.
         for (w, h) in [
-            (326.0, 344.0),
-            (255.0, 264.0),
-            (209.0, 211.0),
+            (296.0, 344.0),
+            (232.0, 264.0),
+            (189.0, 211.0),
             (160.0, 240.0),
             (320.0, 160.0),
         ] {

@@ -7,7 +7,7 @@ use crate::theme::{self, Palette};
 
 // ----------------------------- MARK: Split layout
 
-const LEFT_SHARE: f32 = 0.45;
+const LEFT_SHARE: f32 = 0.5;
 
 #[derive(Debug, PartialEq)]
 struct Arrangement {
@@ -201,13 +201,13 @@ mod tests {
     }
 
     #[test]
-    fn the_left_column_takes_45_percent_when_the_content_fits() {
-        // The divider rounds to 542 points (24 + 45% of 1152).
+    fn the_columns_split_the_frame_evenly_when_the_content_fits() {
+        // The divider sits at 600 points (24 + half of 1152).
         for (bar, top) in [(0.0, 24.0), (BAR, 32.0)] {
             let expected = Arrangement {
                 frame: Rect::from_min_max(pos2(24.0, top), pos2(1176.0, 736.0)),
-                middle: Some(542.0),
-                content: Rect::from_min_max(pos2(48.0, top + 24.0), pos2(518.0, 712.0)),
+                middle: Some(600.0),
+                content: Rect::from_min_max(pos2(48.0, top + 24.0), pos2(576.0, 712.0)),
             };
             assert_eq!(arrange(area(1200.0, 760.0), NEEDS, bar, 1.0), expected, "{bar}");
         }
@@ -215,8 +215,8 @@ mod tests {
 
     #[test]
     fn the_left_column_widens_before_the_water_goes() {
-        // A 45% column would leave only 110 points for 122 points of content.
-        let arrangement = arrange(area(400.0, 253.0), NEEDS, BAR, 1.0);
+        // An even split would leave only 118 points for 122 points of content.
+        let arrangement = arrange(area(380.0, 253.0), NEEDS, BAR, 1.0);
         assert_eq!(arrangement.middle, Some(194.0));
         assert_eq!(arrangement.content.width(), NEEDS.x);
     }

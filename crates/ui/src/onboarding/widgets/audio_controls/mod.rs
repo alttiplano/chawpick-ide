@@ -111,7 +111,7 @@ mod tests {
     use crate::test_support::{Widget, Window, find, press};
     use eframe::egui::{CornerRadius, Event, Key, Modifiers, PointerButton, Shape, pos2};
 
-    const WATER: Rect = Rect::from_min_max(pos2(542.0, 32.0), pos2(1176.0, 736.0));
+    const WATER: Rect = Rect::from_min_max(pos2(600.0, 32.0), pos2(1176.0, 736.0));
     const WINDOW_SIZE: Vec2 = vec2(1200.0, 760.0);
 
     struct Harness {
