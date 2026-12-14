@@ -3,8 +3,8 @@ mod flags;
 use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Event, FocusDirection, FontId, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Event, FocusDirection, FontId, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape, Stroke, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::{self, MotionPreference, Palette};
@@ -128,14 +128,6 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
     let band = rect.shrink2(vec2(inset, row));
     painter.rect_filled(band, theme::PICKER_RADIUS, palette.control_hover);
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            theme::PICKER_RADIUS,
-            Stroke::new(theme::FOCUS_RING, palette.accent),
-            StrokeKind::Inside,
-        );
-    }
 
     for index in -2..=2 {
         let distance = index as f32 + shift;
