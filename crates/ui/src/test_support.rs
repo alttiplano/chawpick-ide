@@ -1,8 +1,9 @@
 use std::cell::Cell;
+use std::time::Duration;
 
 use eframe::egui::{
-    self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Ui, Vec2, ViewportCommand, ViewportId, ViewportInfo,
-    accesskit,
+    self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Theme, Ui, Vec2, ViewportCommand, ViewportId,
+    ViewportInfo, accesskit,
 };
 
 pub struct Window {
@@ -11,6 +12,8 @@ pub struct Window {
     screen: Rect,
     native_pixels_per_point: f32,
     maximized: Cell<bool>,
+    minimized: Cell<bool>,
+    occluded: Cell<bool>,
 }
 
 impl Window {
@@ -25,11 +28,31 @@ impl Window {
             screen: Rect::from_min_size(Pos2::ZERO, physical / (scale * zoom)),
             native_pixels_per_point: scale,
             maximized: Cell::new(false),
+            minimized: Cell::new(false),
+            occluded: Cell::new(false),
         }
     }
 
     pub fn set_maximized(&self, maximized: bool) {
         self.maximized.set(maximized);
+    }
+
+    pub fn set_minimized(&self, minimized: bool) {
+        self.minimized.set(minimized);
+    }
+
+    pub fn set_occluded(&self, occluded: bool) {
+        self.occluded.set(occluded);
+    }
+
+    pub fn set_theme(&self, theme: Theme) {
+        self.ctx.set_theme(theme);
+    }
+
+    pub fn resize(&mut self, physical: Vec2, scale: f32, zoom: f32) {
+        self.ctx.options_mut(|options| options.zoom_factor = zoom);
+        self.screen = Rect::from_min_size(Pos2::ZERO, physical / (scale * zoom));
+        self.native_pixels_per_point = scale;
     }
 
     pub fn screen(&self) -> Rect {
@@ -40,9 +63,18 @@ impl Window {
         self.run(events, draw).widgets
     }
 
-    pub fn run(&self, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) -> Output {
+    pub fn run(&self, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> Output {
+        self.run_inner(None, events, draw)
+    }
+
+    pub fn run_at(&self, time: f64, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> Output {
+        self.run_inner(Some(time), events, draw)
+    }
+
+    fn run_inner(&self, time: Option<f64>, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) -> Output {
         let mut input = RawInput {
             screen_rect: Some(self.screen),
+            time,
             events,
             ..RawInput::default()
         };
@@ -51,6 +83,8 @@ impl Window {
             ViewportInfo {
                 native_pixels_per_point: Some(self.native_pixels_per_point),
                 maximized: Some(self.maximized.get()),
+                minimized: Some(self.minimized.get()),
+                occluded: Some(self.occluded.get()),
                 ..ViewportInfo::default()
             },
         );
@@ -67,9 +101,9 @@ impl Window {
                     .collect()
             })
             .unwrap_or_default();
-        let commands = output
-            .viewport_output
-            .remove(&ViewportId::ROOT)
+        let viewport = output.viewport_output.remove(&ViewportId::ROOT);
+        let repaint_delay = viewport.as_ref().map_or(Duration::MAX, |vp| vp.repaint_delay);
+        let commands = viewport
             .map(|viewport| viewport.commands)
             .unwrap_or_default()
             .into_iter()
@@ -82,6 +116,7 @@ impl Window {
             widgets,
             commands,
             cursor,
+            repaint_delay,
         }
     }
 }
@@ -92,6 +127,7 @@ pub struct Output {
     pub widgets: Vec<Widget>,
     pub commands: Vec<ViewportCommand>,
     pub cursor: CursorIcon,
+    pub repaint_delay: Duration,
 }
 
 #[derive(Debug)]

@@ -15,8 +15,8 @@ The desktop UI uses egui through eframe 0.37.
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, i18n and brand. Account depends on
-brand. Settings depends on i18n. The language screen will be its first consumer.
+The binary depends on UI and brand. UI depends on account, settings, i18n and brand. Account
+depends on brand. Settings depends on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.

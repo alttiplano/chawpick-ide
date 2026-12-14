@@ -9,8 +9,9 @@ repository.workspace = true
 [dependencies]
 eframe.workspace = true
 app-account.workspace = true
-app-i18n.workspace = true
 app-brand.workspace = true
+app-i18n.workspace = true
+app-settings.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true

@@ -17,14 +17,25 @@ struct Arrangement {
     content: Rect,
 }
 
+pub struct SplitParams<'a> {
+    pub palette: &'a Palette,
+    pub language: Language,
+    pub needs: Vec2,
+}
+
 /// Use two columns when possible and scroll only if the content cannot fit on its own.
-pub fn split<R>(
+pub fn split<R, O>(
     ui: &mut Ui,
-    palette: &Palette,
-    language: Language,
-    needs: Vec2,
+    params: SplitParams<'_>,
     content: impl FnOnce(&mut Ui) -> R,
-) -> R {
+    water_background: impl FnOnce(&mut Ui, Option<Rect>),
+    water_controls: impl FnOnce(&mut Ui, Option<Rect>) -> O,
+) -> (R, O) {
+    let SplitParams {
+        palette,
+        language,
+        needs,
+    } = params;
     let ppp = ui.pixels_per_point();
     let area = ui.max_rect();
     let Arrangement {
@@ -36,11 +47,8 @@ pub fn split<R>(
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
     window_frame::drag_area(ui, bar);
 
-    if let Some(middle) = middle {
-        let mut water = Mesh::default();
-        water.add_colored_rect(Rect::from_min_max(pos2(middle, frame.top()), frame.max), palette.water);
-        ui.painter().add(water);
-    }
+    let water = middle.map(|x| Rect::from_min_max(pos2(x, frame.top()), frame.max));
+    water_background(ui, water);
 
     let inner = ui
         .scope_builder(UiBuilder::new().max_rect(room), |ui| {
@@ -61,11 +69,13 @@ pub fn split<R>(
         })
         .inner;
 
+    // Paint frame marks above the water scene, then register playback and window controls in tab order.
     ui.painter().add(marks(frame, middle, palette, ppp));
+    let right_output = water_controls(ui, water);
     // Align the close icon with the corner without overlapping the resize handle.
     let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
     window_frame::controls(ui, bar.with_max_x(right), language);
-    inner
+    (inner, right_output)
 }
 
 // ----------------------------- MARK: Responsive sizing
@@ -277,7 +287,12 @@ mod tests {
             ppp = ui.pixels_per_point();
             let palette = Palette::of(ui.ctx());
             egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                split(ui, palette, Language::English, NEEDS, |ui| room = ui.max_rect())
+                let params = SplitParams {
+                    palette,
+                    language: Language::English,
+                    needs: NEEDS,
+                };
+                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _| {})
             });
         });
         (window, screen, room, ppp)
