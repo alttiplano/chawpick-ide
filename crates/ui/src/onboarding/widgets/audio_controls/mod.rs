@@ -5,6 +5,7 @@ use app_i18n::{Language, Text};
 use eframe::egui::{Id, Rect, Ui, Vec2, pos2, vec2};
 
 use crate::theme::{self, MotionPreference, Palette};
+use button::Rounded;
 use glyph::Glyph;
 
 /// The remembered pause choices for the onboarding scene.
@@ -20,8 +21,9 @@ pub enum Toggled {
     Music,
 }
 
-/// Shows the music and animation toggles in the water's bottom-right corner, revealed together.
-/// The animation toggle takes the corner. When reduced motion hides it, the music toggle moves in.
+/// Shows the music and animation toggles as one split button in the water's bottom-right corner,
+/// revealed together. The animation toggle takes the corner. When reduced motion hides it, the
+/// music toggle moves in and rounds both sides.
 pub fn show(
     ui: &mut Ui,
     water: Option<Rect>,
@@ -64,6 +66,7 @@ pub fn show(
         theme::PLAYBACK_FADE_SECONDS,
     );
 
+    let paired = music.is_some() && animation.is_some();
     let mut toggled = None;
     if let Some(response) = &music {
         let glyph = if playback.music_paused {
@@ -71,7 +74,8 @@ pub fn show(
         } else {
             Glyph::SoundOn
         };
-        button::paint(ui, water, response, palette, reveal, glyph);
+        let rounded = if paired { Rounded::Left } else { Rounded::Both };
+        button::paint(ui, water, response, palette, reveal, glyph, rounded);
         toggled = toggled.or(response.clicked().then_some(Toggled::Music));
     }
     if let Some(response) = &animation {
@@ -80,7 +84,8 @@ pub fn show(
         } else {
             Glyph::Pause
         };
-        button::paint(ui, water, response, palette, reveal, glyph);
+        let rounded = if paired { Rounded::Right } else { Rounded::Both };
+        button::paint(ui, water, response, palette, reveal, glyph, rounded);
         toggled = toggled.or(response.clicked().then_some(Toggled::Animation));
     }
     if toggled.is_some() {
@@ -91,7 +96,7 @@ pub fn show(
 
 /// The corner slot and the slot to its left.
 fn button_rects(water: Rect) -> (Rect, Rect) {
-    let size = theme::PLAYBACK_BUTTON_DIAMETER;
+    let size = theme::PLAYBACK_BUTTON_SIZE;
     let inset = theme::PLAYBACK_BUTTON_INSET;
     let corner = Rect::from_min_size(
         pos2(water.right() - inset - size, water.bottom() - inset - size),
@@ -107,7 +112,7 @@ fn button_rects(water: Rect) -> (Rect, Rect) {
 mod tests {
     use super::*;
     use crate::test_support::{Widget, Window, find, press};
-    use eframe::egui::{Event, Key, Modifiers, PointerButton};
+    use eframe::egui::{CornerRadius, Event, Key, Modifiers, PointerButton, Shape};
 
     const WATER: Rect = Rect::from_min_max(pos2(542.0, 32.0), pos2(1176.0, 736.0));
     const WINDOW_SIZE: Vec2 = vec2(1200.0, 760.0);
@@ -201,6 +206,54 @@ mod tests {
                     music_paused: true,
                 }
             );
+        }
+    }
+
+    #[test]
+    fn the_pair_is_one_split_button_rounded_only_on_its_outer_sides() {
+        let radius = theme::PLAYBACK_BUTTON_RADIUS;
+        let corners = |left, right| CornerRadius {
+            nw: left,
+            ne: right,
+            sw: left,
+            se: right,
+        };
+        let cases = [
+            (MotionPreference::Normal, vec![corners(radius, 0), corners(0, radius)]),
+            (MotionPreference::Reduced, vec![corners(radius, radius)]),
+        ];
+        let on_a_pixel = |points: f32, scale: f32| ((points * scale) - (points * scale).round()).abs() < 1e-3;
+        for (motion, expected) in cases {
+            for scale in [1.0, 1.25, 1.5] {
+                let window = Window::new(WINDOW_SIZE * scale, scale, 1.0);
+                // Hovering the water reveals the controls once the fade ends.
+                let draw = |time| {
+                    window.run_at(time, vec![Event::PointerMoved(WATER.center())], |ui| {
+                        let palette = Palette::of(ui.ctx());
+                        show(ui, Some(WATER), palette, Language::English, Playback::default(), motion);
+                    })
+                };
+                draw(0.0);
+                let halves: Vec<_> = draw(1.0)
+                    .shapes
+                    .into_iter()
+                    .filter_map(|clipped| match clipped.shape {
+                        Shape::Rect(shape) if shape.rect.height() == theme::PLAYBACK_BUTTON_SIZE => Some(shape),
+                        _ => None,
+                    })
+                    .collect();
+                let at = format!("{motion:?} at {scale}");
+                let seen: Vec<_> = halves.iter().map(|half| half.corner_radius).collect();
+                assert_eq!(seen, expected, "{at}");
+                for half in &halves {
+                    let edges = [half.rect.left(), half.rect.right(), half.rect.top(), half.rect.bottom()];
+                    assert!(edges.into_iter().all(|edge| on_a_pixel(edge, scale)), "{at}: {half:?}");
+                }
+                if let [music, animation] = &halves[..] {
+                    assert_eq!(music.rect.y_range(), animation.rect.y_range(), "{at}");
+                    assert!((animation.rect.left() - music.rect.right()) * scale >= 1.0, "{at}");
+                }
+            }
         }
     }
 

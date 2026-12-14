@@ -156,12 +156,13 @@ pub const CONTOUR_SPACING_MAX: f32 = 13.0;
 
 // ----------------------------- MARK: Playback controls
 
-pub const PLAYBACK_BUTTON_DIAMETER: f32 = 36.0;
+pub const PLAYBACK_BUTTON_SIZE: f32 = 36.0;
+// Only the pair's outer corners are rounded. egui takes whole points.
+pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
-pub const PLAYBACK_BUTTON_GAP: f32 = 8.0;
+pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
-pub const PLAYBACK_FOCUS_OFFSET: f32 = 2.0;
 pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
 pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 

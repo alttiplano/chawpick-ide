@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use eframe::egui::epaint::ClippedShape;
 use eframe::egui::{
     self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Theme, Ui, Vec2, ViewportCommand, ViewportId,
     ViewportInfo, accesskit,
@@ -111,12 +112,14 @@ impl Window {
             .filter(|command| !matches!(command, ViewportCommand::SetTheme(_)))
             .collect();
         let cursor = output.platform_output.cursor_icon;
+        let shapes = std::mem::take(&mut output.shapes);
         output.drop_without_applying_deltas();
         Output {
             widgets,
             commands,
             cursor,
             repaint_delay,
+            shapes,
         }
     }
 }
@@ -128,6 +131,7 @@ pub struct Output {
     pub commands: Vec<ViewportCommand>,
     pub cursor: CursorIcon,
     pub repaint_delay: Duration,
+    pub shapes: Vec<ClippedShape>,
 }
 
 #[derive(Debug)]
