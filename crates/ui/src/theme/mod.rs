@@ -168,11 +168,12 @@ pub const PICKER_LINE_FADE: f32 = 0.45;
 
 // Shares of the carousel's width, which stops growing on very wide columns.
 pub const CAROUSEL_WIDTH: f32 = 846.0;
-pub const ORB_SHARE: f32 = 0.42;
-pub const SIDE_ORB_SHARE: f32 = 0.23;
-pub const ORB_SPREAD: f32 = 0.32;
+pub const ORB_SHARE: f32 = 0.36;
+pub const SIDE_ORB_SHARE: f32 = 0.20;
+pub const ORB_SPREAD: f32 = 0.31;
+pub const CAROUSEL_CHEVRON_SPREAD: f32 = 0.46;
 // Width over height with every gap open, to size the text in short columns.
-pub const CAROUSEL_ASPECT: f32 = 1.25;
+pub const CAROUSEL_ASPECT: f32 = 1.45;
 pub const ORB_MIN: f32 = 48.0;
 pub const SIDE_ORB_OPACITY: f32 = 0.58;
 pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
@@ -183,13 +184,12 @@ pub const ORB_EXIT_SCALE: f32 = 0.86;
 // Share of the carousel's width, with the least and the largest size.
 pub const VOICE_NAME: (f32, f32, f32) = (0.04, 17.0, 24.0);
 pub const VOICE_SIDE_NAME: (f32, f32, f32) = (0.027, 12.0, 17.0);
-pub const VOICE_ACCENT: (f32, f32, f32) = (0.024, 11.0, 14.0);
 pub const CAROUSEL_LABEL_GAP: f32 = 6.0;
-// Between the accent and the marks, for a playback button.
+// Between the name and the marks, for a playback button.
 pub const PLAY_ROOM: f32 = 68.0;
 
 pub const CAROUSEL_CHEVRON: Vec2 = vec2(6.0, 12.0);
-// On each side of a chevron, the least and the full room to the sphere and to the column's edge.
+// On each side of a chevron, the least and the usual room to the sphere and to the column's edge.
 pub const CAROUSEL_CHEVRON_GAP: [f32; 2] = [9.0, 18.0];
 // Clickable around a chevron, and past it up to the edge.
 pub const CAROUSEL_CHEVRON_TARGET: Vec2 = vec2(24.0, 48.0);

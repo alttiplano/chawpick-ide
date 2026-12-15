@@ -97,10 +97,7 @@ impl Carousel {
 
         let voice = self.voice(language);
         // Named after the voice, because Linux screen readers never get a spin button's text value.
-        response.widget_info(|| {
-            let label = format!("{}, {}", voice.name, language.text(voice.accent));
-            WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), label)
-        });
+        response.widget_info(|| WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), voice.name));
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
@@ -329,12 +326,10 @@ impl Carousel {
             if pose.presence <= 0.0 {
                 continue;
             }
-            // The labels past the sides leave first, before another voice's pass over them.
+            // The names past the sides leave first, before another voice's pass over them.
             let words = (3.0 * pose.presence - 2.0).max(0.0);
             let name = palette.foreground.lerp_to_gamma(palette.muted, aside);
             label(ui, layout.top, voice.name, pose.name, name.gamma_multiply(words));
-            let accent = palette.muted.gamma_multiply(words);
-            label(ui, layout.top, language.text(voice.accent), pose.accent, accent);
 
             let side = if hovered == Some(Target::Side(place.signum() as i32)) {
                 theme::SIDE_ORB_HOVER_OPACITY
@@ -541,14 +536,11 @@ mod tests {
     }
 
     #[test]
-    fn assistive_technology_hears_the_voice_and_its_accent() {
+    fn assistive_technology_hears_the_selected_name() {
         for (language, values) in [
-            (Language::English, ["Guy, United States", "Jenny, United States"]),
-            (Language::Spanish, ["Álvaro, España", "Salomé, Colombia"]),
-            (
-                Language::SimplifiedChinese,
-                ["Xiaoxiao (晓晓), 普通话", "Yunxi (云希), 普通话"],
-            ),
+            (Language::English, ["Guy", "Jenny"]),
+            (Language::Spanish, ["Álvaro", "Salomé"]),
+            (Language::SimplifiedChinese, ["晓晓", "云希"]),
         ] {
             let mut stage = Stage::new(language);
             let mut spoken = |events| {
@@ -560,6 +552,27 @@ mod tests {
             };
             assert_eq!(spoken(Vec::new()), values[0]);
             assert_eq!(spoken(press(Key::ArrowRight)), values[1]);
+        }
+    }
+
+    #[test]
+    fn only_the_three_visible_names_are_written() {
+        for (language, names) in [
+            (Language::English, ["Emily", "Guy", "Jenny"]),
+            (Language::Spanish, ["Camila", "Salomé", "Álvaro"]),
+            (Language::SimplifiedChinese, ["云健", "云希", "晓晓"]),
+        ] {
+            let output = Stage::new(language).frame(Vec::new());
+            let mut written: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            written.sort_unstable();
+            assert_eq!(written, names);
         }
     }
 
@@ -600,7 +613,7 @@ mod tests {
         stage.settle();
         assert_eq!(stage.click(stage.side(-1.0)), SPANISH[0]);
         stage.settle();
-        // The labels belong to their sphere.
+        // The name belongs to its sphere.
         let name = stage.layout().top + stage.layout().pose(-1.0).name.top + vec2(0.0, 5.0);
         assert_eq!(stage.click(name), SPANISH[3]);
         stage.settle();

@@ -99,28 +99,28 @@ static SIMPLIFIED_CHINESE: [Voice; 4] = [
     Voice {
         id: "zh-cn-1",
         language: Language::SimplifiedChinese,
-        name: "Xiaoxiao (晓晓)",
+        name: "晓晓",
         accent: Text::AccentMandarin,
         preview: include_bytes!("../../../assets/audio/previews/zh-CN/xiaoxiao.ogg"),
     },
     Voice {
         id: "zh-cn-2",
         language: Language::SimplifiedChinese,
-        name: "Yunxi (云希)",
+        name: "云希",
         accent: Text::AccentMandarin,
         preview: include_bytes!("../../../assets/audio/previews/zh-CN/yunxi.ogg"),
     },
     Voice {
         id: "zh-cn-shaanxi-1",
         language: Language::SimplifiedChinese,
-        name: "Xiaoni (晓妮)",
+        name: "晓妮",
         accent: Text::AccentShaanxi,
         preview: include_bytes!("../../../assets/audio/previews/zh-CN/xiaoni.ogg"),
     },
     Voice {
         id: "zh-cn-3",
         language: Language::SimplifiedChinese,
-        name: "Yunjian (云健)",
+        name: "云健",
         accent: Text::AccentMandarin,
         preview: include_bytes!("../../../assets/audio/previews/zh-CN/yunjian.ogg"),
     },
@@ -154,10 +154,10 @@ mod tests {
             ("en-ie-1", "Emily",  "Ireland",        "emily.ogg"),
         ]),
         (Language::SimplifiedChinese, [
-            ("zh-cn-1",         "Xiaoxiao (晓晓)", "Mandarin", "xiaoxiao.ogg"),
-            ("zh-cn-2",         "Yunxi (云希)",    "Mandarin", "yunxi.ogg"),
-            ("zh-cn-shaanxi-1", "Xiaoni (晓妮)",   "Shaanxi",  "xiaoni.ogg"),
-            ("zh-cn-3",         "Yunjian (云健)",  "Mandarin", "yunjian.ogg"),
+            ("zh-cn-1",         "晓晓", "Mandarin", "xiaoxiao.ogg"),
+            ("zh-cn-2",         "云希", "Mandarin", "yunxi.ogg"),
+            ("zh-cn-shaanxi-1", "晓妮", "Shaanxi",  "xiaoni.ogg"),
+            ("zh-cn-3",         "云健", "Mandarin", "yunjian.ogg"),
         ]),
     ];
 

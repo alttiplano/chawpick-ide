@@ -1,5 +1,4 @@
 use app_i18n::Language;
-use app_voice::Voice;
 use eframe::egui::{Color32, FontId, Pos2, Rect, Ui, Vec2, lerp, vec2};
 
 use super::orbs::REACH;
@@ -28,7 +27,6 @@ pub struct Pose {
     pub center: Vec2,
     pub size: f32,
     pub name: Line,
-    pub accent: Line,
     pub presence: f32,
 }
 
@@ -67,7 +65,7 @@ impl Layout {
             .max(theme::ORB_MIN);
 
         // Spare height opens the gaps in step, up to their full size.
-        let [title, label, accent, control, mark] = GAPS;
+        let [title, label, control, mark] = GAPS;
         let spare = room.y - texts.fixed_height() - orb;
         let most: f32 = GAPS.iter().map(|[least, full]| full - least).sum();
         let open = (spare / most).clamp(0.0, 1.0);
@@ -77,119 +75,105 @@ impl Layout {
         let side = theme::SIDE_ORB_SHARE * scale;
         let middle = orb / 2.0;
         let name_top = orb + open(label);
-        let accent_top = name_top + texts.name.y + open(accent);
         let side_name_top = middle + side / 2.0 + open(label);
-        let side_accent_top = side_name_top + texts.side_name.y + open(accent);
 
-        // How far from the middle a side line starts, clear of the sphere and the center labels.
-        let clear = |top: f32, height: f32| {
-            let reach = REACH * orb;
-            let sphere = (reach * reach - (top - middle).powi(2)).max(0.0).sqrt();
-            let name = (top + height > name_top).then_some(texts.name.x / 2.0);
-            let accent = (top + height > accent_top).then_some(texts.accent.x / 2.0);
-            sphere.max(name.unwrap_or(0.0)).max(accent.unwrap_or(0.0)) + theme::CAROUSEL_LABEL_GAP
-        };
-        let name_from = clear(side_name_top, texts.side_name.y);
-        let accent_from = clear(side_accent_top, texts.accent.y);
+        // How far from the middle a side name starts, clear of the sphere and the selected name.
+        let reach = REACH * orb;
+        let sphere = (reach * reach - (side_name_top - middle).powi(2)).max(0.0).sqrt();
+        let level = side_name_top + texts.side_name.y > name_top;
+        let name = if level { texts.name.x / 2.0 } else { 0.0 };
+        let from = sphere.max(name) + theme::CAROUSEL_LABEL_GAP;
         let half = width / 2.0;
-        // Short wide rooms take small spheres, so the labels may need them farther apart.
+        // Short wide rooms take small spheres, so the names may need them farther apart.
         let offset = (theme::ORB_SPREAD * scale)
-            .max(name_from + texts.side_name.x / 2.0)
-            .max(accent_from + texts.accent.x / 2.0)
+            .max(from + texts.side_name.x / 2.0)
             .min(half - REACH * side - 2.0 * theme::CAROUSEL_CHEVRON_GAP[0]);
-        let line = |from: f32, top: f32, size: f32, width: f32| {
-            let room = (half - from).max(0.0);
-            let width = width.min(room);
-            let x = offset.min(half - width / 2.0).max(from + width / 2.0);
-            Line {
-                top: vec2(x, top),
-                size,
-                room,
-            }
-        };
-        let centered = |top: f32, size: f32| Line {
-            top: vec2(0.0, top),
-            size,
-            room: 2.0 * half,
-        };
+        let side_room = (half - from).max(0.0);
+        let side_width = texts.side_name.x.min(side_room);
+        let side_x = offset.min(half - side_width / 2.0).max(from + side_width / 2.0);
 
         let selected = Pose {
             center: vec2(0.0, middle),
             size: orb,
-            name: centered(name_top, texts.sizes[0]),
-            accent: centered(accent_top, texts.sizes[2]),
+            name: Line {
+                top: vec2(0.0, name_top),
+                size: texts.sizes[0],
+                room: width,
+            },
             presence: 1.0,
         };
         let beside = Pose {
             center: vec2(offset, middle),
             size: side,
-            name: line(name_from, side_name_top, texts.sizes[1], texts.side_name.x),
-            accent: line(accent_from, side_accent_top, texts.sizes[2], texts.accent.x),
+            name: Line {
+                top: vec2(side_x, side_name_top),
+                size: texts.sizes[1],
+                room: side_room,
+            },
             presence: 1.0,
         };
         let outer = offset + REACH * side;
-        let edge = (outer + 2.0 * theme::CAROUSEL_CHEVRON_GAP[1]).min(half);
-        let marks = accent_top + texts.accent.y + open(control);
+        // Halfway to the edge where the room is tight.
+        let arrow = f32::midpoint(outer, (outer + 2.0 * theme::CAROUSEL_CHEVRON_GAP[1]).min(half))
+            .max(theme::CAROUSEL_CHEVRON_SPREAD * scale);
+        let marks = name_top + texts.name.y + open(control);
         Self {
             top: Pos2::ZERO,
             gap: open(title),
             height: marks + open(mark),
-            half_width: edge
-                .max(beside.name.top.x + texts.side_name.x.min(beside.name.room) / 2.0)
-                .max(beside.accent.top.x + texts.accent.x.min(beside.accent.room) / 2.0),
+            half_width: (arrow + theme::CAROUSEL_CHEVRON_TARGET.x / 2.0)
+                .min(half)
+                .max(side_x + side_width / 2.0),
             selected,
             side: beside,
-            arrow: f32::midpoint(outer, edge),
+            arrow,
             marks,
             count: app_voice::voices(language).len(),
         }
     }
 }
 
-// Least and full size of the gaps under the title, the sphere and the name, then the room for a
-// future playback button, and the row of marks.
-const GAPS: [[f32; 2]; 5] = [
+// Least and full size of the gaps under the title and the sphere, then the room for a future
+// playback button, and the row of marks.
+const GAPS: [[f32; 2]; 4] = [
     [theme::PICKER_MIN_GAP, theme::TITLE_GAP],
-    [3.0, 7.0],
-    [1.0, 3.0],
-    [0.0, theme::PLAY_ROOM],
+    [4.0, 7.0],
+    [12.0, theme::PLAY_ROOM],
     [theme::MARK_MIN_ROW, theme::MARK_ROW],
 ];
 
 struct Texts {
-    // Font sizes of the selected name, the side names and the accents.
-    sizes: [f32; 3],
+    // Font sizes of the selected name and the side names.
+    sizes: [f32; 2],
     name: Vec2,
     side_name: Vec2,
-    accent: Vec2,
 }
 
-/// The largest name or accent of a language, so the layout stays put between voices.
-fn largest(ui: &Ui, language: Language, size: f32, text: impl Fn(&Voice) -> &'static str) -> Vec2 {
+/// The largest name of a language, so the layout stays put between voices.
+fn largest_name(ui: &Ui, language: Language, size: f32) -> Vec2 {
     app_voice::voices(language).iter().fold(Vec2::ZERO, |largest, voice| {
         let font = FontId::proportional(size);
         let text = ui
             .painter()
-            .layout_no_wrap(text(voice).to_owned(), font, Color32::PLACEHOLDER);
+            .layout_no_wrap(voice.name.to_owned(), font, Color32::PLACEHOLDER);
         largest.max(text.size())
     })
 }
 
 impl Texts {
     fn new(ui: &Ui, language: Language, width: f32) -> Self {
-        let sizes = [theme::VOICE_NAME, theme::VOICE_SIDE_NAME, theme::VOICE_ACCENT]
+        let sizes = [theme::VOICE_NAME, theme::VOICE_SIDE_NAME]
             .map(|(share, least, most)| (share * width).clamp(least, most).round());
         Self {
             sizes,
-            name: largest(ui, language, sizes[0], |voice| voice.name),
-            side_name: largest(ui, language, sizes[1], |voice| voice.name),
-            accent: largest(ui, language, sizes[2], |voice| language.text(voice.accent)),
+            name: largest_name(ui, language, sizes[0]),
+            side_name: largest_name(ui, language, sizes[1]),
         }
     }
 
     /// The least height of everything but the spheres.
     fn fixed_height(&self) -> f32 {
-        GAPS.iter().map(|[least, _]| least).sum::<f32>() + self.name.y + self.accent.y
+        GAPS.iter().map(|[least, _]| least).sum::<f32>() + self.name.y
     }
 }
 
@@ -217,7 +201,6 @@ impl Layout {
             center: vec2(across(self.side.center.x), self.selected.center.y),
             size: lerp(self.selected.size..=self.side.size, aside) * lerp(1.0..=theme::ORB_EXIT_SCALE, away),
             name: line(&self.selected.name, &self.side.name),
-            accent: line(&self.selected.accent, &self.side.accent),
             presence: 1.0 - away,
         }
     }
@@ -246,10 +229,10 @@ impl Layout {
         if at.x.abs() >= self.arrow - chevron.x && (at.y - self.side.center.y).abs() <= chevron.y {
             return Some(Target::Arrow(direction));
         }
-        // From the top of the side sphere to the bottom of its accent.
+        // From the top of the side sphere to the bottom of its name.
         let sphere = self.side.center.y - self.side.size / 2.0;
-        let labels = self.side.accent.top.y + 1.5 * self.side.accent.size;
-        let beside = at.x.abs() > self.selected.size / 2.0 && (sphere..=labels).contains(&at.y);
+        let name = self.side.name.top.y + 1.5 * self.side.name.size;
+        let beside = at.x.abs() > self.selected.size / 2.0 && (sphere..=name).contains(&at.y);
         beside.then_some(Target::Side(direction))
     }
 }
@@ -274,13 +257,14 @@ mod tests {
         for width in [528.0, 700.0] {
             let (layout, _) = layout(Language::English, vec2(width, 620.0));
             let (center, side) = (layout.pose(0.0), layout.pose(1.0));
-            assert!((center.size - 0.42 * width).abs() < 0.01);
-            assert!((side.size - 0.23 * width).abs() < 0.01);
-            assert!((side.center.x - 0.32 * width).abs() < 0.01);
+            assert!((center.size - 0.36 * width).abs() < 0.01);
+            assert!((side.size - 0.20 * width).abs() < 0.01);
+            assert!((side.center.x - 0.31 * width).abs() < 0.01);
+            assert!((layout.arrow - 0.46 * width).abs() < 0.01);
             assert_eq!(layout.gap, theme::TITLE_GAP);
-            // A playback button fits between the accent and the marks.
-            let accent = center.accent.top.y + 1.2 * center.accent.size;
-            assert!(layout.marks - accent >= 60.0);
+            // A playback button fits between the name and the marks.
+            let name = center.name.top.y + 1.2 * center.name.size;
+            assert!(layout.marks - name >= 60.0);
         }
     }
 
@@ -306,20 +290,16 @@ mod tests {
                     Rect::from_min_size(Pos2::ZERO + line.top - vec2(width / 2.0, 0.0), vec2(width, size.y))
                 };
                 let (center, side) = (layout.pose(0.0), layout.pose(1.0));
-                let middle = [rect(center.name, texts.name), rect(center.accent, texts.accent)];
-                let beside = [rect(side.name, texts.side_name), rect(side.accent, texts.accent)];
-                for (text, whole) in beside.into_iter().zip([texts.side_name, texts.accent]) {
-                    assert!(text.right() <= layout.half_width + 0.01, "{at}");
-                    assert!(text.width() >= 0.6 * whole.x, "{at}");
-                    for other in middle {
-                        assert!(!text.intersects(other), "{text:?} over {other:?}, {at}");
-                    }
-                }
+                let (name, beside) = (rect(center.name, texts.name), rect(side.name, texts.side_name));
+                assert!(beside.right() <= layout.half_width + 0.01, "{at}");
+                assert_eq!(beside.width(), texts.side_name.x, "{at}");
+                assert!(!beside.intersects(name), "{beside:?} over {name:?}, {at}");
                 // The center stays dominant and the spheres apart.
                 assert!(center.size > 1.5 * side.size, "{at}");
                 assert!(side.center.x > REACH * (center.size + side.size), "{at}");
                 assert!(layout.arrow > side.center.x + REACH * side.size, "{at}");
-                assert!(layout.marks >= middle[1].bottom(), "{at}");
+                assert!(layout.arrow + theme::CAROUSEL_CHEVRON.x / 2.0 <= room.x / 2.0, "{at}");
+                assert!(layout.marks >= name.bottom(), "{at}");
             }
         }
     }
