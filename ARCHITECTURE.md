@@ -14,10 +14,10 @@ The desktop UI uses egui through eframe 0.37.
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
-| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs, accents and bundled previews. The voice screen will be its first consumer |
+| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs, accents and bundled previews |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, audio, settings, i18n and brand. Account
+The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
 depends on brand. Settings and voice depend on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
@@ -86,6 +86,11 @@ Continue, so transitions stay apart from drawing. Every screen has its own widge
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
 the same double-click. Back never waits. Continue on the language screen saves and applies the
 language. Each launch starts on that screen until resuming is built.
+The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
+its state to the onboarding, so each language keeps its voice when going back. The look of a voice
+follows its ID, apart from the catalog. All the spheres share one mesh, rebuilt only while they slide
+or when their size, theme, scale or hover changes. At rest they request no repaint, and the manta
+keeps its own timer.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:

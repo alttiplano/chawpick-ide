@@ -257,6 +257,7 @@ dependencies = [
  "app-brand",
  "app-i18n",
  "app-settings",
+ "app-voice",
  "eframe",
  "zbus",
 ]

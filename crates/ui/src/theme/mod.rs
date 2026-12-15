@@ -41,6 +41,8 @@ pub struct Palette {
     pub contour: Color32,
     pub contour_rest_alpha: f32,
     pub contour_lifted_alpha: f32,
+    /// Extra light on a voice's sphere, whose dark dots look thinner on a light background.
+    pub orb_glow: f32,
 
     pub playback_fill: Color32,
     pub playback_border: Color32,
@@ -71,6 +73,7 @@ const DARK: Palette = Palette {
     contour:              Color32::from_rgb(0xb9, 0xc8, 0xda),
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.85,
+    orb_glow:             1.0,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
@@ -101,6 +104,7 @@ const LIGHT: Palette = Palette {
     contour:              Color32::from_rgb(0x2e, 0x37, 0x48),
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.80,
+    orb_glow:             1.1,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
@@ -159,6 +163,50 @@ pub const PICKER_LINE_OPACITY: f32 = 0.25;
 pub const PICKER_LINE_FOCUS_OPACITY: f32 = 0.75;
 // The lines fade out over a longer share than the band, leaving a short solid middle.
 pub const PICKER_LINE_FADE: f32 = 0.45;
+
+// ----------------------------- MARK: Voice carousel
+
+// Shares of the carousel's width, which stops growing on very wide columns.
+pub const CAROUSEL_WIDTH: f32 = 846.0;
+pub const ORB_SHARE: f32 = 0.42;
+pub const SIDE_ORB_SHARE: f32 = 0.23;
+pub const ORB_SPREAD: f32 = 0.32;
+// Width over height with every gap open, to size the text in short columns.
+pub const CAROUSEL_ASPECT: f32 = 1.25;
+pub const ORB_MIN: f32 = 48.0;
+pub const SIDE_ORB_OPACITY: f32 = 0.58;
+pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
+// A voice leaving past the sides drifts by a share of its size and shrinks.
+pub const ORB_EXIT_DRIFT: f32 = 0.15;
+pub const ORB_EXIT_SCALE: f32 = 0.86;
+
+// Share of the carousel's width, with the least and the largest size.
+pub const VOICE_NAME: (f32, f32, f32) = (0.04, 17.0, 24.0);
+pub const VOICE_SIDE_NAME: (f32, f32, f32) = (0.027, 12.0, 17.0);
+pub const VOICE_ACCENT: (f32, f32, f32) = (0.024, 11.0, 14.0);
+pub const CAROUSEL_LABEL_GAP: f32 = 6.0;
+// Between the accent and the marks, for a playback button.
+pub const PLAY_ROOM: f32 = 68.0;
+
+pub const CAROUSEL_CHEVRON: Vec2 = vec2(6.0, 12.0);
+// On each side of a chevron, the least and the full room to the sphere and to the column's edge.
+pub const CAROUSEL_CHEVRON_GAP: [f32; 2] = [9.0, 18.0];
+// Clickable around a chevron, and past it up to the edge.
+pub const CAROUSEL_CHEVRON_TARGET: Vec2 = vec2(24.0, 48.0);
+
+// The marks show the position among the voices: dots, and a pill for the selected one.
+pub const MARK_SIZE: f32 = 6.0;
+pub const MARK_WIDTH: f32 = 20.0;
+pub const MARK_CELL: f32 = 34.0;
+pub const MARK_ROW: f32 = 34.0;
+pub const MARK_MIN_ROW: f32 = 14.0;
+pub const MARK_OPACITY: f32 = 0.6;
+
+pub const CAROUSEL_SECONDS: f64 = 0.21;
+// A scroll gesture ends after this long without movement, in seconds.
+pub const CAROUSEL_WHEEL_PAUSE: f64 = 0.115;
+// Trackpad travel for one voice, in points.
+pub const CAROUSEL_WHEEL_TRAVEL: f32 = 20.0;
 
 // ----------------------------- MARK: Manta panel
 

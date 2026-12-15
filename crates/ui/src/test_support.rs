@@ -139,6 +139,7 @@ pub struct Widget {
     pub role: accesskit::Role,
     /// Full accessible text, including any visually truncated suffix.
     pub text: String,
+    pub description: Option<String>,
     /// In points.
     pub rect: Rect,
 }
@@ -150,6 +151,7 @@ impl Widget {
         Some(Self {
             role: node.role(),
             text,
+            description: node.description().map(str::to_owned),
             rect: Rect::from_min_max(
                 Pos2::new(bounds.x0 as f32, bounds.y0 as f32),
                 Pos2::new(bounds.x1 as f32, bounds.y1 as f32),

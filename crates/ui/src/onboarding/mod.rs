@@ -31,6 +31,7 @@ pub struct Onboarding {
     manta: MantaPanel,
     sound: Option<app_audio::Sound>,
     picker: screens::language::Picker,
+    carousel: screens::voice::Carousel,
 }
 
 impl Onboarding {
@@ -38,6 +39,7 @@ impl Onboarding {
         Self {
             flow: Flow::new(),
             picker: screens::language::Picker::default(),
+            carousel: screens::voice::Carousel::default(),
             manta: MantaPanel::new(),
             sound: Some(app_audio::Sound::new(music_paused)),
         }
@@ -48,6 +50,7 @@ impl Onboarding {
         Self {
             flow: Flow::new(),
             picker: screens::language::Picker::default(),
+            carousel: screens::voice::Carousel::default(),
             manta: MantaPanel::with_seed(seed),
             sound: None,
         }
@@ -91,7 +94,7 @@ impl Onboarding {
                     params,
                     |ui| match screen {
                         Screen::Language => screens::language::show(ui, palette, language, &mut self.picker, motion),
-                        Screen::Voice => screens::voice::show(ui, palette, language),
+                        Screen::Voice => screens::voice::show(ui, palette, language, &mut self.carousel, motion),
                     },
                     |ui, water| {
                         self.manta
@@ -838,14 +841,13 @@ mod tests {
 
         let (widgets, _) = walk.frame(Vec::new());
         find(&widgets, "Elige tu voz");
-        assert!(widgets.iter().all(|w| w.role != accesskit::Role::SpinButton));
-        // Only the title, the two buttons and the controls every screen has.
+        // Only the title, the carousel, the two buttons and the controls every screen has.
         let controls = if crate::components::window_frame::NATIVE_TITLE_BAR {
             2
         } else {
             5
         };
-        assert_eq!(widgets.len(), 3 + controls, "{widgets:#?}");
+        assert_eq!(widgets.len(), 4 + controls, "{widgets:#?}");
 
         assert_eq!(walk.click(Text::Back), Outcome::default());
         assert_eq!((walk.screen(), walk.shown()), (Screen::Language, Language::Spanish));
@@ -916,6 +918,8 @@ mod tests {
     fn a_held_enter_on_back_stays_on_language() {
         let mut walk = Walk::new(WINDOW, 1.0, 1.0);
         walk.tap(Key::Enter);
+        // The carousel, then Back.
+        walk.tap(Key::Tab);
         walk.tap(Key::Tab);
         for _ in 0..100 {
             assert_eq!(walk.frame(press(Key::Enter)).1, Outcome::default());
@@ -943,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_order_on_voice_is_back_then_continue_then_the_scene_controls() {
+    fn tab_order_on_voice_is_carousel_back_continue_then_the_scene_controls() {
         let voice = |tabs: usize| {
             let mut walk = Walk::new(WINDOW, 1.0, 1.0);
             walk.tap(Key::Enter);
@@ -954,16 +958,21 @@ mod tests {
             walk
         };
         for key in [Key::Enter, Key::Space] {
-            let mut walk = voice(1);
+            let mut walk = voice(2);
             assert_eq!(walk.tap(key), Outcome::default());
             assert_eq!(walk.screen(), Screen::Language, "{key:?}");
-            assert!(voice(2).tap(key).finished, "{key:?}");
+            assert!(voice(3).tap(key).finished, "{key:?}");
         }
-        assert_eq!(voice(3).tap(Key::Space).music_paused, Some(true));
-        assert_eq!(voice(4).tap(Key::Space).animation_paused, Some(true));
+        // Enter accepts the voice from the carousel too. Space does nothing there yet.
+        assert!(voice(1).tap(Key::Enter).finished);
+        let mut walk = voice(1);
+        assert_eq!(walk.tap(Key::Space), Outcome::default());
+        assert_eq!(walk.screen(), Screen::Voice);
+        assert_eq!(voice(4).tap(Key::Space).music_paused, Some(true));
+        assert_eq!(voice(5).tap(Key::Space).animation_paused, Some(true));
 
         // Shift+Tab returns from Continue to Back.
-        let mut walk = voice(2);
+        let mut walk = voice(3);
         walk.frame(vec![key_event(Key::Tab, true, Modifiers::SHIFT)]);
         walk.frame(vec![key_event(Key::Tab, false, Modifiers::SHIFT)]);
         walk.tap(Key::Enter);
@@ -971,13 +980,13 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_focus_rings_both_voice_buttons_and_only_then() {
+    fn keyboard_focus_rings_the_selected_mark_and_both_voice_buttons() {
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             let mut walk = Walk::new(WINDOW, 1.0, 1.0);
             walk.window.set_theme(theme);
             walk.tap(Key::Enter);
             let mut rings = Vec::new();
-            for _ in 0..3 {
+            for _ in 0..4 {
                 let output = walk.window.run_at(walk.time, Vec::new(), |ui| {
                     walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
                 });
@@ -990,12 +999,15 @@ mod tests {
             }
             let widgets = walk.frame(Vec::new()).0;
             let ring = |text| Some(find(&widgets, text).rect.expand(theme::FOCUS_RING_OFFSET));
+            let mark = rings.remove(1).unwrap();
             assert_eq!(rings, [None, ring("Back"), ring("Continue")], "{theme:?}");
+            let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
+            assert!(carousel.unwrap().rect.contains_rect(mark), "{theme:?}: {mark:?}");
         }
     }
 
     #[test]
-    fn voice_keeps_the_columns_and_the_title_where_language_has_them() {
+    fn voice_keeps_the_columns_and_buttons_where_language_has_them() {
         for size in [WINDOW, vec2(900.0, 600.0), SMALLEST] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 for language in Language::ALL {
@@ -1012,7 +1024,8 @@ mod tests {
                     };
                     let rect = |widgets: &[Widget], text| find(widgets, language.text(text)).rect;
                     let (first, second) = (title(&before), title(&after));
-                    assert_eq!(first.y_range(), second.y_range(), "{at}");
+                    // The carousel is taller than the wheel, so its title starts higher.
+                    assert!(second.top() <= first.top() && second.height() == first.height(), "{at}");
                     assert!((first.center().x - second.center().x).abs() < 0.1, "{at}");
                     for text in [Text::Continue, Text::MuteMusic] {
                         assert_eq!(rect(&before, text), rect(&after, text), "{at}: {text:?}");
@@ -1055,7 +1068,7 @@ mod tests {
     #[test]
     fn the_keyboard_reaches_both_voice_buttons_when_the_screen_must_scroll() {
         for zoom in [3.0, 5.0] {
-            for (tabs, text) in [(1, Text::Back), (2, Text::Continue)] {
+            for (tabs, text) in [(2, Text::Back), (3, Text::Continue)] {
                 let mut walk = Walk::new(SMALLEST, 1.0, zoom);
                 // Scroll the language screen down to its button: voice still opens at its top.
                 walk.tap(Key::Tab);
@@ -1075,6 +1088,63 @@ mod tests {
                 assert_eq!(outcome.finished, text == Text::Continue);
             }
         }
+    }
+
+    #[test]
+    fn choosing_voices_never_disturbs_the_scene_the_music_or_the_language() {
+        for (animation_paused, motion) in [
+            (false, MotionPreference::Normal),
+            (true, MotionPreference::Normal),
+            (false, MotionPreference::Reduced),
+        ] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.playback.animation_paused = animation_paused;
+            walk.motion = motion;
+            walk.tap(Key::Enter);
+            let (playback, span) = (walk.playback, walk.onboarding.manta.swimmer_span());
+            let (start, began) = (walk.onboarding.manta.sim_time(), walk.time);
+            for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowLeft, Key::ArrowRight].repeat(10) {
+                // The language sound only follows a change of the language.
+                assert_eq!(walk.tap(key), Outcome::default());
+                assert_eq!(walk.shown(), Language::English);
+            }
+            assert_eq!(walk.screen(), Screen::Voice);
+            assert_eq!(walk.playback, playback);
+            assert_eq!(walk.onboarding.manta.swimmer_span(), span);
+            let swum = walk.onboarding.manta.sim_time() - start;
+            if !animation_paused && motion == MotionPreference::Normal {
+                assert!((swum - (walk.time - began)).abs() < 0.05, "{swum}");
+            } else {
+                assert_eq!(swum, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_chosen_voice_survives_going_back_and_changing_the_language() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        let voice = |walk: &Walk| walk.onboarding.carousel.voice(walk.shown()).id;
+        walk.tap(Key::Enter);
+        assert_eq!(voice(&walk), "en-us-1");
+        walk.tap(Key::ArrowRight);
+        walk.tap(Key::ArrowRight);
+        walk.click(Text::Back);
+        // The wheel takes the same keys on its own screen.
+        walk.tap(Key::ArrowDown);
+        assert_eq!(walk.shown(), Language::Spanish);
+        walk.tap(Key::Enter);
+        assert_eq!(voice(&walk), "es-es-1");
+        walk.tap(Key::ArrowLeft);
+        assert_eq!(voice(&walk), "es-pe-1");
+        walk.click(Text::Back);
+        walk.tap(Key::ArrowUp);
+        walk.tap(Key::Enter);
+        assert_eq!(voice(&walk), "en-gb-1");
+        let widgets = walk.frame(Vec::new()).0;
+        let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
+        assert_eq!(carousel.unwrap().text, "Oliver, United Kingdom");
+        walk.rest();
+        assert!(walk.tap(Key::Enter).finished);
     }
 
     #[test]

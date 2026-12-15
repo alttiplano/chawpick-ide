@@ -156,8 +156,7 @@ pub struct Group {
     pub selector: Rect,
 }
 
-/// Centers the title and the selector in the column. Every screen uses it, so the title stays
-/// in place between them.
+/// Centers the title and a selector of three rows in the column.
 pub fn group(column: Rect, title_height: f32) -> Group {
     let above = navigation::top(column) - theme::PICKER_MIN_GAP;
     let space = above - column.top() - title_height;
