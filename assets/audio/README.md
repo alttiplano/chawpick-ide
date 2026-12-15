@@ -1,13 +1,25 @@
 # Audio
 
-Sounds bundled with the app. Every file is OGG Vorbis at 48 kHz.
+Every audio file uses Ogg Vorbis at 48 kHz.
 
 | Folder | What it holds | Channels | Bitrate |
 |---|---|---|---|
 | `ambient/` | Onboarding background music, played in a loop | Stereo | ~128 kbps |
-| `previews/` | Voice samples of 2 to 5 s | Mono | ~64 kbps |
+| `previews/<language>/` | Onboarding voice samples for local evaluation (2.86–5.17 s) | Mono | ~64 kbps |
 | `notifications/` | IDE sounds | Mono or stereo | ~96 kbps |
 | `phrases/<language>/` | Recorded spoken lines, one folder per language (`en`, `es`, `zh-CN`) | Mono | ~64 kbps |
+
+## Voice preview sources
+
+These recordings were generated with Microsoft Edge TTS from original greetings.
+Redistribution rights are unverified. Keep the previews out of releases until cleared.
+The source voices are listed in the approved listening order.
+
+| Folder | Edge voice IDs |
+|---|---|
+| `previews/es/` | `es-ES-AlvaroNeural`, `es-CO-SalomeNeural`, `es-MX-JorgeNeural`, `es-PE-CamilaNeural` |
+| `previews/en/` | `en-US-GuyNeural`, `en-US-JennyNeural`, `en-GB-OliverNeural`, `en-IE-EmilyNeural` |
+| `previews/zh-CN/` | `zh-CN-XiaoxiaoNeural`, `zh-CN-YunxiNeural`, `zh-CN-shaanxi-XiaoniNeural`, `zh-CN-YunjianNeural` |
 
 ## Preparing a file
 
