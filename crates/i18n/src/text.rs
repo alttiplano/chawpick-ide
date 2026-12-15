@@ -29,10 +29,6 @@ texts! {
     PlayAnimation,
     MuteMusic,
     UnmuteMusic,
-    /// `{voice}` is the name of the voice.
-    ListenToVoice,
-    /// `{voice}` is the name of the voice.
-    StopVoice,
 
     // Voice accents
     AccentSpain,

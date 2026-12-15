@@ -1,7 +1,6 @@
 mod form;
 mod layout;
 mod orbs;
-mod play;
 
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use app_voice::Voice;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, Event, FocusDirection, FontId, Id, Key, MouseWheelUnit, Painter, Pos2, Rect, Response, Role, Sense, Shape,
+    Color32, Event, FocusDirection, FontId, Key, MouseWheelUnit, Painter, Pos2, Rect, Response, Role, Sense, Shape,
     Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
 };
 
@@ -21,7 +20,7 @@ use orbs::{Orb, Orbs};
 
 pub use layout::Layout;
 
-/// What to do with the preview of a voice. Nothing plays until the person asks for it.
+/// What to do with the preview of a voice.
 #[derive(Clone, Copy)]
 pub enum Ask {
     Play(&'static Voice),
@@ -35,6 +34,8 @@ pub struct Carousel {
     slide: Option<Slide>,
     // Time of the last change, in seconds.
     stepped: f64,
+    // The selected voice still has to speak.
+    unheard: bool,
     wheel: Wheel,
     focused: bool,
     // Pointer input dims the chevrons until the keyboard is used again.
@@ -49,6 +50,7 @@ impl Default for Carousel {
             language: None,
             slide: None,
             stepped: f64::NEG_INFINITY,
+            unheard: false,
             wheel: Wheel::default(),
             focused: false,
             keyboard: false,
@@ -62,14 +64,21 @@ impl Carousel {
         &app_voice::voices(language)[self.chosen[language as usize]]
     }
 
-    /// `preview` is the progress of the voice that plays, from 0 to 1.
+    /// The selected voice speaks as soon as its screen opens.
+    pub fn open(&mut self) {
+        self.slide = None;
+        self.stepped = f64::NEG_INFINITY;
+        self.unheard = true;
+    }
+
+    /// `speaking` tells whether a voice plays.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         layout: &Layout,
         palette: &Palette,
         language: Language,
-        preview: Option<f32>,
+        speaking: bool,
         motion: MotionPreference,
     ) -> (Response, Option<Ask>) {
         if self.language != Some(language) {
@@ -78,9 +87,8 @@ impl Carousel {
         }
         let mut response = ui.allocate_rect(layout.rect(), Sense::click());
         let now = ui.input(|input| input.time);
-        let play = response.id.with("play");
-        let mut toggled = play::key_pressed(ui, response.id, play);
-        let step = self.step(ui, &response, play, layout, language, now);
+        let toggled = space_pressed(ui, &response);
+        let step = self.step(ui, &response, layout, language, now);
         let focused = response.has_focus();
         if focused && !self.focused {
             // Tab and assistive technology light the chevrons; a click does not.
@@ -100,6 +108,7 @@ impl Carousel {
                 from: shift,
             });
             self.stepped = now;
+            self.unheard = true;
             response.mark_changed();
         }
         if motion != MotionPreference::Normal || shift == 0.0 {
@@ -119,28 +128,18 @@ impl Carousel {
             self.draw(ui, &response, layout, palette, language, shift);
         }
 
-        // Another voice never inherits the progress of the last one.
-        let progress = preview.filter(|_| step == 0);
-        let label = || {
-            let text = if progress.is_some() {
-                Text::StopVoice
-            } else {
-                Text::ListenToVoice
-            };
-            language.text_with(text, &[("voice", voice.name)])
+        let rested = now - self.stepped;
+        let ask = if step != 0 || (toggled && speaking) {
+            speaking.then_some(Ask::Stop)
+        } else if toggled || (self.unheard && rested >= theme::VOICE_SPEAK_DELAY) {
+            self.unheard = false;
+            Some(Ask::Play(voice))
+        } else {
+            None
         };
-        toggled |= play::show(ui, play, layout.play(), palette, label, progress).clicked();
-        let ask = match preview {
-            Some(_) if toggled || step != 0 => Some(Ask::Stop),
-            None if toggled && step == 0 => Some(Ask::Play(voice)),
-            _ => None,
-        };
-        if ask.is_some() {
-            ui.ctx().request_repaint();
-        } else if progress.is_some() {
-            // Moves the progress and finds out when the preview ends.
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(theme::PLAY_RING_INTERVAL));
+        if self.unheard {
+            let left = (theme::VOICE_SPEAK_DELAY - rested).max(0.0);
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
         }
         (response, ask)
     }
@@ -150,11 +149,11 @@ impl Carousel {
 
 impl Carousel {
     /// How many voices to move on this frame.
-    fn step(&mut self, ui: &Ui, response: &Response, play: Id, layout: &Layout, language: Language, now: f64) -> i32 {
+    fn step(&mut self, ui: &Ui, response: &Response, layout: &Layout, language: Language, now: f64) -> i32 {
         if response.gained_focus() {
             response.scroll_to_me_animation(None, ScrollAnimation::none());
         }
-        if let Some(step) = self.keys(ui, response, play, now) {
+        if let Some(step) = self.keys(ui, response, now) {
             return step;
         }
         if response.clicked()
@@ -174,9 +173,8 @@ impl Carousel {
                 None => 0,
             };
         }
-        // The button takes the hover, but not the wheel. In a window too small for the carousel the
-        // wheel scrolls the column instead.
-        if !ui.rect_contains_pointer(response.rect) || ui.clip_rect().height() < response.rect.height() {
+        // In a window too small for the carousel the wheel scrolls the column instead.
+        if !response.hovered() || ui.clip_rect().height() < response.rect.height() {
             return 0;
         }
         let step = self.wheel.step(ui, now);
@@ -186,10 +184,9 @@ impl Carousel {
         step
     }
 
-    /// Takes the arrow keys while the carousel, its button or nothing has focus.
-    fn keys(&mut self, ui: &Ui, response: &Response, play: Id, now: f64) -> Option<i32> {
-        let focused = ui.memory(|memory| memory.focused());
-        if focused.is_some_and(|id| id != response.id && id != play) {
+    /// Takes the arrow keys while the carousel or nothing has focus.
+    fn keys(&mut self, ui: &Ui, response: &Response, now: f64) -> Option<i32> {
+        if !owns_keys(ui, response) {
             return None;
         }
         // A held key waits for each voice to arrive.
@@ -224,6 +221,33 @@ impl Carousel {
         }
         step
     }
+}
+
+fn owns_keys(ui: &Ui, response: &Response) -> bool {
+    ui.memory(|memory| memory.focused().is_none_or(|id| id == response.id))
+}
+
+/// Space repeats the selected voice, or stops it. Auto-repeat from a held key is ignored.
+fn space_pressed(ui: &Ui, response: &Response) -> bool {
+    let mut pressed = false;
+    if owns_keys(ui, response) {
+        ui.input_mut(|input| {
+            input.events.retain(|event| match event {
+                Event::Key {
+                    key: Key::Space,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } => {
+                    pressed |= !repeat && modifiers.is_none();
+                    false
+                }
+                _ => true,
+            });
+        });
+    }
+    pressed
 }
 
 #[derive(Default)]
@@ -472,14 +496,14 @@ mod tests {
 
         fn frame(&mut self, events: Vec<Event>) -> Output {
             self.time += 0.01;
-            let (preview, mut asked) = (self.sound.preview(), None);
+            let (speaking, mut asked) = (self.plays(), None);
             let output = self.window.run_at(self.time, events, |ui| {
                 let mut layout = Layout::new(ui, self.language, vec2(528.0, 480.0));
                 layout.top = pos2(300.0, 10.0);
                 let palette = Palette::of(ui.ctx());
                 let shown = self
                     .carousel
-                    .show(ui, &layout, palette, self.language, preview, self.motion);
+                    .show(ui, &layout, palette, self.language, speaking, self.motion);
                 asked = shown.1;
                 self.layout = Some(layout);
             });
@@ -493,6 +517,23 @@ mod tests {
 
         fn plays(&self) -> bool {
             self.sound.preview().is_some()
+        }
+
+        /// Opens the screen, where the selected voice speaks.
+        fn opened(language: Language) -> Self {
+            let mut stage = Self::new(language);
+            stage.carousel.open();
+            stage.frame(Vec::new());
+            stage
+        }
+
+        /// Whether the last voice to speak is the selected one.
+        fn heard_the_selected(&self) -> bool {
+            let selected = self.carousel.voice(self.language).preview;
+            self.sound
+                .played
+                .last()
+                .is_some_and(|last| std::ptr::eq(*last, selected))
         }
 
         fn settle(&mut self) {
@@ -753,70 +794,32 @@ mod tests {
     // ----------------------------- MARK: Preview tests
 
     #[test]
-    fn every_voice_plays_its_own_preview_and_only_when_asked() {
+    fn opening_the_screen_plays_the_selected_voice_once() {
         for language in Language::ALL {
             let mut stage = Stage::new(language);
-            for voice in app_voice::voices(language) {
-                assert_eq!(stage.id(), voice.id);
+            stage.settle();
+            assert!(!stage.plays());
+            stage.carousel.open();
+            stage.frame(Vec::new());
+            assert!(stage.plays() && stage.heard_the_selected());
+            assert_eq!(stage.id(), app_voice::voices(language)[0].id);
+            stage.sound.progress = None;
+            for _ in 0..3 {
                 stage.settle();
-                assert!(!stage.plays(), "{}", voice.id);
-                let before = stage.sound.played.len();
-                stage.tap(Key::Space);
-                assert!(stage.plays());
-                assert_eq!(stage.sound.played.len(), before + 1);
-                assert!(std::ptr::eq(stage.sound.played[before], voice.preview), "{}", voice.id);
-                stage.tap(Key::ArrowRight);
-            }
-            assert_eq!(stage.sound.played.len(), 4);
-        }
-    }
-
-    #[test]
-    fn the_button_space_and_enter_play_and_stop() {
-        let mut stage = Stage::new(Language::Spanish);
-        let button = stage.layout().play().center();
-        for plays in [true, false, true] {
-            stage.click(button);
-            assert_eq!(stage.plays(), plays);
-        }
-        // The click leaves nothing focused, so Space goes on from there.
-        stage.tap(Key::Space);
-        assert!(!stage.plays());
-        // On the carousel Enter belongs to Continue.
-        stage.tap(Key::Tab);
-        stage.tap(Key::Enter);
-        assert!(!stage.plays());
-        stage.tap(Key::Space);
-        assert!(stage.plays());
-        stage.tap(Key::Tab);
-        for (key, plays) in [(Key::Space, false), (Key::Enter, true), (Key::Enter, false)] {
-            stage.tap(key);
-            assert_eq!(stage.plays(), plays, "{key:?}");
-        }
-        assert_eq!(stage.id(), SPANISH[0]);
-    }
-
-    #[test]
-    fn a_held_key_toggles_once() {
-        // Nothing focused, the carousel, then the button.
-        for (tabs, key) in [(0, Key::Space), (1, Key::Space), (2, Key::Space), (2, Key::Enter)] {
-            let mut stage = Stage::new(Language::English);
-            for _ in 0..tabs {
-                stage.tap(Key::Tab);
-            }
-            for _ in 0..50 {
-                stage.frame(press(key));
-                assert!(stage.plays(), "{tabs} tabs, {key:?}");
             }
             assert_eq!(stage.sound.played.len(), 1);
-            stage.release(key);
-            stage.tap(key);
-            assert!(!stage.plays());
+            // Returning plays the voice chosen before, once, even if it was still arriving.
+            stage.tap(Key::ArrowRight);
+            stage.carousel.open();
+            stage.frame(Vec::new());
+            assert!(stage.plays() && stage.heard_the_selected());
+            stage.settle();
+            assert_eq!(stage.sound.played.len(), 2);
         }
     }
 
     #[test]
-    fn another_voice_stops_the_preview_and_never_starts_its_own() {
+    fn another_voice_stops_the_last_one_and_speaks_once_selected() {
         type Change = fn(&mut Stage);
         let changes: [(&str, Change); 5] = [
             ("key", |stage| {
@@ -835,119 +838,101 @@ mod tests {
                 stage.scroll(MouseWheelUnit::Line, vec2(0.0, -1.0), Modifiers::NONE);
             }),
         ];
-        for (name, change) in changes {
-            let mut stage = Stage::new(Language::Spanish);
-            stage.tap(Key::Space);
-            assert!(stage.plays());
-            change(&mut stage);
-            assert_ne!(stage.id(), SPANISH[0], "{name}");
-            stage.settle();
-            assert!(!stage.plays(), "{name}");
-            assert_eq!(stage.sound.played.len(), 1, "{name}");
+        for motion in [MotionPreference::Normal, MotionPreference::Reduced] {
+            for (name, change) in changes {
+                let mut stage = Stage::opened(Language::Spanish);
+                stage.motion = motion;
+                assert!(stage.plays());
+                change(&mut stage);
+                assert_ne!(stage.id(), SPANISH[0], "{name}");
+                assert!(!stage.plays(), "{name}");
+                stage.settle();
+                assert!(stage.plays() && stage.heard_the_selected(), "{name}");
+                assert_eq!(stage.sound.played.len(), 2, "{name}");
+            }
         }
         // The voice already selected keeps talking.
-        let mut stage = Stage::new(Language::Spanish);
-        stage.tap(Key::Space);
+        let mut stage = Stage::opened(Language::Spanish);
         stage.click(stage.layout().mark(0).center());
         stage.click(stage.middle());
-        assert!(stage.plays());
-        // Both at once change the voice in silence.
-        let both = [press(Key::Space), press(Key::ArrowRight)].concat();
-        stage.sound.stop_preview();
-        stage.frame(both);
-        assert_eq!(stage.id(), SPANISH[1]);
-        assert!(!stage.plays());
-    }
-
-    #[test]
-    fn arrows_and_the_wheel_still_choose_voices_from_the_button() {
-        let mut stage = Stage::new(Language::Spanish);
-        stage.tap(Key::Tab);
-        stage.tap(Key::Tab);
-        stage.tap(Key::Space);
-        assert_eq!(stage.tap(Key::ArrowRight), SPANISH[1]);
-        // The carousel has the focus now, and Space plays the new voice.
-        stage.tap(Key::Space);
-        assert!(std::ptr::eq(
-            stage.sound.played[1],
-            app_voice::voices(Language::Spanish)[1].preview
-        ));
         stage.settle();
-        let over = stage.layout().play().center();
-        stage.frame(vec![
-            Event::PointerMoved(over),
-            Event::MouseWheel {
-                unit: MouseWheelUnit::Line,
-                delta: vec2(0.0, -1.0),
-                phase: TouchPhase::Move,
-                source: MouseWheelSource::Unknown,
-                modifiers: Modifiers::NONE,
-            },
-        ]);
-        assert_eq!(stage.id(), SPANISH[2]);
+        assert!(stage.plays());
+        assert_eq!(stage.sound.played.len(), 1);
     }
 
     #[test]
-    fn the_button_shows_the_progress_and_returns_to_play_at_the_end() {
-        for (theme, motion) in [
-            (egui::Theme::Dark, MotionPreference::Normal),
-            (egui::Theme::Light, MotionPreference::Reduced),
-        ] {
-            let mut stage = Stage::new(Language::English);
+    fn voices_passed_by_stay_silent() {
+        for motion in [MotionPreference::Normal, MotionPreference::Reduced] {
+            let mut stage = Stage::new(Language::Spanish);
             stage.motion = motion;
-            stage.window.set_theme(theme);
-            stage.settle();
-            stage.settle();
-            let button = stage.layout().play();
-            // The fill, whether it shows the stop square, and the points of the progress.
-            let look = |stage: &mut Stage| {
-                let output = stage.frame(Vec::new());
-                let (mut fill, mut stops, mut ring) = (None, false, Vec::new());
-                for clipped in &output.shapes {
-                    match &clipped.shape {
-                        Shape::Circle(circle) if circle.center == button.center() => fill = Some(circle.fill),
-                        Shape::Rect(rect) if rect.rect.center().distance(button.center()) < 0.1 => stops = true,
-                        // The chevrons have three points.
-                        Shape::Path(path) if !path.closed && path.points.len() > 3 => ring = path.points.clone(),
-                        _ => {}
-                    }
-                }
-                let label = output
-                    .widgets
-                    .into_iter()
-                    .find(|w| w.role == Role::Button)
-                    .unwrap()
-                    .text;
-                (fill.unwrap(), stops, ring, label, output.repaint_delay)
-            };
-            let (idle, stops, ring, label, repaint) = look(&mut stage);
-            assert!(!stops && ring.is_empty());
-            assert_eq!((label.as_str(), repaint), ("Listen to Guy", Duration::MAX));
-            stage.tap(Key::Space);
-            let center = button.center();
-            let mut before = 0.0;
-            for progress in [0.1, 0.25, 0.5, 0.99] {
-                stage.sound.progress = Some(progress);
-                let (fill, stops, ring, label, repaint) = look(&mut stage);
-                assert!(fill == idle && stops);
-                assert_eq!(label, "Stop Guy");
-                assert!(repaint <= Duration::from_millis(34), "{repaint:?}");
-                // From the top, clockwise, as far as the preview got.
-                assert!((ring[0].x - center.x).abs() < 0.01 && ring[0].y < button.top());
-                let turn = (*ring.last().unwrap() - center).angle() + std::f32::consts::FRAC_PI_2;
-                let turn = turn.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
-                assert!((turn - progress).abs() < 0.001 && turn > before, "{turn}");
-                before = turn;
-                let length: f32 = ring.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
-                let circle = std::f32::consts::TAU * (button.width() / 2.0 + theme::PLAY_RING_GAP);
-                assert!((length / circle - progress).abs() < 0.01, "{length}");
+            // A held key goes through several voices.
+            for _ in 0..100 {
+                stage.frame(press(Key::ArrowRight));
+                assert!(!stage.plays());
             }
-            stage.sound.progress = None;
-            let (_, stops, ring, label, repaint) = look(&mut stage);
-            assert!(!stops && ring.is_empty());
-            assert_eq!((label.as_str(), repaint), ("Listen to Guy", Duration::MAX));
+            stage.release(Key::ArrowRight);
+            for _ in 0..6 {
+                stage.tap(Key::ArrowLeft);
+            }
+            assert!(stage.sound.played.is_empty());
+            let start = stage.time;
+            while !stage.plays() {
+                stage.frame(Vec::new());
+                assert!(stage.time - start < 1.0);
+            }
+            assert!(stage.heard_the_selected());
+            assert!((0.27..0.31).contains(&(stage.time - start)), "{}", stage.time - start);
+            stage.settle();
             assert_eq!(stage.sound.played.len(), 1);
         }
+    }
+
+    #[test]
+    fn space_stops_the_voice_and_repeats_it() {
+        // Nothing focused, then the carousel.
+        for tabs in [0, 1] {
+            let mut stage = Stage::opened(Language::English);
+            for _ in 0..tabs {
+                stage.tap(Key::Tab);
+            }
+            // A held key counts once.
+            for _ in 0..50 {
+                stage.frame(press(Key::Space));
+                assert!(!stage.plays(), "{tabs} tabs");
+            }
+            stage.release(Key::Space);
+            stage.settle();
+            assert!(!stage.plays(), "{tabs} tabs");
+            stage.tap(Key::Space);
+            assert!(stage.plays() && stage.heard_the_selected(), "{tabs} tabs");
+            assert_eq!(stage.sound.played.len(), 2);
+
+            // Space right after a change never makes the voice speak twice.
+            stage.tap(Key::ArrowRight);
+            stage.tap(Key::Space);
+            assert!(stage.plays() && stage.heard_the_selected());
+            stage.settle();
+            assert_eq!(stage.sound.played.len(), 3);
+            // Enter belongs to Continue.
+            stage.tap(Key::Enter);
+            assert!(stage.plays());
+        }
+    }
+
+    #[test]
+    fn a_voice_that_speaks_needs_no_repaint() {
+        let mut stage = Stage::opened(Language::English);
+        stage.settle();
+        assert!(stage.plays());
+        assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
+        // After a change the screen wakes up just to let the new voice speak.
+        stage.motion = MotionPreference::Reduced;
+        stage.tap(Key::ArrowRight);
+        let delay = stage.frame(Vec::new()).repaint_delay;
+        assert!(delay <= Duration::from_secs_f64(theme::VOICE_SPEAK_DELAY), "{delay:?}");
+        stage.settle();
+        assert!(stage.plays());
+        assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
     }
 
     // ----------------------------- MARK: Motion tests
@@ -966,8 +951,9 @@ mod tests {
         }
         let took = stage.time - start;
         assert!((0.2..0.26).contains(&took), "{took}");
-        assert_eq!(output.repaint_delay, Duration::MAX);
         assert!(stage.carousel.slide.is_none());
+        stage.settle();
+        assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
     }
 
     #[test]
@@ -1049,8 +1035,7 @@ mod tests {
                 let mut strokes = Vec::new();
                 for clipped in stage.frame(Vec::new()).shapes {
                     match clipped.shape {
-                        // The play triangle is closed.
-                        Shape::Path(path) if !path.closed => strokes.push(path.stroke),
+                        Shape::Path(path) => strokes.push(path.stroke),
                         Shape::Rect(rect) => assert!(rect.stroke.is_empty(), "{theme:?}: a border"),
                         _ => {}
                     }

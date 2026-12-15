@@ -16,8 +16,6 @@ pub fn text(text: Text) -> &'static str {
         Text::PlayAnimation => "播放动画",
         Text::MuteMusic => "关闭音乐",
         Text::UnmuteMusic => "开启音乐",
-        Text::ListenToVoice => "试听{voice}",
-        Text::StopVoice => "停止试听{voice}",
         Text::AccentSpain => "西班牙",
         Text::AccentColombia => "哥伦比亚",
         Text::AccentMexico => "墨西哥",

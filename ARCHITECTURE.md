@@ -90,9 +90,10 @@ The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs
 its state to the onboarding, so each language keeps its voice when going back. The look of a voice
 follows its ID, apart from the catalog. All the spheres share one mesh, rebuilt only while they slide
 or when their size, theme, scale or hover changes. At rest they request no repaint, and the manta
-keeps its own timer. The carousel only asks to play or stop a preview. The onboarding passes that to
-the sound handle and returns the progress, and leaving the screen stops it. While a voice plays, the
-screen repaints up to 30 times a second for the progress, or with the manta's own frames.
+keeps its own timer. The carousel only asks to play or stop a preview, and the onboarding passes that
+to the sound handle. The selected voice speaks when the screen opens, and another one after resting
+0.3 s in the center, so voices passed by never decode. Space stops or repeats it, and leaving the
+screen stops it. A voice that plays requests no repaint.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:

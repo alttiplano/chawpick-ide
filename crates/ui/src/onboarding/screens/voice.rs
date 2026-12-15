@@ -18,14 +18,14 @@ pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     vec2(width, title.size().y + carousel + navigation::HEIGHT)
 }
 
-/// Centers the title and the carousel in the column, over Back and Continue. `preview` is the progress
-/// of the voice that plays.
+/// Centers the title and the carousel in the column, over Back and Continue. `speaking` tells whether
+/// a voice plays.
 pub fn show(
     ui: &mut Ui,
     palette: &Palette,
     language: Language,
     carousel: &mut Carousel,
-    preview: Option<f32>,
+    speaking: bool,
     motion: MotionPreference,
 ) -> (Option<Step>, Option<Ask>) {
     let column = ui.max_rect();
@@ -38,7 +38,7 @@ pub fn show(
     let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
     let title_bottom = top + title.size().y;
     layout.top = pos2(column.center().x, title_bottom + layout.gap);
-    let (voices, ask) = carousel.show(ui, &layout, palette, language, preview, motion);
+    let (voices, ask) = carousel.show(ui, &layout, palette, language, speaking, motion);
     layout::show_title(ui, column, title_bottom, title);
 
     let back = navigation::back_button(ui, column, palette, language);
