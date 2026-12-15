@@ -196,7 +196,7 @@ pub const CAROUSEL_CHEVRON_TARGET: Vec2 = vec2(24.0, 48.0);
 
 // The marks show the position among the voices: dots, and a pill for the selected one.
 pub const MARK_SIZE: f32 = 6.0;
-pub const MARK_WIDTH: f32 = 20.0;
+pub const MARK_WIDTH: f32 = 26.0;
 pub const MARK_CELL: f32 = 34.0;
 pub const MARK_ROW: f32 = 34.0;
 pub const MARK_MIN_ROW: f32 = 14.0;

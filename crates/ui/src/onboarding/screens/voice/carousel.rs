@@ -8,7 +8,7 @@ use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     Color32, Event, FocusDirection, FontId, Key, MouseWheelUnit, Painter, Pos2, Rect, Response, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
+    Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
 };
 
 use crate::theme::{self, MotionPreference, Palette};
@@ -27,7 +27,7 @@ pub struct Carousel {
     stepped: f64,
     wheel: Wheel,
     focused: bool,
-    // Pointer input hides the focus ring until the keyboard is used again.
+    // Pointer input dims the chevrons until the keyboard is used again.
     keyboard: bool,
     orbs: Orbs,
 }
@@ -69,7 +69,7 @@ impl Carousel {
         let step = self.step(ui, &response, layout, language, now);
         let focused = response.has_focus();
         if focused && !self.focused {
-            // Tab and assistive technology show the ring; a click does not.
+            // Tab and assistive technology light the chevrons; a click does not.
             self.keyboard = !response.clicked();
         }
         self.focused = focused;
@@ -351,15 +351,7 @@ impl Carousel {
         orbs.sort_by(|a, b| a.size.total_cmp(&b.size));
         self.orbs.paint(ui, palette, &orbs);
 
-        if keyboard {
-            let pill = Rect::from_center_size(layout.mark(chosen).center(), vec2(theme::MARK_WIDTH, theme::MARK_SIZE));
-            ui.painter().rect_stroke(
-                pill.expand(theme::FOCUS_RING_OFFSET),
-                theme::MARK_SIZE / 2.0 + theme::FOCUS_RING_OFFSET,
-                Stroke::new(theme::FOCUS_RING, palette.foreground),
-                StrokeKind::Outside,
-            );
-        }
+        // Lit chevrons are the only sign of keyboard focus.
         for direction in [-1, 1] {
             let lit = keyboard || hovered == Some(Target::Arrow(direction));
             let color = if lit { palette.foreground } else { palette.muted };
@@ -793,22 +785,31 @@ mod tests {
     }
 
     #[test]
-    fn a_click_hides_the_focus_ring_until_the_keyboard_returns() {
+    fn the_keyboard_lights_both_chevrons_until_a_click() {
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             let mut stage = Stage::new(Language::English);
             stage.window.set_theme(theme);
-            let ringed = |output: Output| {
-                output.shapes.iter().any(
-                    |clipped| matches!(&clipped.shape, Shape::Rect(rect) if rect.stroke.width == theme::FOCUS_RING),
-                )
+            let chevrons = |stage: &mut Stage| {
+                let mut strokes = Vec::new();
+                for clipped in stage.frame(Vec::new()).shapes {
+                    match clipped.shape {
+                        Shape::Path(path) => strokes.push(path.stroke),
+                        Shape::Rect(rect) => assert!(rect.stroke.is_empty(), "{theme:?}: a border"),
+                        _ => {}
+                    }
+                }
+                assert_eq!(strokes.len(), 2);
+                assert_eq!(strokes[0], strokes[1]);
+                strokes.remove(0)
             };
-            assert!(!ringed(stage.frame(Vec::new())));
+            let dim = chevrons(&mut stage);
             stage.tap(Key::Tab);
-            assert!(ringed(stage.frame(Vec::new())));
+            let lit = chevrons(&mut stage);
+            assert_ne!(lit, dim, "{theme:?}");
             stage.click(stage.side(1.0));
-            assert!(!ringed(stage.frame(Vec::new())));
+            assert_eq!(chevrons(&mut stage), dim, "{theme:?}");
             stage.tap(Key::ArrowRight);
-            assert!(ringed(stage.frame(Vec::new())));
+            assert_eq!(chevrons(&mut stage), lit, "{theme:?}");
         }
     }
 }

@@ -980,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_focus_rings_the_selected_mark_and_both_voice_buttons() {
+    fn keyboard_focus_rings_both_voice_buttons_but_not_the_carousel() {
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             let mut walk = Walk::new(WINDOW, 1.0, 1.0);
             walk.window.set_theme(theme);
@@ -999,10 +999,7 @@ mod tests {
             }
             let widgets = walk.frame(Vec::new()).0;
             let ring = |text| Some(find(&widgets, text).rect.expand(theme::FOCUS_RING_OFFSET));
-            let mark = rings.remove(1).unwrap();
-            assert_eq!(rings, [None, ring("Back"), ring("Continue")], "{theme:?}");
-            let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
-            assert!(carousel.unwrap().rect.contains_rect(mark), "{theme:?}: {mark:?}");
+            assert_eq!(rings, [None, None, ring("Back"), ring("Continue")], "{theme:?}");
         }
     }
 
