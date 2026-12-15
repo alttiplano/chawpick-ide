@@ -33,9 +33,12 @@ pub fn show(
     let above = navigation::top(column) - theme::PICKER_MIN_GAP;
     let room = vec2(column.width(), above - column.top() - title.size().y);
     let mut layout = Layout::new(ui, language, room);
-    // Rise above the center only when the group would crowd the buttons.
+    // The gap over the marks raises the rest and leaves the marks in place, as if the group were
+    // centered without it. It rises further only when it would crowd the buttons.
     let height = title.size().y + layout.gap + layout.height;
-    let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
+    let top = (column.center().y - (height + layout.lift) / 2.0)
+        .min(above - height)
+        .max(column.top());
     let title_bottom = top + title.size().y;
     layout.top = pos2(column.center().x, title_bottom + layout.gap);
     let (voices, ask) = carousel.show(ui, &layout, palette, language, speaking, motion);

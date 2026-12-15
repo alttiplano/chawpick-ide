@@ -38,6 +38,8 @@ pub struct Layout {
     /// Between the title and the carousel.
     pub gap: f32,
     pub height: f32,
+    /// The gap over the marks.
+    pub lift: f32,
     half_width: f32,
     selected: Pose,
     // The voice on the right. The left one mirrors it.
@@ -65,7 +67,7 @@ impl Layout {
             .max(theme::ORB_MIN);
 
         // Spare height opens the gaps in step, up to their full size.
-        let [title, label, mark] = GAPS;
+        let [title, label, lift, mark] = GAPS;
         let spare = room.y - texts.fixed_height() - orb;
         let most: f32 = GAPS.iter().map(|[least, full]| full - least).sum();
         let share = (spare / most).clamp(0.0, 1.0);
@@ -116,11 +118,13 @@ impl Layout {
         // Halfway to the edge where the room is tight.
         let arrow = f32::midpoint(outer, (outer + 2.0 * theme::CAROUSEL_CHEVRON_GAP[1]).min(half))
             .max(theme::CAROUSEL_CHEVRON_SPREAD * scale);
-        let marks = name_top + texts.name.y;
+        let lift = open(lift);
+        let marks = name_top + texts.name.y + lift;
         Self {
             top: Pos2::ZERO,
             gap: open(title),
             height: marks + open(mark),
+            lift,
             half_width: (arrow + theme::CAROUSEL_CHEVRON_TARGET.x / 2.0)
                 .min(half)
                 .max(side_x + side_width / 2.0),
@@ -133,10 +137,11 @@ impl Layout {
     }
 }
 
-// Least and full size of the gaps under the title and the sphere, then the row of marks.
-const GAPS: [[f32; 2]; 3] = [
+// Least and full size of the gaps under the title, the sphere and the name, then the row of marks.
+const GAPS: [[f32; 2]; 4] = [
     [theme::PICKER_MIN_GAP, theme::TITLE_GAP],
     [4.0, 7.0],
+    theme::MARK_GAP,
     [theme::MARK_MIN_ROW, theme::MARK_ROW],
 ];
 
@@ -253,13 +258,15 @@ mod tests {
     #[test]
     fn a_roomy_column_keeps_the_approved_proportions() {
         for width in [528.0, 700.0] {
-            let (layout, _) = layout(Language::English, vec2(width, 620.0));
+            let (layout, texts) = layout(Language::English, vec2(width, 620.0));
             let (center, side) = (layout.pose(0.0), layout.pose(1.0));
             assert!((center.size - 0.36 * width).abs() < 0.01);
             assert!((side.size - 0.20 * width).abs() < 0.01);
             assert!((side.center.x - 0.31 * width).abs() < 0.01);
             assert!((layout.arrow - 0.46 * width).abs() < 0.01);
             assert_eq!(layout.gap, theme::TITLE_GAP);
+            let name = center.name.top.y + texts.name.y;
+            assert!((layout.marks - name - theme::MARK_GAP[1]).abs() < 0.01);
         }
     }
 

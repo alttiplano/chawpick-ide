@@ -173,7 +173,7 @@ pub const SIDE_ORB_SHARE: f32 = 0.20;
 pub const ORB_SPREAD: f32 = 0.31;
 pub const CAROUSEL_CHEVRON_SPREAD: f32 = 0.46;
 // Width over height with every gap open, to size the text in short columns.
-pub const CAROUSEL_ASPECT: f32 = 1.9;
+pub const CAROUSEL_ASPECT: f32 = 1.7;
 pub const ORB_MIN: f32 = 28.0;
 pub const SIDE_ORB_OPACITY: f32 = 0.58;
 pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
@@ -196,6 +196,8 @@ pub const CAROUSEL_CHEVRON_TARGET: Vec2 = vec2(24.0, 48.0);
 pub const MARK_SIZE: f32 = 6.0;
 pub const MARK_WIDTH: f32 = 22.0;
 pub const MARK_CELL: f32 = 34.0;
+// Between the name and the marks, at its least and full size.
+pub const MARK_GAP: [f32; 2] = [0.0, 40.0];
 pub const MARK_ROW: f32 = 24.0;
 pub const MARK_MIN_ROW: f32 = 14.0;
 pub const MARK_OPACITY: f32 = 0.6;
