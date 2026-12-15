@@ -197,7 +197,7 @@ pub const MARK_SIZE: f32 = 6.0;
 pub const MARK_WIDTH: f32 = 22.0;
 pub const MARK_CELL: f32 = 34.0;
 // Between the name and the marks, at its least and full size.
-pub const MARK_GAP: [f32; 2] = [0.0, 40.0];
+pub const MARK_GAP: [f32; 2] = [0.0, 28.0];
 pub const MARK_ROW: f32 = 24.0;
 pub const MARK_MIN_ROW: f32 = 14.0;
 pub const MARK_OPACITY: f32 = 0.6;
