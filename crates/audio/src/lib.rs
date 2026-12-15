@@ -515,7 +515,7 @@ mod tests {
 
     // ----------------------------- MARK: Preview requests
 
-    const GREETING: &[u8] = include_bytes!("../../../assets/audio/previews/en/oliver.ogg");
+    const GREETING: &[u8] = include_bytes!("../../../assets/audio/previews/es/coral.ogg");
 
     #[test]
     fn a_preview_plays_with_the_music_muted_from_request_to_end() {
@@ -540,8 +540,8 @@ mod tests {
             periods += 1;
             assert!(periods < 1000);
         }
-        // Oliver's greeting takes 2.86 s.
-        assert_eq!(periods, 286);
+        // Coral's greeting takes 2.72 s.
+        assert_eq!(periods, 273);
         assert!((0.1..0.8).contains(&loudest), "{loudest}");
         assert!((0.9..=1.0).contains(&reported), "{reported}");
         assert!(!state.running(Instant::now() + Duration::from_secs(3) + HOLD));

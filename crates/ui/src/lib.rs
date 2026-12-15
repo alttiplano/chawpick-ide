@@ -470,9 +470,7 @@ mod tests {
                     drive_onboarding(&mut onboarding, &mut settings, ui, language, motion);
                 });
                 let carousel = output.widgets.into_iter().find(|w| w.role == egui::Role::SpinButton);
-                // The name, without the accent.
-                let voice = carousel.map(|carousel| carousel.text).unwrap_or_default();
-                voice.split(',').next().unwrap_or_default().to_owned()
+                carousel.map(|carousel| carousel.text).unwrap_or_default()
             };
             let release = |key| egui::Event::Key {
                 key,
@@ -499,23 +497,23 @@ mod tests {
         let next = [Key::ArrowRight, Key::ArrowRight];
 
         // Closing the app before Continue saves nothing.
-        assert_eq!(visit(&next, false), names("Álvaro", "Jorge"));
+        assert_eq!(visit(&next, false), names("Coral", "Marina"));
         assert_eq!(Settings::load_from(profile.file()).preferences().voice, None);
 
-        assert_eq!(visit(&next, true), names("Álvaro", "Jorge"));
+        assert_eq!(visit(&next, true), names("Coral", "Marina"));
         let saved = Settings::load_from(profile.file());
-        assert_eq!(saved.preferences().voice.as_deref(), Some("es-mx-1"));
+        assert_eq!(saved.preferences().voice.as_deref(), Some("es-3"));
         assert!(saved.preferences().music_paused);
-        assert_eq!(visit(&[Key::ArrowRight], true), names("Jorge", "Camila"));
-        assert_eq!(visit(&[], true), names("Camila", "Camila"));
+        assert_eq!(visit(&[Key::ArrowRight], true), names("Marina", "Nereo"));
+        assert_eq!(visit(&[], true), names("Nereo", "Nereo"));
 
         // Another language starts at its first voice and replaces the saved one.
         let mut settings = Settings::load_from(profile.file());
         settings.set_language(Language::English);
         drop(settings);
-        assert_eq!(visit(&[], true), names("Guy", "Guy"));
+        assert_eq!(visit(&[], true), names("Perla", "Perla"));
         let saved = Settings::load_from(profile.file());
-        assert_eq!(saved.preferences().voice.as_deref(), Some("en-us-1"));
+        assert_eq!(saved.preferences().voice.as_deref(), Some("en-1"));
     }
 
     #[test]

@@ -19,9 +19,9 @@ impl Form {
     /// Follows the voice's permanent ID, so it survives a new catalog order.
     pub fn of(voice: &Voice) -> Self {
         match voice.id {
-            "es-co-1" | "en-us-2" | "zh-cn-2" => Self::Tide,
-            "es-mx-1" | "en-gb-1" | "zh-cn-shaanxi-1" => Self::Fold,
-            "es-pe-1" | "en-ie-1" | "zh-cn-3" => Self::Wake,
+            "es-2" | "en-2" | "zh-2" => Self::Tide,
+            "es-3" | "en-3" | "zh-3" => Self::Fold,
+            "es-4" | "en-4" | "zh-4" => Self::Wake,
             _ => Self::Spiral,
         }
     }
@@ -227,12 +227,9 @@ mod tests {
     #[test]
     fn every_voice_has_its_approved_form_in_catalog_order() {
         let approved = [
-            (Language::Spanish, ["es-es-1", "es-co-1", "es-mx-1", "es-pe-1"]),
-            (Language::English, ["en-us-1", "en-us-2", "en-gb-1", "en-ie-1"]),
-            (
-                Language::SimplifiedChinese,
-                ["zh-cn-1", "zh-cn-2", "zh-cn-shaanxi-1", "zh-cn-3"],
-            ),
+            (Language::Spanish, ["es-1", "es-2", "es-3", "es-4"]),
+            (Language::English, ["en-1", "en-2", "en-3", "en-4"]),
+            (Language::SimplifiedChinese, ["zh-1", "zh-2", "zh-3", "zh-4"]),
         ];
         for (language, ids) in approved {
             let shown: Vec<_> = app_voice::voices(language)

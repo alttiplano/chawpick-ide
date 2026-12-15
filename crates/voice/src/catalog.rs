@@ -1,4 +1,4 @@
-use app_i18n::{Language, Text};
+use app_i18n::Language;
 
 /// A voice the person can choose. The preview is only a sample, apart from any installed model.
 pub struct Voice {
@@ -7,7 +7,6 @@ pub struct Voice {
     pub language: Language,
     /// A proper name, the same in every language.
     pub name: &'static str,
-    pub accent: Text,
     /// Compressed Ogg Vorbis. Decode it only to play it.
     pub preview: &'static [u8],
 }
@@ -35,94 +34,82 @@ pub fn find(id: &str) -> Option<&'static Voice> {
 
 static ENGLISH: [Voice; 4] = [
     Voice {
-        id: "en-us-1",
+        id: "en-1",
         language: Language::English,
-        name: "Guy",
-        accent: Text::AccentUnitedStates,
-        preview: include_bytes!("../../../assets/audio/previews/en/guy.ogg"),
+        name: "Perla",
+        preview: include_bytes!("../../../assets/audio/previews/en/perla.ogg"),
     },
     Voice {
-        id: "en-us-2",
+        id: "en-2",
         language: Language::English,
-        name: "Jenny",
-        accent: Text::AccentUnitedStates,
-        preview: include_bytes!("../../../assets/audio/previews/en/jenny.ogg"),
+        name: "Marlin",
+        preview: include_bytes!("../../../assets/audio/previews/en/marlin.ogg"),
     },
     Voice {
-        id: "en-gb-1",
+        id: "en-3",
         language: Language::English,
-        name: "Oliver",
-        accent: Text::AccentUnitedKingdom,
-        preview: include_bytes!("../../../assets/audio/previews/en/oliver.ogg"),
+        name: "Shelly",
+        preview: include_bytes!("../../../assets/audio/previews/en/shelly.ogg"),
     },
     Voice {
-        id: "en-ie-1",
+        id: "en-4",
         language: Language::English,
-        name: "Emily",
-        accent: Text::AccentIreland,
-        preview: include_bytes!("../../../assets/audio/previews/en/emily.ogg"),
+        name: "Kai",
+        preview: include_bytes!("../../../assets/audio/previews/en/kai.ogg"),
     },
 ];
 
 static SPANISH: [Voice; 4] = [
     Voice {
-        id: "es-es-1",
+        id: "es-1",
         language: Language::Spanish,
-        name: "Álvaro",
-        accent: Text::AccentSpain,
-        preview: include_bytes!("../../../assets/audio/previews/es/alvaro.ogg"),
+        name: "Coral",
+        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
     },
     Voice {
-        id: "es-co-1",
+        id: "es-2",
         language: Language::Spanish,
-        name: "Salomé",
-        accent: Text::AccentColombia,
-        preview: include_bytes!("../../../assets/audio/previews/es/salome.ogg"),
+        name: "Caspio",
+        preview: include_bytes!("../../../assets/audio/previews/es/caspio.ogg"),
     },
     Voice {
-        id: "es-mx-1",
+        id: "es-3",
         language: Language::Spanish,
-        name: "Jorge",
-        accent: Text::AccentMexico,
-        preview: include_bytes!("../../../assets/audio/previews/es/jorge.ogg"),
+        name: "Marina",
+        preview: include_bytes!("../../../assets/audio/previews/es/marina.ogg"),
     },
     Voice {
-        id: "es-pe-1",
+        id: "es-4",
         language: Language::Spanish,
-        name: "Camila",
-        accent: Text::AccentPeru,
-        preview: include_bytes!("../../../assets/audio/previews/es/camila.ogg"),
+        name: "Nereo",
+        preview: include_bytes!("../../../assets/audio/previews/es/nereo.ogg"),
     },
 ];
 
 static SIMPLIFIED_CHINESE: [Voice; 4] = [
     Voice {
-        id: "zh-cn-1",
+        id: "zh-1",
         language: Language::SimplifiedChinese,
-        name: "晓晓",
-        accent: Text::AccentMandarin,
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/xiaoxiao.ogg"),
+        name: "海月",
+        preview: include_bytes!("../../../assets/audio/previews/zh-CN/haiyue.ogg"),
     },
     Voice {
-        id: "zh-cn-2",
+        id: "zh-2",
         language: Language::SimplifiedChinese,
-        name: "云希",
-        accent: Text::AccentMandarin,
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/yunxi.ogg"),
+        name: "沧海",
+        preview: include_bytes!("../../../assets/audio/previews/zh-CN/canghai.ogg"),
     },
     Voice {
-        id: "zh-cn-shaanxi-1",
+        id: "zh-3",
         language: Language::SimplifiedChinese,
-        name: "晓妮",
-        accent: Text::AccentShaanxi,
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/xiaoni.ogg"),
+        name: "听澜",
+        preview: include_bytes!("../../../assets/audio/previews/zh-CN/tinglan.ogg"),
     },
     Voice {
-        id: "zh-cn-3",
+        id: "zh-4",
         language: Language::SimplifiedChinese,
-        name: "云健",
-        accent: Text::AccentMandarin,
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/yunjian.ogg"),
+        name: "潮生",
+        preview: include_bytes!("../../../assets/audio/previews/zh-CN/chaosheng.ogg"),
     },
 ];
 
@@ -136,43 +123,36 @@ mod tests {
 
     use super::*;
 
-    // ID, name, English accent and preview file, in the approved order.
-    type Row = (&'static str, &'static str, &'static str, &'static str);
+    // ID, name and preview file, in the approved order.
+    type Row = (&'static str, &'static str, &'static str);
 
     #[rustfmt::skip]
     const APPROVED: [(Language, [Row; 4]); 3] = [
         (Language::Spanish, [
-            ("es-es-1", "Álvaro", "Spain",    "alvaro.ogg"),
-            ("es-co-1", "Salomé", "Colombia", "salome.ogg"),
-            ("es-mx-1", "Jorge",  "Mexico",   "jorge.ogg"),
-            ("es-pe-1", "Camila", "Peru",     "camila.ogg"),
+            ("es-1", "Coral",  "coral.ogg"),
+            ("es-2", "Caspio", "caspio.ogg"),
+            ("es-3", "Marina", "marina.ogg"),
+            ("es-4", "Nereo",  "nereo.ogg"),
         ]),
         (Language::English, [
-            ("en-us-1", "Guy",    "United States",  "guy.ogg"),
-            ("en-us-2", "Jenny",  "United States",  "jenny.ogg"),
-            ("en-gb-1", "Oliver", "United Kingdom", "oliver.ogg"),
-            ("en-ie-1", "Emily",  "Ireland",        "emily.ogg"),
+            ("en-1", "Perla",  "perla.ogg"),
+            ("en-2", "Marlin", "marlin.ogg"),
+            ("en-3", "Shelly", "shelly.ogg"),
+            ("en-4", "Kai",    "kai.ogg"),
         ]),
         (Language::SimplifiedChinese, [
-            ("zh-cn-1",         "晓晓", "Mandarin", "xiaoxiao.ogg"),
-            ("zh-cn-2",         "云希", "Mandarin", "yunxi.ogg"),
-            ("zh-cn-shaanxi-1", "晓妮", "Shaanxi",  "xiaoni.ogg"),
-            ("zh-cn-3",         "云健", "Mandarin", "yunjian.ogg"),
+            ("zh-1", "海月", "haiyue.ogg"),
+            ("zh-2", "沧海", "canghai.ogg"),
+            ("zh-3", "听澜", "tinglan.ogg"),
+            ("zh-4", "潮生", "chaosheng.ogg"),
         ]),
     ];
 
     #[test]
     fn every_language_offers_its_approved_voices_in_order() {
         for (language, rows) in APPROVED {
-            let shown: Vec<_> = voices(language)
-                .iter()
-                .map(|voice| (voice.id, voice.name, Language::English.text(voice.accent)))
-                .collect();
-            assert_eq!(
-                shown,
-                rows.map(|(id, name, accent, _)| (id, name, accent)),
-                "{language:?}"
-            );
+            let shown: Vec<_> = voices(language).iter().map(|voice| (voice.id, voice.name)).collect();
+            assert_eq!(shown, rows.map(|(id, name, _)| (id, name)), "{language:?}");
         }
     }
 
@@ -199,7 +179,7 @@ mod tests {
                 voice.id
             );
         }
-        for unknown in ["", "es-es", "es-es-2", "ES-ES-1", " es-es-1", "Álvaro", "alvaro.ogg"] {
+        for unknown in ["", "es", "es-5", "ES-1", " es-1", "es-es-1", "Coral", "coral.ogg"] {
             assert!(find(unknown).is_none(), "{unknown:?}");
         }
     }
@@ -210,7 +190,7 @@ mod tests {
         for (language, rows) in APPROVED {
             let folder = previews.join(language.tag());
             assert_eq!(fs::read_dir(&folder).unwrap().count(), rows.len(), "{language:?}");
-            for (voice, (id, _, _, file)) in voices(language).iter().zip(rows) {
+            for (voice, (id, _, file)) in voices(language).iter().zip(rows) {
                 assert!(fs::read(folder.join(file)).unwrap() == voice.preview, "{id}");
             }
         }

@@ -232,13 +232,13 @@ mod tests {
     fn saved_choices_read_back() {
         let changes = [
             Change::Language(Language::SimplifiedChinese),
-            Change::Voice("zh-cn-2".to_owned()),
+            Change::Voice("zh-2".to_owned()),
             Change::AnimationPaused(true),
             Change::MusicPaused(false),
         ];
         let expected = Preferences {
             language: Some(Language::SimplifiedChinese),
-            voice: Some("zh-cn-2".to_owned()),
+            voice: Some("zh-2".to_owned()),
             animation_paused: true,
             music_paused: false,
         };
