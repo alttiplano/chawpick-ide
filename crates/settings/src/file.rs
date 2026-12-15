@@ -19,30 +19,33 @@ const FORMAT: u64 = 1;
 
 const MAX_BYTES: u64 = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Language(Language),
+    Voice(String),
     AnimationPaused(bool),
     MusicPaused(bool),
 }
 
 impl Change {
-    pub fn apply(self, preferences: &mut Preferences) -> bool {
+    pub fn apply(&self, preferences: &mut Preferences) -> bool {
         let before = preferences.clone();
         match self {
-            Self::Language(language) => preferences.language = Some(language),
-            Self::AnimationPaused(paused) => preferences.animation_paused = paused,
-            Self::MusicPaused(paused) => preferences.music_paused = paused,
+            Self::Language(language) => preferences.language = Some(*language),
+            Self::Voice(id) => preferences.voice = Some(id.clone()),
+            Self::AnimationPaused(paused) => preferences.animation_paused = *paused,
+            Self::MusicPaused(paused) => preferences.music_paused = *paused,
         }
         *preferences != before
     }
 
     // These keys are part of the on-disk format.
-    fn field(self) -> (&'static str, Value) {
+    fn field(&self) -> (&'static str, Value) {
         match self {
             Self::Language(language) => ("language", language.tag().into()),
-            Self::AnimationPaused(paused) => ("animation_paused", paused.into()),
-            Self::MusicPaused(paused) => ("music_paused", paused.into()),
+            Self::Voice(id) => ("voice", id.as_str().into()),
+            Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
+            Self::MusicPaused(paused) => ("music_paused", (*paused).into()),
         }
     }
 }
@@ -91,6 +94,7 @@ fn parse(text: &str) -> Preferences {
             .get("language")
             .and_then(Value::as_str)
             .and_then(Language::from_tag),
+        voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
         animation_paused: flag("animation_paused"),
         music_paused: flag("music_paused"),
     }
@@ -228,11 +232,13 @@ mod tests {
     fn saved_choices_read_back() {
         let changes = [
             Change::Language(Language::SimplifiedChinese),
+            Change::Voice("zh-cn-2".to_owned()),
             Change::AnimationPaused(true),
             Change::MusicPaused(false),
         ];
         let expected = Preferences {
             language: Some(Language::SimplifiedChinese),
+            voice: Some("zh-cn-2".to_owned()),
             animation_paused: true,
             music_paused: false,
         };
@@ -298,7 +304,7 @@ mod tests {
 
     #[test]
     fn a_damaged_field_keeps_the_others() {
-        let text = r#"{"format": 1, "language": "fr", "animation_paused": true, "music_paused": "yes"}"#;
+        let text = r#"{"format": 1, "language": "fr", "voice": 3, "animation_paused": true, "music_paused": "yes"}"#;
         let expected = Preferences {
             animation_paused: true,
             ..Preferences::default()

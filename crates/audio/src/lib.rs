@@ -162,6 +162,21 @@ impl Shared {
             preview: Desk::default(),
         }
     }
+
+    /// Passes the requests read so far on to the callback. Once the handle is gone, everything
+    /// fades out.
+    fn publish(&self, state: &mut State, open: bool) {
+        self.music_muted.store(state.music_paused || !open, Ordering::Relaxed);
+        if !open {
+            self.preview.cue(None);
+            return;
+        }
+        if std::mem::take(&mut state.effect) {
+            self.effect.store(true, Ordering::Relaxed);
+        }
+        self.preview.sweep();
+        state.hand_preview(&self.preview);
+    }
 }
 
 // The commands close before `shared` goes, so a request is refused or its preview seen to end.
@@ -192,16 +207,10 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: boo
             running = !running;
         }
         let open = state.receive(&commands, now).is_some();
-        shared.music_muted.store(state.music_paused, Ordering::Relaxed);
+        shared.publish(&mut state, open);
         if !open {
-            shared.preview.cue(None);
             break;
         }
-        if std::mem::take(&mut state.effect) {
-            shared.effect.store(true, Ordering::Relaxed);
-        }
-        shared.preview.sweep();
-        state.hand_preview(&shared.preview);
     }
     if running {
         thread::sleep(DRAIN);
@@ -613,6 +622,29 @@ mod tests {
         fade.render(&reader, &mut samples, false);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
         assert_eq!(reader.available(), 0);
+    }
+
+    #[test]
+    fn closing_the_handle_fades_the_music_out_before_the_device_stops() {
+        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (shared, mut state) = (Shared::new(false), State::new(false, EFFECT));
+        let mut fade = Fade {
+            level: INTRO_FRAMES,
+            resumed: false,
+        };
+        let mut render = |frames: usize| {
+            let mut out = vec![0.0; frames * CHANNELS];
+            fade.render(&reader, &mut out, shared.music_muted.load(Ordering::Relaxed));
+            out
+        };
+        assert_eq!(writer.write(&[1.0; BLOCK * 4]), BLOCK * 4);
+        shared.publish(&mut state, true);
+        assert!(render(480).iter().all(|&sample| sample == VOLUME));
+
+        shared.publish(&mut state, false);
+        let tail = render((DRAIN.as_secs_f64() * f64::from(RATE)) as usize);
+        assert!(tail[0] > 0.99 * VOLUME && tail.windows(2).all(|pair| pair[0] >= pair[1]));
+        assert!(tail[TOGGLE_FRAMES * CHANNELS..].iter().all(|&sample| sample == 0.0));
     }
 
     #[test]

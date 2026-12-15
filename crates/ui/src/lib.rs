@@ -39,12 +39,13 @@ impl App {
         let settings = Settings::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
         let system = SystemAppearance::follow(ctx);
+        let preferences = settings.preferences();
         Self {
             left: LeftPanel::default(),
             update_offer: None,
             account,
-            language: settings.preferences().language.unwrap_or_else(Language::detect),
-            onboarding: Some(Onboarding::new(settings.preferences().music_paused)),
+            language: preferences.language.unwrap_or_else(Language::detect),
+            onboarding: Some(Onboarding::new(preferences.music_paused, preferences.voice.as_deref())),
             settings,
             system,
         }
@@ -147,6 +148,9 @@ fn drive_onboarding(
     }
     if let Some(language) = outcome.language {
         settings.set_language(language);
+    }
+    if let Some(voice) = outcome.voice {
+        settings.set_voice(voice);
     }
     if outcome.finished {
         *slot = None;
@@ -443,6 +447,73 @@ mod tests {
         let restored = Settings::load_from(profile.file());
         assert_eq!(restored.preferences().language, Some(chinese));
         assert!(restored.preferences().music_paused);
+    }
+
+    #[test]
+    fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
+        let profile = TempProfile::new();
+        profile.write(r#"{"format":1,"language":"es","music_paused":true}"#);
+        // Opens the app, goes through both screens pressing `keys` on the second one, and returns
+        // the voices it showed on arrival and at the end.
+        let visit = |keys: &[Key], leave: bool| {
+            let mut settings = Settings::load_from(profile.file());
+            let saved = settings.preferences().clone();
+            let mut onboarding = Some(Onboarding::new(saved.music_paused, saved.voice.as_deref()));
+            let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+            let mut time = 0.0;
+            let mut draw = |events| {
+                // Longer than a double-click.
+                time += 0.5;
+                let output = window.run_at(time, events, |ui| {
+                    let language = saved.language.unwrap();
+                    let motion = MotionPreference::Reduced;
+                    drive_onboarding(&mut onboarding, &mut settings, ui, language, motion);
+                });
+                let carousel = output.widgets.into_iter().find(|w| w.role == egui::Role::SpinButton);
+                carousel.map(|carousel| carousel.text).unwrap_or_default()
+            };
+            let release = |key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            draw(Vec::new());
+            draw(press(Key::Enter));
+            let first = draw(vec![release(Key::Enter)]);
+            let mut last = first.clone();
+            for &key in keys {
+                last = draw(press(key));
+                draw(vec![release(key)]);
+            }
+            if leave {
+                draw(press(Key::Enter));
+            }
+            assert_eq!(onboarding.is_none(), leave);
+            (first, last)
+        };
+        let names = |first: &str, last: &str| (first.to_owned(), last.to_owned());
+        let next = [Key::ArrowRight, Key::ArrowRight];
+
+        // Closing the app before Continue saves nothing.
+        assert_eq!(visit(&next, false), names("Álvaro", "Jorge"));
+        assert_eq!(Settings::load_from(profile.file()).preferences().voice, None);
+
+        assert_eq!(visit(&next, true), names("Álvaro", "Jorge"));
+        let saved = Settings::load_from(profile.file());
+        assert_eq!(saved.preferences().voice.as_deref(), Some("es-mx-1"));
+        assert!(saved.preferences().music_paused);
+        assert_eq!(visit(&[Key::ArrowRight], true), names("Jorge", "Camila"));
+        assert_eq!(visit(&[], true), names("Camila", "Camila"));
+
+        // Another language starts at its first voice and replaces the saved one.
+        let mut settings = Settings::load_from(profile.file());
+        settings.set_language(Language::English);
+        drop(settings);
+        assert_eq!(visit(&[], true), names("Guy", "Guy"));
+        let saved = Settings::load_from(profile.file());
+        assert_eq!(saved.preferences().voice.as_deref(), Some("en-us-1"));
     }
 
     #[test]

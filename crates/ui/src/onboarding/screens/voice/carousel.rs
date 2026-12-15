@@ -41,7 +41,7 @@ pub struct Signals {
     pub motion: MotionPreference,
 }
 
-/// Chooses a voice. The choice of each language lasts as long as the onboarding.
+/// Chooses a voice. Each language keeps its own choice while the onboarding lasts.
 pub struct Carousel {
     chosen: [usize; Language::ALL.len()],
     language: Option<Language>,
@@ -79,6 +79,17 @@ impl Default for Carousel {
 }
 
 impl Carousel {
+    /// Starts from a saved voice, or from the first one if the catalog no longer has it.
+    pub fn new(saved: Option<&str>) -> Self {
+        let mut carousel = Self::default();
+        if let Some(saved) = saved.and_then(app_voice::find) {
+            let voices = app_voice::voices(saved.language);
+            let index = voices.iter().position(|voice| voice.id == saved.id);
+            carousel.chosen[saved.language as usize] = index.unwrap_or_default();
+        }
+        carousel
+    }
+
     pub fn voice(&self, language: Language) -> &'static Voice {
         &app_voice::voices(language)[self.chosen[language as usize]]
     }
@@ -852,6 +863,23 @@ mod tests {
             stage.language = language;
             stage.frame(Vec::new());
             assert_eq!(stage.id(), id);
+        }
+    }
+
+    #[test]
+    fn a_saved_voice_is_selected_in_its_language_alone() {
+        for language in Language::ALL {
+            for saved in app_voice::voices(language) {
+                let carousel = Carousel::new(Some(saved.id));
+                assert_eq!(carousel.voice(language).id, saved.id);
+                for other in Language::ALL.into_iter().filter(|other| *other != language) {
+                    assert_eq!(carousel.voice(other).id, app_voice::voices(other)[0].id);
+                }
+            }
+        }
+        // A voice that left the catalog, or none at all.
+        for saved in [Some("es-es-99"), Some(""), None] {
+            assert_eq!(Carousel::new(saved).voice(Language::Spanish).id, SPANISH[0]);
         }
     }
 

@@ -23,6 +23,8 @@ pub use audio_controls::Playback;
 pub struct Outcome {
     /// Accepted with Continue on the language screen.
     pub language: Option<Language>,
+    /// The permanent ID of the voice accepted with Continue on its screen.
+    pub voice: Option<&'static str>,
     /// Continue on the last screen.
     pub finished: bool,
     pub animation_paused: Option<bool>,
@@ -40,11 +42,12 @@ pub struct Onboarding {
 }
 
 impl Onboarding {
-    pub fn new(music_paused: bool) -> Self {
+    /// `voice` is the ID saved the last time, if any.
+    pub fn new(music_paused: bool, voice: Option<&str>) -> Self {
         Self {
             flow: Flow::new(),
             picker: screens::language::Picker::default(),
-            carousel: screens::voice::Carousel::default(),
+            carousel: screens::voice::Carousel::new(voice),
             manta: MantaPanel::new(),
             sound: Sound::new(music_paused),
         }
@@ -149,6 +152,7 @@ impl Onboarding {
         }
         Outcome {
             language: (moved == Some(Move::Opened(Screen::Voice))).then(|| self.language(language)),
+            voice: (moved == Some(Move::Finished)).then(|| self.carousel.voice(language).id),
             finished: moved == Some(Move::Finished),
             animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
             music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
@@ -1172,7 +1176,9 @@ mod tests {
         let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
         assert_eq!(carousel.unwrap().text, "Oliver");
         walk.rest();
-        assert!(walk.tap(Key::Enter).finished);
+        let outcome = walk.tap(Key::Enter);
+        assert!(outcome.finished);
+        assert_eq!(outcome.voice, Some("en-gb-1"));
     }
 
     #[test]

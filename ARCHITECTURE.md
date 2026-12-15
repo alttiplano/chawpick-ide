@@ -87,8 +87,9 @@ without focus, so a held key never reaches the next one. A second Continue withi
 the same double-click. Back never waits. Continue on the language screen saves and applies the
 language. Each launch starts on that screen until resuming is built.
 The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
-its state to the onboarding, so each language keeps its voice when going back. The look of a voice
-follows its ID, apart from the catalog. The selected sphere has a mesh of its own. It follows how loud
+its state to the onboarding, so each language keeps its voice when going back. Continue saves the
+selected voice by its permanent ID, and the next launch starts from it, or from the first one if the
+catalog no longer has it. The look of a voice follows its ID, apart from the catalog. The selected sphere has a mesh of its own. It follows how loud
 its voice speaks, at 60 frames per second, and in silence it moves slowly, at 30. The others share a
 second mesh, rebuilt only while they slide or when their size, theme, scale or hover changes. Pausing
 the animation holds the slow movement but not the one of a voice. With reduced motion or in a hidden
