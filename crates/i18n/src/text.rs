@@ -30,19 +30,6 @@ texts! {
     MuteMusic,
     UnmuteMusic,
 
-    // Voices
-    /// Only for assistive technology. `{accent}` is one of the accents below.
-    VoiceWithAccent,
-    AccentSpain,
-    AccentColombia,
-    AccentMexico,
-    AccentPeru,
-    AccentUnitedStates,
-    AccentUnitedKingdom,
-    AccentIreland,
-    AccentMandarin,
-    AccentShaanxi,
-
     // Sign-in
     SignIn,
     TryAgain,

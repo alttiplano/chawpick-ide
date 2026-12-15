@@ -126,7 +126,7 @@ mod tests {
         let mut settings = folder.open();
         assert!(!settings.was_found());
         settings.set_language(Language::Spanish);
-        settings.set_voice("es-mx-1");
+        settings.set_voice("es-3");
         settings.set_animation_paused(true);
         settings.set_music_paused(true);
         drop(settings);
@@ -135,7 +135,7 @@ mod tests {
         assert!(settings.was_found());
         let expected = Preferences {
             language: Some(Language::Spanish),
-            voice: Some("es-mx-1".to_owned()),
+            voice: Some("es-3".to_owned()),
             animation_paused: true,
             music_paused: true,
         };

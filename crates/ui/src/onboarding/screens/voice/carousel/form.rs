@@ -19,9 +19,9 @@ impl Form {
     /// Follows the voice's permanent ID, so it survives a new catalog order.
     pub fn of(voice: &Voice) -> Self {
         match voice.id {
-            "es-co-1" | "en-us-2" | "zh-cn-2" => Self::Tide,
-            "es-mx-1" | "en-gb-1" | "zh-cn-shaanxi-1" => Self::Fold,
-            "es-pe-1" | "en-ie-1" | "zh-cn-3" => Self::Wake,
+            "es-2" | "en-2" | "zh-2" => Self::Tide,
+            "es-3" | "en-3" | "zh-3" => Self::Fold,
+            "es-4" | "en-4" | "zh-4" => Self::Wake,
             _ => Self::Spiral,
         }
     }
@@ -226,21 +226,27 @@ mod tests {
 
     #[test]
     fn every_voice_has_its_approved_form_in_catalog_order() {
+        use Form::{Fold, Spiral, Tide, Wake};
         let approved = [
-            (Language::Spanish, ["es-es-1", "es-co-1", "es-mx-1", "es-pe-1"]),
-            (Language::English, ["en-us-1", "en-us-2", "en-gb-1", "en-ie-1"]),
+            (
+                Language::Spanish,
+                [("es-2", Tide), ("es-1", Spiral), ("es-4", Wake), ("es-3", Fold)],
+            ),
+            (
+                Language::English,
+                [("en-2", Tide), ("en-1", Spiral), ("en-4", Wake), ("en-3", Fold)],
+            ),
             (
                 Language::SimplifiedChinese,
-                ["zh-cn-1", "zh-cn-2", "zh-cn-shaanxi-1", "zh-cn-3"],
+                [("zh-1", Spiral), ("zh-2", Tide), ("zh-3", Fold), ("zh-4", Wake)],
             ),
         ];
-        for (language, ids) in approved {
+        for (language, forms) in approved {
             let shown: Vec<_> = app_voice::voices(language)
                 .iter()
                 .map(|voice| (voice.id, Form::of(voice)))
                 .collect();
-            let forms = [Form::Spiral, Form::Tide, Form::Fold, Form::Wake];
-            assert_eq!(shown, ids.into_iter().zip(forms).collect::<Vec<_>>());
+            assert_eq!(shown, forms);
         }
     }
 

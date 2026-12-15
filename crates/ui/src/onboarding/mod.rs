@@ -1157,7 +1157,7 @@ mod tests {
         let mut walk = Walk::new(WINDOW, 1.0, 1.0);
         let voice = |walk: &Walk| walk.onboarding.carousel.voice(walk.shown()).id;
         walk.tap(Key::Enter);
-        assert_eq!(voice(&walk), "en-us-1");
+        assert_eq!(voice(&walk), "en-2");
         walk.tap(Key::ArrowRight);
         walk.tap(Key::ArrowRight);
         walk.click(Text::Back);
@@ -1165,20 +1165,20 @@ mod tests {
         walk.tap(Key::ArrowDown);
         assert_eq!(walk.shown(), Language::Spanish);
         walk.tap(Key::Enter);
-        assert_eq!(voice(&walk), "es-es-1");
+        assert_eq!(voice(&walk), "es-2");
         walk.tap(Key::ArrowLeft);
-        assert_eq!(voice(&walk), "es-pe-1");
+        assert_eq!(voice(&walk), "es-3");
         walk.click(Text::Back);
         walk.tap(Key::ArrowUp);
         walk.tap(Key::Enter);
-        assert_eq!(voice(&walk), "en-gb-1");
+        assert_eq!(voice(&walk), "en-4");
         let widgets = walk.frame(Vec::new()).0;
         let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
-        assert_eq!(carousel.unwrap().text, "Oliver, United Kingdom");
+        assert_eq!(carousel.unwrap().text, "Kai");
         walk.rest();
         let outcome = walk.tap(Key::Enter);
         assert!(outcome.finished);
-        assert_eq!(outcome.voice, Some("en-gb-1"));
+        assert_eq!(outcome.voice, Some("en-4"));
     }
 
     #[test]
@@ -1232,8 +1232,8 @@ mod tests {
 
         walk.tap(Key::Enter);
         assert!(walk.plays());
-        let jenny = app_voice::voices(Language::English)[1].preview;
-        assert!(std::ptr::eq(walk.onboarding.sound.played[3], jenny));
+        let perla = app_voice::voices(Language::English)[1].preview;
+        assert!(std::ptr::eq(walk.onboarding.sound.played[3], perla));
         walk.rest();
         assert!(walk.click(Text::Continue).finished);
         assert!(!walk.plays());

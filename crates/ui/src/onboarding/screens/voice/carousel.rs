@@ -149,15 +149,12 @@ impl Carousel {
 
         let voice = self.voice(language);
         // Named after the voice, because Linux screen readers never get a spin button's text value.
-        response.widget_info(|| {
-            let values = [("name", voice.name), ("accent", language.text(voice.accent))];
-            let name = language.text_with(Text::VoiceWithAccent, &values);
-            WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), name)
-        });
+        response.widget_info(|| WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), voice.name));
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
-        if ui.is_rect_visible(response.rect) {
+        let visible = ui.is_rect_visible(response.rect);
+        if visible {
             self.animate(ui, language, now, signals);
             self.draw(ui, &response, layout, palette, language, shift);
         }
@@ -169,6 +166,11 @@ impl Carousel {
         } else if toggled || (self.unheard && rested >= theme::VOICE_SPEAK_DELAY) {
             self.unheard = false;
             self.speaker = self.chosen[language as usize];
+            // Wake the next frame so `animate` picks up the new preview even when ambient motion is paused.
+            if signals.motion == MotionPreference::Normal && visible && window_frame::is_visible(ui) {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL));
+            }
             Some(Ask::Play(voice))
         } else {
             None
@@ -691,7 +693,7 @@ mod tests {
         }
     }
 
-    const SPANISH: [&str; 4] = ["es-es-1", "es-co-1", "es-mx-1", "es-pe-1"];
+    const SPANISH: [&str; 4] = ["es-2", "es-1", "es-4", "es-3"];
 
     #[test]
     fn arrows_wrap_both_ways_in_catalog_order_and_keep_the_focus() {
@@ -715,11 +717,11 @@ mod tests {
     }
 
     #[test]
-    fn assistive_technology_hears_the_selected_name_and_its_accent() {
-        for (language, values) in [
-            (Language::English, ["Guy, United States", "Jenny, United States"]),
-            (Language::Spanish, ["Álvaro, España", "Salomé, Colombia"]),
-            (Language::SimplifiedChinese, ["晓晓，普通话", "云希，普通话"]),
+    fn assistive_technology_hears_the_selected_name() {
+        for (language, names) in [
+            (Language::English, ["Marlin", "Perla"]),
+            (Language::Spanish, ["Caspio", "Coral"]),
+            (Language::SimplifiedChinese, ["海月", "沧海"]),
         ] {
             let mut stage = Stage::new(language);
             let mut spoken = |events| {
@@ -729,17 +731,17 @@ mod tests {
                 assert_eq!(carousel.description.as_deref(), Some(title));
                 carousel.text
             };
-            assert_eq!(spoken(Vec::new()), values[0]);
-            assert_eq!(spoken(press(Key::ArrowRight)), values[1]);
+            assert_eq!(spoken(Vec::new()), names[0]);
+            assert_eq!(spoken(press(Key::ArrowRight)), names[1]);
         }
     }
 
     #[test]
     fn only_the_three_visible_names_are_written() {
         for (language, names) in [
-            (Language::English, ["Emily", "Guy", "Jenny"]),
-            (Language::Spanish, ["Camila", "Salomé", "Álvaro"]),
-            (Language::SimplifiedChinese, ["云健", "云希", "晓晓"]),
+            (Language::English, ["Marlin", "Perla", "Shelly"]),
+            (Language::Spanish, ["Caspio", "Coral", "Marina"]),
+            (Language::SimplifiedChinese, ["沧海", "海月", "潮生"]),
         ] {
             let output = Stage::new(language).frame(Vec::new());
             let mut written: Vec<_> = output
@@ -868,13 +870,13 @@ mod tests {
         stage.tap(Key::ArrowRight);
         stage.language = Language::English;
         stage.frame(Vec::new());
-        assert_eq!(stage.id(), "en-us-1");
+        assert_eq!(stage.id(), "en-2");
         // A new language never slides in.
         assert!(stage.carousel.slide.is_none());
-        assert_eq!(stage.tap(Key::ArrowLeft), "en-ie-1");
+        assert_eq!(stage.tap(Key::ArrowLeft), "en-3");
         stage.language = Language::SimplifiedChinese;
-        assert_eq!(stage.id(), "zh-cn-1");
-        for (language, id) in [(Language::Spanish, "es-mx-1"), (Language::English, "en-ie-1")] {
+        assert_eq!(stage.id(), "zh-1");
+        for (language, id) in [(Language::Spanish, "es-4"), (Language::English, "en-3")] {
             stage.language = language;
             stage.frame(Vec::new());
             assert_eq!(stage.id(), id);
@@ -893,7 +895,7 @@ mod tests {
             }
         }
         // A voice that left the catalog, or none at all.
-        for saved in [Some("es-es-99"), Some(""), None] {
+        for saved in [Some("es-es-1"), Some(""), None] {
             assert_eq!(Carousel::new(saved).voice(Language::Spanish).id, SPANISH[0]);
         }
     }
@@ -1126,6 +1128,90 @@ mod tests {
     }
 
     #[test]
+    fn paused_ambient_animation_still_wakes_the_sphere_for_delayed_playback() {
+        // Advances one frame strictly when egui scheduled a repaint, with no user input.
+        let step_scheduled = |stage: &mut Stage, delay: Duration| {
+            assert_ne!(delay, Duration::MAX, "stopped repainting before the sphere woke up");
+            // Real OS timers wake up on or slightly past their deadline, never attoseconds early.
+            let dt = if delay.is_zero() {
+                theme::ORB_VOICE_INTERVAL
+            } else {
+                delay.as_secs_f64() + 0.001
+            };
+            // `Stage::frame` adds 0.01 s on its own.
+            stage.time += (dt - 0.01).max(0.0);
+            stage.frame(Vec::new())
+        };
+
+        let mut stage = Stage::opened(Language::English);
+        assert!(stage.paused);
+        stage.sound.loudness = None;
+        stage.rest();
+
+        // Select another voice, then rely only on scheduled repaints.
+        stage.tap(Key::ArrowRight);
+        let mut output = stage.frame(Vec::new());
+        let mut waited = 0.0;
+        while !stage.plays() {
+            assert!(waited < 1.0, "delayed preview never started");
+            let dt = output.repaint_delay.as_secs_f64().max(theme::ORB_VOICE_INTERVAL);
+            output = step_scheduled(&mut stage, output.repaint_delay);
+            waited += dt;
+        }
+        let still = stage.meshes()[1].clone();
+        // The frame that triggers playback must schedule a follow-up frame while paused.
+        assert!(
+            output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+            "{:?}",
+            output.repaint_delay
+        );
+
+        // Once the voice produces loudness, scheduled repaints alone drive the sphere.
+        stage.sound.loudness = Some(LOUD);
+        for _ in 0..20 {
+            output = step_scheduled(&mut stage, output.repaint_delay);
+            assert!(
+                output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+                "{:?}",
+                output.repaint_delay
+            );
+        }
+        let (before, after) = (still.calc_bounds(), stage.meshes()[1].calc_bounds());
+        assert!(after.width() > before.width() && after.height() < before.height());
+
+        // Ending playback settles the sphere and returns to idle without continuous repaints.
+        stage.sound.loudness = None;
+        let settle_start = stage.time;
+        while output.repaint_delay != Duration::MAX {
+            assert!(stage.time - settle_start < 0.6, "sphere did not settle to idle");
+            output = step_scheduled(&mut stage, output.repaint_delay);
+        }
+        assert_eq!(stage.meshes()[1].vertices, still.vertices);
+
+        // Reduced/pending motion and hidden windows still start audio without waking animation.
+        type Hide = fn(&Window, bool);
+        let cases: [(MotionPreference, Option<Hide>); 4] = [
+            (MotionPreference::Reduced, None),
+            (MotionPreference::Pending, None),
+            (MotionPreference::Normal, Some(Window::set_minimized)),
+            (MotionPreference::Normal, Some(Window::set_occluded)),
+        ];
+        for (motion, hide) in cases {
+            let mut stage = Stage::new(Language::English);
+            stage.motion = motion;
+            stage.tap(Key::ArrowRight);
+            if let Some(hide) = hide {
+                hide(&stage.window, true);
+            }
+            let mut output = stage.frame(Vec::new());
+            while !stage.plays() {
+                output = step_scheduled(&mut stage, output.repaint_delay);
+            }
+            assert_eq!(output.repaint_delay, Duration::MAX, "{motion:?}");
+        }
+    }
+
+    #[test]
     fn a_voice_that_fades_out_never_moves_the_next_sphere() {
         let mut stage = Stage::opened(Language::English);
         stage.sound.loudness = Some(LOUD);
@@ -1189,7 +1275,7 @@ mod tests {
             stage.motion = motion;
             stage.settle();
             stage.frame(press(Key::ArrowRight));
-            assert_eq!(stage.id(), "en-us-2");
+            assert_eq!(stage.id(), "en-1");
             assert!(stage.carousel.slide.is_none());
             let moved = stage.meshes().map(|mesh| mesh.calc_bounds());
             stage.settle();
@@ -1212,19 +1298,19 @@ mod tests {
         for wait in 1..=12 {
             let mut stage = Stage::new(Language::English);
             stage.frame(press(Key::ArrowRight));
-            let mut before = painted(&stage.frame(Vec::new()), "Guy");
+            let mut before = painted(&stage.frame(Vec::new()), "Marlin");
             let mut travel = 0.0;
             for _ in 0..wait {
-                let now = painted(&stage.frame(Vec::new()), "Guy");
+                let now = painted(&stage.frame(Vec::new()), "Marlin");
                 (travel, before) = (before - now, now);
             }
-            let after = painted(&stage.frame(press(Key::ArrowLeft)), "Guy");
-            assert_eq!(stage.id(), "en-us-1");
+            let after = painted(&stage.frame(press(Key::ArrowLeft)), "Marlin");
+            assert_eq!(stage.id(), "en-2");
             // The slide slows down, so the frame that turns it moves at most as far as the last one.
             let on_course = (before - travel - 1.0..=before + 1.0).contains(&after);
             assert!(on_course, "after {wait} frames: {before} to {after}, moving {travel}");
             stage.settle();
-            let rest = painted(&stage.frame(Vec::new()), "Guy");
+            let rest = painted(&stage.frame(Vec::new()), "Marlin");
             assert!((rest - stage.middle().x).abs() < 1.0, "{rest}");
         }
     }
