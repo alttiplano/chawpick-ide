@@ -153,7 +153,8 @@ impl Carousel {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
-        if ui.is_rect_visible(response.rect) {
+        let visible = ui.is_rect_visible(response.rect);
+        if visible {
             self.animate(ui, language, now, signals);
             self.draw(ui, &response, layout, palette, language, shift);
         }
@@ -165,6 +166,11 @@ impl Carousel {
         } else if toggled || (self.unheard && rested >= theme::VOICE_SPEAK_DELAY) {
             self.unheard = false;
             self.speaker = self.chosen[language as usize];
+            // Wake the next frame so `animate` picks up the new preview even when ambient motion is paused.
+            if signals.motion == MotionPreference::Normal && visible && window_frame::is_visible(ui) {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL));
+            }
             Some(Ask::Play(voice))
         } else {
             None
@@ -1119,6 +1125,90 @@ mod tests {
         let took = stage.rest();
         assert!(took < 0.6, "{took}");
         assert_eq!(stage.meshes()[1].vertices, still.vertices);
+    }
+
+    #[test]
+    fn paused_ambient_animation_still_wakes_the_sphere_for_delayed_playback() {
+        // Advances one frame strictly when egui scheduled a repaint, with no user input.
+        let step_scheduled = |stage: &mut Stage, delay: Duration| {
+            assert_ne!(delay, Duration::MAX, "stopped repainting before the sphere woke up");
+            // Real OS timers wake up on or slightly past their deadline, never attoseconds early.
+            let dt = if delay.is_zero() {
+                theme::ORB_VOICE_INTERVAL
+            } else {
+                delay.as_secs_f64() + 0.001
+            };
+            // `Stage::frame` adds 0.01 s on its own.
+            stage.time += (dt - 0.01).max(0.0);
+            stage.frame(Vec::new())
+        };
+
+        let mut stage = Stage::opened(Language::English);
+        assert!(stage.paused);
+        stage.sound.loudness = None;
+        stage.rest();
+
+        // Select another voice, then rely only on scheduled repaints.
+        stage.tap(Key::ArrowRight);
+        let mut output = stage.frame(Vec::new());
+        let mut waited = 0.0;
+        while !stage.plays() {
+            assert!(waited < 1.0, "delayed preview never started");
+            let dt = output.repaint_delay.as_secs_f64().max(theme::ORB_VOICE_INTERVAL);
+            output = step_scheduled(&mut stage, output.repaint_delay);
+            waited += dt;
+        }
+        let still = stage.meshes()[1].clone();
+        // The frame that triggers playback must schedule a follow-up frame while paused.
+        assert!(
+            output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+            "{:?}",
+            output.repaint_delay
+        );
+
+        // Once the voice produces loudness, scheduled repaints alone drive the sphere.
+        stage.sound.loudness = Some(LOUD);
+        for _ in 0..20 {
+            output = step_scheduled(&mut stage, output.repaint_delay);
+            assert!(
+                output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+                "{:?}",
+                output.repaint_delay
+            );
+        }
+        let (before, after) = (still.calc_bounds(), stage.meshes()[1].calc_bounds());
+        assert!(after.width() > before.width() && after.height() < before.height());
+
+        // Ending playback settles the sphere and returns to idle without continuous repaints.
+        stage.sound.loudness = None;
+        let settle_start = stage.time;
+        while output.repaint_delay != Duration::MAX {
+            assert!(stage.time - settle_start < 0.6, "sphere did not settle to idle");
+            output = step_scheduled(&mut stage, output.repaint_delay);
+        }
+        assert_eq!(stage.meshes()[1].vertices, still.vertices);
+
+        // Reduced/pending motion and hidden windows still start audio without waking animation.
+        type Hide = fn(&Window, bool);
+        let cases: [(MotionPreference, Option<Hide>); 4] = [
+            (MotionPreference::Reduced, None),
+            (MotionPreference::Pending, None),
+            (MotionPreference::Normal, Some(Window::set_minimized)),
+            (MotionPreference::Normal, Some(Window::set_occluded)),
+        ];
+        for (motion, hide) in cases {
+            let mut stage = Stage::new(Language::English);
+            stage.motion = motion;
+            stage.tap(Key::ArrowRight);
+            if let Some(hide) = hide {
+                hide(&stage.window, true);
+            }
+            let mut output = stage.frame(Vec::new());
+            while !stage.plays() {
+                output = step_scheduled(&mut stage, output.repaint_delay);
+            }
+            assert_eq!(output.repaint_delay, Duration::MAX, "{motion:?}");
+        }
     }
 
     #[test]
