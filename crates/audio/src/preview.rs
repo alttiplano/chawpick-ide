@@ -149,6 +149,12 @@ impl Voice {
         }
     }
 
+    /// Whether it holds a cue that is still wanted and has not ended.
+    pub fn speaks(&self, desk: &Desk) -> bool {
+        let wanted = desk.wanted.load(Ordering::Relaxed);
+        !self.is_done() && self.cue.as_ref().is_some_and(|cue| cue.request == wanted)
+    }
+
     fn is_done(&self) -> bool {
         self.cue
             .as_ref()
@@ -221,6 +227,23 @@ mod tests {
         desk.cue(cue(2, 1.0));
         assert_eq!(mix(&mut voice, &desk, PERIOD), [VOLUME; PERIOD]);
         assert!(desk.loudness(2).unwrap().level > 0.3);
+    }
+
+    #[test]
+    fn it_speaks_from_its_first_sample_until_it_ends_or_is_stopped() {
+        let (mut voice, desk) = (Voice::default(), Desk::default());
+        assert!(!voice.speaks(&desk));
+        desk.cue(cue(1, 1.0));
+        assert!(!voice.speaks(&desk));
+        for playing in [true, true, false, false] {
+            mix(&mut voice, &desk, PERIOD);
+            assert_eq!(voice.speaks(&desk), playing);
+        }
+        desk.cue(cue(2, 1.0));
+        mix(&mut voice, &desk, PERIOD);
+        assert!(voice.speaks(&desk));
+        desk.cue(None);
+        assert!(!voice.speaks(&desk));
     }
 
     #[test]

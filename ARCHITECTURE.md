@@ -96,7 +96,8 @@ the animation holds the slow movement but not the one of a voice. With reduced m
 window nothing moves. A still carousel requests no repaint, and the manta keeps its own timer.
 The carousel only asks to play or stop a preview, and the onboarding passes that to the sound handle.
 The selected voice speaks when the screen opens, and another one after resting 0.3 s in the center,
-so voices passed by never decode. Space stops or repeats it, and leaving the screen stops it.
+so voices passed by never decode. Space or a click on its sphere stops or repeats it, and leaving the
+screen stops it.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
@@ -115,7 +116,9 @@ language change restarts that voice after a 3 ms fade, so sounds never overlap. 
 and freed there once it ends. The worker also measures its [loudness](crates/audio/src/loudness.rs)
 60 times per second, whole and in two bands. The callback takes the preview without waiting, fades it
 out over 8 ms when it stops and publishes the loudness of what it plays, which the interface reads
-from memory. Only one plays at a time.
+from memory. Only one plays at a time. While it speaks, the callback [lowers](crates/audio/src/duck.rs)
+the music to a fifth of its level in 0.2 s. It waits 0.5 s after the voice, so going through voices
+keeps the music low, and brings it back in 0.8 s.
 Muting the music leaves effects and previews audible. With the music paused, the device stops 2 s
 after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
 the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next

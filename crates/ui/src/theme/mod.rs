@@ -43,6 +43,8 @@ pub struct Palette {
     pub contour_lifted_alpha: f32,
     /// Extra light on a voice's sphere, whose dark dots look thinner on a light background.
     pub orb_glow: f32,
+    /// Opacity of the resting position marks over muted. Keep at least 3:1 in both themes.
+    pub mark_opacity: f32,
 
     pub playback_fill: Color32,
     pub playback_border: Color32,
@@ -74,6 +76,7 @@ const DARK: Palette = Palette {
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.85,
     orb_glow:             1.0,
+    mark_opacity:         0.6,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
@@ -105,6 +108,7 @@ const LIGHT: Palette = Palette {
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.80,
     orb_glow:             1.1,
+    mark_opacity:         0.78,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
@@ -223,7 +227,6 @@ pub const MARK_CELL: f32 = 34.0;
 pub const MARK_GAP: [f32; 2] = [0.0, 28.0];
 pub const MARK_ROW: f32 = 24.0;
 pub const MARK_MIN_ROW: f32 = 14.0;
-pub const MARK_OPACITY: f32 = 0.6;
 
 pub const CAROUSEL_SECONDS: f64 = 0.21;
 // A voice speaks after staying selected this long, in seconds, so the ones passed by stay silent.
@@ -302,6 +305,17 @@ mod tests {
                 let ratio = contrast(color, palette.background);
                 assert!(ratio >= 4.5, "{color:?} at {ratio}");
             }
+        }
+    }
+
+    #[test]
+    fn position_marks_stand_out_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            let mark = palette
+                .background
+                .blend(palette.muted.gamma_multiply(palette.mark_opacity));
+            let ratio = contrast(mark, palette.background);
+            assert!(ratio >= 3.0, "{mark:?} at {ratio}");
         }
     }
 }

@@ -1,3 +1,4 @@
+mod duck;
 mod effect;
 mod loudness;
 mod preview;
@@ -8,6 +9,7 @@ use std::sync::{Arc, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use duck::Duck;
 use effect::Effect;
 use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv, RingBufferSend};
 use preview::{Cue, Desk, Voice};
@@ -329,10 +331,12 @@ fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -
     config.set_sample_rate(RATE);
     let mut device = Device::new(None, &config)?;
     let mut fade = Fade::default();
+    let mut duck = Duck::default();
     let mut voice = Voice::default();
     device.set_data_callback(move |_, frames, _| {
         let out = frames.as_samples_mut();
         fade.render(&music, out, shared.music_muted.load(Ordering::Relaxed));
+        duck.apply(out, voice.speaks(&shared.preview));
         effect.mix(out, shared.effect.swap(false, Ordering::Relaxed));
         voice.mix(out, &shared.preview);
     });

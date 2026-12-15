@@ -7,6 +7,7 @@ use crate::theme;
 /// What the pointer can act on. Directions are -1 to the left and 1 to the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
+    Center,
     Side(i32),
     Arrow(i32),
     Mark(usize),
@@ -232,11 +233,15 @@ impl Layout {
         if at.x.abs() >= self.arrow - chevron.x && (at.y - self.side.center.y).abs() <= chevron.y {
             return Some(Target::Arrow(direction));
         }
-        // From the top of the side sphere to the bottom of its name.
-        let sphere = self.side.center.y - self.side.size / 2.0;
-        let name = self.side.name.top.y + 1.5 * self.side.name.size;
-        let beside = at.x.abs() > self.selected.size / 2.0 && (sphere..=name).contains(&at.y);
-        beside.then_some(Target::Side(direction))
+        let (pose, target) = if at.x.abs() > self.selected.size / 2.0 {
+            (&self.side, Target::Side(direction))
+        } else {
+            (&self.selected, Target::Center)
+        };
+        // From the top of the sphere to the bottom of its name.
+        let sphere = pose.center.y - pose.size / 2.0;
+        let name = pose.name.top.y + 1.5 * pose.name.size;
+        (sphere..=name).contains(&at.y).then_some(target)
     }
 }
 

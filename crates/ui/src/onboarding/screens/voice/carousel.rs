@@ -12,8 +12,8 @@ use app_voice::Voice;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, Event, FocusDirection, FontId, Key, MouseWheelUnit, Painter, Pos2, Rect, Response, Role, Sense, Shape,
-    Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
+    Color32, CursorIcon, Event, FocusDirection, FontId, Key, MouseWheelUnit, Painter, Pos2, Rect, Response, Role,
+    Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
 };
 
 use crate::components::window_frame;
@@ -116,7 +116,7 @@ impl Carousel {
         }
         let mut response = ui.allocate_rect(layout.rect(), Sense::click());
         let now = ui.input(|input| input.time);
-        let toggled = space_pressed(ui, &response);
+        let toggled = space_pressed(ui, &response) || center_clicked(&response, layout);
         let step = self.step(ui, &response, layout, language, now);
         let focused = response.has_focus();
         if focused && !self.focused {
@@ -202,7 +202,7 @@ impl Carousel {
                     let voices = app_voice::voices(language).len();
                     shortest(index as i32 - self.chosen[language as usize] as i32, voices as i32)
                 }
-                None => 0,
+                Some(Target::Center) | None => 0,
             };
         }
         // In a window too small for the carousel the wheel scrolls the column instead.
@@ -257,6 +257,13 @@ impl Carousel {
 
 fn owns_keys(ui: &Ui, response: &Response) -> bool {
     ui.memory(|memory| memory.focused().is_none_or(|id| id == response.id))
+}
+
+/// A click on the selected voice does the same as Space. The rest of a double-click is ignored.
+fn center_clicked(response: &Response, layout: &Layout) -> bool {
+    let pos = response.interact_pointer_pos().filter(|_| response.clicked());
+    let repeated = response.double_clicked() || response.triple_clicked();
+    !repeated && pos.and_then(|pos| layout.target(pos)) == Some(Target::Center)
 }
 
 /// Space repeats the selected voice, or stops it. Auto-repeat from a held key is ignored.
@@ -421,6 +428,10 @@ impl Carousel {
         let chosen = self.chosen[language as usize];
         let hovered = response.hover_pos().and_then(|pos| layout.target(pos));
         let keyboard = response.has_focus() && self.keyboard;
+        if hovered == Some(Target::Center) {
+            // The others light up under the pointer, but this one is already at its brightest.
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
 
         let mut orbs = Vec::with_capacity(voices.len());
         for (index, voice) in voices.iter().enumerate() {
@@ -486,7 +497,7 @@ fn label(ui: &Ui, top: Pos2, text: &str, line: Line, color: Color32) {
 // A dot that stretches into a pill as its voice reaches the center.
 fn mark(painter: &Painter, cell: Rect, palette: &Palette, aside: f32, hovered: bool) {
     let width = lerp(theme::MARK_WIDTH..=theme::MARK_SIZE, aside);
-    let opacity = if hovered { 1.0 } else { theme::MARK_OPACITY };
+    let opacity = if hovered { 1.0 } else { palette.mark_opacity };
     let rest = palette.muted.gamma_multiply(opacity);
     painter.rect_filled(
         Rect::from_center_size(cell.center(), vec2(width, theme::MARK_SIZE)),
@@ -789,7 +800,7 @@ mod tests {
             let mark = stage.layout().mark(index).center();
             assert_eq!(stage.click(mark), SPANISH[index]);
         }
-        // The selected voice and the empty room around it do nothing.
+        // The selected voice and the empty room around it never change the choice.
         stage.settle();
         let gap = stage.layout().mark(0).center_top() - vec2(0.0, 20.0);
         for pos in [stage.middle(), gap] {
@@ -946,7 +957,6 @@ mod tests {
         // The voice already selected keeps talking.
         let mut stage = Stage::opened(Language::Spanish);
         stage.click(stage.layout().mark(0).center());
-        stage.click(stage.middle());
         stage.settle();
         assert!(stage.plays());
         assert_eq!(stage.sound.played.len(), 1);
@@ -1008,6 +1018,47 @@ mod tests {
             // Enter belongs to Continue.
             stage.tap(Key::Enter);
             assert!(stage.plays());
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_selected_voice_stops_it_and_repeats_it() {
+        let mut stage = Stage::opened(Language::Spanish);
+        let name = stage.layout().top + stage.layout().pose(0.0).name.top + vec2(0.0, 5.0);
+        let mut played = 1;
+        for pos in [stage.middle(), name] {
+            assert!(stage.plays());
+            stage.click(pos);
+            assert!(!stage.plays());
+            stage.settle();
+            assert!(!stage.plays());
+            // A double-click counts once.
+            stage.click(pos);
+            stage.click(pos);
+            played += 1;
+            assert!(stage.plays() && stage.heard_the_selected());
+            stage.settle();
+            assert_eq!((stage.sound.played.len(), stage.id()), (played, SPANISH[0]));
+        }
+        // Right after a change it never makes the voice speak twice.
+        stage.tap(Key::ArrowRight);
+        stage.click(stage.middle());
+        assert!(stage.plays() && stage.heard_the_selected());
+        stage.settle();
+        assert_eq!(stage.sound.played.len(), played + 1);
+    }
+
+    #[test]
+    fn the_pointer_turns_into_a_hand_only_over_the_selected_voice() {
+        let mut stage = Stage::new(Language::Spanish);
+        let gap = stage.layout().mark(0).center_top() - vec2(0.0, 20.0);
+        for (pos, cursor) in [
+            (stage.middle(), CursorIcon::PointingHand),
+            (stage.side(1.0), CursorIcon::Default),
+            (gap, CursorIcon::Default),
+        ] {
+            stage.frame(vec![Event::PointerMoved(pos)]);
+            assert_eq!(stage.frame(Vec::new()).cursor, cursor, "{pos:?}");
         }
     }
 
