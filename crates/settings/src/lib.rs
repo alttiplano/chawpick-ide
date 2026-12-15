@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use app_i18n::Language;
 
 use file::Change;
-pub use preferences::Preferences;
+pub use preferences::{OnboardingStep, Preferences, ThemeChoice};
 
 /// Local preferences. Dropping the handle waits for pending writes.
 pub struct Settings {
@@ -54,6 +54,14 @@ impl Settings {
 
     pub fn set_voice(&mut self, id: &str) {
         self.change(Change::Voice(id.to_owned()));
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeChoice) {
+        self.change(Change::Theme(theme));
+    }
+
+    pub fn set_onboarding_step(&mut self, step: OnboardingStep) {
+        self.change(Change::OnboardingStep(step));
     }
 
     pub fn set_animation_paused(&mut self, paused: bool) {
@@ -127,6 +135,8 @@ mod tests {
         assert!(!settings.was_found());
         settings.set_language(Language::Spanish);
         settings.set_voice("es-3");
+        settings.set_theme(ThemeChoice::Light);
+        settings.set_onboarding_step(OnboardingStep::Appearance);
         settings.set_animation_paused(true);
         settings.set_music_paused(true);
         drop(settings);
@@ -136,6 +146,8 @@ mod tests {
         let expected = Preferences {
             language: Some(Language::Spanish),
             voice: Some("es-3".to_owned()),
+            theme: ThemeChoice::Light,
+            onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: true,
         };

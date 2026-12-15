@@ -22,6 +22,10 @@ texts! {
     // Onboarding
     ChooseYourLanguage,
     ChooseYourVoice,
+    ChooseYourTheme,
+    SystemTheme,
+    DarkTheme,
+    LightTheme,
     LanguageName,
     Continue,
     Back,
