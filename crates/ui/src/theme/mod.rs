@@ -179,12 +179,14 @@ pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
 pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
 pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
-// ----------------------------- MARK: Continue button and focus
+// ----------------------------- MARK: Navigation buttons and focus
 
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const BUTTON_PADDING: f32 = 16.0;
 pub const BUTTON_RADIUS: f32 = 6.0;
-// The Enter key glyph after the label.
+// Between Back and Continue in a narrow column: room for both focus rings.
+pub const BUTTON_GAP: f32 = 12.0;
+// The arrow beside the label.
 pub const BUTTON_ICON: Vec2 = vec2(12.0, 9.0);
 pub const BUTTON_ICON_STROKE: f32 = 1.5;
 pub const BUTTON_ICON_GAP: f32 = 8.0;

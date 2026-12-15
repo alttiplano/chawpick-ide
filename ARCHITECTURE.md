@@ -54,6 +54,7 @@ panels and dialogs only when working on them.
 lib.rs                         App lifetime and top-level view selection
 onboarding/
   mod.rs                       Presentation state and actions
+  flow.rs                      Current screen and the steps between screens
   layout.rs                    Split or full-width composition
   screens/
     language/                  Language picker and its local pieces
@@ -64,7 +65,7 @@ onboarding/
   widgets/
     manta_panel/               One background and one continuous animation
     audio_controls/            Ambient sound and motion controls
-    navigation/                Shared navigation
+    navigation.rs              Back, Continue and the Enter key
 editor/                        Editor layout, panels and widgets
 settings/                      Future preferences dialog and sections
 components/                    Controls reused across features
@@ -80,6 +81,11 @@ left content changes. The two full-width steps stop the hidden scene's repaint l
 window is too small for the water, the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
+[Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
+Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
+without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
+the same double-click. Back never waits. Continue on the language screen saves and applies the
+language. Each launch starts on that screen until resuming is built.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:

@@ -52,9 +52,8 @@ impl App {
 
     fn show_onboarding(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
         drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion);
-        if self.onboarding.is_none() {
-            self.language = self.settings.preferences().language.unwrap_or(self.language);
-        }
+        // Continue on the language screen applies it to the rest of the app.
+        self.language = self.settings.preferences().language.unwrap_or(self.language);
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
@@ -146,8 +145,10 @@ fn drive_onboarding(
         settings.set_music_paused(paused);
         onboarding.set_music_paused(paused);
     }
-    if outcome.continued {
-        settings.set_language(onboarding.language(language));
+    if let Some(language) = outcome.language {
+        settings.set_language(language);
+    }
+    if outcome.finished {
         *slot = None;
         ui.ctx().request_repaint();
     }
@@ -432,8 +433,12 @@ mod tests {
         crate::test_support::find(&widgets, chinese.text(app_i18n::Text::Continue));
         assert_eq!(settings.preferences().language, Some(Language::Spanish));
         draw(press(Key::Tab), &mut settings);
-        draw(press(Key::Enter), &mut settings);
-        assert!(onboarding.is_none());
+        let widgets = draw(press(Key::Enter), &mut settings);
+        assert_eq!(settings.preferences().language, Some(chinese));
+        crate::test_support::find(&widgets, chinese.text(app_i18n::Text::ChooseYourLanguage));
+        // The voice screen is next, and closing the app there keeps the language.
+        let widgets = draw(vec![], &mut settings);
+        crate::test_support::find(&widgets, chinese.text(app_i18n::Text::ChooseYourVoice));
         drop(settings);
         let restored = Settings::load_from(profile.file());
         assert_eq!(restored.preferences().language, Some(chinese));
@@ -467,19 +472,34 @@ mod tests {
                 );
             });
         }
-        window.run_at(0.04, press(Key::Enter), |ui| {
-            drive_onboarding(
-                &mut onboarding,
-                &mut settings,
-                ui,
-                Language::English,
-                MotionPreference::Normal,
-            );
-        });
+        // Enter opens the voice screen, and a new press there leaves.
+        let release = egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for (time, events) in [
+            (0.04, press(Key::Enter)),
+            (0.06, vec![release]),
+            (0.5, press(Key::Enter)),
+        ] {
+            assert!(onboarding.is_some());
+            window.run_at(time, events, |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::English,
+                    MotionPreference::Normal,
+                );
+            });
+        }
         assert!(onboarding.is_none());
 
         // Subsequent steady frames outside onboarding request no timed repaints.
-        window.run_at(0.1, Vec::new(), |ui| {
+        window.run_at(0.6, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
                 &mut settings,
@@ -489,7 +509,7 @@ mod tests {
             );
             egui::CentralPanel::default().show(ui, |_| {});
         });
-        let after = window.run_at(0.5, Vec::new(), |ui| {
+        let after = window.run_at(1.0, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
                 &mut settings,

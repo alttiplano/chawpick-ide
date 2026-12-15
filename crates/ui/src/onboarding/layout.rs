@@ -1,7 +1,13 @@
+use std::sync::Arc;
+
 use app_i18n::Language;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{
+    Color32, FontId, Galley, Label, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
+};
 
+use super::flow::Screen;
+use super::widgets::navigation;
 use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
@@ -20,6 +26,8 @@ struct Arrangement {
 pub struct SplitParams<'a> {
     pub palette: &'a Palette,
     pub language: Language,
+    /// Keeps focus and scrolling in the left column apart between screens.
+    pub screen: Screen,
     pub needs: Vec2,
 }
 
@@ -35,6 +43,7 @@ pub fn split<R, O>(
     let SplitParams {
         palette,
         language,
+        screen,
         needs,
     } = params;
     let ppp = ui.pixels_per_point();
@@ -52,7 +61,7 @@ pub fn split<R, O>(
     water_background(ui, water);
 
     let inner = ui
-        .scope_builder(UiBuilder::new().max_rect(room), |ui| {
+        .scope_builder(UiBuilder::new().id_salt(screen).max_rect(room), |ui| {
             if room.width() >= needs.x && room.height() >= needs.y {
                 return content(ui);
             }
@@ -130,6 +139,57 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
 
 fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
     (points * ppp).ceil() / ppp
+}
+
+// ----------------------------- MARK: Left column
+
+/// Minimum size for a title wrapped to the width of the buttons, and a selector of three rows.
+pub fn column_needs(ui: &Ui, palette: &Palette, text: &str, buttons: f32) -> Vec2 {
+    let width = buttons.max(theme::PICKER_MIN_WIDTH);
+    let title = title(ui, palette, text, width);
+    let selector = 2.0 * theme::PICKER_MIN_GAP + 3.0 * theme::PICKER_MIN_ROW;
+    vec2(width, title.size().y + selector + navigation::HEIGHT)
+}
+
+pub struct Group {
+    pub title_bottom: f32,
+    pub selector: Rect,
+}
+
+/// Centers the title and the selector in the column. Every screen uses it, so the title stays
+/// in place between them.
+pub fn group(column: Rect, title_height: f32) -> Group {
+    let above = navigation::top(column) - theme::PICKER_MIN_GAP;
+    let space = above - column.top() - title_height;
+    let row = ((space - theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
+    let gap = (space - 3.0 * row).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
+    // Rise above the center only when the group would crowd the buttons.
+    let height = title_height + gap + 3.0 * row;
+    let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
+    let width = column
+        .width()
+        .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH);
+    let selector = Rect::from_min_size(
+        pos2(column.center().x - width / 2.0, top + title_height + gap),
+        vec2(width, 3.0 * row),
+    );
+    Group {
+        title_bottom: selector.top() - gap,
+        selector,
+    }
+}
+
+pub fn title(ui: &Ui, palette: &Palette, text: &str, width: f32) -> Arc<Galley> {
+    let font = FontId::proportional(theme::TEXT_SIZE);
+    ui.painter().layout(text.to_owned(), font, palette.muted, width)
+}
+
+pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
+    let center = pos2(column.center().x, bottom - title.size().y / 2.0);
+    ui.put(
+        Rect::from_center_size(center, title.size()),
+        Label::new(title).selectable(false),
+    );
 }
 
 // ----------------------------- MARK: Frame drawing
@@ -298,6 +358,7 @@ mod tests {
                 let params = SplitParams {
                     palette,
                     language: Language::English,
+                    screen: Screen::Language,
                     needs: NEEDS,
                 };
                 split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _, _| {})

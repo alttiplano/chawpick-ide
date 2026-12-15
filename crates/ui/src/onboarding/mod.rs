@@ -1,3 +1,4 @@
+mod flow;
 mod layout;
 mod screens;
 mod widgets;
@@ -6,6 +7,7 @@ use app_i18n::Language;
 use eframe::egui;
 
 use crate::theme::{MotionPreference, Palette};
+use flow::{Flow, Move, Screen};
 use widgets::audio_controls::{self, Spot, Toggled};
 use widgets::manta_panel::MantaPanel;
 
@@ -14,13 +16,18 @@ pub use audio_controls::Playback;
 /// What the person chose this frame. A changed pause carries its new value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
-    pub continued: bool,
+    /// Accepted with Continue on the language screen.
+    pub language: Option<Language>,
+    /// Continue on the last screen.
+    pub finished: bool,
     pub animation_paused: Option<bool>,
     pub music_paused: Option<bool>,
 }
 
-/// Persistent onboarding presentation state shared across split-layout screens.
+/// Persistent onboarding presentation state. The screens only replace the left column, so the
+/// manta and the sound live on across them.
 pub struct Onboarding {
+    flow: Flow,
     manta: MantaPanel,
     sound: Option<app_audio::Sound>,
     picker: screens::language::Picker,
@@ -29,6 +36,7 @@ pub struct Onboarding {
 impl Onboarding {
     pub fn new(music_paused: bool) -> Self {
         Self {
+            flow: Flow::new(),
             picker: screens::language::Picker::default(),
             manta: MantaPanel::new(),
             sound: Some(app_audio::Sound::new(music_paused)),
@@ -38,6 +46,7 @@ impl Onboarding {
     #[cfg(test)]
     pub fn with_seed(seed: u64) -> Self {
         Self {
+            flow: Flow::new(),
             picker: screens::language::Picker::default(),
             manta: MantaPanel::with_seed(seed),
             sound: None,
@@ -63,19 +72,27 @@ impl Onboarding {
     ) -> Outcome {
         let language = self.language(language);
         let palette = Palette::of(ui.ctx());
-        let (continued, toggled) = egui::CentralPanel::default()
+        let screen = self.flow.screen();
+        let (step, toggled) = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| {
-                let needs = screens::language::needs(ui, palette, language);
+                let needs = match screen {
+                    Screen::Language => screens::language::needs(ui, palette, language),
+                    Screen::Voice => screens::voice::needs(ui, palette, language),
+                };
                 let params = layout::SplitParams {
                     palette,
                     language,
+                    screen,
                     needs,
                 };
                 layout::split(
                     ui,
                     params,
-                    |ui| screens::language::show(ui, palette, language, &mut self.picker, motion),
+                    |ui| match screen {
+                        Screen::Language => screens::language::show(ui, palette, language, &mut self.picker, motion),
+                        Screen::Voice => screens::voice::show(ui, palette, language),
+                    },
                     |ui, water| {
                         self.manta
                             .paint_scene(ui, water, palette, playback.animation_paused, motion);
@@ -93,8 +110,20 @@ impl Onboarding {
         {
             sound.play_language_change();
         }
+        let now = ui.input(|input| input.time);
+        let moved = step.and_then(|step| self.flow.take(step, now));
+        if let Some(Move::Opened(_)) = moved {
+            // Every screen opens without focus, so Enter continues and Tab finds its first control.
+            ui.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
+            ui.ctx().request_repaint();
+        }
         Outcome {
-            continued,
+            language: (moved == Some(Move::Opened(Screen::Voice))).then(|| self.language(language)),
+            finished: moved == Some(Move::Finished),
             animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
             music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
         }
@@ -110,6 +139,7 @@ mod tests {
     use crate::theme;
     use app_i18n::Text;
     use eframe::egui::{Key, Modifiers, Vec2, accesskit, pos2, vec2};
+    use widgets::navigation;
 
     // Physical pixels at 100% display scaling.
     const SMALLEST: Vec2 = vec2(640.0, 400.0);
@@ -151,7 +181,8 @@ mod tests {
                 assert!(
                     !onboarding
                         .show(ui, Language::English, playback(true), MotionPreference::Normal)
-                        .continued
+                        .language
+                        .is_some()
                 );
             });
         }
@@ -172,13 +203,13 @@ mod tests {
                     events,
                 )
                 .2
-                .continued
+                .language
             };
-            assert!(!show(Vec::new()));
+            assert_eq!(show(Vec::new()), None);
             if let Some(key) = choice {
-                assert!(!show(press(key)));
+                assert_eq!(show(press(key)), None);
             }
-            assert!(show(press(Key::Enter)), "{choice:?}");
+            assert_eq!(show(press(Key::Enter)), Some(expected), "{choice:?}");
             assert_eq!(onboarding.language(Language::English), expected);
         }
     }
@@ -250,7 +281,8 @@ mod tests {
                 assert!(
                     !onboarding
                         .show(ui, Language::English, playback(true), MotionPreference::Normal)
-                        .continued
+                        .language
+                        .is_some()
                 );
             });
             for _ in 0..2 {
@@ -258,7 +290,8 @@ mod tests {
                     assert!(
                         !onboarding
                             .show(ui, Language::English, playback(true), MotionPreference::Normal)
-                            .continued
+                            .language
+                            .is_some()
                     );
                 });
             }
@@ -266,7 +299,8 @@ mod tests {
             window.frame(press(key), |ui| {
                 finished = onboarding
                     .show(ui, Language::English, playback(true), MotionPreference::Normal)
-                    .continued;
+                    .language
+                    .is_some();
             });
             assert!(finished, "{key:?}");
         }
@@ -282,7 +316,7 @@ mod tests {
     ) -> (Vec<Widget>, f32, Outcome) {
         let (mut whole, mut outcome) = (0.0, Outcome::default());
         let widgets = window.frame(events, |ui| {
-            whole = screens::language::continue_width(ui, Palette::of(ui.ctx()), language);
+            whole = navigation::continue_width(ui, Palette::of(ui.ctx()), language);
             outcome = onboarding.show(ui, language, playback(paused), motion);
         });
         (widgets, whole, outcome)
@@ -705,10 +739,359 @@ mod tests {
                         press(Key::Enter),
                     )
                     .2
-                    .continued,
+                    .language
+                    .is_some(),
                     "{language:?}"
                 );
             }
+        }
+    }
+
+    // ----------------------------- MARK: Navigation tests
+
+    // Walks the screens the way the app does, with its own clock.
+    struct Walk {
+        window: Window,
+        onboarding: Onboarding,
+        playback: Playback,
+        motion: MotionPreference,
+        language: Language,
+        time: f64,
+    }
+
+    impl Walk {
+        fn new(size: Vec2, scale: f32, zoom: f32) -> Self {
+            let mut walk = Self {
+                window: Window::new(size * scale, scale, zoom),
+                onboarding: Onboarding::with_seed(31),
+                playback: Playback::default(),
+                motion: MotionPreference::Normal,
+                language: Language::English,
+                time: 0.0,
+            };
+            walk.frame(Vec::new());
+            walk
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<Widget>, Outcome) {
+            let mut outcome = Outcome::default();
+            self.time += 0.02;
+            let output = self.window.run_at(self.time, events, |ui| {
+                outcome = self.onboarding.show(ui, self.language, self.playback, self.motion);
+            });
+            self.playback.animation_paused = outcome.animation_paused.unwrap_or(self.playback.animation_paused);
+            self.playback.music_paused = outcome.music_paused.unwrap_or(self.playback.music_paused);
+            (output.widgets, outcome)
+        }
+
+        // Presses and releases, so the next press is a new one rather than auto-repeat.
+        fn tap(&mut self, key: Key) -> Outcome {
+            let outcome = self.frame(press(key)).1;
+            self.frame(vec![key_event(key, false, Modifiers::NONE)]);
+            outcome
+        }
+
+        fn click(&mut self, text: Text) -> Outcome {
+            let widgets = self.frame(Vec::new()).0;
+            let pos = find(&widgets, self.shown().text(text)).rect.center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+            self.frame(vec![button(false)]).1
+        }
+
+        // Longer than a double-click.
+        fn rest(&mut self) {
+            self.time += 0.5;
+        }
+
+        fn shown(&self) -> Language {
+            self.onboarding.language(self.language)
+        }
+
+        fn screen(&self) -> Screen {
+            self.onboarding.flow.screen()
+        }
+    }
+
+    fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    const WINDOW: Vec2 = vec2(1200.0, 760.0);
+
+    #[test]
+    fn language_leads_to_voice_and_back_with_the_choice_kept() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.tap(Key::ArrowDown);
+        assert_eq!(walk.tap(Key::Enter).language, Some(Language::Spanish));
+
+        let (widgets, _) = walk.frame(Vec::new());
+        find(&widgets, "Elige tu voz");
+        assert!(widgets.iter().all(|w| w.role != accesskit::Role::SpinButton));
+        // Only the title, the two buttons and the controls every screen has.
+        let controls = if crate::components::window_frame::NATIVE_TITLE_BAR {
+            2
+        } else {
+            5
+        };
+        assert_eq!(widgets.len(), 3 + controls, "{widgets:#?}");
+
+        assert_eq!(walk.click(Text::Back), Outcome::default());
+        assert_eq!((walk.screen(), walk.shown()), (Screen::Language, Language::Spanish));
+        walk.tap(Key::ArrowDown);
+        assert_eq!(walk.tap(Key::Enter).language, Some(Language::SimplifiedChinese));
+        find(&walk.frame(Vec::new()).0, "选择语音");
+
+        walk.rest();
+        let outcome = walk.click(Text::Continue);
+        assert!(outcome.finished && outcome.language.is_none());
+    }
+
+    #[test]
+    fn going_back_and_forth_never_restarts_the_scene_or_changes_the_language() {
+        for (animation_paused, motion) in [
+            (false, MotionPreference::Normal),
+            (true, MotionPreference::Normal),
+            (false, MotionPreference::Reduced),
+        ] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.playback = Playback {
+                animation_paused,
+                music_paused: true,
+            };
+            walk.motion = motion;
+            walk.frame(Vec::new());
+            let (playback, span) = (walk.playback, walk.onboarding.manta.swimmer_span());
+            let mut seen = walk.onboarding.manta.sim_time();
+            let start = seen;
+            for visit in 0..12 {
+                let (from, text) = (walk.screen(), [Text::Continue, Text::Back][visit % 2]);
+                let outcome = walk.click(text);
+                assert_ne!(walk.screen(), from, "visit {visit}");
+                assert_eq!((outcome.animation_paused, outcome.music_paused), (None, None));
+                // The language sound only follows a change of this value.
+                assert_eq!(walk.shown(), Language::English);
+                let now = walk.onboarding.manta.sim_time();
+                assert!((seen..seen + 0.2).contains(&now), "visit {visit}: {seen} to {now}");
+                seen = now;
+            }
+            let moves = !animation_paused && motion == MotionPreference::Normal;
+            assert_eq!(seen > start, moves);
+            assert_eq!(walk.playback, playback);
+            assert_eq!(walk.onboarding.manta.swimmer_span(), span);
+        }
+    }
+
+    #[test]
+    fn a_held_key_opens_voice_and_stays_there() {
+        // Enter on its own, then Enter and Space on a focused Continue.
+        for (tabs, key) in [(0, Key::Enter), (2, Key::Enter), (2, Key::Space)] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            for _ in 0..tabs {
+                walk.tap(Key::Tab);
+            }
+            assert!(walk.frame(press(key)).1.language.is_some());
+            // egui marks every press without a release in between as auto-repeat.
+            for _ in 0..100 {
+                assert_eq!(walk.frame(press(key)).1, Outcome::default(), "{key:?}");
+            }
+            assert_eq!(walk.screen(), Screen::Voice, "{key:?}");
+            walk.frame(vec![key_event(key, false, Modifiers::NONE)]);
+            assert!(walk.tap(Key::Enter).finished, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_enter_on_back_stays_on_language() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.tap(Key::Enter);
+        walk.tap(Key::Tab);
+        for _ in 0..100 {
+            assert_eq!(walk.frame(press(Key::Enter)).1, Outcome::default());
+        }
+        assert_eq!(walk.screen(), Screen::Language);
+    }
+
+    #[test]
+    fn a_double_click_on_continue_opens_voice_and_back_answers_at_once() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        let continue_at = find(&walk.frame(Vec::new()).0, "Continue").rect;
+        assert!(walk.click(Text::Continue).language.is_some());
+        // The same button is under the pointer for the rest of the clicks.
+        assert_eq!(find(&walk.frame(Vec::new()).0, "Continue").rect, continue_at);
+        for click in 2..=8 {
+            assert_eq!(walk.click(Text::Continue), Outcome::default(), "click {click}");
+            assert_eq!(walk.screen(), Screen::Voice, "click {click}");
+        }
+        // Neither Back nor the next Continue waits.
+        walk.click(Text::Back);
+        assert_eq!(walk.screen(), Screen::Language);
+        assert!(walk.click(Text::Continue).language.is_some());
+        walk.rest();
+        assert!(walk.click(Text::Continue).finished);
+    }
+
+    #[test]
+    fn tab_order_on_voice_is_back_then_continue_then_the_scene_controls() {
+        let voice = |tabs: usize| {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.tap(Key::Enter);
+            walk.rest();
+            for _ in 0..tabs {
+                walk.tap(Key::Tab);
+            }
+            walk
+        };
+        for key in [Key::Enter, Key::Space] {
+            let mut walk = voice(1);
+            assert_eq!(walk.tap(key), Outcome::default());
+            assert_eq!(walk.screen(), Screen::Language, "{key:?}");
+            assert!(voice(2).tap(key).finished, "{key:?}");
+        }
+        assert_eq!(voice(3).tap(Key::Space).music_paused, Some(true));
+        assert_eq!(voice(4).tap(Key::Space).animation_paused, Some(true));
+
+        // Shift+Tab returns from Continue to Back.
+        let mut walk = voice(2);
+        walk.frame(vec![key_event(Key::Tab, true, Modifiers::SHIFT)]);
+        walk.frame(vec![key_event(Key::Tab, false, Modifiers::SHIFT)]);
+        walk.tap(Key::Enter);
+        assert_eq!(walk.screen(), Screen::Language);
+    }
+
+    #[test]
+    fn keyboard_focus_rings_both_voice_buttons_and_only_then() {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.window.set_theme(theme);
+            walk.tap(Key::Enter);
+            let mut rings = Vec::new();
+            for _ in 0..3 {
+                let output = walk.window.run_at(walk.time, Vec::new(), |ui| {
+                    walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+                });
+                let ringed = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(shape) if shape.stroke.width == theme::FOCUS_RING => Some(shape.rect),
+                    _ => None,
+                });
+                rings.push(ringed);
+                walk.tap(Key::Tab);
+            }
+            let widgets = walk.frame(Vec::new()).0;
+            let ring = |text| Some(find(&widgets, text).rect.expand(theme::FOCUS_RING_OFFSET));
+            assert_eq!(rings, [None, ring("Back"), ring("Continue")], "{theme:?}");
+        }
+    }
+
+    #[test]
+    fn voice_keeps_the_columns_and_the_title_where_language_has_them() {
+        for size in [WINDOW, vec2(900.0, 600.0), SMALLEST] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                for language in Language::ALL {
+                    let mut walk = Walk::new(size, scale, 1.0);
+                    walk.language = language;
+                    let before = walk.frame(Vec::new()).0;
+                    walk.tap(Key::Enter);
+                    let after = walk.frame(Vec::new()).0;
+                    let at = format!("{language:?}, {size:?} at scale {scale}");
+                    // The wheel shares the title's accessible name, but not its role.
+                    let title = |widgets: &[Widget]| {
+                        let label = widgets.iter().find(|w| w.role == accesskit::Role::Label);
+                        label.unwrap().rect
+                    };
+                    let rect = |widgets: &[Widget], text| find(widgets, language.text(text)).rect;
+                    let (first, second) = (title(&before), title(&after));
+                    assert_eq!(first.y_range(), second.y_range(), "{at}");
+                    assert!((first.center().x - second.center().x).abs() < 0.1, "{at}");
+                    for text in [Text::Continue, Text::MuteMusic] {
+                        assert_eq!(rect(&before, text), rect(&after, text), "{at}: {text:?}");
+                    }
+                    // Back mirrors Continue across the column.
+                    let (back, forward) = (rect(&after, Text::Back), rect(&after, Text::Continue));
+                    assert_eq!(back.y_range(), forward.y_range(), "{at}");
+                    let column = forward.right() + back.left();
+                    assert!((column / 2.0 - second.center().x).abs() < 0.1, "{at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn voice_buttons_stay_whole_apart_and_on_screen_in_small_or_zoomed_windows() {
+        for language in Language::ALL {
+            for (scale, zoom) in [(1.0, 1.0), (1.0, 1.25), (1.0, 1.5), (1.0, 2.0), (2.0, 1.0), (1.25, 2.0)] {
+                let mut walk = Walk::new(SMALLEST, scale, zoom);
+                walk.language = language;
+                walk.tap(Key::Enter);
+                let (widgets, _) = walk.frame(Vec::new());
+                let at = format!("{language:?} at scale {scale}, zoom {zoom}");
+                let back = find(&widgets, language.text(Text::Back)).rect;
+                let forward = find(&widgets, continue_label(language)).rect;
+                assert!(back.right() + theme::BUTTON_GAP <= forward.left() + 0.1, "{at}");
+                find(&widgets, language.text(Text::MuteMusic));
+                for button in [back, forward] {
+                    assert!(walk.window.screen().contains_rect(button), "{at}: {button:?}");
+                    let covered = widgets
+                        .iter()
+                        .filter(|w| w.rect != button && w.rect.intersects(button))
+                        .count();
+                    assert_eq!(covered, 0, "{at}: {button:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_keyboard_reaches_both_voice_buttons_when_the_screen_must_scroll() {
+        for zoom in [3.0, 5.0] {
+            for (tabs, text) in [(1, Text::Back), (2, Text::Continue)] {
+                let mut walk = Walk::new(SMALLEST, 1.0, zoom);
+                // Scroll the language screen down to its button: voice still opens at its top.
+                walk.tap(Key::Tab);
+                walk.tap(Key::Tab);
+                walk.tap(Key::Enter);
+                assert_eq!(walk.screen(), Screen::Voice);
+                let title = find(&walk.frame(Vec::new()).0, "Choose your voice").rect;
+                assert!(title.top() >= theme::WINDOW_BAR_HEIGHT, "zoom {zoom}: {title:?}");
+                walk.rest();
+                for _ in 0..tabs {
+                    walk.tap(Key::Tab);
+                }
+                let button = find(&walk.frame(Vec::new()).0, walk.shown().text(text)).rect;
+                let shown = walk.window.screen().intersect(button);
+                assert!(shown.height() > 0.0 && shown.width() > 0.0, "zoom {zoom}: {button:?}");
+                let outcome = walk.tap(Key::Enter);
+                assert_eq!(outcome.finished, text == Text::Continue);
+            }
+        }
+    }
+
+    #[test]
+    fn voice_rests_without_repainting() {
+        for size in [WINDOW, SMALLEST] {
+            let mut walk = Walk::new(size, 1.0, 1.0);
+            walk.playback.animation_paused = true;
+            walk.tap(Key::Enter);
+            for _ in 0..3 {
+                walk.rest();
+                walk.frame(Vec::new());
+            }
+            walk.rest();
+            let output = walk.window.run_at(walk.time, Vec::new(), |ui| {
+                walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+            });
+            assert_eq!(output.repaint_delay, Duration::MAX);
         }
     }
 }
