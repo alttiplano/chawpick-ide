@@ -1174,7 +1174,7 @@ mod tests {
         assert_eq!(voice(&walk), "en-gb-1");
         let widgets = walk.frame(Vec::new()).0;
         let carousel = widgets.iter().find(|w| w.role == accesskit::Role::SpinButton);
-        assert_eq!(carousel.unwrap().text, "Oliver");
+        assert_eq!(carousel.unwrap().text, "Oliver, United Kingdom");
         walk.rest();
         let outcome = walk.tap(Key::Enter);
         assert!(outcome.finished);

@@ -16,6 +16,7 @@ pub fn text(text: Text) -> &'static str {
         Text::PlayAnimation => "Reproducir la animación",
         Text::MuteMusic => "Silenciar la música",
         Text::UnmuteMusic => "Activar la música",
+        Text::VoiceWithAccent => "{name}, {accent}",
         Text::AccentSpain => "España",
         Text::AccentColombia => "Colombia",
         Text::AccentMexico => "México",

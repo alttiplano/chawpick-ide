@@ -470,7 +470,9 @@ mod tests {
                     drive_onboarding(&mut onboarding, &mut settings, ui, language, motion);
                 });
                 let carousel = output.widgets.into_iter().find(|w| w.role == egui::Role::SpinButton);
-                carousel.map(|carousel| carousel.text).unwrap_or_default()
+                // The name, without the accent.
+                let voice = carousel.map(|carousel| carousel.text).unwrap_or_default();
+                voice.split(',').next().unwrap_or_default().to_owned()
             };
             let release = |key| egui::Event::Key {
                 key,

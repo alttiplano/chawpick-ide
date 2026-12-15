@@ -30,7 +30,9 @@ texts! {
     MuteMusic,
     UnmuteMusic,
 
-    // Voice accents
+    // Voices
+    /// Only for assistive technology. `{accent}` is one of the accents below.
+    VoiceWithAccent,
     AccentSpain,
     AccentColombia,
     AccentMexico,

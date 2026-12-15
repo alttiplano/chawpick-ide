@@ -149,7 +149,11 @@ impl Carousel {
 
         let voice = self.voice(language);
         // Named after the voice, because Linux screen readers never get a spin button's text value.
-        response.widget_info(|| WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), voice.name));
+        response.widget_info(|| {
+            let values = [("name", voice.name), ("accent", language.text(voice.accent))];
+            let name = language.text_with(Text::VoiceWithAccent, &values);
+            WidgetInfo::labeled(Role::SpinButton, ui.is_enabled(), name)
+        });
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
@@ -711,11 +715,11 @@ mod tests {
     }
 
     #[test]
-    fn assistive_technology_hears_the_selected_name() {
+    fn assistive_technology_hears_the_selected_name_and_its_accent() {
         for (language, values) in [
-            (Language::English, ["Guy", "Jenny"]),
-            (Language::Spanish, ["Álvaro", "Salomé"]),
-            (Language::SimplifiedChinese, ["晓晓", "云希"]),
+            (Language::English, ["Guy, United States", "Jenny, United States"]),
+            (Language::Spanish, ["Álvaro, España", "Salomé, Colombia"]),
+            (Language::SimplifiedChinese, ["晓晓，普通话", "云希，普通话"]),
         ] {
             let mut stage = Stage::new(language);
             let mut spoken = |events| {
