@@ -19,7 +19,7 @@ license is Apache-2.0. The files are listed in the order of the voice screen.
 | `previews/es/caspio.ogg` | Hola, soy Caspio. ¿Convertimos tu idea en código? | Kitten TTS 2 Nano | `pablo` |
 | `previews/es/coral.ogg` | ¡Hágale pues! Soy Coral. ¿Qué construimos hoy? | Kitten TTS 2 Mini | `serena` |
 | `previews/es/nereo.ogg` | Soy Nereo. Cuéntame qué tienes en mente y nos sumergimos en ello. | Kitten TTS 2 Mini | `otis` |
-| `previews/es/marina.ogg` | ¡Buenas! Soy Marina. ¿Escribimos juntos la primera línea de código? | Kitten TTS 2 Nano | `sofia` |
+| `previews/es/marina.ogg` | ¡Buenas! Soy Marina. ¿Escribimos juntos la primera línea? | Kitten TTS 2 Nano | `sofia` |
 | `previews/en/marlin.ogg` | Marlin here. Show me the code, and let's dive right in. | Kitten TTS 2 Nano | `otis` |
 | `previews/en/perla.ogg` | Nice to meet you, I'm Perla. What are we building today? | Kitten TTS 2 Nano | `serena` |
 | `previews/en/kai.ogg` | Hey, I'm Kai. Ready to turn your idea into code? | Kitten TTS 2 Nano | `danny` |
