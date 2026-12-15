@@ -1,6 +1,7 @@
 mod flags;
 
 use app_i18n::{Language, Text};
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
     Color32, Event, FocusDirection, FontId, Key, Mesh, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape,
@@ -14,6 +15,9 @@ pub struct Picker {
     pub selected: Option<Language>,
     transition: Option<(f64, i32)>,
     scroll: f32,
+    focused: bool,
+    // Pointer input dims the focused lines until the keyboard is used again.
+    keyboard: bool,
 }
 
 fn offset(language: Language, steps: i32) -> Language {
@@ -35,6 +39,12 @@ impl Picker {
         let mut response = ui.allocate_rect(rect, Sense::click());
         let now = ui.input(|input| input.time);
         let step = self.step(ui, &response);
+        let focused = response.has_focus();
+        if focused && !self.focused {
+            // Tab, the arrow keys and assistive technology brighten the lines; a click does not.
+            self.keyboard = !response.clicked();
+        }
+        self.focused = focused;
         let selected = offset(initial, step);
         if step != 0 {
             self.selected = Some(selected);
@@ -61,7 +71,7 @@ impl Picker {
                 self.transition = None;
             }
         }
-        draw(ui, &response, palette, selected, shift);
+        draw(ui, &response, palette, selected, shift, focused && self.keyboard);
         (selected, response)
     }
 
@@ -75,6 +85,7 @@ impl Picker {
                     - i32::from(i.consume_key(Modifiers::NONE, Key::ArrowUp))
             });
             if step != 0 {
+                self.keyboard = true;
                 // egui queues directional focus before the widget can consume the key.
                 ui.memory_mut(|m| m.move_focus(FocusDirection::None));
                 if !response.has_focus() {
@@ -87,6 +98,7 @@ impl Picker {
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
         {
+            self.keyboard = false;
             response.request_focus();
             let dy = p.y - rect.center().y;
             if p.x > rect.right() - theme::PICKER_ARROW_WIDTH || dy.abs() > rect.height() / 6.0 {
@@ -98,7 +110,7 @@ impl Picker {
             return 0;
         }
         // Use raw wheel events so egui's smoothing tail never advances extra rows.
-        ui.input_mut(|input| {
+        let step = ui.input_mut(|input| {
             if !input.modifiers.is_none() {
                 return 0;
             }
@@ -114,20 +126,46 @@ impl Picker {
             let step = self.scroll.trunc() as i32;
             self.scroll = self.scroll.fract();
             step.signum()
-        })
+        });
+        if step != 0 {
+            self.keyboard = false;
+        }
+        step
     }
 }
 
 // ----------------------------- MARK: Wheel
 
-fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32) {
+fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shift: f32, keyboard_focus: bool) {
     let rect = response.rect;
     let row = rect.height() / 3.0;
     let center = rect.center();
     let painter = ui.painter_at(rect);
     let arrow = theme::PICKER_ARROW_WIDTH;
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
-    painter.add(band(rect.shrink2(vec2(inset, row)), palette.control_hover));
+    let selection = rect.shrink2(vec2(inset, row));
+    painter.add(band(selection, palette.control_hover, theme::PICKER_BAND_FADE));
+    // One-pixel lines border the band from inside. A longer fade than the band's keeps them
+    // fine and shows no corners. Keyboard focus brightens them.
+    let ppp = ui.pixels_per_point();
+    let pixel = 1.0 / ppp;
+    let opacity = if keyboard_focus {
+        theme::PICKER_LINE_FOCUS_OPACITY
+    } else {
+        theme::PICKER_LINE_OPACITY
+    };
+    let (top, bottom) = (
+        selection.top().round_to_pixels(ppp),
+        selection.bottom().round_to_pixels(ppp),
+    );
+    for edge in [top..=top + pixel, bottom - pixel..=bottom] {
+        let line = Rect::from_x_y_ranges(selection.x_range(), edge);
+        painter.add(band(
+            line,
+            palette.foreground.gamma_multiply(opacity),
+            theme::PICKER_LINE_FADE,
+        ));
+    }
 
     for index in -2..=2 {
         let distance = index as f32 + shift;
@@ -180,10 +218,10 @@ fn row_look(palette: &Palette, distance: f32) -> (Color32, f32) {
     (text, lerp(1.0..=theme::PICKER_FLAG_OPACITY, near) * far)
 }
 
-/// The selection band, solid in the middle and fading out at both sides instead of showing corners.
-fn band(rect: Rect, color: Color32) -> Mesh {
+/// Solid in the middle and fading out over `share` of the width on each side instead of showing corners.
+fn band(rect: Rect, color: Color32, share: f32) -> Mesh {
     const STEPS: usize = 8;
-    let fade = rect.width() * theme::PICKER_BAND_FADE;
+    let fade = rect.width() * share;
     let ramp = (0..=STEPS).map(|step| step as f32 / STEPS as f32);
     let left = ramp.clone().map(|t| (rect.left() + t * fade, t));
     let right = ramp.rev().map(|t| (rect.right() - t * fade, t));
@@ -233,28 +271,100 @@ mod tests {
     }
 
     #[test]
-    fn the_band_fades_out_at_both_sides_and_stays_solid_between() {
+    fn the_band_and_its_lines_fade_out_at_both_sides_and_stay_solid_between() {
         let rect = Rect::from_min_max(pos2(10.0, 0.0), pos2(310.0, 42.0));
         let color = Color32::from_rgba_unmultiplied(255, 255, 255, 20);
-        let mesh = band(rect, color);
-        assert!(mesh.is_valid());
-        assert_eq!(mesh.calc_bounds(), rect);
+        for share in [theme::PICKER_BAND_FADE, theme::PICKER_LINE_FADE] {
+            let mesh = band(rect, color, share);
+            assert!(mesh.is_valid());
+            assert_eq!(mesh.calc_bounds(), rect);
 
-        let fade = rect.width() * theme::PICKER_BAND_FADE;
-        for vertex in &mesh.vertices {
-            let x = vertex.pos.x;
-            if x == rect.left() || x == rect.right() {
-                assert_eq!(vertex.color, Color32::TRANSPARENT, "{x}");
+            let fade = rect.width() * share;
+            for vertex in &mesh.vertices {
+                let x = vertex.pos.x;
+                if x == rect.left() || x == rect.right() {
+                    assert_eq!(vertex.color, Color32::TRANSPARENT, "{share}: {x}");
+                }
+                if (rect.left() + fade..=rect.right() - fade).contains(&x) {
+                    assert_eq!(vertex.color, color, "{share}: {x}");
+                }
             }
-            if (rect.left() + fade..=rect.right() - fade).contains(&x) {
-                assert_eq!(vertex.color, color, "{x}");
+            // One shade per column, rising from the left side and falling toward the right.
+            let shades: Vec<u8> = mesh.vertices.iter().step_by(2).map(|vertex| vertex.color.a()).collect();
+            let (rising, falling) = shades.split_at(shades.len() / 2);
+            assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{share}: {shades:?}");
+            assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{share}: {shades:?}");
+        }
+    }
+
+    #[test]
+    fn keyboard_focus_brightens_the_one_pixel_lines_around_the_selection() {
+        for (mode, scale) in [
+            (Theme::Dark, 1.0),
+            (Theme::Light, 1.0),
+            (Theme::Dark, 1.25),
+            (Theme::Light, 2.0),
+        ] {
+            let window = Window::new(vec2(640.0, 400.0) * scale, scale, 1.0);
+            window.set_theme(mode);
+            let mut picker = Picker::default();
+            let rect = Rect::from_center_size(window.screen().center(), vec2(360.0, 126.0));
+            // Counts the lines brightened by keyboard focus, after checking both are drawn one pixel thick.
+            let mut lines = |events| {
+                let mut color = Color32::TRANSPARENT;
+                let output = window.run(events, |ui| {
+                    let initial = picker.selected.unwrap_or(Language::English);
+                    let palette = Palette::of(ui.ctx());
+                    color = palette.foreground.gamma_multiply(theme::PICKER_LINE_FOCUS_OPACITY);
+                    picker.show(ui, rect, palette, initial, MotionPreference::Reduced);
+                });
+                let thin = |mesh: &Mesh| (mesh.calc_bounds().height() * scale - 1.0).abs() < 1e-3;
+                let lit = |mesh: &Mesh| mesh.vertices.iter().any(|vertex| vertex.color == color);
+                let lines: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        Shape::Mesh(mesh) if thin(mesh) => Some(mesh),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(lines.len(), 2, "{mode:?} at {scale}");
+                lines.into_iter().filter(|mesh| lit(mesh)).count()
+            };
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let top_row = rect.center() - vec2(0.0, 42.0);
+            let outside = rect.left_top() - vec2(20.0, 20.0);
+            let wheel = Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, -1.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            };
+            let steps = [
+                (Vec::new(), 0),
+                (press(Key::Tab), 2),
+                (Vec::new(), 2),
+                (vec![Event::PointerMoved(top_row), button(top_row, true)], 2),
+                (vec![button(top_row, false)], 0),
+                (Vec::new(), 0),
+                (press(Key::ArrowDown), 2),
+                (vec![Event::PointerMoved(rect.center()), wheel], 0),
+                (press(Key::ArrowUp), 2),
+                (vec![Event::PointerMoved(outside), button(outside, true)], 2),
+                (vec![button(outside, false)], 0),
+                // Arrows without any focus still reach the wheel, and the ring returns.
+                (press(Key::ArrowDown), 2),
+            ];
+            for (step, (events, expected)) in steps.into_iter().enumerate() {
+                assert_eq!(lines(events), expected, "{mode:?} at {scale}, step {step}");
             }
         }
-        // One shade per column, rising from the left side and falling toward the right.
-        let shades: Vec<u8> = mesh.vertices.iter().step_by(2).map(|vertex| vertex.color.a()).collect();
-        let (rising, falling) = shades.split_at(shades.len() / 2);
-        assert!(rising.windows(2).all(|pair| pair[0] <= pair[1]), "{shades:?}");
-        assert!(falling.windows(2).all(|pair| pair[0] >= pair[1]), "{shades:?}");
     }
 
     #[test]

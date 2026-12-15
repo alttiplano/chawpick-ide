@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use app_audio::Loudness;
 use eframe::egui::epaint::ClippedShape;
 use eframe::egui::{
     self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Theme, Ui, Vec2, ViewportCommand, ViewportId,
@@ -124,6 +125,50 @@ impl Window {
     }
 }
 
+// ----------------------------- MARK: Sound
+
+/// Stands in for `app_audio::Sound`, so tests never open a device and can see what was asked.
+pub struct Sound {
+    pub music_paused: bool,
+    pub language_changes: usize,
+    /// Every preview asked for, in order.
+    pub played: Vec<&'static [u8]>,
+    /// How loud the preview sounds. The test sets it, and clears it when the voice ends.
+    pub loudness: Option<Loudness>,
+}
+
+impl Sound {
+    pub fn new(music_paused: bool) -> Self {
+        Self {
+            music_paused,
+            language_changes: 0,
+            played: Vec::new(),
+            loudness: None,
+        }
+    }
+
+    pub fn set_music_paused(&mut self, paused: bool) {
+        self.music_paused = paused;
+    }
+
+    pub fn play_language_change(&mut self) {
+        self.language_changes += 1;
+    }
+
+    pub fn play_preview(&mut self, sound: &'static [u8]) {
+        self.played.push(sound);
+        self.loudness = Some(Loudness::default());
+    }
+
+    pub fn stop_preview(&mut self) {
+        self.loudness = None;
+    }
+
+    pub fn preview(&self) -> Option<Loudness> {
+        self.loudness
+    }
+}
+
 // ----------------------------- MARK: Frame output
 
 pub struct Output {
@@ -139,6 +184,7 @@ pub struct Widget {
     pub role: accesskit::Role,
     /// Full accessible text, including any visually truncated suffix.
     pub text: String,
+    pub description: Option<String>,
     /// In points.
     pub rect: Rect,
 }
@@ -150,6 +196,7 @@ impl Widget {
         Some(Self {
             role: node.role(),
             text,
+            description: node.description().map(str::to_owned),
             rect: Rect::from_min_max(
                 Pos2::new(bounds.x0 as f32, bounds.y0 as f32),
                 Pos2::new(bounds.x1 as f32, bounds.y1 as f32),

@@ -17,6 +17,13 @@ pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     theme::WINDOW_BAR_HEIGHT
 };
 
+/// The room minimize, maximize and close take at the right end of the bar.
+pub const CONTROLS_WIDTH: f32 = if NATIVE_TITLE_BAR {
+    0.0
+} else {
+    3.0 * theme::WINDOW_BUTTON_SIZE.x
+};
+
 // ----------------------------- MARK: Title bar
 
 /// Returns the bar bounds when a modal needs to draw the controls on its layer.
@@ -76,9 +83,8 @@ pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
     };
     let size = theme::WINDOW_BUTTON_SIZE;
     let top = bar.center().y - size.y / 2.0;
-    let buttons = [Button::Minimize, middle, Button::Close];
-    for (index, button) in buttons.into_iter().enumerate() {
-        let left = bar.right() - size.x * (buttons.len() - index) as f32;
+    for (index, button) in [Button::Minimize, middle, Button::Close].into_iter().enumerate() {
+        let left = bar.right() - CONTROLS_WIDTH + size.x * index as f32;
         let rect = Rect::from_min_size(pos2(left, top), size).round_to_pixels(ui.pixels_per_point());
         if window_button(ui, rect, button, palette, language).clicked() {
             ui.ctx().send_viewport_cmd(button.command());
@@ -120,6 +126,14 @@ pub fn resize_edges(ui: &mut Ui) {
             ui.ctx().send_viewport_cmd(ViewportCommand::BeginResize(direction));
         }
     }
+}
+
+/// False while the window is minimized or covered, when animations can rest.
+pub fn is_visible(ui: &Ui) -> bool {
+    ui.input(|input| {
+        let viewport = input.viewport();
+        viewport.minimized != Some(true) && viewport.occluded != Some(true)
+    })
 }
 
 fn is_maximized(ui: &Ui) -> bool {
@@ -210,15 +224,35 @@ impl Button {
 }
 
 fn window_button(ui: &mut Ui, rect: Rect, button: Button, palette: &Palette, language: Language) -> Response {
-    // Capture drags so the window stays put when a drag starts on a button.
-    let response = ui.interact(rect, button.id(), Sense::click_and_drag());
     let label = language.text(button.label());
+    let close = button == Button::Close;
+    let (response, color) = frame_button(ui, rect, button.id(), label, palette, close);
+    if let Some(color) = color {
+        icon(ui.painter(), rect.center(), button, color, ui.pixels_per_point());
+    }
+    response
+}
+
+/// Another title bar button in the window buttons' style. Returns the icon color while visible.
+pub fn bar_button(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> (Response, Option<Color32>) {
+    frame_button(ui, rect, id, label, Palette::of(ui.ctx()), false)
+}
+
+fn frame_button(
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    label: &str,
+    palette: &Palette,
+    close: bool,
+) -> (Response, Option<Color32>) {
+    // Capture drags so the window stays put when a drag starts on a button.
+    let response = ui.interact(rect, id, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if !ui.is_rect_visible(rect) {
-        return response;
+        return (response, None);
     }
 
-    let close = button == Button::Close;
     let pressed = response.is_pointer_button_down_on();
     let lit = pressed || response.hovered();
     let painter = ui.painter();
@@ -241,8 +275,7 @@ fn window_button(ui: &mut Ui, rect: Rect, button: Button, palette: &Palette, lan
         (false, true) => palette.foreground,
         (false, false) => palette.muted,
     };
-    icon(painter, rect.center(), button, color, ui.pixels_per_point());
-    response
+    (response, Some(color))
 }
 
 // Snap strokes to physical pixels to keep thin icons sharp at fractional scales.
