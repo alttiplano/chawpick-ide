@@ -128,6 +128,14 @@ pub fn resize_edges(ui: &mut Ui) {
     }
 }
 
+/// False while the window is minimized or covered, when animations can rest.
+pub fn is_visible(ui: &Ui) -> bool {
+    ui.input(|input| {
+        let viewport = input.viewport();
+        viewport.minimized != Some(true) && viewport.occluded != Some(true)
+    })
+}
+
 fn is_maximized(ui: &Ui) -> bool {
     ui.input(|input| input.viewport().maximized.unwrap_or(false))
 }

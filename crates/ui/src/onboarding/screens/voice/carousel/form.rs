@@ -2,6 +2,7 @@ use std::f64::consts::{PI, TAU};
 
 use app_i18n::Language;
 use app_voice::Voice;
+use eframe::egui::{Vec2, vec2};
 
 /// The relief of a voice's sphere at rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +35,16 @@ impl Form {
         };
         // Wake's level bands already show a smaller turn.
         if self == Self::Wake { 0.4 * turn } else { turn }
+    }
+
+    /// How fast its ripples run while the voice speaks, in radians per second.
+    pub fn pace(self, language: Language) -> f32 {
+        let step = match language {
+            Language::Spanish => 0.0,
+            Language::English => 0.21,
+            Language::SimplifiedChinese => 0.42,
+        };
+        3.3 + 0.69 * f32::from(self as u8) + step
     }
 
     /// Roll, tilt and density of the rows.
@@ -82,6 +93,16 @@ impl Form {
         };
         ([x, y, z], reach, shade)
     }
+
+    /// Where the ripples find a point of the turned sphere, in radians.
+    fn phase(self, x: f64, y: f64, depth: f64) -> f64 {
+        match self {
+            Self::Spiral => 2.0 * y.atan2(x) + 3.0 * depth,
+            Self::Tide => 4.0 * x + 2.0 * y + depth,
+            Self::Fold => 4.0 * (x + y) + 2.0 * depth,
+            Self::Wake => 6.0 * x + 2.0 * depth,
+        }
+    }
 }
 
 // ----------------------------- MARK: Dots
@@ -91,16 +112,24 @@ pub struct Dot {
     /// From the center of the sphere, whose farthest dot is at 1.
     pub x: f32,
     pub y: f32,
+    /// Toward the front.
+    pub depth: f32,
     /// In widths of the sphere's box.
     pub radius: f32,
     pub glow: f32,
+    /// Sine and cosine of its phase in the ripples.
+    pub phase: Vec2,
+    /// Its own direction away from the surface, and how far it goes.
+    pub stray: Vec2,
+    /// Its own share of the size that consonants add or take, from -1 to 1.
+    pub flicker: f32,
 }
 
 const GOLDEN_ANGLE: f64 = 2.399_963_229_73;
 const DOT_SIZE: f64 = 1.15 * 0.0059;
 
 /// Spreads `count` dots over the form, always the same ones. The brightest come last, on top.
-pub fn dots(form: Form, count: usize) -> Vec<Dot> {
+pub fn dots(form: Form, turn: f32, count: usize) -> Vec<Dot> {
     let (roll, tilt, density) = form.pose();
     let (roll_sin, roll_cos) = roll.sin_cos();
     let (tilt_sin, tilt_cos) = tilt.sin_cos();
@@ -130,18 +159,37 @@ pub fn dots(form: Form, count: usize) -> Vec<Dot> {
                 0.48 + 0.56 * light
             };
             let radius = size * (0.304 + 0.6 * (0.41 + 0.46 * front + 0.33 * light)) * shade.powf(0.27);
-            (x, y, radius, facing * shade)
+            ([x, y, depth], radius, facing * shade)
         })
         .collect();
-    dots.sort_by(|a, b| a.3.total_cmp(&b.3));
-    dots.into_iter()
-        .map(|(x, y, radius, glow)| Dot {
-            x: (x / farthest) as f32,
-            y: (y / farthest) as f32,
-            radius: radius as f32,
-            glow: glow as f32,
+
+    // From back to front, every dot strays its own way.
+    dots.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+    let (turn_sin, turn_cos) = f64::from(turn).sin_cos();
+    let mut dots: Vec<_> = dots
+        .into_iter()
+        .enumerate()
+        .map(|(index, ([x, y, depth], radius, glow))| {
+            let (x, y) = (x / farthest, y / farthest);
+            let (x, y) = (x * turn_cos - y * turn_sin, y * turn_cos + x * turn_sin);
+            let (phase_sin, phase_cos) = form.phase(x, y, depth).sin_cos();
+            let way = index as f64 * GOLDEN_ANGLE + f64::from(form as u8) * 1.53;
+            let flicker = (way * 31.57).sin();
+            let far = (0.45 + 0.52 * flicker) * (0.4 + 0.6 * (0.5 + 0.5 * depth).clamp(0.0, 1.0));
+            Dot {
+                x: x as f32,
+                y: y as f32,
+                depth: depth as f32,
+                radius: radius as f32,
+                glow: glow as f32,
+                phase: vec2(phase_sin as f32, phase_cos as f32),
+                stray: vec2((far * way.sin()) as f32, (far * way.cos()) as f32),
+                flicker: flicker as f32,
+            }
         })
-        .collect()
+        .collect();
+    dots.sort_by(|a, b| a.glow.total_cmp(&b.glow));
+    dots
 }
 
 /// Latitude and longitude of every dot. Rows near the poles take fewer dots.
@@ -219,7 +267,7 @@ mod tests {
     #[test]
     fn dots_match_the_approved_design_every_time() {
         for (form, count, expected) in REFERENCE {
-            let dots = dots(form, count);
+            let dots = dots(form, 0.0, count);
             assert_eq!(dots.len(), count);
             let mean =
                 |value: fn(&Dot) -> f32| dots.iter().map(|dot| f64::from(value(dot))).sum::<f64>() / count as f64;
@@ -237,7 +285,7 @@ mod tests {
             }
             assert!(dots.iter().all(|dot| dot.x.hypot(dot.y) <= 1.0 + 1e-6));
             assert!(dots.is_sorted_by(|a, b| a.glow <= b.glow));
-            assert_eq!(dots, super::dots(form, count));
+            assert_eq!(dots, super::dots(form, 0.0, count));
         }
     }
 }

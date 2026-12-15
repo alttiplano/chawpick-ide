@@ -181,6 +181,29 @@ pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
 pub const ORB_EXIT_DRIFT: f32 = 0.15;
 pub const ORB_EXIT_SCALE: f32 = 0.86;
 
+// The selected sphere follows how loud its voice speaks. In silence it moves on its own, slowly: a
+// whisper of the voice's ripples with a light that runs along them, a breath and a wandering gaze.
+// Time constants, in seconds: to follow the voice, to settle after it, to leave the calm, to slow
+// down and to ease back into the calm.
+pub const ORB_FOLLOW_SECONDS: f32 = 0.025;
+pub const ORB_SETTLE_SECONDS: f32 = 0.08;
+pub const ORB_WAKE_SECONDS: f32 = 0.15;
+pub const ORB_SLOW_SECONDS: f32 = 0.5;
+pub const ORB_CALM_SECONDS: f32 = 1.2;
+// The whispered ripples: a share of the loudest voice's, their speed in radians per second, and the
+// share of light and size their crests gain.
+pub const ORB_CALM_RIPPLE: f32 = 0.16;
+pub const ORB_CALM_PACE: f32 = 0.9;
+pub const ORB_CALM_SHINE: f32 = 0.18;
+// Share of the size a breath takes, in and out, and its seconds.
+pub const ORB_BREATH: f32 = 0.015;
+pub const ORB_BREATH_SECONDS: f64 = 5.5;
+// How far the gaze wanders to the side and up or down, in radians.
+pub const ORB_GAZE: Vec2 = vec2(0.085, 0.05);
+// Seconds between frames. The manta's frames usually come first.
+pub const ORB_VOICE_INTERVAL: f64 = 1.0 / 60.0;
+pub const ORB_CALM_INTERVAL: f64 = 1.0 / 30.0;
+
 // Share of the carousel's width, with the least and the largest size.
 pub const VOICE_NAME: (f32, f32, f32) = (0.04, 17.0, 24.0);
 pub const VOICE_SIDE_NAME: (f32, f32, f32) = (0.027, 12.0, 17.0);

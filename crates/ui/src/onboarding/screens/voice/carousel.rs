@@ -1,9 +1,12 @@
 mod form;
+mod gesture;
 mod layout;
 mod orbs;
+mod pulse;
 
 use std::time::Duration;
 
+use app_audio::Loudness;
 use app_i18n::{Language, Text};
 use app_voice::Voice;
 use eframe::egui::style::ScrollAnimation;
@@ -13,10 +16,12 @@ use eframe::egui::{
     Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
 };
 
+use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 use form::Form;
 use layout::{Line, Target};
 use orbs::{Orb, Orbs};
+use pulse::Pulse;
 
 pub use layout::Layout;
 
@@ -25,6 +30,15 @@ pub use layout::Layout;
 pub enum Ask {
     Play(&'static Voice),
     Stop,
+}
+
+/// What the carousel needs to know from outside in a frame.
+#[derive(Clone, Copy)]
+pub struct Signals {
+    /// How loud the preview sounds, while one plays.
+    pub voice: Option<Loudness>,
+    pub animation_paused: bool,
+    pub motion: MotionPreference,
 }
 
 /// Chooses a voice. The choice of each language lasts as long as the onboarding.
@@ -36,6 +50,9 @@ pub struct Carousel {
     stepped: f64,
     // The selected voice still has to speak.
     unheard: bool,
+    // The last voice to speak, as a position in its language.
+    speaker: usize,
+    pulse: Pulse,
     wheel: Wheel,
     focused: bool,
     // Pointer input dims the chevrons until the keyboard is used again.
@@ -51,6 +68,8 @@ impl Default for Carousel {
             slide: None,
             stepped: f64::NEG_INFINITY,
             unheard: false,
+            speaker: 0,
+            pulse: Pulse::default(),
             wheel: Wheel::default(),
             focused: false,
             keyboard: false,
@@ -69,17 +88,16 @@ impl Carousel {
         self.slide = None;
         self.stepped = f64::NEG_INFINITY;
         self.unheard = true;
+        self.pulse = Pulse::default();
     }
 
-    /// `speaking` tells whether a voice plays.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         layout: &Layout,
         palette: &Palette,
         language: Language,
-        speaking: bool,
-        motion: MotionPreference,
+        signals: Signals,
     ) -> (Response, Option<Ask>) {
         if self.language != Some(language) {
             self.language = Some(language);
@@ -111,7 +129,7 @@ impl Carousel {
             self.unheard = true;
             response.mark_changed();
         }
-        if motion != MotionPreference::Normal || shift == 0.0 {
+        if signals.motion != MotionPreference::Normal || shift == 0.0 {
             self.slide = None;
             shift = 0.0;
         } else {
@@ -125,14 +143,17 @@ impl Carousel {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
         if ui.is_rect_visible(response.rect) {
+            self.animate(ui, language, now, signals);
             self.draw(ui, &response, layout, palette, language, shift);
         }
 
         let rested = now - self.stepped;
+        let speaking = signals.voice.is_some();
         let ask = if step != 0 || (toggled && speaking) {
             speaking.then_some(Ask::Stop)
         } else if toggled || (self.unheard && rested >= theme::VOICE_SPEAK_DELAY) {
             self.unheard = false;
+            self.speaker = self.chosen[language as usize];
             Some(Ask::Play(voice))
         } else {
             None
@@ -360,6 +381,22 @@ fn place(index: usize, chosen: usize, shift: f32, count: usize) -> f32 {
 // ----------------------------- MARK: Drawing
 
 impl Carousel {
+    /// Keeps the spheres moving while somebody can see them.
+    fn animate(&mut self, ui: &Ui, language: Language, now: f64, signals: Signals) {
+        if signals.motion != MotionPreference::Normal {
+            self.pulse = Pulse::default();
+            return;
+        }
+        if !window_frame::is_visible(ui) {
+            return;
+        }
+        let pace = Form::of(self.voice(language)).pace(language);
+        let awake = !signals.animation_paused;
+        if let Some(seconds) = self.pulse.step(now, signals.voice, pace, awake) {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(seconds));
+        }
+    }
+
     fn draw(
         &mut self,
         ui: &Ui,
@@ -409,6 +446,7 @@ impl Carousel {
                 opacity: lerp(1.0..=side, aside) * pose.presence,
                 // Two voices trading places are the same size halfway, where the change shows least.
                 detailed: aside < 0.5,
+                gesture: self.pulse.gesture(aside, index == self.speaker),
             });
         }
         // The largest sphere goes on top.
@@ -463,17 +501,26 @@ fn chevron(painter: &Painter, center: Pos2, direction: f32, color: Color32) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use super::*;
     use crate::test_support::{Output, Sound, Window, press};
-    use eframe::egui::{self, Modifiers, MouseWheelSource, PointerButton, TouchPhase};
+    use eframe::egui::{self, Mesh, Modifiers, MouseWheelSource, PointerButton, TouchPhase};
+
+    const LOUD: Loudness = Loudness {
+        level: 0.9,
+        low: 0.7,
+        high: 0.5,
+    };
 
     struct Stage {
         window: Window,
         carousel: Carousel,
         language: Language,
         motion: MotionPreference,
+        // Like the button over the water. Most tests look at a still carousel.
+        paused: bool,
         sound: Sound,
         time: f64,
         layout: Option<Layout>,
@@ -486,6 +533,7 @@ mod tests {
                 carousel: Carousel::default(),
                 language,
                 motion: MotionPreference::Normal,
+                paused: true,
                 sound: Sound::new(true),
                 time: 1.0,
                 layout: None,
@@ -496,15 +544,17 @@ mod tests {
 
         fn frame(&mut self, events: Vec<Event>) -> Output {
             self.time += 0.01;
-            let (speaking, mut asked) = (self.plays(), None);
+            let mut asked = None;
+            let signals = Signals {
+                voice: self.sound.preview(),
+                animation_paused: self.paused,
+                motion: self.motion,
+            };
             let output = self.window.run_at(self.time, events, |ui| {
                 let mut layout = Layout::new(ui, self.language, vec2(528.0, 480.0));
                 layout.top = pos2(300.0, 10.0);
                 let palette = Palette::of(ui.ctx());
-                let shown = self
-                    .carousel
-                    .show(ui, &layout, palette, self.language, speaking, self.motion);
-                asked = shown.1;
+                asked = self.carousel.show(ui, &layout, palette, self.language, signals).1;
                 self.layout = Some(layout);
             });
             match asked {
@@ -539,6 +589,20 @@ mod tests {
         fn settle(&mut self) {
             self.time += 1.0;
             self.frame(Vec::new());
+        }
+
+        /// Runs until no frame is asked for. Returns the seconds it took.
+        fn rest(&mut self) -> f64 {
+            let start = self.time;
+            while self.frame(Vec::new()).repaint_delay != Duration::MAX {
+                assert!(self.time - start < 3.0);
+            }
+            self.time - start
+        }
+
+        /// The spheres behind and the one in front.
+        fn meshes(&self) -> [Arc<Mesh>; 2] {
+            self.carousel.orbs.meshes().map(Arc::clone)
         }
 
         fn id(&self) -> &'static str {
@@ -803,7 +867,7 @@ mod tests {
             stage.frame(Vec::new());
             assert!(stage.plays() && stage.heard_the_selected());
             assert_eq!(stage.id(), app_voice::voices(language)[0].id);
-            stage.sound.progress = None;
+            stage.sound.loudness = None;
             for _ in 0..3 {
                 stage.settle();
             }
@@ -920,13 +984,13 @@ mod tests {
     }
 
     #[test]
-    fn a_voice_that_speaks_needs_no_repaint() {
+    fn without_motion_a_voice_speaks_with_no_repaint() {
         let mut stage = Stage::opened(Language::English);
+        stage.motion = MotionPreference::Reduced;
         stage.settle();
         assert!(stage.plays());
         assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
         // After a change the screen wakes up just to let the new voice speak.
-        stage.motion = MotionPreference::Reduced;
         stage.tap(Key::ArrowRight);
         let delay = stage.frame(Vec::new()).repaint_delay;
         assert!(delay <= Duration::from_secs_f64(theme::VOICE_SPEAK_DELAY), "{delay:?}");
@@ -953,7 +1017,86 @@ mod tests {
         assert!((0.2..0.26).contains(&took), "{took}");
         assert!(stage.carousel.slide.is_none());
         stage.settle();
+        assert!(stage.plays());
+        stage.sound.loudness = None;
+        stage.rest();
+    }
+
+    #[test]
+    fn only_the_selected_sphere_follows_the_voice_and_it_rests_at_the_end() {
+        let mut stage = Stage::opened(Language::English);
+        let [behind, still] = stage.meshes();
+        stage.sound.loudness = Some(LOUD);
+        for _ in 0..30 {
+            let delay = stage.frame(Vec::new()).repaint_delay;
+            assert!(delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL), "{delay:?}");
+        }
+        let [same, moved] = stage.meshes();
+        assert!(Arc::ptr_eq(&same, &behind));
+        let (before, after) = (still.calc_bounds(), moved.calc_bounds());
+        assert!(after.width() > before.width() && after.height() < before.height());
+
+        stage.sound.loudness = None;
+        let took = stage.rest();
+        assert!(took < 0.6, "{took}");
+        assert_eq!(stage.meshes()[1].vertices, still.vertices);
+    }
+
+    #[test]
+    fn a_voice_that_fades_out_never_moves_the_next_sphere() {
+        let mut stage = Stage::opened(Language::English);
+        stage.sound.loudness = Some(LOUD);
+        stage.settle();
+        stage.frame(press(Key::ArrowRight));
+        // The sound takes a moment to fade while the next sphere arrives.
+        for _ in 0..27 {
+            stage.sound.loudness = Some(LOUD);
+            stage.frame(Vec::new());
+        }
+        assert!(stage.carousel.slide.is_none() && stage.sound.played.len() == 1);
+
+        let mut quiet = Stage::new(Language::English);
+        quiet.frame(press(Key::ArrowRight));
+        quiet.settle();
+        assert_eq!(stage.meshes()[1].vertices, quiet.meshes()[1].vertices);
+    }
+
+    #[test]
+    fn silence_moves_the_selected_sphere_only_while_it_can_be_seen() {
+        let mut stage = Stage::new(Language::Spanish);
+        let [behind, still] = stage.meshes();
+        stage.paused = false;
+        for _ in 0..300 {
+            let delay = stage.frame(Vec::new()).repaint_delay;
+            assert!(delay <= Duration::from_secs_f64(theme::ORB_CALM_INTERVAL), "{delay:?}");
+        }
+        let [same, moved] = stage.meshes();
+        assert!(Arc::ptr_eq(&same, &behind) && moved.vertices != still.vertices);
+
+        for hide in [Window::set_minimized, Window::set_occluded] {
+            let held = stage.meshes();
+            hide(&stage.window, true);
+            for _ in 0..10 {
+                assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
+            }
+            assert!(Arc::ptr_eq(&stage.meshes()[1], &held[1]));
+            hide(&stage.window, false);
+            for _ in 0..5 {
+                stage.frame(Vec::new());
+            }
+            assert!(!Arc::ptr_eq(&stage.meshes()[1], &held[1]));
+        }
+
+        stage.paused = true;
+        stage.rest();
+        let held = stage.meshes();
+        stage.settle();
+        assert!(Arc::ptr_eq(&stage.meshes()[1], &held[1]));
+        // Reduced motion brings the still form back.
+        stage.paused = false;
+        stage.motion = MotionPreference::Reduced;
         assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
+        assert_eq!(stage.meshes()[1].vertices, still.vertices);
     }
 
     #[test]
@@ -965,9 +1108,9 @@ mod tests {
             stage.frame(press(Key::ArrowRight));
             assert_eq!(stage.id(), "en-us-2");
             assert!(stage.carousel.slide.is_none());
-            let moved = stage.carousel.orbs.mesh().calc_bounds();
+            let moved = stage.meshes().map(|mesh| mesh.calc_bounds());
             stage.settle();
-            assert_eq!(stage.carousel.orbs.mesh().calc_bounds(), moved, "{motion:?}");
+            assert_eq!(stage.meshes().map(|mesh| mesh.calc_bounds()), moved, "{motion:?}");
             assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
         }
     }

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui};
 
+use crate::components::window_frame;
 use crate::theme::{MotionPreference, Palette};
 
 use paint::PaintBuffers;
@@ -78,12 +79,8 @@ impl MantaPanel {
         paused: bool,
         motion: MotionPreference,
     ) {
-        let viewport_visible = ui.input(|input| {
-            let vp = input.viewport();
-            vp.minimized != Some(true) && vp.occluded != Some(true)
-        });
-        let Some(water_rect) = water.filter(|rect| viewport_visible && rect.width() >= 1.0 && rect.height() >= 1.0)
-        else {
+        let visible = window_frame::is_visible(ui);
+        let Some(water_rect) = water.filter(|rect| visible && rect.width() >= 1.0 && rect.height() >= 1.0) else {
             self.simulation.suspend();
             self.next_frame_at = None;
             return;

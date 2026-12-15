@@ -1,4 +1,5 @@
 mod effect;
+mod loudness;
 mod preview;
 mod track;
 
@@ -11,6 +12,8 @@ use effect::Effect;
 use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv, RingBufferSend};
 use preview::{Cue, Desk, Voice};
 use track::{CHANNELS, RATE, Track};
+
+pub use loudness::Loudness;
 
 /// The onboarding owns this handle. Dropping it lets the worker fade out and close the device.
 /// Music, effects and voice previews share one device, but muting the music silences nothing else.
@@ -82,11 +85,11 @@ impl Sound {
         }
     }
 
-    /// Progress of the preview from 0 to 1, or None when none plays. It only reads memory, and
+    /// How loud the preview sounds now, or None when none plays. It only reads memory, and
     /// nothing announces the end, so ask again while it is Some.
-    pub fn preview(&self) -> Option<f32> {
+    pub fn preview(&self) -> Option<Loudness> {
         let shared = self.worker.as_ref()?.shared.upgrade()?;
-        shared.preview.progress(self.preview?)
+        shared.preview.loudness(self.preview?)
     }
 
     fn ask_preview(&mut self, sound: &'static [u8], now: Instant, start: impl FnOnce(bool) -> Worker) {
@@ -508,17 +511,16 @@ mod tests {
         let (worker, shared, commands) = live();
         sound.ask_preview(GREETING, Instant::now(), |_| worker);
         // Shown at once, before the worker has even opened the device.
-        assert_eq!(sound.preview(), Some(0.0));
+        assert_eq!(sound.preview(), Some(Loudness::default()));
 
         let mut state = State::new(true, EFFECT);
         state.receive(&commands, Instant::now()).unwrap();
         state.hand_preview(&shared.preview);
         assert!(state.music_paused && state.running(Instant::now()));
         let mut period = [0.0; RATE as usize / 100 * CHANNELS];
-        let (mut periods, mut loudest, mut before) = (0, 0.0_f32, 0.0);
-        while let Some(progress) = sound.preview() {
-            assert!((before..1.0).contains(&progress), "{before} to {progress}");
-            before = progress;
+        let (mut periods, mut loudest, mut reported) = (0, 0.0_f32, 0.0_f32);
+        while let Some(loudness) = sound.preview() {
+            reported = reported.max(loudness.level);
             period.fill(0.0);
             voice.mix(&mut period, &shared.preview);
             loudest = period.iter().fold(loudest, |most, sample| most.max(sample.abs()));
@@ -528,11 +530,12 @@ mod tests {
         // Oliver's greeting takes 2.86 s.
         assert_eq!(periods, 286);
         assert!((0.1..0.8).contains(&loudest), "{loudest}");
+        assert!((0.9..=1.0).contains(&reported), "{reported}");
         assert!(!state.running(Instant::now() + Duration::from_secs(3) + HOLD));
     }
 
     #[test]
-    fn only_the_last_preview_asked_for_reports_progress() {
+    fn only_the_last_preview_asked_for_reports_its_loudness() {
         let mut sound = muted();
         let (worker, shared, commands) = live();
         let now = Instant::now();
@@ -542,7 +545,7 @@ mod tests {
         // Stopping again asks for nothing.
         sound.stop_preview();
         sound.ask_preview(GREETING, now, |_| unreachable!());
-        assert_eq!(sound.preview(), Some(0.0));
+        assert_eq!(sound.preview(), Some(Loudness::default()));
         let requests: Vec<_> = commands.try_iter().collect();
         let play = |request| {
             Command::Preview(Preview::Play {

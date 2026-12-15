@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use app_audio::Loudness;
 use eframe::egui::epaint::ClippedShape;
 use eframe::egui::{
     self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Theme, Ui, Vec2, ViewportCommand, ViewportId,
@@ -132,8 +133,8 @@ pub struct Sound {
     pub language_changes: usize,
     /// Every preview asked for, in order.
     pub played: Vec<&'static [u8]>,
-    /// The test moves the progress on, and clears it when the voice ends.
-    pub progress: Option<f32>,
+    /// How loud the preview sounds. The test sets it, and clears it when the voice ends.
+    pub loudness: Option<Loudness>,
 }
 
 impl Sound {
@@ -142,7 +143,7 @@ impl Sound {
             music_paused,
             language_changes: 0,
             played: Vec::new(),
-            progress: None,
+            loudness: None,
         }
     }
 
@@ -156,15 +157,15 @@ impl Sound {
 
     pub fn play_preview(&mut self, sound: &'static [u8]) {
         self.played.push(sound);
-        self.progress = Some(0.0);
+        self.loudness = Some(Loudness::default());
     }
 
     pub fn stop_preview(&mut self) {
-        self.progress = None;
+        self.loudness = None;
     }
 
-    pub fn preview(&self) -> Option<f32> {
-        self.progress
+    pub fn preview(&self) -> Option<Loudness> {
+        self.loudness
     }
 }
 

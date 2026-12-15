@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use crate::loudness::{Curve, Loudness};
 use crate::track::{CHANNELS, RATE, decode_mono};
 
 // Brings the voices to about −23 LUFS: clear over the music, with room left for the whole mix.
@@ -14,14 +15,20 @@ pub struct Cue {
     /// Never zero, and different for every request, even of the same voice.
     request: u32,
     samples: Box<[f32]>,
+    curve: Curve,
 }
 
 impl Cue {
     /// A sound that fails to decode ends at once.
     pub fn decode(request: u32, sound: &'static [u8]) -> Self {
+        Self::new(request, decode_mono(sound).unwrap_or_default())
+    }
+
+    fn new(request: u32, samples: Box<[f32]>) -> Self {
         Self {
             request,
-            samples: decode_mono(sound).unwrap_or_default(),
+            curve: Curve::new(&samples),
+            samples,
         }
     }
 
@@ -32,13 +39,14 @@ impl Cue {
 
 // ----------------------------- MARK: Shared with the device callback
 
-/// Hands cues from the worker to the device callback, and their progress to the interface.
+/// Hands cues from the worker to the device callback, and their loudness to the interface.
 #[derive(Default)]
 pub struct Desk {
     /// The request that may sound, or zero for silence.
     wanted: AtomicU32,
     shelf: Mutex<Shelf>,
-    // The request last heard and its progress, packed so they always belong together.
+    // The request last heard, whether it still plays and how loud, packed so they always belong
+    // together.
     heard: AtomicU64,
 }
 
@@ -66,13 +74,14 @@ impl Desk {
         drop(spent);
     }
 
-    /// From 0 to 1 while `request` plays or is about to, and None once it ended.
-    pub fn progress(&self, request: u32) -> Option<f32> {
+    /// Silence while `request` is about to play, and None once it ended.
+    pub fn loudness(&self, request: u32) -> Option<Loudness> {
         let heard = self.heard.load(Ordering::Relaxed);
         if (heard >> 32) as u32 != request {
-            return Some(0.0);
+            return Some(Loudness::default());
         }
-        Some(f32::from_bits(heard as u32)).filter(|&played| played < 1.0)
+        let [plays, loudness @ ..] = (heard as u32).to_le_bytes();
+        (plays != 0).then(|| Loudness::from_bytes(loudness))
     }
 
     fn shelf(&self) -> MutexGuard<'_, Shelf> {
@@ -129,13 +138,13 @@ impl Voice {
             self.position += 1;
         }
         if cue.request == wanted {
-            let length = cue.samples.len();
-            let played = if self.position < length {
-                self.position as f32 / length as f32
+            let state = if self.position < cue.samples.len() {
+                let [level, low, high] = cue.curve.at(self.position).to_bytes();
+                [1, level, low, high]
             } else {
-                1.0
+                [0; 4]
             };
-            let heard = u64::from(cue.request) << 32 | u64::from(played.to_bits());
+            let heard = u64::from(cue.request) << 32 | u64::from(u32::from_le_bytes(state));
             desk.heard.store(heard, Ordering::Relaxed);
         }
     }
@@ -158,11 +167,14 @@ mod tests {
     const PERIOD: usize = RATE as usize / 100;
 
     fn cue(request: u32, level: f32) -> Option<Cue> {
-        Some(Cue {
-            request,
-            samples: vec![level; FRAMES].into(),
-        })
+        Some(Cue::new(request, vec![level; FRAMES].into()))
     }
+
+    const SILENCE: Option<Loudness> = Some(Loudness {
+        level: 0.0,
+        low: 0.0,
+        high: 0.0,
+    });
 
     fn mix(voice: &mut Voice, desk: &Desk, frames: usize) -> Vec<f32> {
         let mut out = vec![0.0; frames * CHANNELS];
@@ -172,25 +184,26 @@ mod tests {
     }
 
     #[test]
-    fn it_plays_once_reports_its_progress_and_frees_the_sound() {
+    fn it_plays_once_reports_its_loudness_and_frees_the_sound() {
         let (mut voice, desk) = (Voice::default(), Desk::default());
         assert_eq!(mix(&mut voice, &desk, PERIOD), [0.0; PERIOD]);
         desk.cue(cue(1, 1.0));
         // Asked for, but the device has not reached it.
-        assert_eq!(desk.progress(1), Some(0.0));
+        assert_eq!(desk.loudness(1), SILENCE);
         assert_eq!(mix(&mut voice, &desk, PERIOD), [VOLUME; PERIOD]);
-        assert_eq!(desk.progress(1), Some(0.48));
+        let first = desk.loudness(1).unwrap().level;
         mix(&mut voice, &desk, PERIOD);
+        assert!(first > 0.3 && desk.loudness(1).unwrap().level > first, "{first}");
         let end = mix(&mut voice, &desk, PERIOD);
         assert_eq!(end[..40], [VOLUME; 40]);
         assert_eq!(end[40..], [0.0; PERIOD - 40]);
-        assert_eq!(desk.progress(1), None);
+        assert_eq!(desk.loudness(1), None);
 
         assert_eq!(mix(&mut voice, &desk, PERIOD), [0.0; PERIOD]);
         assert!(voice.cue.is_none() && desk.shelf().spent.is_some());
         desk.sweep();
         assert!(desk.shelf().spent.is_none());
-        assert_eq!(desk.progress(1), None);
+        assert_eq!(desk.loudness(1), None);
     }
 
     #[test]
@@ -207,7 +220,7 @@ mod tests {
 
         desk.cue(cue(2, 1.0));
         assert_eq!(mix(&mut voice, &desk, PERIOD), [VOLUME; PERIOD]);
-        assert_eq!(desk.progress(2), Some(0.48));
+        assert!(desk.loudness(2).unwrap().level > 0.3);
     }
 
     #[test]
@@ -220,7 +233,7 @@ mod tests {
         desk.cue(cue(3, -1.0));
         let fading = mix(&mut voice, &desk, PERIOD);
         assert!(fading.iter().all(|&sample| sample >= 0.0));
-        assert_eq!(desk.progress(3), Some(0.0));
+        assert_eq!(desk.loudness(3), SILENCE);
         assert_eq!(mix(&mut voice, &desk, PERIOD), [-VOLUME; PERIOD]);
         // A short period splits the fade without restarting it.
         desk.cue(None);
@@ -249,6 +262,6 @@ mod tests {
         assert_eq!(broken.length(), Duration::ZERO);
         desk.cue(Some(broken));
         assert_eq!(mix(&mut voice, &desk, PERIOD), [0.0; PERIOD]);
-        assert_eq!(desk.progress(4), None);
+        assert_eq!(desk.loudness(4), None);
     }
 }

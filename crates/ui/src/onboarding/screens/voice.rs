@@ -1,6 +1,6 @@
 mod carousel;
 
-pub use carousel::{Ask, Carousel};
+pub use carousel::{Ask, Carousel, Signals};
 
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2, pos2, vec2};
@@ -8,7 +8,7 @@ use eframe::egui::{Ui, Vec2, pos2, vec2};
 use crate::onboarding::flow::Step;
 use crate::onboarding::layout;
 use crate::onboarding::widgets::navigation;
-use crate::theme::{self, MotionPreference, Palette};
+use crate::theme::{self, Palette};
 use carousel::Layout;
 
 pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
@@ -18,15 +18,13 @@ pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     vec2(width, title.size().y + carousel + navigation::HEIGHT)
 }
 
-/// Centers the title and the carousel in the column, over Back and Continue. `speaking` tells whether
-/// a voice plays.
+/// Centers the title and the carousel in the column, over Back and Continue.
 pub fn show(
     ui: &mut Ui,
     palette: &Palette,
     language: Language,
     carousel: &mut Carousel,
-    speaking: bool,
-    motion: MotionPreference,
+    signals: Signals,
 ) -> (Option<Step>, Option<Ask>) {
     let column = ui.max_rect();
     let title = layout::title(ui, palette, language.text(Text::ChooseYourVoice), column.width());
@@ -41,7 +39,7 @@ pub fn show(
         .max(column.top());
     let title_bottom = top + title.size().y;
     layout.top = pos2(column.center().x, title_bottom + layout.gap);
-    let (voices, ask) = carousel.show(ui, &layout, palette, language, speaking, motion);
+    let (voices, ask) = carousel.show(ui, &layout, palette, language, signals);
     layout::show_title(ui, column, title_bottom, title);
 
     let back = navigation::back_button(ui, column, palette, language);

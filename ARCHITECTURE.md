@@ -88,12 +88,14 @@ the same double-click. Back never waits. Continue on the language screen saves a
 language. Each launch starts on that screen until resuming is built.
 The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
 its state to the onboarding, so each language keeps its voice when going back. The look of a voice
-follows its ID, apart from the catalog. All the spheres share one mesh, rebuilt only while they slide
-or when their size, theme, scale or hover changes. At rest they request no repaint, and the manta
-keeps its own timer. The carousel only asks to play or stop a preview, and the onboarding passes that
-to the sound handle. The selected voice speaks when the screen opens, and another one after resting
-0.3 s in the center, so voices passed by never decode. Space stops or repeats it, and leaving the
-screen stops it. A voice that plays requests no repaint.
+follows its ID, apart from the catalog. The selected sphere has a mesh of its own. It follows how loud
+its voice speaks, at 60 frames per second, and in silence it moves slowly, at 30. The others share a
+second mesh, rebuilt only while they slide or when their size, theme, scale or hover changes. Pausing
+the animation holds the slow movement but not the one of a voice. With reduced motion or in a hidden
+window nothing moves. A still carousel requests no repaint, and the manta keeps its own timer.
+The carousel only asks to play or stop a preview, and the onboarding passes that to the sound handle.
+The selected voice speaks when the screen opens, and another one after resting 0.3 s in the center,
+so voices passed by never decode. Space stops or repeats it, and leaving the screen stops it.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
@@ -109,8 +111,10 @@ into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
 miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
 language change restarts that voice after a 3 ms fade, so sounds never overlap. A
 [preview](crates/audio/src/preview.rs) is decoded whole on the worker when asked for, at most 1 MB,
-and freed there once it ends. The callback takes it without waiting, fades it out over 8 ms when it
-stops and publishes its progress, which the interface reads from memory. Only one plays at a time.
+and freed there once it ends. The worker also measures its [loudness](crates/audio/src/loudness.rs)
+60 times per second, whole and in two bands. The callback takes the preview without waiting, fades it
+out over 8 ms when it stops and publishes the loudness of what it plays, which the interface reads
+from memory. Only one plays at a time.
 Muting the music leaves effects and previews audible. With the music paused, the device stops 2 s
 after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
 the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next

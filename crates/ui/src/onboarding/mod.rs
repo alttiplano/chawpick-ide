@@ -12,7 +12,7 @@ use crate::theme::{MotionPreference, Palette};
 #[cfg(not(test))]
 use app_audio::Sound;
 use flow::{Flow, Move, Screen};
-use screens::voice::Ask;
+use screens::voice::{Ask, Signals};
 use widgets::audio_controls::{self, Spot, Toggled};
 use widgets::manta_panel::MantaPanel;
 
@@ -79,7 +79,11 @@ impl Onboarding {
         let language = self.language(language);
         let palette = Palette::of(ui.ctx());
         let screen = self.flow.screen();
-        let speaking = self.sound.preview().is_some();
+        let signals = Signals {
+            voice: self.sound.preview(),
+            animation_paused: playback.animation_paused,
+            motion,
+        };
         let mut ask = None;
         let (step, toggled) = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
@@ -101,7 +105,7 @@ impl Onboarding {
                         Screen::Language => screens::language::show(ui, palette, language, &mut self.picker, motion),
                         Screen::Voice => {
                             let carousel = &mut self.carousel;
-                            let (step, asked) = screens::voice::show(ui, palette, language, carousel, speaking, motion);
+                            let (step, asked) = screens::voice::show(ui, palette, language, carousel, signals);
                             ask = asked;
                             step
                         }
@@ -1276,21 +1280,38 @@ mod tests {
     }
 
     #[test]
-    fn voice_rests_without_repainting_also_while_a_voice_speaks() {
-        for size in [WINDOW, SMALLEST] {
-            let mut walk = Walk::new(size, 1.0, 1.0);
+    fn voice_repaints_for_its_sphere_and_rests_once_paused_and_silent() {
+        // The second window leaves no room for the manta.
+        for (size, zoom) in [(WINDOW, 1.0), (SMALLEST, 2.0)] {
+            let mut walk = Walk::new(size, 1.0, zoom);
+            let delay = |walk: &mut Walk| {
+                for _ in 0..20 {
+                    walk.rest();
+                    walk.frame(Vec::new());
+                }
+                walk.rest();
+                let output = walk.window.run_at(walk.time, Vec::new(), |ui| {
+                    walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+                });
+                output.repaint_delay
+            };
             walk.playback.animation_paused = true;
             walk.tap(Key::Enter);
-            for _ in 0..3 {
-                walk.rest();
-                walk.frame(Vec::new());
-            }
-            walk.rest();
-            let output = walk.window.run_at(walk.time, Vec::new(), |ui| {
-                walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
-            });
+            let speaking = delay(&mut walk);
             assert!(walk.plays());
-            assert_eq!(output.repaint_delay, Duration::MAX);
+            assert!(
+                speaking <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+                "{speaking:?}"
+            );
+            walk.onboarding.sound.loudness = None;
+            assert_eq!(delay(&mut walk), Duration::MAX);
+
+            walk.playback.animation_paused = false;
+            let silent = delay(&mut walk);
+            assert!(
+                silent <= Duration::from_secs_f64(theme::ORB_CALM_INTERVAL),
+                "{silent:?}"
+            );
         }
     }
 }

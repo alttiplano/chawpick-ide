@@ -4,6 +4,7 @@ use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::{Color32, ColorImage, Pos2, Shape, TextureHandle, TextureOptions, Theme, Ui, Vec2, pos2, vec2};
 
 use super::form::{self, Dot, Form};
+use super::gesture::{Flow, Gesture};
 use crate::theme::Palette;
 
 const CENTER_DOTS: usize = 1500;
@@ -11,10 +12,10 @@ const SIDE_DOTS: usize = 500;
 // The farthest dot, in widths of the sphere's box. The rest is room for the dots to move.
 pub const REACH: f32 = 0.437;
 
-// Opacity of a dot by its glow, in steps of 1 / SHADES.
+// Opacity of a dot at rest by its glow, in steps of 1 / SHADES.
 const REST_OPACITY: f32 = 0.228;
 const GLOW_OPACITY: f32 = 0.6;
-const SHADES: usize = 11;
+const SHADES: f32 = 11.0;
 
 /// One sphere as it looks in a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +28,7 @@ pub struct Orb {
     pub opacity: f32,
     /// Takes more dots, for the center.
     pub detailed: bool,
+    pub gesture: Gesture,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -35,68 +37,93 @@ struct Surface {
     ppp: f32,
 }
 
-/// Every sphere on screen in a single mesh, rebuilt only when one of them changes.
+/// Every sphere on screen. The front one moves by itself, so the others keep their mesh.
 #[derive(Default)]
 pub struct Orbs {
     texture: Option<TextureHandle>,
-    // By form, with the side and the center dots apart. Filled on first use.
-    dots: [[Vec<Dot>; 2]; Form::COUNT],
+    // By form, with the side and the center dots apart.
+    clouds: [[Cloud; 2]; Form::COUNT],
+    behind: Layer,
+    front: Layer,
+}
+
+/// The dots of a form as a language turns it, worked out on first use.
+#[derive(Default)]
+struct Cloud {
+    turn: f32,
+    dots: Vec<Dot>,
+}
+
+/// Spheres in a single mesh, rebuilt only when one of them changes.
+#[derive(Default)]
+struct Layer {
     drawn: Vec<Orb>,
     surface: Option<Surface>,
     mesh: Arc<Mesh>,
 }
 
 impl Orbs {
+    /// Paints the spheres from back to front.
     pub fn paint(&mut self, ui: &Ui, palette: &Palette, orbs: &[Orb]) {
         let surface = Surface {
             theme: ui.ctx().theme(),
             ppp: ui.pixels_per_point(),
         };
-        if self.surface != Some(surface) || self.drawn != orbs {
-            let texture = self.texture.get_or_insert_with(|| {
-                ui.ctx()
-                    .load_texture("voice_orb_dots", dot_sheet(), TextureOptions::LINEAR)
-            });
-            let mesh = Arc::make_mut(&mut self.mesh);
-            mesh.texture_id = texture.id();
-            // `Mesh::clear` would drop the allocation.
-            mesh.vertices.clear();
-            mesh.indices.clear();
-            for orb in orbs {
-                let dots = &mut self.dots[orb.form as usize][usize::from(orb.detailed)];
-                if dots.is_empty() {
-                    *dots = form::dots(orb.form, if orb.detailed { CENTER_DOTS } else { SIDE_DOTS });
+        let texture = self.texture.get_or_insert_with(|| {
+            ui.ctx()
+                .load_texture("voice_orb_dots", dot_sheet(), TextureOptions::LINEAR)
+        });
+        let (behind, front) = orbs.split_at(orbs.len().saturating_sub(1));
+        for (layer, orbs) in [(&mut self.behind, behind), (&mut self.front, front)] {
+            if layer.surface != Some(surface) || layer.drawn != orbs {
+                let mesh = Arc::make_mut(&mut layer.mesh);
+                mesh.texture_id = texture.id();
+                // `Mesh::clear` would drop the allocation.
+                mesh.vertices.clear();
+                mesh.indices.clear();
+                for orb in orbs {
+                    let cloud = &mut self.clouds[orb.form as usize][usize::from(orb.detailed)];
+                    push_orb(mesh, orb, cloud.dots(orb), palette, surface.ppp);
                 }
-                push_orb(mesh, orb, dots, palette, surface.ppp);
+                layer.drawn.clear();
+                layer.drawn.extend_from_slice(orbs);
+                layer.surface = Some(surface);
             }
-            self.drawn.clear();
-            self.drawn.extend_from_slice(orbs);
-            self.surface = Some(surface);
+            ui.painter().add(Shape::Mesh(Arc::clone(&layer.mesh)));
         }
-        ui.painter().add(Shape::Mesh(Arc::clone(&self.mesh)));
     }
 
+    /// The meshes behind and in front.
     #[cfg(test)]
-    pub fn mesh(&self) -> &Arc<Mesh> {
-        &self.mesh
+    pub fn meshes(&self) -> [&Arc<Mesh>; 2] {
+        [&self.behind.mesh, &self.front.mesh]
+    }
+}
+
+impl Cloud {
+    fn dots(&mut self, orb: &Orb) -> &[Dot] {
+        if self.dots.is_empty() || self.turn != orb.turn {
+            let count = if orb.detailed { CENTER_DOTS } else { SIDE_DOTS };
+            self.dots = form::dots(orb.form, orb.turn, count);
+            self.turn = orb.turn;
+        }
+        &self.dots
     }
 }
 
 fn push_orb(mesh: &mut Mesh, orb: &Orb, dots: &[Dot], palette: &Palette, ppp: f32) {
-    let shades: [Color32; SHADES + 1] = std::array::from_fn(|shade| {
-        let opacity = shade as f32 / SHADES as f32 * orb.opacity;
-        palette.foreground.gamma_multiply(opacity)
-    });
-    let (sin, cos) = orb.turn.sin_cos();
+    let flow = Flow::new(orb.form, &orb.gesture);
     mesh.vertices.reserve(3 * dots.len());
     mesh.indices.reserve(3 * dots.len());
     for dot in dots {
+        let carried = flow.carry(dot);
         let opacity = (REST_OPACITY + GLOW_OPACITY * palette.orb_glow * dot.glow).clamp(0.0, 1.0);
-        let mut color = shades[(opacity * SHADES as f32).round() as usize];
-        let place = vec2(dot.x * cos - dot.y * sin, dot.y * cos + dot.x * sin);
-        let center = orb.center + place * REACH * orb.size;
+        let shade = (opacity * SHADES).round() / SHADES;
+        let opacity = (shade * carried.shine + flow.light).clamp(0.0, 1.0);
+        let mut color = palette.foreground.gamma_multiply(opacity * orb.opacity);
+        let center = orb.center + carried.place * REACH * orb.size;
 
-        let mut radius = dot.radius * orb.size * ppp;
+        let mut radius = dot.radius * carried.growth * orb.size * ppp;
         if radius < SMALLEST {
             // Thinner than the smallest prepared dot: keep its size and spread the ink.
             color = color.gamma_multiply((radius / SMALLEST).powi(2));
@@ -191,22 +218,26 @@ mod tests {
     use super::*;
     use crate::test_support::Window;
 
-    const ORB: Orb = Orb {
-        form: Form::Tide,
-        turn: 0.17,
-        center: pos2(200.0, 150.0),
-        size: 220.0,
-        opacity: 1.0,
-        detailed: true,
-    };
+    fn orb() -> Orb {
+        Orb {
+            form: Form::Tide,
+            turn: 0.17,
+            center: pos2(200.0, 150.0),
+            size: 220.0,
+            opacity: 1.0,
+            detailed: true,
+            gesture: Gesture::default(),
+        }
+    }
 
-    fn paint(window: &Window, orbs: &mut Orbs, shown: &[Orb]) -> Arc<Mesh> {
+    // The meshes behind and in front.
+    fn paint(window: &Window, orbs: &mut Orbs, shown: &[Orb]) -> [Arc<Mesh>; 2] {
         window.run(Vec::new(), |ui| orbs.paint(ui, Palette::of(ui.ctx()), shown));
-        Arc::clone(orbs.mesh())
+        orbs.meshes().map(Arc::clone)
     }
 
     #[test]
-    fn the_mesh_is_rebuilt_only_when_a_sphere_changes() {
+    fn a_mesh_is_rebuilt_only_when_one_of_its_spheres_changes() {
         let mut window = Window::new(vec2(400.0, 300.0), 1.0, 1.0);
         let mut orbs = Orbs::default();
         let side = Orb {
@@ -214,25 +245,34 @@ mod tests {
             size: 120.0,
             opacity: 0.58,
             detailed: false,
-            ..ORB
+            ..orb()
         };
-        let first = paint(&window, &mut orbs, &[side, ORB]);
-        assert!(first.is_valid());
-        assert_eq!(first.vertices.len(), 3 * (SIDE_DOTS + CENTER_DOTS));
+        let [behind, front] = paint(&window, &mut orbs, &[side, orb()]);
+        assert!(behind.is_valid() && front.is_valid());
+        assert_eq!(behind.vertices.len(), 3 * SIDE_DOTS);
+        assert_eq!(front.vertices.len(), 3 * CENTER_DOTS);
         for _ in 0..3 {
-            assert!(Arc::ptr_eq(&paint(&window, &mut orbs, &[side, ORB]), &first));
+            let [same_behind, same_front] = paint(&window, &mut orbs, &[side, orb()]);
+            assert!(Arc::ptr_eq(&same_behind, &behind) && Arc::ptr_eq(&same_front, &front));
         }
-        let moved = Orb {
-            center: pos2(61.0, 150.0),
-            ..side
+        // The front one moves without the others.
+        let calm = Orb {
+            gesture: Gesture {
+                calm: 1.0,
+                ..Gesture::default()
+            },
+            ..orb()
         };
-        let second = paint(&window, &mut orbs, &[moved, ORB]);
-        assert!(!Arc::ptr_eq(&second, &first));
+        let [same, moved] = paint(&window, &mut orbs, &[side, calm]);
+        assert!(Arc::ptr_eq(&same, &behind) && moved.vertices != front.vertices);
+
         window.set_theme(Theme::Light);
-        let third = paint(&window, &mut orbs, &[moved, ORB]);
-        assert_ne!(third.vertices[0].color, second.vertices[0].color);
+        let light = paint(&window, &mut orbs, &[side, calm]);
+        assert_ne!(light[0].vertices[0].color, behind.vertices[0].color);
+        assert_ne!(light[1].vertices[0].color, moved.vertices[0].color);
         window.resize(vec2(800.0, 600.0), 2.0, 1.0);
-        assert_ne!(paint(&window, &mut orbs, &[moved, ORB]).vertices, third.vertices);
+        let sharp = paint(&window, &mut orbs, &[side, calm]);
+        assert!(sharp[0].vertices != light[0].vertices && sharp[1].vertices != light[1].vertices);
     }
 
     #[test]
@@ -240,8 +280,8 @@ mod tests {
         for size in [24.0, 48.0, 220.0, 360.0] {
             for scale in [1.0, 1.25, 2.0] {
                 let window = Window::new(vec2(400.0, 300.0) * scale, scale, 1.0);
-                let orb = Orb { size, ..ORB };
-                let mesh = paint(&window, &mut Orbs::default(), &[orb]);
+                let orb = Orb { size, ..orb() };
+                let [_, mesh] = paint(&window, &mut Orbs::default(), &[orb]);
                 let bounds = eframe::egui::Rect::from_center_size(orb.center, vec2(size, size));
                 // The corners of a triangle reach farther than its dot, but carry no ink.
                 assert!(
