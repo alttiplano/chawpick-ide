@@ -497,23 +497,23 @@ mod tests {
         let next = [Key::ArrowRight, Key::ArrowRight];
 
         // Closing the app before Continue saves nothing.
-        assert_eq!(visit(&next, false), names("Coral", "Marina"));
+        assert_eq!(visit(&next, false), names("Caspio", "Nereo"));
         assert_eq!(Settings::load_from(profile.file()).preferences().voice, None);
 
-        assert_eq!(visit(&next, true), names("Coral", "Marina"));
+        assert_eq!(visit(&next, true), names("Caspio", "Nereo"));
         let saved = Settings::load_from(profile.file());
-        assert_eq!(saved.preferences().voice.as_deref(), Some("es-3"));
+        assert_eq!(saved.preferences().voice.as_deref(), Some("es-4"));
         assert!(saved.preferences().music_paused);
-        assert_eq!(visit(&[Key::ArrowRight], true), names("Marina", "Nereo"));
-        assert_eq!(visit(&[], true), names("Nereo", "Nereo"));
+        assert_eq!(visit(&[Key::ArrowRight], true), names("Nereo", "Coral"));
+        assert_eq!(visit(&[], true), names("Coral", "Coral"));
 
         // Another language starts at its first voice and replaces the saved one.
         let mut settings = Settings::load_from(profile.file());
         settings.set_language(Language::English);
         drop(settings);
-        assert_eq!(visit(&[], true), names("Perla", "Perla"));
+        assert_eq!(visit(&[], true), names("Marlin", "Marlin"));
         let saved = Settings::load_from(profile.file());
-        assert_eq!(saved.preferences().voice.as_deref(), Some("en-1"));
+        assert_eq!(saved.preferences().voice.as_deref(), Some("en-2"));
     }
 
     #[test]

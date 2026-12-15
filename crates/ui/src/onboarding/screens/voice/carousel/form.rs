@@ -226,18 +226,27 @@ mod tests {
 
     #[test]
     fn every_voice_has_its_approved_form_in_catalog_order() {
+        use Form::{Fold, Spiral, Tide, Wake};
         let approved = [
-            (Language::Spanish, ["es-1", "es-2", "es-3", "es-4"]),
-            (Language::English, ["en-1", "en-2", "en-3", "en-4"]),
-            (Language::SimplifiedChinese, ["zh-1", "zh-2", "zh-3", "zh-4"]),
+            (
+                Language::Spanish,
+                [("es-2", Tide), ("es-3", Fold), ("es-4", Wake), ("es-1", Spiral)],
+            ),
+            (
+                Language::English,
+                [("en-2", Tide), ("en-1", Spiral), ("en-4", Wake), ("en-3", Fold)],
+            ),
+            (
+                Language::SimplifiedChinese,
+                [("zh-1", Spiral), ("zh-2", Tide), ("zh-3", Fold), ("zh-4", Wake)],
+            ),
         ];
-        for (language, ids) in approved {
+        for (language, forms) in approved {
             let shown: Vec<_> = app_voice::voices(language)
                 .iter()
                 .map(|voice| (voice.id, Form::of(voice)))
                 .collect();
-            let forms = [Form::Spiral, Form::Tide, Form::Fold, Form::Wake];
-            assert_eq!(shown, ids.into_iter().zip(forms).collect::<Vec<_>>());
+            assert_eq!(shown, forms);
         }
     }
 

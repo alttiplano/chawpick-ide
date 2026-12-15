@@ -34,22 +34,16 @@ pub fn find(id: &str) -> Option<&'static Voice> {
 
 static ENGLISH: [Voice; 4] = [
     Voice {
-        id: "en-1",
-        language: Language::English,
-        name: "Perla",
-        preview: include_bytes!("../../../assets/audio/previews/en/perla.ogg"),
-    },
-    Voice {
         id: "en-2",
         language: Language::English,
         name: "Marlin",
         preview: include_bytes!("../../../assets/audio/previews/en/marlin.ogg"),
     },
     Voice {
-        id: "en-3",
+        id: "en-1",
         language: Language::English,
-        name: "Shelly",
-        preview: include_bytes!("../../../assets/audio/previews/en/shelly.ogg"),
+        name: "Perla",
+        preview: include_bytes!("../../../assets/audio/previews/en/perla.ogg"),
     },
     Voice {
         id: "en-4",
@@ -57,15 +51,15 @@ static ENGLISH: [Voice; 4] = [
         name: "Kai",
         preview: include_bytes!("../../../assets/audio/previews/en/kai.ogg"),
     },
+    Voice {
+        id: "en-3",
+        language: Language::English,
+        name: "Shelly",
+        preview: include_bytes!("../../../assets/audio/previews/en/shelly.ogg"),
+    },
 ];
 
 static SPANISH: [Voice; 4] = [
-    Voice {
-        id: "es-1",
-        language: Language::Spanish,
-        name: "Coral",
-        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
-    },
     Voice {
         id: "es-2",
         language: Language::Spanish,
@@ -83,6 +77,12 @@ static SPANISH: [Voice; 4] = [
         language: Language::Spanish,
         name: "Nereo",
         preview: include_bytes!("../../../assets/audio/previews/es/nereo.ogg"),
+    },
+    Voice {
+        id: "es-1",
+        language: Language::Spanish,
+        name: "Coral",
+        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
     },
 ];
 
@@ -129,16 +129,16 @@ mod tests {
     #[rustfmt::skip]
     const APPROVED: [(Language, [Row; 4]); 3] = [
         (Language::Spanish, [
-            ("es-1", "Coral",  "coral.ogg"),
             ("es-2", "Caspio", "caspio.ogg"),
             ("es-3", "Marina", "marina.ogg"),
             ("es-4", "Nereo",  "nereo.ogg"),
+            ("es-1", "Coral",  "coral.ogg"),
         ]),
         (Language::English, [
-            ("en-1", "Perla",  "perla.ogg"),
             ("en-2", "Marlin", "marlin.ogg"),
-            ("en-3", "Shelly", "shelly.ogg"),
+            ("en-1", "Perla",  "perla.ogg"),
             ("en-4", "Kai",    "kai.ogg"),
+            ("en-3", "Shelly", "shelly.ogg"),
         ]),
         (Language::SimplifiedChinese, [
             ("zh-1", "海月", "haiyue.ogg"),

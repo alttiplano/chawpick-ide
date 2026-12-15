@@ -687,7 +687,7 @@ mod tests {
         }
     }
 
-    const SPANISH: [&str; 4] = ["es-1", "es-2", "es-3", "es-4"];
+    const SPANISH: [&str; 4] = ["es-2", "es-3", "es-4", "es-1"];
 
     #[test]
     fn arrows_wrap_both_ways_in_catalog_order_and_keep_the_focus() {
@@ -713,8 +713,8 @@ mod tests {
     #[test]
     fn assistive_technology_hears_the_selected_name() {
         for (language, names) in [
-            (Language::English, ["Perla", "Marlin"]),
-            (Language::Spanish, ["Coral", "Caspio"]),
+            (Language::English, ["Marlin", "Perla"]),
+            (Language::Spanish, ["Caspio", "Marina"]),
             (Language::SimplifiedChinese, ["海月", "沧海"]),
         ] {
             let mut stage = Stage::new(language);
@@ -733,8 +733,8 @@ mod tests {
     #[test]
     fn only_the_three_visible_names_are_written() {
         for (language, names) in [
-            (Language::English, ["Kai", "Marlin", "Perla"]),
-            (Language::Spanish, ["Caspio", "Coral", "Nereo"]),
+            (Language::English, ["Marlin", "Perla", "Shelly"]),
+            (Language::Spanish, ["Caspio", "Coral", "Marina"]),
             (Language::SimplifiedChinese, ["沧海", "海月", "潮生"]),
         ] {
             let output = Stage::new(language).frame(Vec::new());
@@ -864,13 +864,13 @@ mod tests {
         stage.tap(Key::ArrowRight);
         stage.language = Language::English;
         stage.frame(Vec::new());
-        assert_eq!(stage.id(), "en-1");
+        assert_eq!(stage.id(), "en-2");
         // A new language never slides in.
         assert!(stage.carousel.slide.is_none());
-        assert_eq!(stage.tap(Key::ArrowLeft), "en-4");
+        assert_eq!(stage.tap(Key::ArrowLeft), "en-3");
         stage.language = Language::SimplifiedChinese;
         assert_eq!(stage.id(), "zh-1");
-        for (language, id) in [(Language::Spanish, "es-3"), (Language::English, "en-4")] {
+        for (language, id) in [(Language::Spanish, "es-4"), (Language::English, "en-3")] {
             stage.language = language;
             stage.frame(Vec::new());
             assert_eq!(stage.id(), id);
@@ -1185,7 +1185,7 @@ mod tests {
             stage.motion = motion;
             stage.settle();
             stage.frame(press(Key::ArrowRight));
-            assert_eq!(stage.id(), "en-2");
+            assert_eq!(stage.id(), "en-1");
             assert!(stage.carousel.slide.is_none());
             let moved = stage.meshes().map(|mesh| mesh.calc_bounds());
             stage.settle();
@@ -1208,19 +1208,19 @@ mod tests {
         for wait in 1..=12 {
             let mut stage = Stage::new(Language::English);
             stage.frame(press(Key::ArrowRight));
-            let mut before = painted(&stage.frame(Vec::new()), "Perla");
+            let mut before = painted(&stage.frame(Vec::new()), "Marlin");
             let mut travel = 0.0;
             for _ in 0..wait {
-                let now = painted(&stage.frame(Vec::new()), "Perla");
+                let now = painted(&stage.frame(Vec::new()), "Marlin");
                 (travel, before) = (before - now, now);
             }
-            let after = painted(&stage.frame(press(Key::ArrowLeft)), "Perla");
-            assert_eq!(stage.id(), "en-1");
+            let after = painted(&stage.frame(press(Key::ArrowLeft)), "Marlin");
+            assert_eq!(stage.id(), "en-2");
             // The slide slows down, so the frame that turns it moves at most as far as the last one.
             let on_course = (before - travel - 1.0..=before + 1.0).contains(&after);
             assert!(on_course, "after {wait} frames: {before} to {after}, moving {travel}");
             stage.settle();
-            let rest = painted(&stage.frame(Vec::new()), "Perla");
+            let rest = painted(&stage.frame(Vec::new()), "Marlin");
             assert!((rest - stage.middle().x).abs() < 1.0, "{rest}");
         }
     }
