@@ -123,7 +123,7 @@ mod tests {
 
     use super::*;
 
-    // ID, name and preview file, in the approved order.
+    // ID, name and preview file, in presentation order.
     type Row = (&'static str, &'static str, &'static str);
 
     #[rustfmt::skip]

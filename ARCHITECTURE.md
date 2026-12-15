@@ -14,7 +14,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
-| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs, accents and bundled previews |
+| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs and bundled previews |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
