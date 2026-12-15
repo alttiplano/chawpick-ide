@@ -124,6 +124,50 @@ impl Window {
     }
 }
 
+// ----------------------------- MARK: Sound
+
+/// Stands in for `app_audio::Sound`, so tests never open a device and can see what was asked.
+pub struct Sound {
+    pub music_paused: bool,
+    pub language_changes: usize,
+    /// Every preview asked for, in order.
+    pub played: Vec<&'static [u8]>,
+    /// The test moves the progress on, and clears it when the voice ends.
+    pub progress: Option<f32>,
+}
+
+impl Sound {
+    pub fn new(music_paused: bool) -> Self {
+        Self {
+            music_paused,
+            language_changes: 0,
+            played: Vec::new(),
+            progress: None,
+        }
+    }
+
+    pub fn set_music_paused(&mut self, paused: bool) {
+        self.music_paused = paused;
+    }
+
+    pub fn play_language_change(&mut self) {
+        self.language_changes += 1;
+    }
+
+    pub fn play_preview(&mut self, sound: &'static [u8]) {
+        self.played.push(sound);
+        self.progress = Some(0.0);
+    }
+
+    pub fn stop_preview(&mut self) {
+        self.progress = None;
+    }
+
+    pub fn preview(&self) -> Option<f32> {
+        self.progress
+    }
+}
+
 // ----------------------------- MARK: Frame output
 
 pub struct Output {

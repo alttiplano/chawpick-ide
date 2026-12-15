@@ -43,6 +43,8 @@ pub struct Layout {
     // The voice on the right. The left one mirrors it.
     side: Pose,
     arrow: f32,
+    // The middle and the diameter of the playback button.
+    play: (f32, f32),
     marks: f32,
     count: usize,
 }
@@ -65,11 +67,11 @@ impl Layout {
             .max(theme::ORB_MIN);
 
         // Spare height opens the gaps in step, up to their full size.
-        let [title, label, control, mark] = GAPS;
+        let [title, label, play, mark] = GAPS;
         let spare = room.y - texts.fixed_height() - orb;
         let most: f32 = GAPS.iter().map(|[least, full]| full - least).sum();
-        let open = (spare / most).clamp(0.0, 1.0);
-        let open = |[least, full]: [f32; 2]| lerp(least..=full, open);
+        let share = (spare / most).clamp(0.0, 1.0);
+        let open = |[least, full]: [f32; 2]| lerp(least..=full, share);
 
         let scale = orb / theme::ORB_SHARE;
         let side = theme::SIDE_ORB_SHARE * scale;
@@ -116,7 +118,8 @@ impl Layout {
         // Halfway to the edge where the room is tight.
         let arrow = f32::midpoint(outer, (outer + 2.0 * theme::CAROUSEL_CHEVRON_GAP[1]).min(half))
             .max(theme::CAROUSEL_CHEVRON_SPREAD * scale);
-        let marks = name_top + texts.name.y + open(control);
+        let below = name_top + texts.name.y;
+        let marks = below + open(play);
         Self {
             top: Pos2::ZERO,
             gap: open(title),
@@ -127,18 +130,19 @@ impl Layout {
             selected,
             side: beside,
             arrow,
+            play: (f32::midpoint(below, marks), open(theme::PLAY_SIZE)),
             marks,
             count: app_voice::voices(language).len(),
         }
     }
 }
 
-// Least and full size of the gaps under the title and the sphere, then the room for a future
-// playback button, and the row of marks.
+// Least and full size of the gaps under the title and the sphere, then the room for the playback
+// button, and the row of marks.
 const GAPS: [[f32; 2]; 4] = [
     [theme::PICKER_MIN_GAP, theme::TITLE_GAP],
     [4.0, 7.0],
-    [12.0, theme::PLAY_ROOM],
+    theme::PLAY_ROOM,
     [theme::MARK_MIN_ROW, theme::MARK_ROW],
 ];
 
@@ -210,6 +214,11 @@ impl Layout {
         self.top + vec2(direction as f32 * self.arrow, self.selected.center.y)
     }
 
+    pub fn play(&self) -> Rect {
+        let (middle, size) = self.play;
+        Rect::from_center_size(self.top + vec2(0.0, middle), Vec2::splat(size))
+    }
+
     /// The clickable cell around a mark.
     pub fn mark(&self, index: usize) -> Rect {
         let left = (index as f32 - self.count as f32 / 2.0) * theme::MARK_CELL;
@@ -262,9 +271,7 @@ mod tests {
             assert!((side.center.x - 0.31 * width).abs() < 0.01);
             assert!((layout.arrow - 0.46 * width).abs() < 0.01);
             assert_eq!(layout.gap, theme::TITLE_GAP);
-            // A playback button fits between the name and the marks.
-            let name = center.name.top.y + 1.2 * center.name.size;
-            assert!(layout.marks - name >= 60.0);
+            assert_eq!(layout.play().size(), Vec2::splat(44.0));
         }
     }
 
@@ -292,14 +299,18 @@ mod tests {
                 let (center, side) = (layout.pose(0.0), layout.pose(1.0));
                 let (name, beside) = (rect(center.name, texts.name), rect(side.name, texts.side_name));
                 assert!(beside.right() <= layout.half_width + 0.01, "{at}");
-                assert_eq!(beside.width(), texts.side_name.x, "{at}");
+                assert!((beside.width() - texts.side_name.x).abs() < 0.01, "{at}");
                 assert!(!beside.intersects(name), "{beside:?} over {name:?}, {at}");
                 // The center stays dominant and the spheres apart.
                 assert!(center.size > 1.5 * side.size, "{at}");
                 assert!(side.center.x > REACH * (center.size + side.size), "{at}");
                 assert!(layout.arrow > side.center.x + REACH * side.size, "{at}");
                 assert!(layout.arrow + theme::CAROUSEL_CHEVRON.x / 2.0 <= room.x / 2.0, "{at}");
-                assert!(layout.marks >= name.bottom(), "{at}");
+                // The button keeps its progress ring clear of the name and the marks.
+                let play = layout.play();
+                assert!(play.width() >= 24.0, "{at}");
+                assert!(play.top() - name.bottom() >= 4.9, "{at}");
+                assert!(layout.marks - play.bottom() >= 4.9, "{at}");
             }
         }
     }

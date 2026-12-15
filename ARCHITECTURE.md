@@ -12,7 +12,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
-| [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
+| [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs, accents and bundled previews |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
@@ -90,7 +90,9 @@ The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs
 its state to the onboarding, so each language keeps its voice when going back. The look of a voice
 follows its ID, apart from the catalog. All the spheres share one mesh, rebuilt only while they slide
 or when their size, theme, scale or hover changes. At rest they request no repaint, and the manta
-keeps its own timer.
+keeps its own timer. The carousel only asks to play or stop a preview. The onboarding passes that to
+the sound handle and returns the progress, and leaving the screen stops it. While a voice plays, the
+screen repaints up to 30 times a second for the progress, or with the manta's own frames.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
@@ -98,16 +100,20 @@ a drag area, minimize, maximize or restore, close, and resize edges, handing mov
 to the system. macOS keeps its native title bar.
 
 The onboarding scene owns the sound handle. One worker and one output device serve the
-music and the effects. A saved pause skips device initialization until the first effect.
+music, the effects and the voice previews. A saved pause skips device initialization until the
+first effect or preview.
 The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
 into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
 [language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
 miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
-language change restarts that voice after a 3 ms fade, so sounds never overlap. Muting the
-music leaves effects audible. With the music paused, the device stops 2 s after the last
-effect and the worker parks. Leaving the scene disconnects the handle and releases the device
-after a short fade. Output failures leave navigation usable. The next request to play, an
-effect or unmuting, replaces a failed worker, at most once every 2 s, so effects recover
+language change restarts that voice after a 3 ms fade, so sounds never overlap. A
+[preview](crates/audio/src/preview.rs) is decoded whole on the worker when asked for, at most 1 MB,
+and freed there once it ends. The callback takes it without waiting, fades it out over 8 ms when it
+stops and publishes its progress, which the interface reads from memory. Only one plays at a time.
+Muting the music leaves effects and previews audible. With the music paused, the device stops 2 s
+after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
+the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next
+request to play, whatever it is, replaces a failed worker, at most once every 2 s, so sounds recover
 without touching the music and quick requests never start a thread each. Linux loads the audio
 backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 

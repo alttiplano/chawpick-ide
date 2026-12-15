@@ -174,7 +174,7 @@ pub const ORB_SPREAD: f32 = 0.31;
 pub const CAROUSEL_CHEVRON_SPREAD: f32 = 0.46;
 // Width over height with every gap open, to size the text in short columns.
 pub const CAROUSEL_ASPECT: f32 = 1.45;
-pub const ORB_MIN: f32 = 48.0;
+pub const ORB_MIN: f32 = 28.0;
 pub const SIDE_ORB_OPACITY: f32 = 0.58;
 pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
 // A voice leaving past the sides drifts by a share of its size and shrinks.
@@ -185,8 +185,18 @@ pub const ORB_EXIT_SCALE: f32 = 0.86;
 pub const VOICE_NAME: (f32, f32, f32) = (0.04, 17.0, 24.0);
 pub const VOICE_SIDE_NAME: (f32, f32, f32) = (0.027, 12.0, 17.0);
 pub const CAROUSEL_LABEL_GAP: f32 = 6.0;
-// Between the name and the marks, for a playback button.
-pub const PLAY_ROOM: f32 = 68.0;
+
+// The playback button and its room between the name and the marks, at their least and full size.
+pub const PLAY_ROOM: [f32; 2] = [34.0, 68.0];
+pub const PLAY_SIZE: [f32; 2] = [24.0, 44.0];
+// The progress around it. The gaps belong to the full size and shrink with it.
+pub const PLAY_RING: f32 = 1.5;
+pub const PLAY_RING_GAP: f32 = 4.0;
+pub const PLAY_RING_OPACITY: f32 = 0.75;
+pub const PLAY_FOCUS_GAP: f32 = 7.0;
+// Seconds between two steps of the progress, about 1.5 points each. The manta's frames come sooner,
+// so the progress only adds its own while nothing else moves.
+pub const PLAY_RING_INTERVAL: f64 = 1.0 / 30.0;
 
 pub const CAROUSEL_CHEVRON: Vec2 = vec2(6.0, 12.0);
 // On each side of a chevron, the least and the usual room to the sphere and to the column's edge.
