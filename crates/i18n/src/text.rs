@@ -28,6 +28,17 @@ texts! {
     MuteMusic,
     UnmuteMusic,
 
+    // Voice accents
+    AccentSpain,
+    AccentColombia,
+    AccentMexico,
+    AccentPeru,
+    AccentUnitedStates,
+    AccentUnitedKingdom,
+    AccentIreland,
+    AccentMandarin,
+    AccentShaanxi,
+
     // Sign-in
     SignIn,
     TryAgain,

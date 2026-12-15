@@ -262,6 +262,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-voice"
+version = "0.0.1"
+dependencies = [
+ "app-i18n",
+]
+
+[[package]]
 name = "apple-native-keyring-store"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

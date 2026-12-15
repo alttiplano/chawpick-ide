@@ -14,10 +14,11 @@ The desktop UI uses egui through eframe 0.37.
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
+| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs, accents and bundled previews. The voice screen will be its first consumer |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account, audio, settings, i18n and brand. Account
-depends on brand. Settings depends on i18n.
+depends on brand. Settings and voice depend on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -32,7 +33,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L1 · Features | account, settings, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
 | L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths

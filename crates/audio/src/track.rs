@@ -94,6 +94,25 @@ mod tests {
         assert_eq!(decode_mono(MUSIC), None);
     }
 
+    // app-voice owns the list, so this only checks that whatever is bundled can play.
+    #[test]
+    fn every_voice_preview_decodes_to_audible_mono() {
+        let previews = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/audio/previews");
+        let mut decoded = 0;
+        for folder in std::fs::read_dir(previews).unwrap() {
+            for file in std::fs::read_dir(folder.unwrap().path()).unwrap() {
+                let path = file.unwrap().path();
+                let samples = decode_mono(std::fs::read(&path).unwrap().leak());
+                assert!(
+                    samples.is_some_and(|samples| samples.iter().any(|s| s.abs() > 0.1)),
+                    "{path:?}"
+                );
+                decoded += 1;
+            }
+        }
+        assert!(decoded > 0);
+    }
+
     #[test]
     fn bundled_music_loops_in_the_middle_of_a_buffer_after_two_minutes() {
         let mut track = Track::open().unwrap();
