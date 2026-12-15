@@ -67,10 +67,10 @@ static SPANISH: [Voice; 4] = [
         preview: include_bytes!("../../../assets/audio/previews/es/caspio.ogg"),
     },
     Voice {
-        id: "es-3",
+        id: "es-1",
         language: Language::Spanish,
-        name: "Marina",
-        preview: include_bytes!("../../../assets/audio/previews/es/marina.ogg"),
+        name: "Coral",
+        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
     },
     Voice {
         id: "es-4",
@@ -79,10 +79,10 @@ static SPANISH: [Voice; 4] = [
         preview: include_bytes!("../../../assets/audio/previews/es/nereo.ogg"),
     },
     Voice {
-        id: "es-1",
+        id: "es-3",
         language: Language::Spanish,
-        name: "Coral",
-        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
+        name: "Marina",
+        preview: include_bytes!("../../../assets/audio/previews/es/marina.ogg"),
     },
 ];
 
@@ -130,9 +130,9 @@ mod tests {
     const APPROVED: [(Language, [Row; 4]); 3] = [
         (Language::Spanish, [
             ("es-2", "Caspio", "caspio.ogg"),
-            ("es-3", "Marina", "marina.ogg"),
-            ("es-4", "Nereo",  "nereo.ogg"),
             ("es-1", "Coral",  "coral.ogg"),
+            ("es-4", "Nereo",  "nereo.ogg"),
+            ("es-3", "Marina", "marina.ogg"),
         ]),
         (Language::English, [
             ("en-2", "Marlin", "marlin.ogg"),

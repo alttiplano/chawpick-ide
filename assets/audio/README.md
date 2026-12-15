@@ -5,7 +5,7 @@ Every audio file uses Ogg Vorbis at 48 kHz.
 | Folder | What it holds | Channels | Bitrate |
 |---|---|---|---|
 | `ambient/` | Onboarding background music, played in a loop | Stereo | ~128 kbps |
-| `previews/<language>/` | Onboarding voice samples (2.72–4.31 s) | Mono | ~64 kbps |
+| `previews/<language>/` | Onboarding voice samples (2.52–4.31 s) | Mono | ~64 kbps |
 | `notifications/` | IDE sounds | Mono or stereo | ~96 kbps |
 | `phrases/<language>/` | Recorded spoken lines, one folder per language (`en`, `es`, `zh-CN`) | Mono | ~64 kbps |
 
@@ -17,9 +17,9 @@ license is Apache-2.0. The files are listed in the order of the voice screen.
 | File | Greeting | Model | Speaker |
 |---|---|---|---|
 | `previews/es/caspio.ogg` | Hola, soy Caspio. ¿Convertimos tu idea en código? | Kitten TTS 2 Nano | `pablo` |
-| `previews/es/marina.ogg` | Hola, soy Marina. Hágale pues, ¿qué construimos hoy? | Kitten TTS 2 Nano | `sofia` |
+| `previews/es/coral.ogg` | ¡Hágale pues! Soy Coral. ¿Qué construimos hoy? | Kitten TTS 2 Mini | `serena` |
 | `previews/es/nereo.ogg` | Soy Nereo. Cuéntame qué tienes en mente y nos sumergimos en ello. | Kitten TTS 2 Mini | `otis` |
-| `previews/es/coral.ogg` | Qué gusto verte. Soy Coral. ¿Por dónde empezamos? | Kitten TTS 2 Mini | `serena` |
+| `previews/es/marina.ogg` | ¡Buenas! Soy Marina. ¿Escribimos juntos la primera línea de código? | Kitten TTS 2 Nano | `sofia` |
 | `previews/en/marlin.ogg` | Marlin here. Show me the code, and let's dive right in. | Kitten TTS 2 Nano | `otis` |
 | `previews/en/perla.ogg` | Nice to meet you, I'm Perla. What are we building today? | Kitten TTS 2 Nano | `serena` |
 | `previews/en/kai.ogg` | Hey, I'm Kai. Ready to turn your idea into code? | Kitten TTS 2 Nano | `danny` |

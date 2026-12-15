@@ -693,7 +693,7 @@ mod tests {
         }
     }
 
-    const SPANISH: [&str; 4] = ["es-2", "es-3", "es-4", "es-1"];
+    const SPANISH: [&str; 4] = ["es-2", "es-1", "es-4", "es-3"];
 
     #[test]
     fn arrows_wrap_both_ways_in_catalog_order_and_keep_the_focus() {
@@ -720,7 +720,7 @@ mod tests {
     fn assistive_technology_hears_the_selected_name() {
         for (language, names) in [
             (Language::English, ["Marlin", "Perla"]),
-            (Language::Spanish, ["Caspio", "Marina"]),
+            (Language::Spanish, ["Caspio", "Coral"]),
             (Language::SimplifiedChinese, ["海月", "沧海"]),
         ] {
             let mut stage = Stage::new(language);

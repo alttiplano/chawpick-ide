@@ -504,8 +504,8 @@ mod tests {
         let saved = Settings::load_from(profile.file());
         assert_eq!(saved.preferences().voice.as_deref(), Some("es-4"));
         assert!(saved.preferences().music_paused);
-        assert_eq!(visit(&[Key::ArrowRight], true), names("Nereo", "Coral"));
-        assert_eq!(visit(&[], true), names("Coral", "Coral"));
+        assert_eq!(visit(&[Key::ArrowRight], true), names("Nereo", "Marina"));
+        assert_eq!(visit(&[], true), names("Marina", "Marina"));
 
         // Another language starts at its first voice and replaces the saved one.
         let mut settings = Settings::load_from(profile.file());

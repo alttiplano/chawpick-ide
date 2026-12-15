@@ -230,7 +230,7 @@ mod tests {
         let approved = [
             (
                 Language::Spanish,
-                [("es-2", Tide), ("es-3", Fold), ("es-4", Wake), ("es-1", Spiral)],
+                [("es-2", Tide), ("es-1", Spiral), ("es-4", Wake), ("es-3", Fold)],
             ),
             (
                 Language::English,

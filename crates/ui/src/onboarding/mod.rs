@@ -1167,7 +1167,7 @@ mod tests {
         walk.tap(Key::Enter);
         assert_eq!(voice(&walk), "es-2");
         walk.tap(Key::ArrowLeft);
-        assert_eq!(voice(&walk), "es-1");
+        assert_eq!(voice(&walk), "es-3");
         walk.click(Text::Back);
         walk.tap(Key::ArrowUp);
         walk.tap(Key::Enter);

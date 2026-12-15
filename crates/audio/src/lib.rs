@@ -540,8 +540,8 @@ mod tests {
             periods += 1;
             assert!(periods < 1000);
         }
-        // Coral's greeting takes 2.72 s.
-        assert_eq!(periods, 273);
+        // Coral's greeting takes 2.5245 s, including a partial last period.
+        assert_eq!(periods, 253);
         assert!((0.1..0.8).contains(&loudest), "{loudest}");
         assert!((0.9..=1.0).contains(&reported), "{reported}");
         assert!(!state.running(Instant::now() + Duration::from_secs(3) + HOLD));
