@@ -35,7 +35,6 @@ texts! {
     UnmuteMusic,
 
     // Sign-in
-    SignIn,
     TryAgain,
     SessionEnded,
     /// `{error}` contains the operating system's message.
@@ -45,10 +44,10 @@ texts! {
     Cancel,
     CopyLink,
     LinkCopied,
-    /// `{username}` excludes the leading `@`.
-    Welcome,
     SessionNotSaved,
+    StartHeadline,
     GetStarted,
+    OpensBrowser,
 
     // Sign-in errors
     SignInTimedOut,

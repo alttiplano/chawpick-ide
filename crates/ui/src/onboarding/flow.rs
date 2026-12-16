@@ -29,10 +29,10 @@ impl Flow {
     pub fn resume(saved: &Preferences) -> Self {
         let screen = match (saved.language, saved.onboarding_step) {
             (None, _) => Screen::Language,
-            (Some(language), Screen::Appearance) => {
+            (Some(language), step @ (Screen::Appearance | Screen::GetStarted)) => {
                 let voice = saved.voice.as_deref().and_then(app_voice::find);
                 if voice.is_some_and(|voice| voice.speaks(language)) {
-                    Screen::Appearance
+                    step
                 } else {
                     Screen::Voice
                 }
@@ -65,7 +65,9 @@ impl Flow {
             (Screen::Voice, Step::Back) => Screen::Language,
             (Screen::Voice, Step::Continue) => Screen::Appearance,
             (Screen::Appearance, Step::Back) => Screen::Voice,
-            (Screen::Appearance, Step::Continue) => return Some(Move::Finished),
+            (Screen::Appearance, Step::Continue) => Screen::GetStarted,
+            (Screen::GetStarted, Step::Back) => Screen::Appearance,
+            (Screen::GetStarted, Step::Continue) => return Some(Move::Finished),
         };
         Some(Move::Opened(self.screen))
     }
@@ -88,7 +90,10 @@ mod tests {
         assert_eq!(flow.take(Step::Back, 5.1), Some(Move::Opened(Screen::Voice)));
         assert_eq!(flow.take(Step::Continue, 5.2), Some(Move::Opened(Screen::Appearance)));
         assert_eq!(flow.take(Step::Continue, 5.3), None);
-        assert_eq!(flow.take(Step::Continue, 6.0), Some(Move::Finished));
+        assert_eq!(flow.take(Step::Continue, 6.0), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Back, 6.1), Some(Move::Opened(Screen::Appearance)));
+        assert_eq!(flow.take(Step::Continue, 6.2), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Continue, 7.0), Some(Move::Finished));
     }
 
     #[test]
@@ -102,22 +107,26 @@ mod tests {
         assert_eq!(flow.take(Step::Continue, 1.72), Some(Move::Opened(Screen::Voice)));
         assert_eq!(flow.take(Step::Continue, 2.1), Some(Move::Opened(Screen::Appearance)));
         assert_eq!(flow.take(Step::Continue, 2.2), None);
-        assert_eq!(flow.take(Step::Continue, 2.6), Some(Move::Finished));
+        assert_eq!(flow.take(Step::Continue, 2.6), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Continue, 2.7), None);
+        assert_eq!(flow.take(Step::Continue, 3.1), Some(Move::Finished));
     }
 
     #[test]
-    fn appearance_requires_a_saved_language_and_a_matching_voice() {
-        let mut saved = Preferences {
-            onboarding_step: Screen::Appearance,
-            ..Preferences::default()
-        };
-        assert_eq!(Flow::resume(&saved).screen(), Screen::Language);
-        saved.language = Some(app_i18n::Language::Spanish);
-        for id in [None, Some("en-1"), Some("removed")] {
-            saved.voice = id.map(str::to_owned);
-            assert_eq!(Flow::resume(&saved).screen(), Screen::Voice);
+    fn later_steps_require_a_saved_language_and_a_matching_voice() {
+        for step in [Screen::Appearance, Screen::GetStarted] {
+            let mut saved = Preferences {
+                onboarding_step: step,
+                ..Preferences::default()
+            };
+            assert_eq!(Flow::resume(&saved).screen(), Screen::Language);
+            saved.language = Some(app_i18n::Language::Spanish);
+            for id in [None, Some("en-1"), Some("removed")] {
+                saved.voice = id.map(str::to_owned);
+                assert_eq!(Flow::resume(&saved).screen(), Screen::Voice);
+            }
+            saved.voice = Some("es-1".into());
+            assert_eq!(Flow::resume(&saved).screen(), step);
         }
-        saved.voice = Some("es-1".into());
-        assert_eq!(Flow::resume(&saved).screen(), Screen::Appearance);
     }
 }

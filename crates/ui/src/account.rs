@@ -9,17 +9,11 @@ const BUTTON_WIDTH: f32 = 120.0;
 
 enum Step {
     Restoring(Restore),
-    SignedOut(Why),
+    SignedOut,
+    Expired,
     Waiting { sign_in: SignIn, copied: bool },
-    // Restored sessions skip the welcome screen.
-    SignedIn { session: Session, started: bool },
-}
-
-enum Why {
-    // Initial state, cancellation and explicit sign-out share the same prompt.
-    Nothing,
-    Ended,
     Failed(Failure),
+    SignedIn(Session),
 }
 
 enum Failure {
@@ -62,66 +56,63 @@ impl Account {
     pub fn update(&mut self) {
         let next = match &mut self.step {
             Step::Restoring(restore) => restore.poll().map(|found| match found {
-                Some(session) => Step::SignedIn { session, started: true },
-                None => Step::SignedOut(Why::Nothing),
+                Some(session) => Step::SignedIn(session),
+                None => Step::SignedOut,
             }),
             Step::Waiting { sign_in, .. } => sign_in.poll().map(|outcome| match outcome {
-                Ok(session) => Step::SignedIn {
-                    session,
-                    started: false,
-                },
-                Err(error) => Step::SignedOut(Why::Failed(Failure::SignIn(error))),
+                Ok(session) => Step::SignedIn(session),
+                Err(error) => Step::Failed(Failure::SignIn(error)),
             }),
-            Step::SignedIn { session, .. } => session.has_ended().then_some(Step::SignedOut(Why::Ended)),
-            Step::SignedOut(_) => None,
+            Step::SignedIn(session) => session.has_ended().then_some(Step::Expired),
+            Step::SignedOut | Step::Expired | Step::Failed(_) => None,
         };
         if let Some(step) = next {
             self.step = step;
         }
     }
 
-    /// A new session becomes available to the editor after Get started.
+    pub fn needs_onboarding(&self) -> bool {
+        matches!(self.step, Step::SignedOut | Step::Expired)
+    }
+
+    pub fn session_ended(&self) -> bool {
+        matches!(self.step, Step::Expired)
+    }
+
+    pub fn start_sign_in(&mut self, ctx: &egui::Context) {
+        if self.needs_onboarding() || matches!(self.step, Step::Failed(_)) {
+            self.step = start(&self.web, ctx);
+            ctx.request_repaint();
+        }
+    }
+
     pub fn session(&self) -> Option<&Session> {
         match &self.step {
-            Step::SignedIn { session, started: true } => Some(session),
+            Step::SignedIn(session) => Some(session),
             _ => None,
         }
     }
 
     pub fn sign_out(&mut self) {
-        if let Step::SignedIn { session, .. } = std::mem::replace(&mut self.step, Step::SignedOut(Why::Nothing)) {
+        if let Step::SignedIn(session) = std::mem::replace(&mut self.step, Step::SignedOut) {
             session.sign_out();
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, language: Language) {
-        let mut next = None;
-
+    pub fn show_pending(&mut self, ui: &mut egui::Ui, language: Language) {
+        let mut cancel = false;
+        let mut retry = false;
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.3);
             match &mut self.step {
                 Step::Restoring(_) => {}
-                Step::SignedOut(why) => {
-                    ui.heading(app_brand::DISPLAY_NAME);
+                Step::Failed(failure) => {
+                    ui.colored_label(ui.visuals().error_fg_color, failure.message(language));
                     ui.add_space(GAP);
-                    match why {
-                        Why::Nothing => {}
-                        Why::Ended => {
-                            ui.label(language.text(Text::SessionEnded));
-                            ui.add_space(GAP);
-                        }
-                        Why::Failed(failure) => {
-                            ui.colored_label(ui.visuals().error_fg_color, failure.message(language));
-                            ui.add_space(GAP);
-                        }
-                    }
-                    let label = if matches!(why, Why::Failed(_)) {
-                        Text::TryAgain
-                    } else {
-                        Text::SignIn
-                    };
-                    if buttons(ui, &[language.text(label)]).is_some() {
-                        next = Some(start(&self.web, ui.ctx()));
+                    match buttons(ui, &[language.text(Text::Cancel), language.text(Text::TryAgain)]) {
+                        Some(0) => cancel = true,
+                        Some(_) => retry = true,
+                        None => {}
                     }
                 }
                 Step::Waiting { sign_in, copied } => {
@@ -130,7 +121,7 @@ impl Account {
                     ui.label(language.text(Text::FinishInBrowser));
                     ui.add_space(GAP);
                     match buttons(ui, &[language.text(Text::Cancel), language.text(Text::CopyLink)]) {
-                        Some(0) => next = Some(Step::SignedOut(Why::Nothing)),
+                        Some(0) => cancel = true,
                         Some(_) => {
                             ui.ctx().copy_text(sign_in.url().to_owned());
                             *copied = true;
@@ -142,22 +133,14 @@ impl Account {
                         ui.weak(language.text(Text::LinkCopied));
                     }
                 }
-                Step::SignedIn { session, started } => {
-                    ui.heading(language.text_with(Text::Welcome, &[("username", session.username())]));
-                    ui.add_space(GAP);
-                    if !session.is_saved() {
-                        ui.weak(language.text(Text::SessionNotSaved));
-                        ui.add_space(GAP);
-                    }
-                    if buttons(ui, &[language.text(Text::GetStarted)]).is_some() {
-                        *started = true;
-                    }
-                }
+                Step::SignedOut | Step::Expired | Step::SignedIn(_) => {}
             }
         });
-
-        if let Some(step) = next {
-            self.step = step;
+        if cancel {
+            self.step = Step::SignedOut;
+            ui.ctx().request_repaint();
+        } else if retry {
+            self.start_sign_in(ui.ctx());
         }
     }
 }
@@ -170,7 +153,7 @@ fn start(web: &str, ctx: &egui::Context) -> Step {
             ctx.open_url(egui::OpenUrl::new_tab(sign_in.url()));
             Step::Waiting { sign_in, copied: false }
         }
-        Err(error) => Step::SignedOut(Why::Failed(Failure::Start(error.to_string()))),
+        Err(error) => Step::Failed(Failure::Start(error.to_string())),
     }
 }
 
@@ -194,4 +177,64 @@ fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
         clicked
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Window, find};
+    use egui::{Event, Modifiers, PointerButton, vec2};
+
+    #[test]
+    fn one_browser_request_per_attempt_and_cancel_allows_retry() {
+        let mut account = Account {
+            web: "http://127.0.0.1".into(),
+            step: Step::SignedOut,
+        };
+        let ctx = egui::Context::default();
+        let launch = |account: &mut Account| {
+            // Inspect commands without invoking the desktop browser or recording the URL.
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                account.start_sign_in(ui.ctx());
+                account.start_sign_in(ui.ctx());
+            });
+            let requests = out
+                .platform_output
+                .commands
+                .iter()
+                .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+                .count();
+            out.drop_without_applying_deltas();
+            assert_eq!(requests, 1);
+            assert!(matches!(account.step, Step::Waiting { .. }));
+        };
+        launch(&mut account);
+
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let click = |account: &mut Account, key| {
+            let mut draw = |events| {
+                window.frame(events, |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| account.show_pending(ui, Language::English));
+                })
+            };
+            let widgets = draw(Vec::new());
+            let pos = find(&widgets, Language::English.text(key)).rect.center();
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(vec![Event::PointerMoved(pos), button(true)]);
+            draw(vec![button(false)]);
+        };
+        click(&mut account, Text::Cancel);
+        assert!(account.needs_onboarding());
+        launch(&mut account);
+        account.step = Step::Failed(Failure::SignIn(Error::Network));
+        click(&mut account, Text::TryAgain);
+        assert!(matches!(account.step, Step::Waiting { .. }));
+        click(&mut account, Text::Cancel);
+        assert!(account.needs_onboarding());
+    }
 }

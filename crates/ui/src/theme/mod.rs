@@ -144,6 +144,11 @@ impl Palette {
 
 // All sizes are in logical points.
 pub const TEXT_SIZE: f32 = 14.0;
+pub const START_TITLE_SIZE: f32 = 44.0;
+pub const START_MODEL_SIZE: f32 = 15.0;
+pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
+pub const START_ARROW_SECONDS: f32 = 0.14;
+pub const START_HEIGHT: f32 = 42.0;
 pub const FRAME_MARGIN: f32 = 24.0;
 pub const COLUMN_PADDING: f32 = 24.0;
 pub const COMPACT_FRAME_MARGIN: f32 = 8.0;
@@ -271,6 +276,7 @@ pub const PLAYBACK_BUTTON_SIZE: Vec2 = vec2(40.0, 36.0);
 // Only the pair's outer corners are rounded. egui takes whole points.
 pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_CORNER_PROXIMITY: f32 = 64.0;
 pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
