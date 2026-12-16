@@ -1,62 +1,139 @@
+mod duck;
 mod effect;
+mod loudness;
+mod preview;
 mod track;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use duck::Duck;
 use effect::Effect;
 use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv, RingBufferSend};
+use preview::{Cue, Desk, Voice};
 use track::{CHANNELS, RATE, Track};
 
+pub use loudness::Loudness;
+
 /// The onboarding owns this handle. Dropping it lets the worker fade out and close the device.
-/// Music and effects share one device, but muting the music never silences an effect.
+/// Music, effects and voice previews share one device, but muting the music silences nothing else.
 pub struct Sound {
-    commands: Option<mpsc::Sender<Command>>,
+    worker: Option<Worker>,
     music_paused: bool,
+    started: Option<Instant>,
+    // Requests to hear a preview so far, and the one that may still play.
+    asked: u32,
+    preview: Option<u32>,
 }
 
+struct Worker {
+    commands: mpsc::Sender<Command>,
+    // Gone once the worker ends, also when it found no device.
+    shared: Weak<Shared>,
+}
+
+#[derive(Debug, PartialEq)]
 enum Command {
     MusicPaused(bool),
     Effect,
+    Preview(Preview),
 }
+
+#[derive(Debug, PartialEq)]
+enum Preview {
+    Play { request: u32, sound: &'static [u8] },
+    Stop,
+}
+
+// A worker whose device fails is replaced on the next request to play, but at most this often,
+// so quick requests without a device never start a thread each.
+const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 impl Sound {
     pub fn new(music_paused: bool) -> Self {
-        Self {
-            commands: (!music_paused).then(|| spawn(false)),
+        let mut sound = Self {
+            worker: None,
             music_paused,
+            started: None,
+            asked: 0,
+            preview: None,
+        };
+        if !music_paused {
+            sound.request(Command::MusicPaused(false), Instant::now(), spawn);
         }
+        sound
     }
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.music_paused = paused;
-        let delivered = self
-            .commands
-            .as_ref()
-            .is_some_and(|sender| sender.send(Command::MusicPaused(paused)).is_ok());
-        // A missing device is nonfatal. Only a new request to play music retries it.
-        if !delivered && !paused {
-            self.commands = Some(spawn(false));
-        }
+        self.request(Command::MusicPaused(paused), Instant::now(), spawn);
     }
 
     /// Plays even while the music is muted. The first request opens the device.
     pub fn play_language_change(&mut self) {
-        let music_paused = self.music_paused;
-        let sender = self.commands.get_or_insert_with(|| spawn(music_paused));
-        let _ = sender.send(Command::Effect);
+        self.request(Command::Effect, Instant::now(), spawn);
+    }
+
+    /// Plays a mono Ogg Vorbis sound from its start, instead of any other preview.
+    pub fn play_preview(&mut self, sound: &'static [u8]) {
+        self.ask_preview(sound, Instant::now(), spawn);
+    }
+
+    pub fn stop_preview(&mut self) {
+        if self.preview.take().is_some() {
+            self.request(Command::Preview(Preview::Stop), Instant::now(), spawn);
+        }
+    }
+
+    /// How loud the preview sounds now, or None when none plays. It only reads memory, and
+    /// nothing announces the end, so ask again while it is Some.
+    pub fn preview(&self) -> Option<Loudness> {
+        let shared = self.worker.as_ref()?.shared.upgrade()?;
+        shared.preview.loudness(self.preview?)
+    }
+
+    fn ask_preview(&mut self, sound: &'static [u8], now: Instant, start: impl FnOnce(bool) -> Worker) {
+        // Zero stands for silence.
+        self.asked = self.asked.wrapping_add(1).max(1);
+        let request = self.asked;
+        self.preview = Some(request);
+        self.request(Command::Preview(Preview::Play { request, sound }), now, start);
+    }
+
+    // Pausing and stopping never need a device, so only a request to play starts a worker.
+    fn request(&mut self, command: Command, now: Instant, start: impl FnOnce(bool) -> Worker) {
+        let command = match &self.worker {
+            Some(worker) => match worker.commands.send(command) {
+                Ok(()) => return,
+                Err(mpsc::SendError(command)) => command,
+            },
+            None => command,
+        };
+        let plays = !matches!(command, Command::MusicPaused(true) | Command::Preview(Preview::Stop));
+        let rested = self.started.is_none_or(|at| now.duration_since(at) >= RETRY_DELAY);
+        if plays && rested {
+            let worker = start(self.music_paused);
+            let _ = worker.commands.send(command);
+            self.worker = Some(worker);
+            self.started = Some(now);
+        }
     }
 }
 
-// A failed spawn drops the receiver, so the next request to play music retries.
-fn spawn(music_paused: bool) -> mpsc::Sender<Command> {
-    let (sender, receiver) = mpsc::channel();
+// A failed spawn drops the receiver, so the next request to play retries.
+fn spawn(music_paused: bool) -> Worker {
+    let (commands, receiver) = mpsc::channel();
+    let shared = Arc::new(Shared::new(music_paused));
+    let worker = Worker {
+        commands,
+        shared: Arc::downgrade(&shared),
+    };
     let _ = thread::Builder::new()
         .name("audio".into())
-        .spawn(move || run(receiver, music_paused));
-    sender
+        .spawn(move || run(shared, receiver, music_paused));
+    worker
 }
 
 // Buffer a quarter second so packet decoding and rewinding stay off the device callback.
@@ -67,24 +144,49 @@ const TOGGLE_FRAMES: usize = RATE as usize / 8;
 const REFILL: Duration = Duration::from_millis(60);
 // Leave enough time for the short ramp and the device's last period.
 const DRAIN: Duration = Duration::from_millis(180);
-// Keep the device running a little after an effect, so quick changes reuse it.
-const EFFECT_HOLD: Duration = Duration::from_secs(2);
+// Keep the device running a little after an effect or a preview, so quick changes reuse it.
+const HOLD: Duration = Duration::from_secs(2);
+// How soon a paused worker notices that the system stopped its device.
+const WATCH: Duration = Duration::from_millis(250);
 
 /// Read by the device callback, which must never wait for the worker.
 struct Shared {
     music_muted: AtomicBool,
     effect: AtomicBool,
+    preview: Desk,
 }
 
-fn run(commands: mpsc::Receiver<Command>, music_paused: bool) -> Option<()> {
+impl Shared {
+    fn new(music_paused: bool) -> Self {
+        Self {
+            music_muted: AtomicBool::new(music_paused),
+            effect: AtomicBool::new(false),
+            preview: Desk::default(),
+        }
+    }
+
+    /// Passes the requests read so far on to the callback. Once the handle is gone, everything
+    /// fades out.
+    fn publish(&self, state: &mut State, open: bool) {
+        self.music_muted.store(state.music_paused || !open, Ordering::Relaxed);
+        if !open {
+            self.preview.cue(None);
+            return;
+        }
+        if std::mem::take(&mut state.effect) {
+            self.effect.store(true, Ordering::Relaxed);
+        }
+        self.preview.sweep();
+        state.hand_preview(&self.preview);
+    }
+}
+
+// The commands close before `shared` goes, so a request is refused or its preview seen to end.
+fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: bool) -> Option<()> {
     // A sound that fails to decode stays silent and leaves the music alone.
     let effect = Effect::new(track::decode_mono(effect::LANGUAGE).unwrap_or_default());
     let mut state = State::new(music_paused, effect.length());
     let (mut writer, reader) = miniaudio::ring_buffer::<f32>(BLOCK * 4, 1).ok()?;
-    let shared = Arc::new(Shared {
-        music_muted: AtomicBool::new(music_paused),
-        effect: AtomicBool::new(false),
-    });
     let device = output(reader, shared.clone(), effect).ok()?;
     // The music decoder opens only once the music plays.
     let mut track = None;
@@ -107,12 +209,9 @@ fn run(commands: mpsc::Receiver<Command>, music_paused: bool) -> Option<()> {
             running = !running;
         }
         let open = state.receive(&commands, now).is_some();
-        shared.music_muted.store(state.music_paused, Ordering::Relaxed);
+        shared.publish(&mut state, open);
         if !open {
             break;
-        }
-        if std::mem::take(&mut state.effect) {
-            shared.effect.store(true, Ordering::Relaxed);
         }
     }
     if running {
@@ -140,31 +239,55 @@ struct State {
     music_paused: bool,
     /// Requested since the callback last heard of one.
     effect: bool,
+    /// Requested since the desk last heard of one.
+    preview: Option<Preview>,
     /// Keeps the device running for a fade or an effect while the music is paused.
     hold: Instant,
+    /// The same for a preview, which can stop before its end.
+    preview_hold: Instant,
     effect_length: Duration,
 }
 
 impl State {
     fn new(music_paused: bool, effect_length: Duration) -> Self {
+        let now = Instant::now();
         Self {
             music_paused,
             effect: false,
-            hold: Instant::now(),
+            preview: None,
+            hold: now,
+            preview_hold: now,
             effect_length,
         }
     }
 
     fn running(&self, now: Instant) -> bool {
-        !self.music_paused || now < self.hold
+        !self.music_paused || now < self.needed()
+    }
+
+    // When the device can stop if the music stays paused.
+    fn needed(&self) -> Instant {
+        self.hold.max(self.preview_hold)
+    }
+
+    /// Decodes the preview last asked for and passes it to the callback, or stops the current one.
+    fn hand_preview(&mut self, desk: &Desk) {
+        let cue = match self.preview.take() {
+            Some(Preview::Play { request, sound }) => Some(Cue::decode(request, sound)),
+            Some(Preview::Stop) => None,
+            None => return,
+        };
+        let length = cue.as_ref().map_or(Duration::ZERO, Cue::length);
+        self.preview_hold = Instant::now() + length + HOLD;
+        desk.cue(cue);
     }
 
     /// Waits for a request, then reads every queued one. None once the handle is gone.
     fn receive(&mut self, commands: &mpsc::Receiver<Command>, now: Instant) -> Option<()> {
         let first = if !self.music_paused {
             commands.recv_timeout(REFILL)
-        } else if now < self.hold {
-            commands.recv_timeout(self.hold - now)
+        } else if now < self.needed() {
+            commands.recv_timeout((self.needed() - now).min(WATCH))
         } else {
             commands.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
         };
@@ -194,8 +317,9 @@ impl State {
             }
             Command::Effect => {
                 self.effect = true;
-                self.hold = self.hold.max(now + self.effect_length + EFFECT_HOLD);
+                self.hold = self.hold.max(now + self.effect_length + HOLD);
             }
+            Command::Preview(preview) => self.preview = Some(preview),
         }
     }
 }
@@ -207,10 +331,14 @@ fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -
     config.set_sample_rate(RATE);
     let mut device = Device::new(None, &config)?;
     let mut fade = Fade::default();
+    let mut duck = Duck::default();
+    let mut voice = Voice::default();
     device.set_data_callback(move |_, frames, _| {
         let out = frames.as_samples_mut();
         fade.render(&music, out, shared.music_muted.load(Ordering::Relaxed));
+        duck.apply(out, voice.speaks(&shared.preview));
         effect.mix(out, shared.effect.swap(false, Ordering::Relaxed));
+        voice.mix(out, &shared.preview);
     });
     Ok(device)
 }
@@ -264,20 +392,82 @@ mod tests {
 
     #[test]
     fn saved_pause_does_not_start_a_worker() {
-        assert!(Sound::new(true).commands.is_none());
+        assert!(Sound::new(true).worker.is_none());
+    }
+
+    fn muted() -> Sound {
+        Sound::new(true)
+    }
+
+    // Starts a worker that fails at once, as without an output device.
+    fn failing(starts: &mut Vec<bool>) -> impl FnOnce(bool) -> Worker + '_ {
+        |music_paused| {
+            starts.push(music_paused);
+            Worker {
+                commands: mpsc::channel().0,
+                shared: Weak::new(),
+            }
+        }
+    }
+
+    // A worker driven by the test instead of a thread.
+    fn live() -> (Worker, Arc<Shared>, mpsc::Receiver<Command>) {
+        let (commands, receiver) = mpsc::channel();
+        let shared = Arc::new(Shared::new(true));
+        let worker = Worker {
+            commands,
+            shared: Arc::downgrade(&shared),
+        };
+        (worker, shared, receiver)
     }
 
     #[test]
-    fn an_effect_never_retries_a_failed_device() {
-        let (sender, receiver) = mpsc::channel();
-        drop(receiver);
-        let mut sound = Sound {
-            commands: Some(sender),
-            music_paused: true,
-        };
-        sound.play_language_change();
-        let sender = sound.commands.as_ref().unwrap();
-        assert!(sender.send(Command::Effect).is_err());
+    fn effects_retry_a_failed_device_without_unmuting_and_at_most_once_per_delay() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let start = Instant::now();
+        for (after, command) in [
+            (0, Command::Effect),
+            (100, Command::Effect),
+            (1500, Command::Effect),
+            (1900, Command::MusicPaused(true)),
+            (2000, Command::Effect),
+            (2500, Command::Effect),
+        ] {
+            sound.request(command, start + Duration::from_millis(after), failing(&mut starts));
+        }
+        // The music stays muted in both attempts.
+        assert_eq!(starts, [true, true]);
+    }
+
+    #[test]
+    fn a_live_worker_takes_every_request_and_pausing_or_stopping_never_starts_one() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let now = Instant::now();
+        for command in [Command::MusicPaused(true), Command::Preview(Preview::Stop)] {
+            sound.request(command, now, failing(&mut starts));
+        }
+        assert!(starts.is_empty() && sound.worker.is_none());
+
+        let (worker, _shared, receiver) = live();
+        sound.request(Command::Effect, now, |_| worker);
+        sound.request(Command::MusicPaused(false), now, failing(&mut starts));
+        sound.request(Command::Effect, now, failing(&mut starts));
+        assert!(starts.is_empty());
+        let received: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(
+            received,
+            [Command::Effect, Command::MusicPaused(false), Command::Effect]
+        );
+    }
+
+    #[test]
+    fn unmuting_also_retries_and_brings_the_music_back() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let start = Instant::now();
+        sound.request(Command::Effect, start, failing(&mut starts));
+        sound.music_paused = false;
+        sound.request(Command::MusicPaused(false), start + RETRY_DELAY, failing(&mut starts));
+        assert_eq!(starts, [true, false]);
     }
 
     #[test]
@@ -307,7 +497,7 @@ mod tests {
         state.apply(Command::Effect);
         let after = Instant::now();
         assert!(state.music_paused && state.running(after));
-        assert!(!state.running(after + EFFECT + EFFECT_HOLD));
+        assert!(!state.running(after + EFFECT + HOLD));
     }
 
     #[test]
@@ -322,6 +512,96 @@ mod tests {
         state.apply(Command::MusicPaused(true));
         assert!(!state.running(after));
     }
+
+    // ----------------------------- MARK: Preview requests
+
+    const GREETING: &[u8] = include_bytes!("../../../assets/audio/previews/es/coral.ogg");
+
+    #[test]
+    fn a_preview_plays_with_the_music_muted_from_request_to_end() {
+        let (mut sound, mut voice) = (muted(), Voice::default());
+        assert_eq!(sound.preview(), None);
+        let (worker, shared, commands) = live();
+        sound.ask_preview(GREETING, Instant::now(), |_| worker);
+        // Shown at once, before the worker has even opened the device.
+        assert_eq!(sound.preview(), Some(Loudness::default()));
+
+        let mut state = State::new(true, EFFECT);
+        state.receive(&commands, Instant::now()).unwrap();
+        state.hand_preview(&shared.preview);
+        assert!(state.music_paused && state.running(Instant::now()));
+        let mut period = [0.0; RATE as usize / 100 * CHANNELS];
+        let (mut periods, mut loudest, mut reported) = (0, 0.0_f32, 0.0_f32);
+        while let Some(loudness) = sound.preview() {
+            reported = reported.max(loudness.level);
+            period.fill(0.0);
+            voice.mix(&mut period, &shared.preview);
+            loudest = period.iter().fold(loudest, |most, sample| most.max(sample.abs()));
+            periods += 1;
+            assert!(periods < 1000);
+        }
+        // Coral's greeting takes 2.5245 s, including a partial last period.
+        assert_eq!(periods, 253);
+        assert!((0.1..0.8).contains(&loudest), "{loudest}");
+        assert!((0.9..=1.0).contains(&reported), "{reported}");
+        assert!(!state.running(Instant::now() + Duration::from_secs(3) + HOLD));
+    }
+
+    #[test]
+    fn only_the_last_preview_asked_for_reports_its_loudness() {
+        let mut sound = muted();
+        let (worker, shared, commands) = live();
+        let now = Instant::now();
+        sound.ask_preview(GREETING, now, |_| worker);
+        sound.stop_preview();
+        assert_eq!(sound.preview(), None);
+        // Stopping again asks for nothing.
+        sound.stop_preview();
+        sound.ask_preview(GREETING, now, |_| unreachable!());
+        assert_eq!(sound.preview(), Some(Loudness::default()));
+        let requests: Vec<_> = commands.try_iter().collect();
+        let play = |request| {
+            Command::Preview(Preview::Play {
+                request,
+                sound: GREETING,
+            })
+        };
+        assert!(requests == [play(1), Command::Preview(Preview::Stop), play(2)]);
+        // The worker ends, as when the system loses the device.
+        drop((shared, commands));
+        assert_eq!(sound.preview(), None);
+    }
+
+    #[test]
+    fn without_a_device_a_preview_ends_at_once_and_later_retries() {
+        let (mut sound, mut starts) = (muted(), Vec::new());
+        let start = Instant::now();
+        for after in [0, 100, 1500, 2000, 2100] {
+            sound.ask_preview(GREETING, start + Duration::from_millis(after), failing(&mut starts));
+            assert_eq!(sound.preview(), None, "{after} ms");
+            sound.stop_preview();
+        }
+        assert_eq!(starts, [true, true]);
+    }
+
+    #[test]
+    fn stopping_a_preview_lets_a_muted_device_rest_sooner() {
+        let (mut state, desk) = (State::new(true, EFFECT), Desk::default());
+        let sound = GREETING;
+        state.apply(Command::Preview(Preview::Play { request: 1, sound }));
+        state.hand_preview(&desk);
+        let later = Instant::now() + Duration::from_secs(4);
+        assert!(state.running(later));
+        state.apply(Command::Preview(Preview::Stop));
+        state.hand_preview(&desk);
+        assert!(state.running(Instant::now()) && !state.running(later));
+        // A request replaced before the worker read it never decodes.
+        state.apply(Command::Preview(Preview::Play { request: 2, sound }));
+        state.apply(Command::Preview(Preview::Stop));
+        assert_eq!(state.preview, Some(Preview::Stop));
+    }
+
+    // ----------------------------- MARK: Fade tests
 
     #[test]
     fn fades_keep_stereo_frames_together_and_pause_preserves_the_position() {
@@ -346,6 +626,29 @@ mod tests {
         fade.render(&reader, &mut samples, false);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
         assert_eq!(reader.available(), 0);
+    }
+
+    #[test]
+    fn closing_the_handle_fades_the_music_out_before_the_device_stops() {
+        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (shared, mut state) = (Shared::new(false), State::new(false, EFFECT));
+        let mut fade = Fade {
+            level: INTRO_FRAMES,
+            resumed: false,
+        };
+        let mut render = |frames: usize| {
+            let mut out = vec![0.0; frames * CHANNELS];
+            fade.render(&reader, &mut out, shared.music_muted.load(Ordering::Relaxed));
+            out
+        };
+        assert_eq!(writer.write(&[1.0; BLOCK * 4]), BLOCK * 4);
+        shared.publish(&mut state, true);
+        assert!(render(480).iter().all(|&sample| sample == VOLUME));
+
+        shared.publish(&mut state, false);
+        let tail = render((DRAIN.as_secs_f64() * f64::from(RATE)) as usize);
+        assert!(tail[0] > 0.99 * VOLUME && tail.windows(2).all(|pair| pair[0] >= pair[1]));
+        assert!(tail[TOGGLE_FRAMES * CHANNELS..].iter().all(|&sample| sample == 0.0));
     }
 
     #[test]

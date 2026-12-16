@@ -12,12 +12,13 @@ The desktop UI uses egui through eframe 0.37.
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
-| [app-audio](crates/audio/src/lib.rs) | Play the bundled onboarding music and sound effects on the default output device |
+| [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
+| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs and bundled previews |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, audio, settings, i18n and brand. Account
-depends on brand. Settings depends on i18n.
+The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
+depends on brand. Settings and voice depend on i18n.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -32,7 +33,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account, settings | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L1 · Features | account, settings, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
 | L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
@@ -53,6 +54,7 @@ panels and dialogs only when working on them.
 lib.rs                         App lifetime and top-level view selection
 onboarding/
   mod.rs                       Presentation state and actions
+  flow.rs                      Current screen and the steps between screens
   layout.rs                    Split or full-width composition
   screens/
     language/                  Language picker and its local pieces
@@ -63,7 +65,7 @@ onboarding/
   widgets/
     manta_panel/               One background and one continuous animation
     audio_controls/            Ambient sound and motion controls
-    navigation/                Shared navigation
+    navigation.rs              Back, Continue and the Enter key
 editor/                        Editor layout, panels and widgets
 settings/                      Future preferences dialog and sections
 components/                    Controls reused across features
@@ -75,8 +77,27 @@ then to components if another feature uses it. A small screen can start as a sin
 A larger module's entry point composes its parts. The nearest common parent owns shared UI state.
 
 The onboarding layout keeps one manta scene alive across language, voice and theme. Only the
-left content changes. The two full-width steps stop the hidden scene's repaint loop.
+left content changes. The two full-width steps stop the hidden scene's repaint loop. When the
+window is too small for the water, the animation toggle hides and the music toggle moves to the
+title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
+[Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
+Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
+without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
+the same double-click. Back never waits. Continue on the language screen saves and applies the
+language. Each launch starts on that screen until resuming is built.
+The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
+its state to the onboarding, so each language keeps its voice when going back. Continue saves the
+selected voice by its permanent ID, and the next launch starts from it, or from the first one if the
+catalog no longer has it. The look of a voice follows its ID, apart from the catalog. The selected sphere has a mesh of its own. It follows how loud
+its voice speaks, at 60 frames per second, and in silence it moves slowly, at 30. The others share a
+second mesh, rebuilt only while they slide or when their size, theme, scale or hover changes. Pausing
+the animation holds the slow movement but not the one of a voice. With reduced motion or in a hidden
+window nothing moves. A still carousel requests no repaint, and the manta keeps its own timer.
+The carousel only asks to play or stop a preview, and the onboarding passes that to the sound handle.
+The selected voice speaks when the screen opens, and another one after resting 0.3 s in the center,
+so voices passed by never decode. Space or a click on its sphere stops or repeats it, and leaving the
+screen stops it.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
@@ -84,16 +105,26 @@ a drag area, minimize, maximize or restore, close, and resize edges, handing mov
 to the system. macOS keeps its native title bar.
 
 The onboarding scene owns the sound handle. One worker and one output device serve the
-music and the effects. A saved pause skips device initialization until the first effect.
+music, the effects and the voice previews. A saved pause skips device initialization until the
+first effect or preview.
 The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
 into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
 [language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
 miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
-language change restarts that voice after a 3 ms fade, so sounds never overlap. Muting the
-music leaves effects audible. With the music paused, the device stops 2 s after the last
-effect and the worker parks. Leaving the scene disconnects the handle and releases the device
-after a short fade. Output failures leave navigation usable. Only unmuting retries a failed device. Linux loads the audio backend at runtime. Native builds outside
-x86-64 use bindgen and need libclang.
+language change restarts that voice after a 3 ms fade, so sounds never overlap. A
+[preview](crates/audio/src/preview.rs) is decoded whole on the worker when asked for, at most 1 MB,
+and freed there once it ends. The worker also measures its [loudness](crates/audio/src/loudness.rs)
+60 times per second, whole and in two bands. The callback takes the preview without waiting, fades it
+out over 8 ms when it stops and publishes the loudness of what it plays, which the interface reads
+from memory. Only one plays at a time. While it speaks, the callback [lowers](crates/audio/src/duck.rs)
+the music to a fifth of its level in 0.2 s. It waits 0.5 s after the voice, so going through voices
+keeps the music low, and brings it back in 0.8 s.
+Muting the music leaves effects and previews audible. With the music paused, the device stops 2 s
+after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
+the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next
+request to play, whatever it is, replaces a failed worker, at most once every 2 s, so sounds recover
+without touching the music and quick requests never start a thread each. Linux loads the audio
+backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 
 ## Session and onboarding
 

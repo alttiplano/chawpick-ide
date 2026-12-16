@@ -1,7 +1,13 @@
+use std::sync::Arc;
+
 use app_i18n::Language;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{Color32, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{
+    Color32, FontId, Galley, Label, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
+};
 
+use super::flow::Screen;
+use super::widgets::navigation;
 use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
@@ -20,20 +26,24 @@ struct Arrangement {
 pub struct SplitParams<'a> {
     pub palette: &'a Palette,
     pub language: Language,
+    /// Keeps focus and scrolling in the left column apart between screens.
+    pub screen: Screen,
     pub needs: Vec2,
 }
 
 /// Use two columns when possible and scroll only if the content cannot fit on its own.
+/// Playback controls get the water, or a title bar slot beside the window buttons without it.
 pub fn split<R, O>(
     ui: &mut Ui,
     params: SplitParams<'_>,
     content: impl FnOnce(&mut Ui) -> R,
     water_background: impl FnOnce(&mut Ui, Option<Rect>),
-    water_controls: impl FnOnce(&mut Ui, Option<Rect>) -> O,
+    water_controls: impl FnOnce(&mut Ui, Option<Rect>, Option<Rect>) -> O,
 ) -> (R, O) {
     let SplitParams {
         palette,
         language,
+        screen,
         needs,
     } = params;
     let ppp = ui.pixels_per_point();
@@ -51,7 +61,7 @@ pub fn split<R, O>(
     water_background(ui, water);
 
     let inner = ui
-        .scope_builder(UiBuilder::new().max_rect(room), |ui| {
+        .scope_builder(UiBuilder::new().id_salt(screen).max_rect(room), |ui| {
             if room.width() >= needs.x && room.height() >= needs.y {
                 return content(ui);
             }
@@ -71,16 +81,27 @@ pub fn split<R, O>(
 
     // Paint frame marks above the water scene, then register playback and window controls in tab order.
     ui.painter().add(marks(frame, middle, palette, ppp));
-    let right_output = water_controls(ui, water);
     // Align the close icon with the corner without overlapping the resize handle.
     let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
+    let size = theme::WINDOW_BUTTON_SIZE;
+    let slot = Rect::from_min_size(
+        pos2(
+            right - window_frame::CONTROLS_WIDTH - size.x,
+            bar.center().y - size.y / 2.0,
+        ),
+        size,
+    )
+    .round_to_pixels(ppp);
+    let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
+    let right_output = water_controls(ui, water, (water.is_none() && fits).then_some(slot));
     window_frame::controls(ui, bar.with_max_x(right), language);
     (inner, right_output)
 }
 
 // ----------------------------- MARK: Responsive sizing
 
-// Widen the left column before hiding the water. Reserve the title bar in both layouts.
+// Widen the left column before hiding the water. Reserve the title bar in both layouts. The compact
+// one keeps it even with a native title bar, for the music toggle that leaves the water.
 fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     let frame = area
         .shrink(theme::FRAME_MARGIN)
@@ -102,6 +123,7 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
     }
     // Shrink compact margins independently on each axis before enabling scroll.
     let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
+    let bar = bar.max(theme::WINDOW_BAR_HEIGHT);
     let inset = ((area.size() - vec2(0.0, bar) - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
     let margin = inset * (theme::COMPACT_FRAME_MARGIN / full);
     let frame = Rect::from_min_max(
@@ -117,6 +139,56 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
 
 fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
     (points * ppp).ceil() / ppp
+}
+
+// ----------------------------- MARK: Left column
+
+/// Minimum size for a title wrapped to the width of the buttons, and a selector of three rows.
+pub fn column_needs(ui: &Ui, palette: &Palette, text: &str, buttons: f32) -> Vec2 {
+    let width = buttons.max(theme::PICKER_MIN_WIDTH);
+    let title = title(ui, palette, text, width);
+    let selector = 2.0 * theme::PICKER_MIN_GAP + 3.0 * theme::PICKER_MIN_ROW;
+    vec2(width, title.size().y + selector + navigation::HEIGHT)
+}
+
+pub struct Group {
+    pub title_bottom: f32,
+    pub selector: Rect,
+}
+
+/// Centers the title and a selector of three rows in the column.
+pub fn group(column: Rect, title_height: f32) -> Group {
+    let above = navigation::top(column) - theme::PICKER_MIN_GAP;
+    let space = above - column.top() - title_height;
+    let row = ((space - theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
+    let gap = (space - 3.0 * row).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
+    // Rise above the center only when the group would crowd the buttons.
+    let height = title_height + gap + 3.0 * row;
+    let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
+    let width = column
+        .width()
+        .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH);
+    let selector = Rect::from_min_size(
+        pos2(column.center().x - width / 2.0, top + title_height + gap),
+        vec2(width, 3.0 * row),
+    );
+    Group {
+        title_bottom: selector.top() - gap,
+        selector,
+    }
+}
+
+pub fn title(ui: &Ui, palette: &Palette, text: &str, width: f32) -> Arc<Galley> {
+    let font = FontId::proportional(theme::TEXT_SIZE);
+    ui.painter().layout(text.to_owned(), font, palette.muted, width)
+}
+
+pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
+    let center = pos2(column.center().x, bottom - title.size().y / 2.0);
+    ui.put(
+        Rect::from_center_size(center, title.size()),
+        Label::new(title).selectable(false),
+    );
 }
 
 // ----------------------------- MARK: Frame drawing
@@ -223,23 +295,18 @@ mod tests {
 
     #[test]
     fn the_content_takes_the_frame_when_the_water_would_be_too_narrow() {
-        // Minimum window at 200% zoom, with native and custom title bars.
-        assert_eq!(
-            arrange(area(320.0, 200.0), NEEDS, 0.0, 2.0),
-            Arrangement {
-                frame: Rect::from_min_max(pos2(8.0, 8.0), pos2(312.0, 192.0)),
-                middle: None,
-                content: Rect::from_min_max(pos2(20.0, 20.0), pos2(300.0, 180.0)),
-            }
-        );
-        assert_eq!(
-            arrange(area(320.0, 200.0), NEEDS, BAR, 2.0),
-            Arrangement {
-                frame: Rect::from_min_max(pos2(8.0, 32.0), pos2(312.0, 192.0)),
-                middle: None,
-                content: Rect::from_min_max(pos2(20.0, 44.0), pos2(300.0, 180.0)),
-            }
-        );
+        // Minimum window at 200% zoom. A native title bar still leaves the strip for the music toggle.
+        for bar in [0.0, BAR] {
+            assert_eq!(
+                arrange(area(320.0, 200.0), NEEDS, bar, 2.0),
+                Arrangement {
+                    frame: Rect::from_min_max(pos2(8.0, 32.0), pos2(312.0, 192.0)),
+                    middle: None,
+                    content: Rect::from_min_max(pos2(20.0, 44.0), pos2(300.0, 180.0)),
+                },
+                "{bar}"
+            );
+        }
     }
 
     #[test]
@@ -290,9 +357,10 @@ mod tests {
                 let params = SplitParams {
                     palette,
                     language: Language::English,
+                    screen: Screen::Language,
                     needs: NEEDS,
                 };
-                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _| {})
+                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _, _| {})
             });
         });
         (window, screen, room, ppp)

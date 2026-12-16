@@ -4,6 +4,7 @@ mod glyph;
 use app_i18n::{Language, Text};
 use eframe::egui::{Id, Rect, Ui, Vec2, vec2};
 
+use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 use button::Rounded;
 use glyph::Glyph;
@@ -21,30 +22,40 @@ pub enum Toggled {
     Music,
 }
 
+/// Where the toggles go: the water, or a title bar slot while the water is hidden.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    Water(Rect),
+    TitleBar(Rect),
+}
+
+// Shared by both spots, so focus survives a resize that hides or shows the water.
+const MUSIC_ID: &str = "onboarding_music_toggle";
+
 /// Shows the music and animation toggles as one split button in the water's bottom-right corner,
 /// revealed together. The animation toggle takes the corner. When reduced motion hides it, the
-/// music toggle moves in and rounds both sides.
+/// music toggle moves in and rounds both sides. Without the water only the music toggle stays.
 pub fn show(
     ui: &mut Ui,
-    water: Option<Rect>,
+    spot: Option<Spot>,
     palette: &Palette,
     language: Language,
     playback: Playback,
     motion: MotionPreference,
 ) -> Option<Toggled> {
-    let water = water.filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0)?;
+    let water = match spot? {
+        Spot::Water(water) => water,
+        Spot::TitleBar(slot) => return title_bar_toggle(ui, slot, language, playback.music_paused),
+    };
+    let water = Some(water).filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0)?;
     let (corner, beside) = button_rects(water);
     let animation_shown = motion == MotionPreference::Normal && water.contains_rect(corner);
     let music_rect = if animation_shown { beside } else { corner };
 
     // Register in visual order so Tab goes left to right, and share IDs so focus survives toggling.
     let music = water.contains_rect(music_rect).then(|| {
-        let label = language.text(if playback.music_paused {
-            Text::UnmuteMusic
-        } else {
-            Text::MuteMusic
-        });
-        button::interact(ui, music_rect, Id::unique("onboarding_music_toggle"), label)
+        let label = music_label(language, playback.music_paused);
+        button::interact(ui, music_rect, Id::unique(MUSIC_ID), label)
     });
     let animation = animation_shown.then(|| {
         let label = language.text(if playback.animation_paused {
@@ -69,11 +80,7 @@ pub fn show(
     let paired = music.is_some() && animation.is_some();
     let mut toggled = None;
     if let Some(response) = &music {
-        let glyph = if playback.music_paused {
-            Glyph::SoundOff
-        } else {
-            Glyph::SoundOn
-        };
+        let glyph = music_glyph(playback.music_paused);
         let rounded = if paired { Rounded::Left } else { Rounded::Both };
         button::paint(ui, water, response, palette, reveal, glyph, rounded);
         toggled = toggled.or(response.clicked().then_some(Toggled::Music));
@@ -92,6 +99,30 @@ pub fn show(
         ui.ctx().request_repaint();
     }
     toggled
+}
+
+// Styled like the window buttons beside it, always visible and never animated.
+fn title_bar_toggle(ui: &mut Ui, slot: Rect, language: Language, music_paused: bool) -> Option<Toggled> {
+    let label = music_label(language, music_paused);
+    let (response, color) = window_frame::bar_button(ui, slot, Id::unique(MUSIC_ID), label);
+    if let Some(color) = color {
+        let (painter, ppp) = (ui.painter(), ui.pixels_per_point());
+        let glyph = music_glyph(music_paused);
+        glyph::paint(painter, slot.center(), glyph, theme::TITLE_BAR_GLYPH_SCALE, color, ppp);
+    }
+    let toggled = response.clicked().then_some(Toggled::Music);
+    if toggled.is_some() {
+        ui.ctx().request_repaint();
+    }
+    toggled
+}
+
+fn music_label(language: Language, paused: bool) -> &'static str {
+    language.text(if paused { Text::UnmuteMusic } else { Text::MuteMusic })
+}
+
+fn music_glyph(paused: bool) -> Glyph {
+    if paused { Glyph::SoundOff } else { Glyph::SoundOn }
 }
 
 /// The corner slot and the slot to its left.
@@ -139,7 +170,14 @@ mod tests {
             self.time += 0.1;
             let output = self.window.run_at(self.time, events, |ui| {
                 let palette = Palette::of(ui.ctx());
-                toggled = show(ui, Some(WATER), palette, self.language, self.playback, self.motion);
+                toggled = show(
+                    ui,
+                    Some(Spot::Water(WATER)),
+                    palette,
+                    self.language,
+                    self.playback,
+                    self.motion,
+                );
             });
             match toggled {
                 Some(Toggled::Animation) => self.playback.animation_paused ^= true,
@@ -227,7 +265,14 @@ mod tests {
                 let draw = |time| {
                     window.run_at(time, vec![Event::PointerMoved(WATER.center())], |ui| {
                         let palette = Palette::of(ui.ctx());
-                        show(ui, Some(WATER), palette, Language::English, Playback::default(), motion);
+                        show(
+                            ui,
+                            Some(Spot::Water(WATER)),
+                            palette,
+                            Language::English,
+                            Playback::default(),
+                            motion,
+                        );
                     })
                 };
                 draw(0.0);

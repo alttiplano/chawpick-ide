@@ -52,6 +52,10 @@ impl Settings {
         self.change(Change::Language(language));
     }
 
+    pub fn set_voice(&mut self, id: &str) {
+        self.change(Change::Voice(id.to_owned()));
+    }
+
     pub fn set_animation_paused(&mut self, paused: bool) {
         self.change(Change::AnimationPaused(paused));
     }
@@ -122,6 +126,7 @@ mod tests {
         let mut settings = folder.open();
         assert!(!settings.was_found());
         settings.set_language(Language::Spanish);
+        settings.set_voice("es-3");
         settings.set_animation_paused(true);
         settings.set_music_paused(true);
         drop(settings);
@@ -130,6 +135,7 @@ mod tests {
         assert!(settings.was_found());
         let expected = Preferences {
             language: Some(Language::Spanish),
+            voice: Some("es-3".to_owned()),
             animation_paused: true,
             music_paused: true,
         };
@@ -189,7 +195,7 @@ mod tests {
         let expected = Preferences {
             language: Some(Language::Spanish),
             animation_paused: true,
-            music_paused: false,
+            ..Preferences::default()
         };
         assert_eq!(folder.open().preferences(), &expected);
     }
@@ -218,6 +224,7 @@ mod tests {
                 language: Some(Language::SimplifiedChinese),
                 animation_paused: true,
                 music_paused: true,
+                ..Preferences::default()
             };
             assert_eq!(folder.open().preferences(), &expected);
         }

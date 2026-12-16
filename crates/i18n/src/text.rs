@@ -21,8 +21,10 @@ texts! {
 
     // Onboarding
     ChooseYourLanguage,
+    ChooseYourVoice,
     LanguageName,
     Continue,
+    Back,
     PauseAnimation,
     PlayAnimation,
     MuteMusic,

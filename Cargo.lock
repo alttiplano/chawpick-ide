@@ -257,8 +257,16 @@ dependencies = [
  "app-brand",
  "app-i18n",
  "app-settings",
+ "app-voice",
  "eframe",
  "zbus",
+]
+
+[[package]]
+name = "app-voice"
+version = "0.0.1"
+dependencies = [
+ "app-i18n",
 ]
 
 [[package]]

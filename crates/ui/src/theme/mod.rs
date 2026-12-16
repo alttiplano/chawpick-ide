@@ -41,6 +41,10 @@ pub struct Palette {
     pub contour: Color32,
     pub contour_rest_alpha: f32,
     pub contour_lifted_alpha: f32,
+    /// Extra light on a voice's sphere, whose dark dots look thinner on a light background.
+    pub orb_glow: f32,
+    /// Opacity of the resting position marks over muted. Keep at least 3:1 in both themes.
+    pub mark_opacity: f32,
 
     pub playback_fill: Color32,
     pub playback_border: Color32,
@@ -71,6 +75,8 @@ const DARK: Palette = Palette {
     contour:              Color32::from_rgb(0xb9, 0xc8, 0xda),
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.85,
+    orb_glow:             1.0,
+    mark_opacity:         0.6,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
@@ -101,6 +107,8 @@ const LIGHT: Palette = Palette {
     contour:              Color32::from_rgb(0x2e, 0x37, 0x48),
     contour_rest_alpha:   0.10,
     contour_lifted_alpha: 0.80,
+    orb_glow:             1.1,
+    mark_opacity:         0.78,
 
     playback_fill:        Color32::from_rgba_unmultiplied_const(0xf7, 0xf5, 0xef, 184),
     playback_border:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
@@ -154,6 +162,79 @@ pub const PICKER_FLAG_OPACITY: f32 = 0.6;
 pub const PICKER_FAR_OPACITY: f32 = 0.35;
 // Share of the selection band that fades out on each side.
 pub const PICKER_BAND_FADE: f32 = 0.3;
+// The one-pixel lines around the selection, at rest and with keyboard focus.
+pub const PICKER_LINE_OPACITY: f32 = 0.15;
+pub const PICKER_LINE_FOCUS_OPACITY: f32 = 0.35;
+// The lines fade out over a longer share than the band, leaving a short solid middle.
+pub const PICKER_LINE_FADE: f32 = 0.45;
+
+// ----------------------------- MARK: Voice carousel
+
+// Shares of the carousel's width, which stops growing on very wide columns.
+pub const CAROUSEL_WIDTH: f32 = 846.0;
+pub const ORB_SHARE: f32 = 0.36;
+pub const SIDE_ORB_SHARE: f32 = 0.20;
+pub const ORB_SPREAD: f32 = 0.31;
+pub const CAROUSEL_CHEVRON_SPREAD: f32 = 0.46;
+// Width over height with every gap open, to size the text in short columns.
+pub const CAROUSEL_ASPECT: f32 = 1.7;
+pub const ORB_MIN: f32 = 28.0;
+pub const SIDE_ORB_OPACITY: f32 = 0.58;
+pub const SIDE_ORB_HOVER_OPACITY: f32 = 0.85;
+// A voice leaving past the sides drifts by a share of its size and shrinks.
+pub const ORB_EXIT_DRIFT: f32 = 0.15;
+pub const ORB_EXIT_SCALE: f32 = 0.86;
+
+// The selected sphere follows how loud its voice speaks. In silence it moves on its own, slowly: a
+// whisper of the voice's ripples with a light that runs along them, a breath and a wandering gaze.
+// Time constants, in seconds: to follow the voice, to settle after it, to leave the calm, to slow
+// down and to ease back into the calm.
+pub const ORB_FOLLOW_SECONDS: f32 = 0.025;
+pub const ORB_SETTLE_SECONDS: f32 = 0.08;
+pub const ORB_WAKE_SECONDS: f32 = 0.15;
+pub const ORB_SLOW_SECONDS: f32 = 0.5;
+pub const ORB_CALM_SECONDS: f32 = 1.2;
+// The whispered ripples: a share of the loudest voice's, their speed in radians per second, and the
+// share of light and size their crests gain.
+pub const ORB_CALM_RIPPLE: f32 = 0.16;
+pub const ORB_CALM_PACE: f32 = 0.9;
+pub const ORB_CALM_SHINE: f32 = 0.18;
+// Share of the size a breath takes, in and out, and its seconds.
+pub const ORB_BREATH: f32 = 0.015;
+pub const ORB_BREATH_SECONDS: f64 = 5.5;
+// How far the gaze wanders to the side and up or down, in radians.
+pub const ORB_GAZE: Vec2 = vec2(0.085, 0.05);
+// Seconds between frames. The manta's frames usually come first.
+pub const ORB_VOICE_INTERVAL: f64 = 1.0 / 60.0;
+pub const ORB_CALM_INTERVAL: f64 = 1.0 / 30.0;
+
+// Share of the carousel's width, with the least and the largest size.
+pub const VOICE_NAME: (f32, f32, f32) = (0.04, 17.0, 24.0);
+pub const VOICE_SIDE_NAME: (f32, f32, f32) = (0.027, 12.0, 17.0);
+pub const CAROUSEL_LABEL_GAP: f32 = 6.0;
+
+pub const CAROUSEL_CHEVRON: Vec2 = vec2(6.0, 12.0);
+// On each side of a chevron, the least and the usual room to the sphere and to the column's edge.
+pub const CAROUSEL_CHEVRON_GAP: [f32; 2] = [9.0, 18.0];
+// Clickable around a chevron, and past it up to the edge.
+pub const CAROUSEL_CHEVRON_TARGET: Vec2 = vec2(24.0, 48.0);
+
+// The marks show the position among the voices: dots, and a pill for the selected one.
+pub const MARK_SIZE: f32 = 6.0;
+pub const MARK_WIDTH: f32 = 22.0;
+pub const MARK_CELL: f32 = 34.0;
+// Between the name and the marks, at its least and full size.
+pub const MARK_GAP: [f32; 2] = [0.0, 28.0];
+pub const MARK_ROW: f32 = 24.0;
+pub const MARK_MIN_ROW: f32 = 14.0;
+
+pub const CAROUSEL_SECONDS: f64 = 0.21;
+// A voice speaks after staying selected this long, in seconds, so the ones passed by stay silent.
+pub const VOICE_SPEAK_DELAY: f64 = 0.3;
+// A scroll gesture ends after this long without movement, in seconds.
+pub const CAROUSEL_WHEEL_PAUSE: f64 = 0.115;
+// Trackpad travel for one voice, in points.
+pub const CAROUSEL_WHEEL_TRAVEL: f32 = 20.0;
 
 // ----------------------------- MARK: Manta panel
 
@@ -174,12 +255,14 @@ pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;
 pub const PLAYBACK_PRESSED_SCALE: f32 = 0.94;
 pub const PLAYBACK_FADE_SECONDS: f32 = 0.15;
 
-// ----------------------------- MARK: Continue button and focus
+// ----------------------------- MARK: Navigation buttons and focus
 
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const BUTTON_PADDING: f32 = 16.0;
 pub const BUTTON_RADIUS: f32 = 6.0;
-// The Enter key glyph after the label.
+// Between Back and Continue in a narrow column: room for both focus rings.
+pub const BUTTON_GAP: f32 = 12.0;
+// The arrow beside the label.
 pub const BUTTON_ICON: Vec2 = vec2(12.0, 9.0);
 pub const BUTTON_ICON_STROKE: f32 = 1.5;
 pub const BUTTON_ICON_GAP: f32 = 8.0;
@@ -193,6 +276,8 @@ pub const WINDOW_BUTTON_SIZE: Vec2 = vec2(36.0, 24.0);
 pub const WINDOW_BUTTON_INSET: Vec2 = vec2(2.0, 2.0);
 pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
+// The speaker beside the window buttons, scaled down to their icons' size.
+pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;
@@ -220,6 +305,17 @@ mod tests {
                 let ratio = contrast(color, palette.background);
                 assert!(ratio >= 4.5, "{color:?} at {ratio}");
             }
+        }
+    }
+
+    #[test]
+    fn position_marks_stand_out_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            let mark = palette
+                .background
+                .blend(palette.muted.gamma_multiply(palette.mark_opacity));
+            let ratio = contrast(mark, palette.background);
+            assert!(ratio >= 3.0, "{mark:?} at {ratio}");
         }
     }
 }

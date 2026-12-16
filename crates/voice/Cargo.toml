@@ -1,0 +1,13 @@
+[package]
+name = "app-voice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+app-i18n.workspace = true
+
+[lints]
+workspace = true
