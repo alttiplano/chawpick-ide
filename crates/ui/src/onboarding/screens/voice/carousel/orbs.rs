@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::onboarding::widgets::dots;
+use super::dots;
 use eframe::egui::{Mesh, Pos2, Shape, TextureHandle, TextureOptions, Theme, Ui};
 
 use super::form::{self, Dot, Form};

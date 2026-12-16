@@ -1,4 +1,4 @@
-mod flags;
+use super::flags;
 
 use app_i18n::{Language, Text};
 use eframe::egui::emath::GuiRounding;

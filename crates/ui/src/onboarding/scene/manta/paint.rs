@@ -595,7 +595,7 @@ fn miter_normal(n0: eframe::egui::Vec2, n1: eframe::egui::Vec2) -> eframe::egui:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onboarding::widgets::bg_onboarding::manta_panel::simulation::MotionMode;
+    use crate::onboarding::scene::manta::simulation::MotionMode;
 
     #[test]
     fn sample_row_visits_every_active_column_regardless_of_fractional_interval_edges() {
