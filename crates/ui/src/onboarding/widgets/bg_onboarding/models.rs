@@ -131,7 +131,17 @@ impl IntroState {
     }
 }
 
+#[derive(PartialEq)]
+struct SettledLogos {
+    frame: Rect,
+    foreground: Color32,
+    mark: Option<(Pos2, f32)>,
+    parallax: Vec2,
+}
+
 pub struct Models {
+    cached: Option<SettledLogos>,
+    safe_zones: Vec<Rect>,
     icons: Option<TextureHandle>,
     mesh: Arc<Mesh>,
     elapsed: f64,
@@ -151,6 +161,8 @@ impl Models {
             ctx.load_texture("models", image, TextureOptions::LINEAR)
         });
         Self {
+            cached: None,
+            safe_zones: Vec::new(),
             icons,
             mesh: Arc::new(Mesh::default()),
             elapsed: 0.0,
@@ -234,6 +246,22 @@ impl Models {
             return;
         };
 
+        // The water keeps moving after the logo entrance and parallax have settled.
+        let key = (self.settled && self.last_parallax_frame.is_none()).then_some(SettledLogos {
+            frame,
+            foreground: palette.foreground,
+            mark,
+            parallax: self.parallax,
+        });
+        if key.is_some() && self.cached == key && self.safe_zones == safe_zones {
+            self.paint_mesh(ui, frame);
+            return;
+        }
+        self.cached = key;
+        if self.cached.is_some() {
+            self.safe_zones.clear();
+            self.safe_zones.extend_from_slice(safe_zones);
+        }
         let intro = self.intro_state(frame);
         let mesh = Arc::make_mut(&mut self.mesh);
         mesh.vertices.clear();
@@ -250,6 +278,10 @@ impl Models {
             push_rotated_cell(Arc::make_mut(&mut self.mesh), MARK_CELL, center, side, 0.0, tint);
         }
 
+        self.paint_mesh(ui, frame);
+    }
+
+    fn paint_mesh(&self, ui: &Ui, frame: Rect) {
         if !self.mesh.is_empty() {
             ui.painter_at(frame).add(Shape::Mesh(Arc::clone(&self.mesh)));
         }
@@ -266,6 +298,7 @@ impl Models {
 
     /// Animates the decorative AI logos gently outward while fading out during the Waiting handoff.
     pub fn depart(&mut self, ui: &Ui, frame: Rect, palette: &Palette, safe_zones: &[Rect], progress: f32) {
+        self.cached = None;
         let exit = progress.clamp(0.0, 1.0);
         if exit >= 0.999 {
             return;
@@ -279,9 +312,7 @@ impl Models {
         mesh.texture_id = texture_id;
 
         self.build_logos(frame, palette, safe_zones, exit);
-        if !self.mesh.is_empty() {
-            ui.painter_at(frame).add(Shape::Mesh(Arc::clone(&self.mesh)));
-        }
+        self.paint_mesh(ui, frame);
     }
 
     fn update_parallax(&mut self, target: Vec2, now: f64) -> bool {
@@ -641,12 +672,41 @@ mod tests {
         let second = step(0.5);
         assert_eq!(second.repaint_delay, Duration::MAX);
         assert_eq!(first.shapes.len(), second.shapes.len());
+        assert!(matches!(
+            (&first.shapes[0].shape, &second.shapes[0].shape),
+            (Shape::Mesh(a), Shape::Mesh(b)) if Arc::ptr_eq(a, b)
+        ));
         // Once sharp, every logo emits a single 4-vertex quad (48 vertices total).
         let verts = match &second.shapes[0].shape {
             Shape::Mesh(mesh) => mesh.vertices.len(),
             other => panic!("expected single logo mesh, got {other:?}"),
         };
         assert_eq!(verts, 12 * 4);
+    }
+
+    #[test]
+    fn a_settled_logo_mesh_tracks_content_exclusions_and_the_exit() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut models = None;
+        let mut draw = |zones: &[Rect], exit| {
+            window
+                .run(Vec::new(), |ui| {
+                    let scene = models.get_or_insert_with(|| Models::new(ui.ctx(), None));
+                    scene.update(ui, FRAME, false);
+                    if exit {
+                        scene.depart(ui, FRAME, Palette::of(ui.ctx()), zones, 0.5);
+                    } else {
+                        scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, zones);
+                    }
+                })
+                .shapes
+        };
+        let visible = draw(&[], false);
+        assert!(draw(&[FRAME], false).is_empty());
+        let restored = draw(&[], false);
+        assert_eq!(visible, restored);
+        assert_ne!(draw(&[], true), restored);
+        assert_eq!(draw(&[], false), restored);
     }
 
     #[test]

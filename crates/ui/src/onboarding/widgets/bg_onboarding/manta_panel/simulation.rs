@@ -50,7 +50,7 @@ pub struct RowMask {
     pub waves: u8,
     pub pulse: bool,
     pub body: bool,
-    pub tail: bool,
+    pub tail_segments: u16,
     pub label: bool,
 }
 
@@ -593,7 +593,13 @@ impl Simulation {
                 out.push((self.swimmer_x - rx - pad, self.swimmer_x + rx + pad));
             }
             if base_y > self.tail_box[1] && base_y < self.tail_box[3] {
-                mask.tail = true;
+                // The tail can span many rows. Only a few segments cross any given row.
+                const _: () = assert!(TAIL_NODES - 1 <= u16::BITS as usize);
+                for (i, seg) in self.tail_segments.iter().enumerate() {
+                    if base_y >= seg.min_y && base_y <= seg.max_y {
+                        mask.tail_segments |= 1 << i;
+                    }
+                }
                 out.push((self.tail_box[0] - pad, self.tail_box[2] + pad));
             }
         }
@@ -680,8 +686,8 @@ impl Simulation {
             }
         }
 
-        if mask.tail && px > self.tail_box[0] && px < self.tail_box[2] {
-            h += self.tail_height(px, py);
+        if mask.tail_segments != 0 && px > self.tail_box[0] && px < self.tail_box[2] {
+            h += self.tail_height(px, py, mask.tail_segments);
         }
 
         if mask.label
@@ -735,11 +741,13 @@ impl Simulation {
     }
 
     #[inline]
-    fn tail_height(&self, px: f32, py: f32) -> f32 {
+    fn tail_height(&self, px: f32, py: f32, mut segments: u16) -> f32 {
         let mut best = 0.0f32;
         let inv_seg_count = 1.0 / (TAIL_NODES - 1) as f32;
-        for seg in &self.tail_segments {
-            if px < seg.min_x || px > seg.max_x || py < seg.min_y || py > seg.max_y {
+        while segments != 0 {
+            let seg = &self.tail_segments[segments.trailing_zeros() as usize];
+            segments &= segments - 1;
+            if px < seg.min_x || px > seg.max_x {
                 continue;
             }
             let t = (((px - seg.ax) * seg.bx + (py - seg.ay) * seg.by) * seg.inv_len_sq).clamp(0.0, 1.0);
@@ -881,6 +889,25 @@ mod tests {
             label[1] >= 0.0 && label[3] <= 220.0,
             "label overflowed narrow height: {label:?}"
         );
+    }
+
+    #[test]
+    fn row_masks_keep_every_tail_segment_that_can_lift_a_point() {
+        let mut sim = Simulation::with_seed(31);
+        let mut intervals = Vec::new();
+        let mut lifted = 0;
+        for frame in 0..120 {
+            sim.update(640.0, 704.0, frame as f64 * FIXED_STEP, MotionMode::Playing);
+            for segment in &sim.tail_segments {
+                let (x, y) = (segment.ax + 0.5 * segment.bx, segment.ay + 0.5 * segment.by);
+                let mask = sim.row_active_intervals(y, &mut intervals);
+                let all = (1 << sim.tail_segments.len()) - 1;
+                let expected = sim.tail_height(x, y, all);
+                lifted += usize::from(expected > 0.0);
+                assert_eq!(sim.tail_height(x, y, mask.tail_segments), expected);
+            }
+        }
+        assert!(lifted > 0);
     }
 
     #[test]

@@ -125,6 +125,7 @@ impl Carousel {
         }
         self.focused = focused;
 
+        let visible = window_frame::is_visible(ui) && ui.is_rect_visible(response.rect);
         let mut shift = self.slide.as_ref().map_or(0.0, |slide| slide.shift(now));
         if step != 0 {
             let voices = app_voice::voices(language).len() as i32;
@@ -143,7 +144,7 @@ impl Carousel {
         if signals.motion != MotionPreference::Normal || shift == 0.0 {
             self.slide = None;
             shift = 0.0;
-        } else {
+        } else if visible {
             ui.ctx().request_repaint();
         }
 
@@ -153,7 +154,6 @@ impl Carousel {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(language.text(Text::ChooseYourVoice));
         });
-        let visible = ui.is_rect_visible(response.rect);
         if visible {
             self.animate(ui, language, now, signals);
             self.draw(ui, &response, layout, palette, language, shift);
@@ -167,7 +167,7 @@ impl Carousel {
             self.unheard = false;
             self.speaker = self.chosen[language as usize];
             // Wake the next frame so `animate` picks up the new preview even when ambient motion is paused.
-            if signals.motion == MotionPreference::Normal && visible && window_frame::is_visible(ui) {
+            if signals.motion == MotionPreference::Normal && visible {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL));
             }
@@ -409,9 +409,6 @@ impl Carousel {
     fn animate(&mut self, ui: &Ui, language: Language, now: f64, signals: Signals) {
         if signals.motion != MotionPreference::Normal {
             self.pulse = Pulse::default();
-            return;
-        }
-        if !window_frame::is_visible(ui) {
             return;
         }
         let pace = Form::of(self.voice(language)).pace(language);
@@ -1087,6 +1084,30 @@ mod tests {
     }
 
     // ----------------------------- MARK: Motion tests
+
+    #[test]
+    fn a_hidden_slide_only_wakes_for_audio_and_skips_the_particle_meshes() {
+        for hide in [Window::set_minimized, Window::set_occluded] {
+            let mut stage = Stage::new(Language::English);
+            stage.settle();
+            let held = stage.meshes();
+            hide(&stage.window, true);
+            stage.tap(Key::ArrowRight);
+            for _ in 0..3 {
+                stage.frame(Vec::new());
+            }
+            let output = stage.frame(Vec::new());
+            assert!(output.repaint_delay > Duration::from_millis(100));
+            assert!(output.repaint_delay <= Duration::from_secs_f64(theme::VOICE_SPEAK_DELAY));
+            assert!(output.shapes.is_empty());
+            assert!(Arc::ptr_eq(&held[1], &stage.meshes()[1]));
+            stage.settle();
+            assert!(stage.heard_the_selected());
+            hide(&stage.window, false);
+            stage.frame(Vec::new());
+            assert!(!Arc::ptr_eq(&held[1], &stage.meshes()[1]));
+        }
+    }
 
     #[test]
     fn the_slide_takes_its_time_and_then_stops_repainting() {

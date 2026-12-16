@@ -19,6 +19,9 @@ impl Duck {
     /// Changes the music alone, before anything is mixed over it. It keeps its pace while the
     /// music is muted too.
     pub fn apply(&mut self, music: &mut [f32], speaking: bool) {
+        if !speaking && self.depth == 0.0 && self.wait == 0 {
+            return;
+        }
         for frame in music.as_chunks_mut::<CHANNELS>().0 {
             if speaking {
                 self.wait = WAIT_FRAMES;

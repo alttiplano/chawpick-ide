@@ -112,6 +112,7 @@ impl Waiting {
             .show(ui, |ui| {
                 layout::full(
                     ui,
+                    &mut self.scene.border,
                     palette,
                     language,
                     |ui, frame, column| {

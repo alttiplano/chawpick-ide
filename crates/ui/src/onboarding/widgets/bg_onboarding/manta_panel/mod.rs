@@ -204,6 +204,8 @@ impl MantaPanel {
                 self.smoothed_cost += (elapsed - self.smoothed_cost) * 0.1;
                 self.frame_interval = (self.smoothed_cost / FRAME_BUDGET).clamp(FASTEST_INTERVAL, SLOWEST_INTERVAL);
                 let next = match self.next_frame_at {
+                    // A resize or entrance pulse can force an early draw without consuming the next tick.
+                    Some(prev) if prev > now + 0.001 => prev,
                     Some(prev) if prev + self.frame_interval > now + 0.001 => prev + self.frame_interval,
                     _ => now + self.frame_interval,
                 };
@@ -513,6 +515,25 @@ mod tests {
         assert_eq!(panel.sim_time(), frozen_sim);
         assert_eq!(panel.ambient_time(), frozen_ambient);
         assert_eq!(panel.swimmer_pos(), frozen_pos);
+    }
+
+    #[test]
+    fn rapid_resizes_do_not_postpone_motion_after_the_last_resize() {
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let mut panel = MantaPanel::with_seed(7);
+        let mut draw = |time, width| {
+            let water = WATER.with_max_x(width);
+            window.run_at(time, Vec::new(), |ui| {
+                panel.paint_scene(ui, Some(water), Palette::of(ui.ctx()), false, MotionPreference::Normal);
+            });
+            panel.sim_time()
+        };
+        for i in 0..=24 {
+            draw(i as f64 / 120.0, WATER.right() - 24.0 + i as f32);
+        }
+        let resized = draw(0.2, WATER.right());
+        let next = draw(0.2 + FIXED_STEP, WATER.right());
+        assert!(next > resized, "simulation stuck at {resized}");
     }
 
     #[test]

@@ -98,8 +98,9 @@ impl Sound {
     /// How loud the preview sounds now, or None when none plays. It only reads memory, and
     /// nothing announces the end, so ask again while it is Some.
     pub fn preview(&self) -> Option<Loudness> {
+        let request = self.preview?;
         let shared = self.worker.as_ref()?.shared.upgrade()?;
-        shared.preview.loudness(self.preview?)
+        shared.preview.loudness(request)
     }
 
     fn ask_preview(&mut self, sound: &'static [u8], now: Instant, start: impl FnOnce(bool) -> Worker) {
@@ -414,6 +415,12 @@ impl Fade {
             read += n;
         }
         out[read..].fill(0.0);
+        if !muted && self.level == FULL_LEVEL {
+            for sample in &mut out[..read] {
+                *sample *= VOLUME;
+            }
+            return;
+        }
         for frame in out[..read].as_chunks_mut::<CHANNELS>().0 {
             self.level = if muted {
                 self.level.saturating_sub(step)

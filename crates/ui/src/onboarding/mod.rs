@@ -37,6 +37,7 @@ pub struct Outcome {
 /// Sound and the contour manta span all steps.
 pub struct Onboarding {
     flow: Flow,
+    border: layout::Border,
     artwork: Option<Models>,
     manta: MantaPanel,
     sound: Sound,
@@ -55,6 +56,7 @@ impl Onboarding {
         }
         Self {
             flow,
+            border: layout::Border::default(),
             artwork: None,
             picker: screens::language::Picker::default(),
             carousel,
@@ -69,6 +71,7 @@ impl Onboarding {
     pub fn with_seed(seed: u64) -> Self {
         Self {
             flow: Flow::resume(&Preferences::default()),
+            border: layout::Border::default(),
             artwork: None,
             picker: screens::language::Picker::default(),
             carousel: screens::voice::Carousel::default(),
@@ -114,6 +117,7 @@ impl Onboarding {
                     Screen::GetStarted => {
                         return layout::full(
                             ui,
+                            &mut self.border,
                             palette,
                             language,
                             |ui, frame, column| {
@@ -167,6 +171,7 @@ impl Onboarding {
                 };
                 layout::split(
                     ui,
+                    &mut self.border,
                     params,
                     |ui| match screen {
                         Screen::Language => screens::language::show(ui, palette, language, &mut self.picker, motion),
