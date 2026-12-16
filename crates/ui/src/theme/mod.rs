@@ -145,11 +145,20 @@ impl Palette {
 
 // ----------------------------- MARK: Onboarding layout
 
-// All sizes are in logical points.
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
+}
+
+// Sizes are in logical points and durations in seconds.
 pub const TEXT_SIZE: f32 = 14.0;
 pub const START_TITLE_LEAD_SIZE: f32 = 34.0;
 pub const START_TITLE_EMPHASIS_SIZE: f32 = 46.0;
 pub const START_TITLE_LINE_GAP: f32 = 4.0;
+pub const START_LEAD_OPACITY: f32 = 0.86;
+pub const START_HEADLINE_RISE: f32 = 10.0;
+pub const START_BUTTON_RISE: f32 = 12.0;
+pub const START_EXIT_HEADLINE_RISE: f32 = 12.0;
 pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
 pub const START_EXPAND_END: f32 = 0.60;
 pub const START_WAVE_START: f32 = 0.30;
@@ -172,6 +181,10 @@ pub const START_EXIT_WAITING_START: f32 = 0.25;
 pub const START_EXIT_WAITING_END: f32 = 0.60;
 pub const START_ARROW_SECONDS: f32 = 0.14;
 pub const START_HEIGHT: f32 = 42.0;
+pub const WAITING_COPY_SECONDS: f64 = 2.0;
+pub const WAITING_OVERLAY_OPACITY: f32 = 0.55;
+pub const WAITING_MARK_SIZE: f32 = 48.0;
+pub const WAITING_MARK_OFFSET: f32 = 49.0;
 pub const WAITING_TITLE: f32 = 32.0;
 pub const WAITING_TEXT: f32 = 17.0;
 pub const WAITING_WIDTH: f32 = 400.0;

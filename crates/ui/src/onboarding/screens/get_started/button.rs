@@ -4,8 +4,6 @@ use crate::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
-const BUTTON_RISE: f32 = 12.0;
-
 pub(super) struct ButtonVisual {
     pub(super) alpha: f32,
     pub(super) hovered: bool,
@@ -22,7 +20,7 @@ pub(super) fn start_button(
     progress: f32,
 ) -> bool {
     let label = language.text(Text::GetStarted);
-    let rise = (1.0 - progress) * BUTTON_RISE * layout.scale.min(1.0);
+    let rise = (1.0 - progress) * theme::START_BUTTON_RISE * layout.scale.min(1.0);
     let button = Rect::from_center_size(layout.button_center, layout.button_size).translate(vec2(0.0, rise));
     let enter = ui.is_enabled() && navigation::enter_pressed(ui, None);
     let id = ui.scope_id().with("get_started");

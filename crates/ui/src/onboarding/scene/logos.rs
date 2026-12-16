@@ -359,31 +359,31 @@ impl Logos {
                 divider_alpha: 0.0,
                 veil_opacity: 1.0,
                 wave_progress: None,
-                mark: ease_out_cubic((t / 0.35).clamp(0.0, 1.0)),
-                headline_line1: ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
-                headline_line2: ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
-                button: ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
+                mark: theme::ease_out_cubic((t / 0.35).clamp(0.0, 1.0)),
+                headline_line1: theme::ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
+                headline_line2: theme::ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
+                button: theme::ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
             };
         }
 
-        let expand = ease_out_cubic((t / theme::START_EXPAND_END).clamp(0.0, 1.0));
+        let expand = theme::ease_out_cubic((t / theme::START_EXPAND_END).clamp(0.0, 1.0));
         let (reveal_left, divider_alpha, veil_opacity) = match self.expand_from_fraction {
             Some(frac) => {
                 let start_left = frame.left() + frame.width() * frac;
                 let left = egui::lerp(start_left..=frame.left(), expand);
-                let divider = 1.0 - ease_out_cubic((t / 0.45).clamp(0.0, 1.0));
+                let divider = 1.0 - theme::ease_out_cubic((t / 0.45).clamp(0.0, 1.0));
                 (left, divider, expand)
             }
             None => (frame.left(), 0.0, 1.0),
         };
         let wave_progress = (t > theme::START_WAVE_START && t < theme::START_WAVE_END)
             .then_some((t - theme::START_WAVE_START) / (theme::START_WAVE_END - theme::START_WAVE_START));
-        let mark = ease_out_cubic(
+        let mark = theme::ease_out_cubic(
             ((t - theme::START_MARK_START) / (theme::START_MARK_END - theme::START_MARK_START)).clamp(0.0, 1.0),
         );
-        let headline_line1 = ease_out_cubic(((t - theme::START_HEADLINE_START) / 0.45).clamp(0.0, 1.0));
-        let headline_line2 = ease_out_cubic(((t - 1.32) / (theme::START_HEADLINE_END - 1.32)).clamp(0.0, 1.0));
-        let button = ease_out_cubic(
+        let headline_line1 = theme::ease_out_cubic(((t - theme::START_HEADLINE_START) / 0.45).clamp(0.0, 1.0));
+        let headline_line2 = theme::ease_out_cubic(((t - 1.32) / (theme::START_HEADLINE_END - 1.32)).clamp(0.0, 1.0));
+        let button = theme::ease_out_cubic(
             ((t - theme::START_BUTTON_START) / (theme::START_BUTTON_END - theme::START_BUTTON_START)).clamp(0.0, 1.0),
         );
         IntroState {
@@ -591,14 +591,9 @@ fn logo_progress_at(settled: bool, return_mode: bool, t: f32, spec: &LogoSpec) -
     }
     if return_mode {
         let stagger = (spec.delay - theme::START_LOGOS_START) * 0.35;
-        return ease_out_cubic(((t - stagger) / 0.36).clamp(0.0, 1.0));
+        return theme::ease_out_cubic(((t - stagger) / 0.36).clamp(0.0, 1.0));
     }
-    ease_out_cubic(((t - spec.delay) / LOGO_ENTRANCE_DURATION).clamp(0.0, 1.0))
-}
-
-fn ease_out_cubic(t: f32) -> f32 {
-    let inv = 1.0 - t;
-    1.0 - inv * inv * inv
+    theme::ease_out_cubic(((t - spec.delay) / LOGO_ENTRANCE_DURATION).clamp(0.0, 1.0))
 }
 
 #[cfg(test)]

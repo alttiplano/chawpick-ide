@@ -3,7 +3,7 @@ use app_settings::ThemeChoice;
 use eframe::egui::epaint::TextShape;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::{reveal, smooth};
+use super::{Progress, reveal, smooth};
 use crate::theme::{self, Palette};
 
 pub(super) struct Metrics {
@@ -39,8 +39,7 @@ pub(super) struct Status {
     pub(super) language: Language,
     pub(super) theme: ThemeChoice,
     pub(super) voice: &'static str,
-    pub(super) signed_in: bool,
-    pub(super) voice_percent: Option<u8>,
+    pub(super) progress: Progress,
     pub(super) voice_check: f32,
     pub(super) notice: bool,
 }
@@ -48,14 +47,16 @@ pub(super) struct Status {
 impl Status {
     pub(super) fn draw(&self, ui: &Ui, palette: &Palette, m: &Metrics, elapsed: f32, spin: f32) {
         let text = |key| self.language.text(key);
-        let (title, subtitle) = match (self.signed_in, self.voice_percent) {
-            (false, _) => (Text::WaitingForBrowser, Text::FinishInBrowser),
-            (true, Some(_)) => (Text::PreparingWorkspace, Text::EditorWillOpen),
-            (true, None) => (Text::SetupReady, Text::OpeningEditor),
+        let (title, subtitle, voice_percent) = match self.progress {
+            Progress::Browser { .. } => (Text::WaitingForBrowser, Text::FinishInBrowser, None),
+            Progress::SignedIn {
+                voice_percent: Some(percent),
+            } => (Text::PreparingWorkspace, Text::EditorWillOpen, Some(percent)),
+            Progress::SignedIn { voice_percent: None } => (Text::SetupReady, Text::OpeningEditor, None),
         };
         let scale = m.scale;
         let mut painter = ui.painter().clone();
-        let header_opacity = if self.signed_in {
+        let header_opacity = if self.progress.signed_in() {
             reveal(elapsed, 0.14)
         } else {
             smooth((elapsed - theme::START_EXIT_WAITING_START) / 0.27)
@@ -82,7 +83,7 @@ impl Status {
         ui.interact(subtitle_rect, ui.scope_id().with("waiting_subtitle"), Sense::hover())
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, subtitle.as_str()));
 
-        if !self.signed_in {
+        if !self.progress.signed_in() {
             let label = text(Text::SessionPending);
             let font = FontId::proportional(theme::WAITING_TEXT * scale);
             let galley = painter.layout_no_wrap(label.to_owned(), font, palette.muted);
@@ -105,7 +106,7 @@ impl Status {
             ThemeChoice::Light => Text::LightTheme,
         };
         let voice = self.language.text_with(Text::SetupVoice, &[("voice", self.voice)]);
-        let transfer = self.voice_percent.map(|percent| {
+        let transfer = voice_percent.map(|percent| {
             self.language
                 .text_with(Text::VoiceDownloading, &[("percent", &percent.to_string())])
         });

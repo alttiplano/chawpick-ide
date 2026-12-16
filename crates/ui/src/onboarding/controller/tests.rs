@@ -473,7 +473,12 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         panic!("expected browser sign-in")
     };
     window.run_at(1.25, Vec::new(), |ui| {
-        assert!(waiting.show(ui, settings.preferences(), MotionPreference::Normal, true, false, None));
+        assert!(waiting.show(
+            ui,
+            settings.preferences(),
+            MotionPreference::Normal,
+            crate::onboarding::Progress::SignedIn { voice_percent: None }
+        ));
     });
     drop(waiting);
     assert!(onboarding.is_none());

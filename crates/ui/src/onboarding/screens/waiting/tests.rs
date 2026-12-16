@@ -23,7 +23,18 @@ fn the_checklist_starts_at_sign_in_even_after_a_long_browser_wait() {
     let (mut waiting, saved) = setup(Language::Spanish, true);
     let mut frame = |time| {
         window.run_at(time, vec![], |ui| {
-            assert!(!waiting.show(ui, &saved, MotionPreference::Normal, time >= 10.0, false, Some(95)));
+            assert!(!waiting.show(
+                ui,
+                &saved,
+                MotionPreference::Normal,
+                if time >= 10.0 {
+                    Progress::SignedIn {
+                        voice_percent: Some(95),
+                    }
+                } else {
+                    Progress::Browser { copied: false }
+                }
+            ));
         })
     };
     let samples = |out: &crate::test_support::Output, label: &str| {
@@ -88,13 +99,18 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
 #[test]
 fn ready_opens_the_editor_in_the_same_frame_without_flashing_checks() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
-    for percent in [None, Some(12)] {
+    for copied in [false, true] {
         let (mut waiting, saved) = setup(Language::Spanish, true);
         window.run_at(1.0, vec![], |ui| {
-            assert!(!waiting.show(ui, &saved, MotionPreference::Normal, false, false, percent));
+            assert!(!waiting.show(ui, &saved, MotionPreference::Normal, Progress::Browser { copied }));
         });
         let out = window.run_at(2.0, vec![], |ui| {
-            assert!(waiting.show(ui, &saved, MotionPreference::Normal, true, false, None));
+            assert!(waiting.show(
+                ui,
+                &saved,
+                MotionPreference::Normal,
+                Progress::SignedIn { voice_percent: None }
+            ));
         });
         assert!(out.shapes.is_empty());
     }
@@ -108,7 +124,12 @@ fn only_an_already_visible_download_gets_a_final_check() {
         let mut frame = |time, percent| {
             let mut done = false;
             let out = window.run_at(time, vec![], |ui| {
-                done = waiting.show(ui, &saved, MotionPreference::Normal, true, false, percent);
+                done = waiting.show(
+                    ui,
+                    &saved,
+                    MotionPreference::Normal,
+                    Progress::SignedIn { voice_percent: percent },
+                );
             });
             (out, done)
         };
@@ -150,7 +171,18 @@ fn both_stages_fit_without_actions_or_idle_repaints_with_reduced_motion() {
                 ] {
                     let mut frame = |time| {
                         window.run_at(time, vec![], |ui| {
-                            assert!(!waiting.show(ui, &saved, MotionPreference::Reduced, signed_in, false, Some(99)));
+                            assert!(!waiting.show(
+                                ui,
+                                &saved,
+                                MotionPreference::Reduced,
+                                if signed_in {
+                                    Progress::SignedIn {
+                                        voice_percent: Some(99),
+                                    }
+                                } else {
+                                    Progress::Browser { copied: false }
+                                }
+                            ));
                         })
                     };
                     frame(time);
@@ -211,7 +243,12 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
     let mut waiting = Waiting::new(onboarding, 10.0);
     let run = |waiting: &mut Waiting, time: f64| {
         window.run_at(time, Vec::new(), |ui| {
-            assert!(!waiting.show(ui, &saved, MotionPreference::Normal, false, false, None));
+            assert!(!waiting.show(
+                ui,
+                &saved,
+                MotionPreference::Normal,
+                Progress::Browser { copied: false }
+            ));
         })
     };
     let has_text = |out: &crate::test_support::Output, needle: &str| {
@@ -248,4 +285,33 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
     let resumed = waiting.resume(true);
     assert!(resumed.scene.artwork.is_some());
     assert!(!resumed.scene.artwork.as_ref().unwrap().is_settled());
+}
+
+#[test]
+fn copy_notice_expires_or_disappears_on_sign_in_even_with_reduced_motion() {
+    for sign_in in [false, true] {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let (mut waiting, saved) = setup(Language::English, true);
+        let mut frame = |time, progress| {
+            window.run_at(time, vec![], |ui| {
+                assert!(!waiting.show(ui, &saved, MotionPreference::Reduced, progress));
+            })
+        };
+        let notice = Language::English.text(Text::LinkCopied);
+        let copied = frame(1.0, Progress::Browser { copied: true });
+        find(&copied.widgets, notice);
+        let pending = frame(1.5, Progress::Browser { copied: false });
+        find(&pending.widgets, notice);
+        let next = if sign_in {
+            frame(
+                2.0,
+                Progress::SignedIn {
+                    voice_percent: Some(10),
+                },
+            )
+        } else {
+            frame(3.0, Progress::Browser { copied: false })
+        };
+        assert!(next.widgets.iter().all(|widget| widget.text != notice));
+    }
 }

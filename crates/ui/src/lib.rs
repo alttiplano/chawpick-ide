@@ -13,7 +13,7 @@ use app_i18n::Language;
 use app_settings::Settings;
 use components::window_frame;
 use eframe::egui;
-use onboarding::Stage;
+use onboarding::{Progress, Stage};
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
@@ -134,8 +134,14 @@ impl eframe::App for App {
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding
             && (self.account.waiting() || signed_in)
         {
-            let copied = self.account.waiting_input(ui.ctx());
-            let done = waiting.show(ui, self.settings.preferences(), motion, signed_in, copied, None);
+            let progress = if signed_in {
+                Progress::SignedIn { voice_percent: None }
+            } else {
+                Progress::Browser {
+                    copied: self.account.waiting_input(ui.ctx()),
+                }
+            };
+            let done = waiting.show(ui, self.settings.preferences(), motion, progress);
             if done {
                 self.onboarding = None;
                 self.show_main(ui);

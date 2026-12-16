@@ -12,13 +12,21 @@ use eframe::egui;
 use crate::theme::{MotionPreference, Palette};
 pub(super) use controller::Stage;
 use scene::Scene;
+pub(super) use screens::waiting::Progress;
 
-use flow::{Flow, Move, Screen};
+use flow::{Flow, Move, Screen, Step};
 use screens::voice::{Ask, Signals};
 
 use widgets::audio_controls::{self, Spot, Toggled};
 
 use audio_controls::Playback;
+
+struct Actions {
+    step: Option<Step>,
+    toggled: Option<Toggled>,
+    ask: Option<Ask>,
+    theme: Option<ThemeChoice>,
+}
 
 /// What the person chose this frame. A changed pause carries its new value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,8 +109,67 @@ impl Onboarding {
 
     fn show(&mut self, ui: &mut egui::Ui, language: Language, playback: Playback, motion: MotionPreference) -> Outcome {
         let language = self.language(language);
-        let palette = Palette::of(ui.ctx());
         let screen = self.flow.screen();
+        let Actions {
+            step,
+            toggled,
+            ask,
+            theme,
+        } = self.draw(ui, screen, language, playback, motion);
+        // Only an actual change sounds: never the first frame, a redraw or the same language.
+        if self.language(language) != language {
+            self.scene.sound.play_language_change();
+        }
+        match ask {
+            Some(Ask::Play(voice)) => self.scene.sound.play_preview(voice.preview),
+            Some(Ask::Stop) => self.scene.sound.stop_preview(),
+            None => {}
+        }
+        let now = ui.input(|input| input.time);
+        let moved = step.and_then(|step| self.flow.take(step, now));
+        if let Some(Move::Opened(next)) = moved {
+            self.open_screen(ui, screen, next);
+        }
+        Outcome {
+            language: (screen == Screen::Language && moved == Some(Move::Opened(Screen::Voice)))
+                .then(|| self.language(language)),
+            voice: (screen == Screen::Voice && moved == Some(Move::Opened(Screen::Appearance)))
+                .then(|| self.carousel.voice(language).id),
+            moved,
+            theme,
+            animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
+            music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
+        }
+    }
+
+    fn open_screen(&mut self, ui: &mut egui::Ui, previous: Screen, next: Screen) {
+        self.scene.artwork = None;
+        self.scene.pending_expand_left = match (previous, next) {
+            (Screen::Appearance, Screen::GetStarted) => self.scene.last_split_left.take(),
+            _ => None,
+        };
+        self.scene.sound.stop_preview();
+        if next == Screen::Voice {
+            self.carousel.open();
+        }
+        // A held Enter must not activate a widget on the new screen.
+        ui.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
+        ui.ctx().request_repaint();
+    }
+
+    fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        screen: Screen,
+        language: Language,
+        playback: Playback,
+        motion: MotionPreference,
+    ) -> Actions {
+        let palette = Palette::of(ui.ctx());
         let signals = Signals {
             voice: self.scene.sound.preview(),
             animation_paused: playback.animation_paused,
@@ -160,48 +227,11 @@ impl Onboarding {
                 )
             })
             .inner;
-        // Only an actual change sounds: never the first frame, a redraw or the same language.
-        if self.language(language) != language {
-            self.scene.sound.play_language_change();
-        }
-        match ask {
-            Some(Ask::Play(voice)) => self.scene.sound.play_preview(voice.preview),
-            Some(Ask::Stop) => self.scene.sound.stop_preview(),
-            None => {}
-        }
-        let now = ui.input(|input| input.time);
-        let moved = step.and_then(|step| self.flow.take(step, now));
-        if matches!(moved, Some(Move::Opened(_))) {
-            self.scene.artwork = None;
-            self.scene.pending_expand_left =
-                if screen == Screen::Appearance && moved == Some(Move::Opened(Screen::GetStarted)) {
-                    self.scene.last_split_left.take()
-                } else {
-                    None
-                };
-            self.scene.sound.stop_preview();
-        }
-        if moved == Some(Move::Opened(Screen::Voice)) {
-            self.carousel.open();
-        }
-        if let Some(Move::Opened(_)) = moved {
-            // Every screen opens without focus, so Enter continues and Tab finds its first control.
-            ui.memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
-            });
-            ui.ctx().request_repaint();
-        }
-        Outcome {
-            language: (screen == Screen::Language && moved == Some(Move::Opened(Screen::Voice)))
-                .then(|| self.language(language)),
-            voice: (screen == Screen::Voice && moved == Some(Move::Opened(Screen::Appearance)))
-                .then(|| self.carousel.voice(language).id),
-            moved,
+        Actions {
+            step,
+            toggled,
+            ask,
             theme,
-            animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
-            music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
         }
     }
 }

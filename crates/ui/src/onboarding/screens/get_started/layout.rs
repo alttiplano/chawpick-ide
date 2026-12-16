@@ -1,4 +1,3 @@
-use super::LEAD_OPACITY;
 use crate::onboarding::widgets::navigation;
 use crate::theme::{self, Palette};
 use app_i18n::{Language, Text};
@@ -237,7 +236,7 @@ fn layout_headline_pair(
     emphasis_size: f32,
     palette: &Palette,
 ) -> (Arc<Galley>, Option<Arc<Galley>>) {
-    let lead_color = palette.foreground.gamma_multiply(LEAD_OPACITY);
+    let lead_color = palette.foreground.gamma_multiply(theme::START_LEAD_OPACITY);
     let lead_job = LayoutJob::simple_singleline(lead_text.to_owned(), FontId::proportional(lead_size), lead_color);
     let lead = ui.painter().layout_job(lead_job);
     let emphasis = emphasis_text.map(|text| {

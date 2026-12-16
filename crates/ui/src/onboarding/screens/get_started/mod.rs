@@ -23,9 +23,6 @@ use crate::onboarding::{
 };
 use crate::theme::{self, MotionPreference, Palette};
 
-const EXIT_HEADLINE_RISE: f32 = 12.0;
-const LEAD_OPACITY: f32 = 0.86;
-
 pub fn show(
     scene: &mut Scene,
     ui: &mut egui::Ui,
@@ -109,16 +106,16 @@ pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, pa
     if let Some(headline) = &layout.headline
         && elapsed < theme::START_EXIT_HEADLINE_END
     {
-        let p = ease_out_cubic((elapsed / theme::START_EXIT_HEADLINE_END).clamp(0.0, 1.0));
+        let p = theme::ease_out_cubic((elapsed / theme::START_EXIT_HEADLINE_END).clamp(0.0, 1.0));
         let alpha = 1.0 - p;
-        let lift = -EXIT_HEADLINE_RISE * layout.scale * p;
+        let lift = -theme::START_EXIT_HEADLINE_RISE * layout.scale * p;
         let painter = ui.painter();
         let lead_origin = Rect::from_center_size(headline.lead_center, headline.lead.size()).min + vec2(0.0, lift);
         painter.add(
             TextShape::new(
                 lead_origin,
                 Arc::clone(&headline.lead),
-                palette.foreground.gamma_multiply(LEAD_OPACITY),
+                palette.foreground.gamma_multiply(theme::START_LEAD_OPACITY),
             )
             .with_opacity_factor(alpha),
         );
@@ -129,7 +126,7 @@ pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, pa
     }
 
     if elapsed < theme::START_EXIT_CONTROLS_END {
-        let p = ease_out_cubic((elapsed / theme::START_EXIT_CONTROLS_END).clamp(0.0, 1.0));
+        let p = theme::ease_out_cubic((elapsed / theme::START_EXIT_CONTROLS_END).clamp(0.0, 1.0));
         let alpha = 1.0 - p;
         let rect = Rect::from_center_size(layout.button_center, layout.button_size);
         paint_start_visual(
@@ -148,9 +145,4 @@ pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, pa
             navigation::paint_back_faded(ui, column, palette, language, alpha);
         }
     }
-}
-
-fn ease_out_cubic(t: f32) -> f32 {
-    let inv = 1.0 - t;
-    1.0 - inv * inv * inv
 }

@@ -23,8 +23,10 @@ pub struct Picker {
 
 fn offset(language: Language, steps: i32) -> Language {
     let languages = Language::ALL;
-    let index = languages.iter().position(|&l| l == language).unwrap() as i32;
-    languages[(index + steps).rem_euclid(languages.len() as i32) as usize]
+    let Some(index) = languages.iter().position(|&l| l == language) else {
+        return language;
+    };
+    languages[(index as i32 + steps).rem_euclid(languages.len() as i32) as usize]
 }
 
 fn pointer_step(rect: Rect, pos: Pos2) -> i32 {
