@@ -277,6 +277,7 @@ pub const PLAYBACK_BUTTON_SIZE: Vec2 = vec2(40.0, 36.0);
 // Only the pair's outer corners are rounded. egui takes whole points.
 pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_CORNER_PROXIMITY: f32 = 64.0;
 pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;

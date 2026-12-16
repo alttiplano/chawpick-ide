@@ -22,10 +22,11 @@ pub enum Toggled {
     Music,
 }
 
-/// Where the toggles go: the water, or a title bar slot while the water is hidden.
+/// Where the toggles go: the water panel, its bottom-right corner only, or a title bar slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
     Water(Rect),
+    Corner(Rect),
     TitleBar(Rect),
 }
 
@@ -43,8 +44,9 @@ pub fn show(
     playback: Playback,
     motion: MotionPreference,
 ) -> Option<Toggled> {
-    let water = match spot? {
-        Spot::Water(water) => water,
+    let (water, corner_only) = match spot? {
+        Spot::Water(water) => (water, false),
+        Spot::Corner(water) => (water, true),
         Spot::TitleBar(slot) => return title_bar_toggle(ui, slot, language, playback.music_paused),
     };
     let water = Some(water).filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0)?;
@@ -66,7 +68,12 @@ pub fn show(
         button::interact(ui, corner, Id::unique("onboarding_animation_toggle"), label)
     });
 
-    let panel_hovered = ui.rect_contains_pointer(water) && !ui.ctx().egui_is_using_pointer();
+    let trigger = if corner_only {
+        corner_reveal_rect(water, corner, music_rect)
+    } else {
+        water
+    };
+    let panel_hovered = ui.rect_contains_pointer(trigger) && !ui.ctx().egui_is_using_pointer();
     let engaged = [&music, &animation]
         .into_iter()
         .flatten()
@@ -139,6 +146,15 @@ fn button_rects(water: Rect) -> (Rect, Rect) {
     let corner = Rect::from_min_size(water.right_bottom() - Vec2::splat(inset) - size, size);
     let beside = corner.translate(vec2(-(size.x + theme::PLAYBACK_BUTTON_GAP), 0.0));
     (corner, beside)
+}
+
+fn corner_reveal_rect(water: Rect, corner: Rect, music: Rect) -> Rect {
+    let cluster = corner.union(music);
+    let pad = vec2(
+        ((water.width() - 180.0) * 0.25).clamp(12.0, theme::PLAYBACK_CORNER_PROXIMITY),
+        ((water.height() - 120.0) * 0.25).clamp(12.0, theme::PLAYBACK_CORNER_PROXIMITY),
+    );
+    Rect::from_min_max(cluster.min - pad, water.max).intersect(water)
 }
 
 // ----------------------------- MARK: Control tests
@@ -333,6 +349,58 @@ mod tests {
             assert_eq!(music.rect, button_rects(WATER).0);
             assert_eq!(harness.frame(press(Key::Space)).1, Some(Toggled::Music), "{motion:?}");
         }
+    }
+
+    #[test]
+    fn corner_spot_reveals_only_near_the_bottom_right_corner_or_on_focus() {
+        let full = Rect::from_min_max(pos2(24.0, 32.0), pos2(1176.0, 736.0));
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        let draw = |time, events| {
+            window.run_at(time, events, |ui| {
+                let palette = Palette::of(ui.ctx());
+                show(
+                    ui,
+                    Some(Spot::Corner(full)),
+                    palette,
+                    Language::English,
+                    Playback::default(),
+                    MotionPreference::Normal,
+                );
+            })
+        };
+        let pills = |time, events| {
+            draw(time, events)
+                .shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(
+                        &clipped.shape,
+                        Shape::Rect(shape) if shape.rect.size() == theme::PLAYBACK_BUTTON_SIZE
+                    )
+                })
+                .count()
+        };
+
+        // Hovering the center of the full-width scene keeps both controls hidden.
+        draw(0.0, vec![Event::PointerMoved(full.center())]);
+        assert_eq!(pills(1.0, vec![Event::PointerMoved(full.center())]), 0);
+
+        // Moving near the bottom-right corner reveals both halves.
+        let (animation, music) = button_rects(full);
+        let nearby = music.left_top() - vec2(24.0, 24.0);
+        draw(2.0, vec![Event::PointerMoved(nearby)]);
+        assert_eq!(pills(3.0, vec![Event::PointerMoved(nearby)]), 2);
+
+        // Hovering a button directly keeps them visible; leaving hides them again.
+        draw(4.0, vec![Event::PointerMoved(animation.center())]);
+        assert_eq!(pills(5.0, vec![Event::PointerMoved(animation.center())]), 2);
+
+        draw(6.0, vec![Event::PointerMoved(full.center())]);
+        assert_eq!(pills(7.0, vec![Event::PointerMoved(full.center())]), 0);
+
+        // Keyboard focus still reveals the cluster while the pointer rests elsewhere.
+        draw(8.0, press(Key::Tab));
+        assert_eq!(pills(9.0, Vec::new()), 2);
     }
 
     #[test]

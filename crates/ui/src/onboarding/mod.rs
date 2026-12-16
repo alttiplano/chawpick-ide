@@ -120,7 +120,7 @@ impl Onboarding {
                             },
                             |ui, frame, slot| {
                                 let fits = frame.width() >= 260.0 && frame.height() >= 140.0;
-                                let spot = fits.then_some(Spot::Water(frame)).or(slot.map(Spot::TitleBar));
+                                let spot = fits.then_some(Spot::Corner(frame)).or(slot.map(Spot::TitleBar));
                                 audio_controls::show(ui, spot, palette, language, playback, motion)
                             },
                         );
