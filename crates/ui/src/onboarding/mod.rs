@@ -111,11 +111,11 @@ impl Onboarding {
                             ui,
                             palette,
                             language,
-                            |ui, frame, bar| {
+                            |ui, frame, column| {
                                 let animate = motion == MotionPreference::Normal && !playback.animation_paused;
                                 let scene = self.artwork.get_or_insert_with(|| DottedManta::new(ui.ctx()));
                                 scene.paint(ui, frame, palette, animate);
-                                screens::get_started::show(ui, frame, bar, language, palette, animate)
+                                screens::get_started::show(ui, frame, column, language, palette, animate)
                             },
                             |ui, slot| audio_controls::full_width(ui, slot, language, playback, motion),
                         );
@@ -1460,6 +1460,57 @@ mod tests {
             walk.tap(Key::Enter);
             walk.rest();
             assert_eq!(walk.click(Text::GetStarted).moved, Some(Move::Finished));
+        }
+    }
+
+    #[test]
+    fn get_started_keeps_back_in_the_same_bottom_left_spot_as_previous_screens() {
+        for size in [WINDOW, vec2(900.0, 600.0), SMALLEST] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                for language in Language::ALL {
+                    let mut walk = Walk::new(size, scale, 1.0);
+                    walk.language = language;
+                    walk.motion = MotionPreference::Reduced;
+                    walk.tap(Key::Enter);
+                    walk.rest();
+                    walk.tap(Key::Enter);
+                    walk.rest();
+                    let appearance = walk.frame(Vec::new()).0;
+                    let expected = find(&appearance, language.text(Text::Back)).rect;
+
+                    assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
+                    let widgets = walk.frame(Vec::new()).0;
+                    let at = format!("{language:?}, {size:?} at scale {scale}");
+                    let back = find(&widgets, language.text(Text::Back)).rect;
+                    let start = find(&widgets, language.text(Text::GetStarted)).rect;
+                    assert_eq!(back, expected, "{at}");
+                    assert!(start.bottom() < back.top(), "{at}: start={start:?}, back={back:?}");
+                }
+            }
+        }
+
+        for language in Language::ALL {
+            for (scale, zoom) in [(1.0, 1.5), (1.0, 2.0), (2.0, 2.0)] {
+                let mut walk = Walk::new(SMALLEST, scale, zoom);
+                walk.language = language;
+                walk.motion = MotionPreference::Reduced;
+                walk.tap(Key::Enter);
+                walk.rest();
+                walk.tap(Key::Enter);
+                walk.rest();
+                walk.tap(Key::Enter);
+                let widgets = walk.frame(Vec::new()).0;
+                let at = format!("{language:?} at scale {scale}, zoom {zoom}");
+                let back = find(&widgets, language.text(Text::Back)).rect;
+                let start = find(&widgets, language.text(Text::GetStarted)).rect;
+                assert!(walk.window.screen().contains_rect(back), "{at}: {back:?}");
+                assert!(start.bottom() + theme::BUTTON_GAP <= back.top() + 0.1, "{at}");
+                let covered = widgets
+                    .iter()
+                    .filter(|w| w.rect != back && w.rect.intersects(back))
+                    .count();
+                assert_eq!(covered, 0, "{at}: {back:?}");
+            }
         }
     }
 

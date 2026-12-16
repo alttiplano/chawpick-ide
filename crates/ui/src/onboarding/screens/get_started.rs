@@ -4,21 +4,36 @@ use eframe::egui::{self, FontId, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui,
 use super::super::{flow::Step, widgets::navigation};
 use crate::theme::{self, Palette};
 
-pub fn show(ui: &mut Ui, frame: Rect, bar: Rect, language: Language, palette: &Palette, animate: bool) -> Option<Step> {
+pub fn show(
+    ui: &mut Ui,
+    frame: Rect,
+    column: Rect,
+    language: Language,
+    palette: &Palette,
+    animate: bool,
+) -> Option<Step> {
+    let show_back = column.height() >= theme::START_HEIGHT + theme::BUTTON_GAP + navigation::HEIGHT
+        && column.width() >= theme::PICKER_MIN_WIDTH;
     let compact = frame.height() < 140.0 || frame.width() < 260.0;
-    let center = if compact {
-        frame.center()
+    let above = if show_back {
+        navigation::top(column) - theme::BUTTON_GAP
     } else {
-        let heading = frame.center() - vec2(0.0, (frame.height() * 0.032).min(33.0));
+        frame.bottom()
+    };
+    let max_button_y = above - theme::START_HEIGHT / 2.0;
+    let center = if compact {
+        pos2(frame.center().x, frame.center().y.min(max_button_y))
+    } else {
+        let gap = (frame.height() * 0.112).clamp(45.0, 115.0);
+        let heading_y = frame.center().y - (frame.height() * 0.032).min(33.0);
+        let button_y = (heading_y + gap).min(max_button_y);
+        let lift = heading_y + gap - button_y;
+        let heading = pos2(frame.center().x, (heading_y - lift).max(column.top() + 12.0));
         headline(ui, frame, heading, language, palette);
-        heading + vec2(0.0, (frame.height() * 0.112).clamp(45.0, 115.0))
+        pos2(frame.center().x, button_y)
     };
     let start = start_button(ui, frame, center, language, palette, animate);
-    let back_area = bar.translate(vec2(
-        theme::RESIZE_EDGE,
-        navigation::HEIGHT - (bar.height() + theme::BUTTON_HEIGHT) / 2.0,
-    ));
-    let back = bar.width() >= 260.0 && navigation::back_button(ui, back_area, palette, language).clicked();
+    let back = show_back && navigation::back_button(ui, column, palette, language).clicked();
     if back || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
         Some(Step::Back)
     } else if start {

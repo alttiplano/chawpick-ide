@@ -95,14 +95,21 @@ pub fn full<R, O>(
 ) -> (R, O) {
     let area = ui.max_rect();
     let ppp = ui.pixels_per_point();
-    let margin = (area.width() * 0.02).min(theme::FRAME_MARGIN);
+    let (margin, padding) = if area.width() >= 500.0 && area.height() >= 300.0 {
+        (theme::FRAME_MARGIN, theme::COLUMN_PADDING)
+    } else {
+        (theme::COMPACT_FRAME_MARGIN, theme::COMPACT_COLUMN_PADDING)
+    };
     let frame = area
         .shrink(margin)
         .with_min_y(area.top() + theme::WINDOW_BAR_HEIGHT)
         .round_to_pixels(ppp);
+    let column = frame
+        .shrink2(Vec2::splat(padding).min(frame.size() / 2.0))
+        .round_to_pixels(ppp);
     let (bar, slot) = title_bar(area, frame, ppp);
     window_frame::drag_area(ui, bar);
-    let result = content(ui, frame, bar);
+    let result = content(ui, frame, column);
     ui.painter().add(marks(frame, None, palette, ppp));
     let toggled = music(ui, slot);
     window_frame::controls(ui, bar, language);
