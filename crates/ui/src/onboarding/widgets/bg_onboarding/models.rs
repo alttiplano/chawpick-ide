@@ -2,8 +2,7 @@ use std::time::Duration;
 
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
-    Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Ui, Vec2, pos2,
-    vec2,
+    Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 
 use crate::components::window_frame;
@@ -12,10 +11,10 @@ use crate::theme::{self, Palette};
 const ICONS: &[u8] = include_bytes!("../../../../../../assets/images/get-started/models.png");
 
 // Entrance timings in seconds: model chips stagger in from the sides and then stay still.
-const MODEL_ENTRANCE_SECONDS: f32 = 0.46;
-const MARK_START: f32 = 0.38;
+const MODEL_ENTRANCE_SECONDS: f32 = 0.40;
+const MARK_START: f32 = 0.15;
 const MARK_DURATION: f32 = 0.42;
-const INTRO_END: f64 = 1.35;
+const INTRO_END: f64 = 0.90;
 
 // Brand, center on the design grid (balanced 12-point oval alternating color/mono), monochrome, entrance delay (s).
 // Cell order in scripts/model-logos.py.
@@ -91,13 +90,28 @@ impl Models {
                 self.icon(&painter, 14, mark, side, palette.foreground.gamma_multiply(mark_p));
             }
         }
+        self.draw_models(&painter, frame, palette, scale, 0.0);
+        intro
+    }
+
+    pub fn mark(&self, painter: &Painter, center: Pos2, side: f32, ink: Color32) {
+        self.icon(painter, 14, center, side, ink);
+    }
+
+    pub fn depart(&self, ui: &Ui, frame: Rect, palette: &Palette, progress: f32) {
+        let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
+        self.draw_models(&ui.painter_at(frame), frame, palette, scale, progress);
+    }
+
+    fn draw_models(&self, painter: &Painter, frame: Rect, palette: &Palette, scale: f32, exit: f32) {
         if scale < 0.36 {
-            return intro;
+            return;
         }
+        let intro = self.intro_time();
         let names = frame.width() >= 560.0 && frame.height() >= 325.0;
         let ppp = painter.pixels_per_point();
         for (i, &(name, x, y, mono, delay)) in MODELS.iter().enumerate() {
-            let p = ease_out_cubic(((intro - delay) / MODEL_ENTRANCE_SECONDS).clamp(0.0, 1.0));
+            let p = ease_out_cubic(((intro - delay * 0.65) / MODEL_ENTRANCE_SECONDS).clamp(0.0, 1.0));
             if p <= 0.001 {
                 continue;
             }
@@ -108,25 +122,24 @@ impl Models {
             } else {
                 vec2(0.0, 1.0)
             };
-            let pos = rest + dir * (38.0 * scale * (1.0 - p));
-            // Keep subpixel coordinates while gliding in, then snap once settled for crisp 1 px brackets.
+            let pos = rest + dir * (38.0 * scale * (1.0 - p + exit));
             let center = if p >= 1.0 { pos.round_to_pixels(ppp) } else { pos };
             let unit = scale.max(0.74) * (0.90 + 0.10 * p);
-            let tint = (if mono { palette.foreground } else { Color32::WHITE }).gamma_multiply(p);
+            let alpha = p * (1.0 - exit) * 0.82;
+            let tint = (if mono { palette.foreground } else { Color32::WHITE }).gamma_multiply(alpha);
             if !names {
-                self.icon(&painter, i, center, 22.0 * unit, tint);
+                self.icon(painter, i, center, 22.0 * unit, tint);
                 continue;
             }
-            let ink = palette.foreground.gamma_multiply(p);
+            let ink = palette.foreground.gamma_multiply(alpha);
             let text = painter.layout_no_wrap(
                 name.to_owned(),
                 FontId::proportional(theme::START_MODEL_SIZE * unit),
                 ink,
             );
             let rect = Rect::from_center_size(center, vec2(text.size().x + 56.0 * unit, 42.0 * unit));
-            brackets(&painter, rect, unit, palette, p);
             self.icon(
-                &painter,
+                painter,
                 i,
                 rect.left_center() + vec2(24.0 * unit, 0.0),
                 24.0 * unit,
@@ -134,7 +147,6 @@ impl Models {
             );
             painter.galley(rect.left_center() + vec2(44.0 * unit, -text.size().y / 2.0), text, ink);
         }
-        intro
     }
 
     fn intro_time(&self) -> f32 {
@@ -157,23 +169,6 @@ impl Models {
 fn ease_out_cubic(t: f32) -> f32 {
     let inv = 1.0 - t;
     1.0 - inv * inv * inv
-}
-
-fn brackets(painter: &Painter, rect: Rect, unit: f32, palette: &Palette, alpha: f32) {
-    let fill = palette.background.lerp_to_gamma(palette.water, 0.35);
-    painter.rect_filled(rect, 0.0, fill.gamma_multiply(0.94 * alpha));
-    let stroke = Stroke::new(1.0, palette.accent.gamma_multiply(0.64 * alpha));
-    for corner in [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-    ] {
-        let delta = rect.center() - corner;
-        let direction = vec2(delta.x.signum(), delta.y.signum()) * (9.0 * unit);
-        painter.line_segment([corner, corner + vec2(direction.x, 0.0)], stroke);
-        painter.line_segment([corner, corner + vec2(0.0, direction.y)], stroke);
-    }
 }
 
 #[cfg(test)]

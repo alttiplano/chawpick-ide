@@ -13,7 +13,7 @@ use app_i18n::Language;
 use app_settings::Settings;
 use components::window_frame;
 use eframe::egui;
-use onboarding::{Move, Onboarding};
+use onboarding::{Move, Onboarding, Waiting};
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
@@ -29,6 +29,7 @@ pub struct App {
     settings: Settings,
     language: Language,
     onboarding: Option<Onboarding>,
+    waiting: Option<Waiting>,
     system: SystemAppearance,
 }
 
@@ -47,6 +48,7 @@ impl App {
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
+            waiting: None,
             settings,
             system,
         }
@@ -60,8 +62,8 @@ impl App {
         }
         self.onboarding
             .get_or_insert_with(|| Onboarding::new(self.settings.preferences()));
-        drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion);
-        if self.onboarding.is_none() {
+        if let Some(waiting) = drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion) {
+            self.waiting = Some(waiting);
             self.account.start_sign_in(ui.ctx());
         }
         // Continue on the language screen applies it to the rest of the app.
@@ -132,11 +134,26 @@ impl eframe::App for App {
         self.system.update(ui.ctx());
         self.account.update();
 
-        if self.account.session().is_some() {
+        let signed_in = self.account.session().is_some();
+        let motion = self.system.motion_preference();
+        if let Some(waiting) = &mut self.waiting
+            && (self.account.waiting() || signed_in)
+        {
+            let copied = self.account.waiting_input(ui.ctx());
+            let done = waiting.show(ui, self.settings.preferences(), motion, signed_in, copied, None);
+            window_frame::resize_edges(ui);
+            if done {
+                self.waiting = None;
+                ui.ctx().request_repaint();
+            }
+        } else if signed_in {
             self.show_main(ui);
         } else if self.account.needs_onboarding() {
             self.update_offer = None;
-            self.show_onboarding(ui, self.system.motion_preference());
+            if let Some(scene) = self.waiting.take() {
+                self.onboarding = Some(scene.resume(self.settings.preferences().music_paused));
+            }
+            self.show_onboarding(ui, motion);
         } else {
             window_frame::editor_bar(ui, self.language, false);
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
@@ -151,10 +168,8 @@ fn drive_onboarding(
     ui: &mut egui::Ui,
     language: Language,
     motion: MotionPreference,
-) {
-    let Some(onboarding) = slot else {
-        return;
-    };
+) -> Option<Waiting> {
+    let onboarding = slot.as_mut()?;
     let preferences = settings.preferences();
     let playback = onboarding::Playback {
         animation_paused: preferences.animation_paused,
@@ -179,16 +194,17 @@ fn drive_onboarding(
         ui.ctx().set_theme(theme::preference(choice));
         ui.ctx().request_repaint();
     }
+    window_frame::resize_edges(ui);
     match outcome.moved {
         Some(Move::Opened(screen)) => settings.set_onboarding_step(screen),
         Some(Move::Finished) => {
             // The saved Get Started step survives cancellation, sign-out and restart.
-            *slot = None;
             ui.ctx().request_repaint();
+            return Some(Waiting::new(slot.take()?, ui.input(|i| i.time)));
         }
         None => {}
     }
-    window_frame::resize_edges(ui);
+    None
 }
 
 #[cfg(test)]

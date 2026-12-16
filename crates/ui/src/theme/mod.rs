@@ -41,6 +41,7 @@ pub struct Palette {
     pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
+    pub success: Color32,
 
     pub dash: Color32,
     pub water: Color32,
@@ -75,6 +76,7 @@ const DARK: Palette = Palette {
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
+    success:              Color32::from_rgb(0x88, 0xdc, 0x9b),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
     water:                Color32::from_rgb(0x1e, 0x1f, 0x20),
@@ -107,6 +109,7 @@ const LIGHT: Palette = Palette {
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
+    success:              Color32::from_rgb(0x1a, 0x74, 0x43),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
     water:                Color32::from_rgb(0xe4, 0xe4, 0xe1),
@@ -149,6 +152,14 @@ pub const START_MODEL_SIZE: f32 = 15.0;
 pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
 pub const START_ARROW_SECONDS: f32 = 0.14;
 pub const START_HEIGHT: f32 = 42.0;
+pub const WAITING_TITLE: f32 = 32.0;
+pub const WAITING_TEXT: f32 = 17.0;
+pub const WAITING_WIDTH: f32 = 400.0;
+pub const WAITING_ROW: f32 = 44.0;
+pub const WAITING_ICON: f32 = 22.0;
+pub const WAITING_REVEAL: [f32; 4] = [0.30, 0.60, 0.90, 1.10];
+pub const WAITING_FADE: f32 = 0.22;
+pub const WAITING_EXIT: f32 = 0.30;
 pub const FRAME_MARGIN: f32 = 24.0;
 pub const COLUMN_PADDING: f32 = 24.0;
 pub const COMPACT_FRAME_MARGIN: f32 = 8.0;

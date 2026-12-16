@@ -15,6 +15,7 @@ use app_audio::Sound;
 pub use flow::Move;
 use flow::{Flow, Screen};
 use screens::voice::{Ask, Signals};
+pub use screens::waiting::Waiting;
 use widgets::audio_controls::{self, Spot, Toggled};
 use widgets::bg_onboarding::{MantaPanel, Models};
 
@@ -173,7 +174,7 @@ impl Onboarding {
         }
         let now = ui.input(|input| input.time);
         let moved = step.and_then(|step| self.flow.take(step, now));
-        if moved.is_some() {
+        if matches!(moved, Some(Move::Opened(_))) {
             self.artwork = None;
             self.sound.stop_preview();
         }
@@ -1476,6 +1477,11 @@ mod tests {
             assert_eq!(walk.tap(Key::Escape).moved, Some(Move::Opened(Screen::Appearance)));
             walk.tap(Key::Enter);
             walk.rest();
+            // The double-click guard has expired, but no frames have drawn the button yet.
+            assert_eq!(walk.click(Text::GetStarted).moved, None);
+            for _ in 0..46 {
+                walk.frame(Vec::new());
+            }
             assert_eq!(walk.click(Text::GetStarted).moved, Some(Move::Finished));
         }
     }

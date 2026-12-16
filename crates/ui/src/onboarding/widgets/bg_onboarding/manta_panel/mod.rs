@@ -7,7 +7,7 @@ mod swimmer;
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui};
+use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui, pos2, vec2};
 
 use crate::components::window_frame;
 use crate::theme::{MotionPreference, Palette};
@@ -162,6 +162,19 @@ impl MantaPanel {
         }
 
         self.buffers.paint(ui, water_rect, palette);
+
+        // Mirror the existing light falloff to soften moving contours behind centered text.
+        if !self.show_label {
+            let painter = ui.painter_at(water_rect);
+            let center = water_rect.center();
+            let size = vec2(water_rect.width().max(900.0), water_rect.height() * 0.55);
+            for direction in [-1.0, 1.0] {
+                let rect = Rect::from_center_size(center + vec2(0.0, direction * size.y * 0.5), size);
+                let top = if direction > 0.0 { 0.0 } else { 1.0 };
+                let uv = Rect::from_min_max(pos2(0.0, top), pos2(1.0, 1.0 - top));
+                painter.image(glow_id, rect, uv, palette.water.gamma_multiply(0.86));
+            }
+        }
 
         if animating {
             let delay = self.next_frame_at.map_or(self.frame_interval, |target| {

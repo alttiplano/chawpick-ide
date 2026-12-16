@@ -5,12 +5,12 @@ use super::super::{flow::Step, widgets::navigation};
 use crate::theme::{self, Palette};
 
 // Staged entrance timings in seconds, following the model chips from the sides.
-const HEADLINE_START: f32 = 0.48;
-const HEADLINE_SWEEP: f32 = 0.34;
-const HEADLINE_CHAR_FADE: f32 = 0.30;
+const HEADLINE_START: f32 = 0.35;
+const HEADLINE_SWEEP: f32 = 0.23;
+const HEADLINE_CHAR_FADE: f32 = 0.22;
 const HEADLINE_END: f32 = HEADLINE_START + HEADLINE_SWEEP + HEADLINE_CHAR_FADE;
-const BUTTON_START: f32 = 0.86;
-const BUTTON_DURATION: f32 = 0.44;
+const BUTTON_START: f32 = 0.55;
+const BUTTON_DURATION: f32 = 0.35;
 const BUTTON_RISE: f32 = 14.0;
 
 pub fn show(
@@ -44,7 +44,7 @@ pub fn show(
     };
     let start = start_button(ui, frame, center, language, palette, animate, intro);
     let back = show_back && navigation::back_button(ui, column, palette, language).clicked();
-    if back || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+    if back || ui.is_enabled() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
         Some(Step::Back)
     } else if start {
         Some(Step::Continue)
@@ -116,28 +116,27 @@ fn start_button(
         theme::START_HEIGHT,
     );
     let button = Rect::from_center_size(center, size);
-    let enter = navigation::enter_pressed(ui, None);
-    let start = ui
-        .interact(button, ui.scope_id().with("get_started"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let enter = ui.is_enabled() && navigation::enter_pressed(ui, None);
+    let p = ease_out_cubic(((intro - BUTTON_START) / BUTTON_DURATION).clamp(0.0, 1.0));
+    let button = button.translate(vec2(0.0, (1.0 - p) * BUTTON_RISE));
+    let sense = if p > 0.001 { Sense::click() } else { Sense::hover() };
+    let start = ui.interact(button, ui.scope_id().with("get_started"), sense);
+    let start = if sense.senses_click() {
+        start.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        start
+    };
     start.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     ui.ctx().accesskit_node_builder(start.id, |node| {
         node.set_description(language.text(Text::OpensBrowser));
     });
 
-    let p = ease_out_cubic(((intro - BUTTON_START) / BUTTON_DURATION).clamp(0.0, 1.0));
     let alpha = if start.has_focus() { 1.0 } else { p };
     if alpha <= 0.001 {
         return start.clicked() || enter;
     }
 
-    let rise = if start.has_focus() {
-        0.0
-    } else {
-        (1.0 - p) * BUTTON_RISE
-    };
-    let visual_center = center + vec2(0.0, rise);
-    let visual_button = button.translate(vec2(0.0, rise));
+    let visual_center = button.center();
     let fill = if start.hovered() || start.is_pointer_button_down_on() {
         palette.hover
     } else {
@@ -153,10 +152,10 @@ fn start_button(
 
     let painter = ui.painter();
     let radius = size.y / 2.0;
-    painter.rect_filled(visual_button, radius, fill);
+    painter.rect_filled(button, radius, fill);
     if start.has_focus() {
         painter.rect_stroke(
-            visual_button.expand(theme::FOCUS_RING_OFFSET),
+            button.expand(theme::FOCUS_RING_OFFSET),
             radius + theme::FOCUS_RING_OFFSET,
             Stroke::new(theme::FOCUS_RING, palette.foreground),
             StrokeKind::Outside,

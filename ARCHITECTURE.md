@@ -61,7 +61,7 @@ onboarding/
     voice/                     Voice selection and sample controls
     appearance.rs              System, dark and light theme previews
     get_started.rs             Entry to browser sign-in
-    waiting/                   Waiting scene and recovery actions
+    waiting.rs                 Browser waiting scene and setup checklist
   widgets/
     manta_panel/               One background and one continuous animation
     audio_controls/            Ambient sound and motion controls
@@ -105,13 +105,12 @@ The [appearance screen](crates/ui/src/onboarding/screens/appearance.rs) shows th
 previews. Choosing a theme updates the whole window and saves the preference immediately. System
 tracks the desktop even after a manual override ends. The app applies the saved preference before
 the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/get_started.rs)
-in the same frame, with the music control in the title bar. Back returns to appearance.
+in the same window. Back returns to appearance.
 
-Get Started suspends the manta. A short-lived worker decodes the selected horizon and the
-model logo sheet from embedded PNGs. The screen reuses both textures on resize and drops them
-when leaving or changing themes. The logos are decorative. Run `python3 scripts/model-logos.py`
+Get Started expands the same contour scene, with the version label hidden. The decorative
+models and the Chawpick mark share a single texture. Run `python3 scripts/model-logos.py`
 with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
-build needs only the PNGs and uses the existing eframe decoder.
+build needs only the PNG and the existing eframe decoder.
 
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
@@ -144,11 +143,17 @@ backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 ## Session and onboarding
 
 The [account view](crates/ui/src/account.rs) restores the session before creating onboarding.
-A restored session or a successful browser exchange opens the editor directly. The editor shows
-a warning if the session could only be kept in memory. Get Started launches one browser attempt
-per activation. The existing waiting view supports copying the link and cancelling the attempt.
-A failed attempt can be retried. Cancellation, sign-out and session expiry return to the saved
-step, normally Get Started. Voice package preparation and its waiting scene remain future work.
+A restored session opens the editor directly. The editor shows a warning if the session could
+only be kept in memory. Get Started launches one browser attempt per activation and hands its
+scene to [Waiting](crates/ui/src/onboarding/screens/waiting.rs). Waiting freezes the water and
+fades the music over 1.5 seconds without changing the saved mute. Account handles Escape to
+cancel and the platform copy shortcut for the sign-in link. A failure allows retry or cancellation.
+Cancel returns the scene to Get Started. Sign-out and expiry resume the saved step.
+
+The checklist shows the chosen language, theme and voice. Only the browser exchange confirms
+sign-in. There is no package installer yet. The UI can display a transfer percentage and keep
+the session check visible until the transfer finishes. Without a transfer the voice row confirms
+selection only and sign-in takes the user to the editor.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.
