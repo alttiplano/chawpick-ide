@@ -16,7 +16,7 @@ impl TempProfile {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "chawpick-ui-64-{}-{}",
+            "chawpick-onboarding-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
