@@ -178,7 +178,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
 
     let mark_side = if show_mark { (52.0 * scale).max(28.0) } else { 0.0 };
     let mut mark_gap = if show_mark {
-        (26.0 * scale).clamp(12.0, 34.0)
+        (20.0 * scale).clamp(10.0, 28.0)
     } else {
         0.0
     };
@@ -187,7 +187,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
     } else {
         0.0
     };
-    let mut button_gap = (38.0 * scale).clamp(16.0, 52.0);
+    let mut button_gap = (24.0 * scale).clamp(12.0, 32.0);
 
     let available = (above - column.top()).max(theme::START_HEIGHT);
     let headline_height = |lead: &Galley, emphasis: &Option<Arc<Galley>>| {
@@ -217,7 +217,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
 
     let stack_h = mark_side + mark_gap + text_h + button_gap + theme::START_HEIGHT;
     let cx = frame.center().x;
-    let optical_center_y = frame.center().y - 6.0 * scale;
+    let optical_center_y = frame.center().y - 24.0 * scale;
     let max_top = (above - stack_h).max(column.top());
     let stack_top = (optical_center_y - stack_h * 0.5).clamp(column.top(), max_top);
 
