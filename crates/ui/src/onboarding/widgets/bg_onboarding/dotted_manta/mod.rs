@@ -8,8 +8,10 @@ use super::manta_panel::assets::StaticAssets;
 use crate::components::window_frame;
 use crate::onboarding::widgets::dots;
 use crate::theme::Palette;
-use models::Models;
+pub use models::Models;
 
+// Kept intact while evaluating the contour manta panel on Get Started.
+#[allow(dead_code)]
 #[derive(PartialEq, Clone, Copy)]
 struct Surface {
     frame: Rect,
@@ -17,6 +19,7 @@ struct Surface {
     ppp: f32,
 }
 
+#[allow(dead_code)]
 pub struct DottedManta {
     surface: Option<Surface>,
     dots: TextureHandle,
@@ -25,6 +28,7 @@ pub struct DottedManta {
     models: Models,
 }
 
+#[allow(dead_code)]
 impl DottedManta {
     pub fn new(ctx: &Context) -> Self {
         Self {
@@ -62,6 +66,7 @@ impl DottedManta {
     }
 }
 
+#[allow(dead_code)]
 fn water(frame: Rect, palette: &Palette) -> Mesh {
     let mut mesh = Mesh::default();
     let base = palette.background.lerp_to_gamma(palette.water, 0.35);
@@ -90,6 +95,7 @@ fn water(frame: Rect, palette: &Palette) -> Mesh {
 
 // Warp rows on a fixed design grid, then sample the same silhouette as the contour panel.
 // Only geometry changes on resize. Floating labels never rebuild this mesh.
+#[allow(dead_code)]
 fn build_wings(mesh: &mut Mesh, surface: Surface, palette: &Palette) {
     let Some(logo) = &StaticAssets::shared().logo else {
         return;

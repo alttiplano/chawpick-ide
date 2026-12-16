@@ -30,6 +30,7 @@ struct CacheKey {
     water: Rect,
     theme: Theme,
     ppp_bits: u32,
+    show_label: bool,
 }
 
 /// Persistent animated manta panel owned by onboarding across resizes, zoom and theme changes.
@@ -38,6 +39,7 @@ pub struct MantaPanel {
     buffers: PaintBuffers,
     glow_texture: Option<TextureHandle>,
     cache_key: Option<CacheKey>,
+    show_label: bool,
     next_frame_at: Option<f64>,
     smoothed_cost: f64,
     frame_interval: f64,
@@ -64,10 +66,17 @@ impl MantaPanel {
             buffers: PaintBuffers::new(),
             glow_texture: None,
             cache_key: None,
+            show_label: true,
             next_frame_at: None,
             smoothed_cost: 0.0,
             frame_interval: FASTEST_INTERVAL,
         }
+    }
+
+    /// Shows or hides the embossed version label in the water contours.
+    pub fn set_show_label(&mut self, show: bool) {
+        self.show_label = show;
+        self.simulation.set_show_label(show);
     }
 
     /// Steps and paints the water, ambient light, specks and contour sheet inside `water`.
@@ -102,6 +111,7 @@ impl MantaPanel {
             water: water_rect,
             theme: ui.ctx().theme(),
             ppp_bits: ppp.to_bits(),
+            show_label: self.show_label,
         };
         let key_changed = self.cache_key != Some(key);
 
@@ -190,6 +200,11 @@ impl MantaPanel {
     #[cfg(test)]
     pub fn label_box(&self) -> [f32; 4] {
         self.simulation.label_box()
+    }
+
+    #[cfg(test)]
+    pub fn shows_label(&self) -> bool {
+        self.show_label
     }
 
     #[cfg(test)]
@@ -593,6 +608,38 @@ mod tests {
         });
         assert_eq!(reduced.repaint_delay, Duration::MAX);
         assert_valid_meshes(&panel);
+    }
+
+    #[test]
+    fn hiding_the_version_label_omits_its_relief_and_rebuilds_while_paused() {
+        let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+        // Use without_logo so any lifted contour vertex comes strictly from the version label.
+        let mut panel = MantaPanel::without_logo(19);
+        let draw = |panel: &mut MantaPanel, time| {
+            let mut rest_alpha = 0u8;
+            window.run_at(time, Vec::new(), |ui| {
+                let palette = Palette::of(ui.ctx());
+                rest_alpha = (palette.contour_rest_alpha * 255.0).round() as u8;
+                panel.paint_scene(ui, Some(WATER), palette, true, MotionPreference::Normal);
+            });
+            panel
+                .meshes()
+                .1
+                .vertices
+                .iter()
+                .filter(|v| v.color.a() > rest_alpha + 20)
+                .count()
+        };
+
+        assert!(draw(&mut panel, 0.0) > 0, "expected embossed version label by default");
+        panel.set_show_label(false);
+        assert_eq!(
+            draw(&mut panel, 0.5),
+            0,
+            "hiding the label must remove its contour lift"
+        );
+        panel.set_show_label(true);
+        assert!(draw(&mut panel, 1.0) > 0, "re-enabling the label must restore it");
     }
 
     #[test]

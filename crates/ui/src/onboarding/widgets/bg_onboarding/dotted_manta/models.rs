@@ -3,10 +3,12 @@ use std::time::Duration;
 
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
-    Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Ui, Vec2, pos2,
+    vec2,
 };
 
 use super::super::manta_panel::Rng;
+use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
 const ICONS: &[u8] = include_bytes!("../../../../../../../assets/images/get-started/models.png");
@@ -34,7 +36,7 @@ struct Drift {
     speed: f32,
 }
 
-pub(super) struct Models {
+pub struct Models {
     icons: Option<TextureHandle>,
     drift: [Drift; MODELS.len()],
     elapsed: f64,
@@ -61,6 +63,15 @@ impl Models {
 
     pub fn suspend(&mut self) {
         self.last_frame = None;
+    }
+
+    pub fn show(&mut self, ui: &Ui, frame: Rect, palette: &Palette, animate: bool) {
+        if !window_frame::is_visible(ui) || !ui.is_rect_visible(frame) {
+            self.suspend();
+            return;
+        }
+        let painter = ui.painter_at(frame);
+        self.paint(&painter, frame, palette, animate);
     }
 
     pub fn paint(&mut self, painter: &Painter, frame: Rect, palette: &Palette, animate: bool) {

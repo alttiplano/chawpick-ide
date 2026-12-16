@@ -105,6 +105,7 @@ pub enum UpdateResult {
 pub struct Simulation {
     logo: Option<&'static LogoAssets>,
     label: Option<&'static HeightGrid>,
+    show_label: bool,
     ripple_lut: &'static [f32; RIPPLE_LUT_LEN + 1],
     rng: Rng,
     swimmer: Option<Swimmer>,
@@ -166,6 +167,7 @@ impl Simulation {
         Self {
             logo,
             label,
+            show_label: true,
             ripple_lut: &RIPPLE_WAVE_LUT,
             rng,
             swimmer: None,
@@ -202,6 +204,10 @@ impl Simulation {
             label_box: [0.0; 4],
             label_scale: 1.0,
         }
+    }
+
+    pub fn set_show_label(&mut self, show: bool) {
+        self.show_label = show;
     }
 
     pub fn sim_time(&self) -> f64 {
@@ -518,7 +524,7 @@ impl Simulation {
             }
         }
 
-        if self.label.is_some() && base_y > self.label_box[1] && base_y < self.label_box[3] {
+        if self.show_label && self.label.is_some() && base_y > self.label_box[1] && base_y < self.label_box[3] {
             mask.label = true;
             out.push((self.label_box[0] - pad, self.label_box[2] + pad));
         }

@@ -16,7 +16,7 @@ pub use flow::Move;
 use flow::{Flow, Screen};
 use screens::voice::{Ask, Signals};
 use widgets::audio_controls::{self, Spot, Toggled};
-use widgets::bg_onboarding::{DottedManta, MantaPanel};
+use widgets::bg_onboarding::{MantaPanel, Models};
 
 pub use audio_controls::Playback;
 
@@ -33,10 +33,10 @@ pub struct Outcome {
     pub music_paused: Option<bool>,
 }
 
-/// Sound spans all steps. Only the split screens share the manta scene.
+/// Sound and the contour manta span all steps.
 pub struct Onboarding {
     flow: Flow,
-    artwork: Option<DottedManta>,
+    artwork: Option<Models>,
     manta: MantaPanel,
     sound: Sound,
     picker: screens::language::Picker,
@@ -105,16 +105,17 @@ impl Onboarding {
                     Screen::Voice => screens::voice::needs(ui, palette, language),
                     Screen::Appearance => screens::appearance::needs(ui, palette, language),
                     Screen::GetStarted => {
-                        self.manta
-                            .paint_scene(ui, None, palette, playback.animation_paused, motion);
                         return layout::full(
                             ui,
                             palette,
                             language,
                             |ui, frame, column| {
+                                self.manta.set_show_label(false);
+                                self.manta
+                                    .paint_scene(ui, Some(frame), palette, playback.animation_paused, motion);
                                 let animate = motion == MotionPreference::Normal && !playback.animation_paused;
-                                let scene = self.artwork.get_or_insert_with(|| DottedManta::new(ui.ctx()));
-                                scene.paint(ui, frame, palette, animate);
+                                let models = self.artwork.get_or_insert_with(|| Models::new(ui.ctx()));
+                                models.show(ui, frame, palette, animate);
                                 screens::get_started::show(ui, frame, column, language, palette, animate)
                             },
                             |ui, slot| audio_controls::full_width(ui, slot, language, playback, motion),
@@ -146,6 +147,7 @@ impl Onboarding {
                         }
                     },
                     |ui, water| {
+                        self.manta.set_show_label(true);
                         self.manta
                             .paint_scene(ui, water, palette, playback.animation_paused, motion);
                     },
@@ -1453,7 +1455,13 @@ mod tests {
             assert_eq!(back.moved, Some(Move::Opened(Screen::Appearance)));
             assert!(walk.onboarding.artwork.is_none());
             assert_eq!(back.voice, None);
+            walk.frame(Vec::new());
+            assert!(walk.onboarding.manta.shows_label());
+            let before = walk.onboarding.manta.sim_time();
             assert_eq!(walk.click(Text::Continue).moved, Some(Move::Opened(Screen::GetStarted)));
+            walk.frame(Vec::new());
+            assert!(!walk.onboarding.manta.shows_label());
+            assert!(walk.onboarding.manta.sim_time() >= before);
             assert_eq!(walk.click(Text::GetStarted).moved, None);
             walk.rest();
             assert_eq!(walk.tap(Key::Escape).moved, Some(Move::Opened(Screen::Appearance)));
