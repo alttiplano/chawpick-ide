@@ -21,6 +21,15 @@ pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
 pub use reduced_motion::SystemAppearance;
 
+pub fn preference(choice: app_settings::ThemeChoice) -> egui::ThemePreference {
+    use app_settings::ThemeChoice;
+    match choice {
+        ThemeChoice::System => egui::ThemePreference::System,
+        ThemeChoice::Dark => egui::ThemePreference::Dark,
+        ThemeChoice::Light => egui::ThemePreference::Light,
+    }
+}
+
 // ----------------------------- MARK: Colors
 
 pub struct Palette {
@@ -135,6 +144,11 @@ impl Palette {
 
 // All sizes are in logical points.
 pub const TEXT_SIZE: f32 = 14.0;
+pub const START_TITLE_SIZE: f32 = 44.0;
+pub const START_MODEL_SIZE: f32 = 15.0;
+pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
+pub const START_ARROW_SECONDS: f32 = 0.14;
+pub const START_HEIGHT: f32 = 42.0;
 pub const FRAME_MARGIN: f32 = 24.0;
 pub const COLUMN_PADDING: f32 = 24.0;
 pub const COMPACT_FRAME_MARGIN: f32 = 8.0;
@@ -236,6 +250,19 @@ pub const CAROUSEL_WHEEL_PAUSE: f64 = 0.115;
 // Trackpad travel for one voice, in points.
 pub const CAROUSEL_WHEEL_TRAVEL: f32 = 20.0;
 
+// ----------------------------- MARK: Appearance
+
+pub const SWATCH_WIDTH: f32 = 132.0;
+pub const SWATCH_MIN_WIDTH: f32 = 60.0;
+pub const SWATCH_ASPECT: f32 = 1.4;
+pub const SWATCH_GAP: f32 = 20.0;
+pub const SWATCH_CAPTION_GAP: f32 = 14.0;
+pub const SWATCH_RADIUS: f32 = 9.0;
+pub const NIGHT_SKY: Color32 = Color32::from_rgb(0x22, 0x28, 0x32);
+pub const NIGHT_INK: Color32 = Color32::from_rgb(0xd3, 0xde, 0xed);
+pub const DAY_SKY: Color32 = Color32::from_rgb(0xe9, 0xe7, 0xdf);
+pub const DAY_INK: Color32 = Color32::from_rgb(0x4e, 0x5a, 0x6e);
+
 // ----------------------------- MARK: Manta panel
 
 pub const CONTOUR_LINE_WIDTH: f32 = 1.0;
@@ -249,6 +276,7 @@ pub const PLAYBACK_BUTTON_SIZE: Vec2 = vec2(40.0, 36.0);
 // Only the pair's outer corners are rounded. egui takes whole points.
 pub const PLAYBACK_BUTTON_RADIUS: u8 = 10;
 pub const PLAYBACK_BUTTON_INSET: f32 = 16.0;
+pub const PLAYBACK_CORNER_PROXIMITY: f32 = 64.0;
 pub const PLAYBACK_BUTTON_GAP: f32 = 2.0;
 pub const PLAYBACK_ICON_SIZE: f32 = 15.0;
 pub const PLAYBACK_BORDER_WIDTH: f32 = 1.0;

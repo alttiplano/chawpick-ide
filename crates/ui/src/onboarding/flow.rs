@@ -1,9 +1,6 @@
-/// The screens that share the split layout, in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Screen {
-    Language,
-    Voice,
-}
+use app_settings::Preferences;
+
+pub use app_settings::OnboardingStep as Screen;
 
 /// What a screen asks for. The flow decides where it leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,9 +26,21 @@ pub struct Flow {
 }
 
 impl Flow {
-    pub fn new() -> Self {
+    pub fn resume(saved: &Preferences) -> Self {
+        let screen = match (saved.language, saved.onboarding_step) {
+            (None, _) => Screen::Language,
+            (Some(language), step @ (Screen::Appearance | Screen::GetStarted)) => {
+                let voice = saved.voice.as_deref().and_then(app_voice::find);
+                if voice.is_some_and(|voice| voice.speaks(language)) {
+                    step
+                } else {
+                    Screen::Voice
+                }
+            }
+            (_, step) => step,
+        };
         Self {
-            screen: Screen::Language,
+            screen,
             continued: f64::NEG_INFINITY,
         }
     }
@@ -54,7 +63,11 @@ impl Flow {
             (Screen::Language, Step::Back) => return None,
             (Screen::Language, Step::Continue) => Screen::Voice,
             (Screen::Voice, Step::Back) => Screen::Language,
-            (Screen::Voice, Step::Continue) => return Some(Move::Finished),
+            (Screen::Voice, Step::Continue) => Screen::Appearance,
+            (Screen::Appearance, Step::Back) => Screen::Voice,
+            (Screen::Appearance, Step::Continue) => Screen::GetStarted,
+            (Screen::GetStarted, Step::Back) => Screen::Appearance,
+            (Screen::GetStarted, Step::Continue) => return Some(Move::Finished),
         };
         Some(Move::Opened(self.screen))
     }
@@ -65,26 +78,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn steps_lead_to_voice_back_to_language_and_out() {
-        let mut flow = Flow::new();
+    fn steps_lead_through_all_screens_in_both_directions() {
+        let mut flow = Flow::resume(&Preferences::default());
         assert_eq!(flow.take(Step::Back, 0.0), None);
         for visit in [1.0, 2.0, 3.0] {
             assert_eq!(flow.take(Step::Continue, visit), Some(Move::Opened(Screen::Voice)));
             assert_eq!(flow.take(Step::Back, visit + 0.5), Some(Move::Opened(Screen::Language)));
         }
         flow.take(Step::Continue, 4.0);
-        assert_eq!(flow.take(Step::Continue, 5.0), Some(Move::Finished));
+        assert_eq!(flow.take(Step::Continue, 5.0), Some(Move::Opened(Screen::Appearance)));
+        assert_eq!(flow.take(Step::Back, 5.1), Some(Move::Opened(Screen::Voice)));
+        assert_eq!(flow.take(Step::Continue, 5.2), Some(Move::Opened(Screen::Appearance)));
+        assert_eq!(flow.take(Step::Continue, 5.3), None);
+        assert_eq!(flow.take(Step::Continue, 6.0), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Back, 6.1), Some(Move::Opened(Screen::Appearance)));
+        assert_eq!(flow.take(Step::Continue, 6.2), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Continue, 7.0), Some(Move::Finished));
     }
 
     #[test]
     fn a_burst_of_continues_counts_once_and_never_delays_back() {
-        let mut flow = Flow::new();
+        let mut flow = Flow::resume(&Preferences::default());
         assert_eq!(flow.take(Step::Continue, 1.0), Some(Move::Opened(Screen::Voice)));
         for now in [1.1, 1.3, 1.5, 1.7] {
             assert_eq!(flow.take(Step::Continue, now), None, "{now}");
         }
         assert_eq!(flow.take(Step::Back, 1.71), Some(Move::Opened(Screen::Language)));
         assert_eq!(flow.take(Step::Continue, 1.72), Some(Move::Opened(Screen::Voice)));
-        assert_eq!(flow.take(Step::Continue, 2.1), Some(Move::Finished));
+        assert_eq!(flow.take(Step::Continue, 2.1), Some(Move::Opened(Screen::Appearance)));
+        assert_eq!(flow.take(Step::Continue, 2.2), None);
+        assert_eq!(flow.take(Step::Continue, 2.6), Some(Move::Opened(Screen::GetStarted)));
+        assert_eq!(flow.take(Step::Continue, 2.7), None);
+        assert_eq!(flow.take(Step::Continue, 3.1), Some(Move::Finished));
+    }
+
+    #[test]
+    fn later_steps_require_a_saved_language_and_a_matching_voice() {
+        for step in [Screen::Appearance, Screen::GetStarted] {
+            let mut saved = Preferences {
+                onboarding_step: step,
+                ..Preferences::default()
+            };
+            assert_eq!(Flow::resume(&saved).screen(), Screen::Language);
+            saved.language = Some(app_i18n::Language::Spanish);
+            for id in [None, Some("en-1"), Some("removed")] {
+                saved.voice = id.map(str::to_owned);
+                assert_eq!(Flow::resume(&saved).screen(), Screen::Voice);
+            }
+            saved.voice = Some("es-1".into());
+            assert_eq!(Flow::resume(&saved).screen(), step);
+        }
     }
 }

@@ -4,6 +4,7 @@ mod screens;
 mod widgets;
 
 use app_i18n::Language;
+use app_settings::{Preferences, ThemeChoice};
 use eframe::egui;
 
 #[cfg(test)]
@@ -11,10 +12,11 @@ use crate::test_support::Sound;
 use crate::theme::{MotionPreference, Palette};
 #[cfg(not(test))]
 use app_audio::Sound;
-use flow::{Flow, Move, Screen};
+pub use flow::Move;
+use flow::{Flow, Screen};
 use screens::voice::{Ask, Signals};
 use widgets::audio_controls::{self, Spot, Toggled};
-use widgets::manta_panel::MantaPanel;
+use widgets::bg_onboarding::{MantaPanel, Models};
 
 pub use audio_controls::Playback;
 
@@ -25,16 +27,16 @@ pub struct Outcome {
     pub language: Option<Language>,
     /// The permanent ID of the voice accepted with Continue on its screen.
     pub voice: Option<&'static str>,
-    /// Continue on the last screen.
-    pub finished: bool,
+    pub theme: Option<ThemeChoice>,
+    pub moved: Option<Move>,
     pub animation_paused: Option<bool>,
     pub music_paused: Option<bool>,
 }
 
-/// Persistent onboarding presentation state. The screens only replace the left column, so the
-/// manta and the sound live on across them.
+/// Sound and the contour manta span all steps.
 pub struct Onboarding {
     flow: Flow,
+    artwork: Option<Models>,
     manta: MantaPanel,
     sound: Sound,
     picker: screens::language::Picker,
@@ -42,21 +44,27 @@ pub struct Onboarding {
 }
 
 impl Onboarding {
-    /// `voice` is the ID saved the last time, if any.
-    pub fn new(music_paused: bool, voice: Option<&str>) -> Self {
+    pub fn new(saved: &Preferences) -> Self {
+        let flow = Flow::resume(saved);
+        let mut carousel = screens::voice::Carousel::new(saved.voice.as_deref());
+        if flow.screen() == Screen::Voice {
+            carousel.open();
+        }
         Self {
-            flow: Flow::new(),
+            flow,
+            artwork: None,
             picker: screens::language::Picker::default(),
-            carousel: screens::voice::Carousel::new(voice),
+            carousel,
             manta: MantaPanel::new(),
-            sound: Sound::new(music_paused),
+            sound: Sound::new(saved.music_paused),
         }
     }
 
     #[cfg(test)]
     pub fn with_seed(seed: u64) -> Self {
         Self {
-            flow: Flow::new(),
+            flow: Flow::resume(&Preferences::default()),
+            artwork: None,
             picker: screens::language::Picker::default(),
             carousel: screens::voice::Carousel::default(),
             manta: MantaPanel::with_seed(seed),
@@ -88,12 +96,35 @@ impl Onboarding {
             motion,
         };
         let mut ask = None;
+        let mut theme = None;
         let (step, toggled) = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| {
                 let needs = match screen {
                     Screen::Language => screens::language::needs(ui, palette, language),
                     Screen::Voice => screens::voice::needs(ui, palette, language),
+                    Screen::Appearance => screens::appearance::needs(ui, palette, language),
+                    Screen::GetStarted => {
+                        return layout::full(
+                            ui,
+                            palette,
+                            language,
+                            |ui, frame, column| {
+                                self.manta.set_show_label(false);
+                                self.manta
+                                    .paint_scene(ui, Some(frame), palette, playback.animation_paused, motion);
+                                let animate = motion == MotionPreference::Normal && !playback.animation_paused;
+                                let models = self.artwork.get_or_insert_with(|| Models::new(ui.ctx()));
+                                let intro = models.show(ui, frame, palette, animate);
+                                screens::get_started::show(ui, frame, column, language, palette, animate, intro)
+                            },
+                            |ui, frame, slot| {
+                                let fits = frame.width() >= 260.0 && frame.height() >= 140.0;
+                                let spot = fits.then_some(Spot::Corner(frame)).or(slot.map(Spot::TitleBar));
+                                audio_controls::show(ui, spot, palette, language, playback, motion)
+                            },
+                        );
+                    }
                 };
                 let params = layout::SplitParams {
                     palette,
@@ -112,8 +143,15 @@ impl Onboarding {
                             ask = asked;
                             step
                         }
+                        Screen::GetStarted => unreachable!("full-width screen"),
+                        Screen::Appearance => {
+                            let (step, choice) = screens::appearance::show(ui, palette, language);
+                            theme = choice;
+                            step
+                        }
                     },
                     |ui, water| {
+                        self.manta.set_show_label(true);
                         self.manta
                             .paint_scene(ui, water, palette, playback.animation_paused, motion);
                     },
@@ -136,6 +174,7 @@ impl Onboarding {
         let now = ui.input(|input| input.time);
         let moved = step.and_then(|step| self.flow.take(step, now));
         if moved.is_some() {
+            self.artwork = None;
             self.sound.stop_preview();
         }
         if moved == Some(Move::Opened(Screen::Voice)) {
@@ -151,9 +190,12 @@ impl Onboarding {
             ui.ctx().request_repaint();
         }
         Outcome {
-            language: (moved == Some(Move::Opened(Screen::Voice))).then(|| self.language(language)),
-            voice: (moved == Some(Move::Finished)).then(|| self.carousel.voice(language).id),
-            finished: moved == Some(Move::Finished),
+            language: (screen == Screen::Language && moved == Some(Move::Opened(Screen::Voice)))
+                .then(|| self.language(language)),
+            voice: (screen == Screen::Voice && moved == Some(Move::Opened(Screen::Appearance)))
+                .then(|| self.carousel.voice(language).id),
+            moved,
+            theme,
             animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
             music_paused: (toggled == Some(Toggled::Music)).then_some(!playback.music_paused),
         }
@@ -808,6 +850,9 @@ mod tests {
             self.time += 0.02;
             let output = self.window.run_at(self.time, events, |ui| {
                 outcome = self.onboarding.show(ui, self.language, self.playback, self.motion);
+                if let Some(choice) = outcome.theme {
+                    ui.ctx().set_theme(theme::preference(choice));
+                }
             });
             self.playback.animation_paused = outcome.animation_paused.unwrap_or(self.playback.animation_paused);
             self.playback.music_paused = outcome.music_paused.unwrap_or(self.playback.music_paused);
@@ -880,7 +925,7 @@ mod tests {
         };
         assert_eq!(widgets.len(), 4 + controls, "{widgets:#?}");
 
-        assert_eq!(walk.click(Text::Back), Outcome::default());
+        assert_eq!(walk.click(Text::Back).moved, Some(Move::Opened(Screen::Language)));
         assert_eq!((walk.screen(), walk.shown()), (Screen::Language, Language::Spanish));
         walk.tap(Key::ArrowDown);
         assert_eq!(walk.tap(Key::Enter).language, Some(Language::SimplifiedChinese));
@@ -888,7 +933,7 @@ mod tests {
 
         walk.rest();
         let outcome = walk.click(Text::Continue);
-        assert!(outcome.finished && outcome.language.is_none());
+        assert!(outcome.voice.is_some() && outcome.language.is_none());
     }
 
     #[test]
@@ -941,7 +986,7 @@ mod tests {
             }
             assert_eq!(walk.screen(), Screen::Voice, "{key:?}");
             walk.frame(vec![key_event(key, false, Modifiers::NONE)]);
-            assert!(walk.tap(Key::Enter).finished, "{key:?}");
+            assert!(walk.tap(Key::Enter).voice.is_some(), "{key:?}");
         }
     }
 
@@ -952,6 +997,10 @@ mod tests {
         // The carousel, then Back.
         walk.tap(Key::Tab);
         walk.tap(Key::Tab);
+        assert_eq!(
+            walk.frame(press(Key::Enter)).1.moved,
+            Some(Move::Opened(Screen::Language))
+        );
         for _ in 0..100 {
             assert_eq!(walk.frame(press(Key::Enter)).1, Outcome::default());
         }
@@ -974,7 +1023,7 @@ mod tests {
         assert_eq!(walk.screen(), Screen::Language);
         assert!(walk.click(Text::Continue).language.is_some());
         walk.rest();
-        assert!(walk.click(Text::Continue).finished);
+        assert!(walk.click(Text::Continue).voice.is_some());
     }
 
     #[test]
@@ -990,12 +1039,12 @@ mod tests {
         };
         for key in [Key::Enter, Key::Space] {
             let mut walk = voice(2);
-            assert_eq!(walk.tap(key), Outcome::default());
+            assert_eq!(walk.tap(key).moved, Some(Move::Opened(Screen::Language)));
             assert_eq!(walk.screen(), Screen::Language, "{key:?}");
-            assert!(voice(3).tap(key).finished, "{key:?}");
+            assert!(voice(3).tap(key).voice.is_some(), "{key:?}");
         }
         // Enter accepts the voice from the carousel too, and Space stops it.
-        assert!(voice(1).tap(Key::Enter).finished);
+        assert!(voice(1).tap(Key::Enter).voice.is_some());
         let mut walk = voice(1);
         assert_eq!(walk.tap(Key::Space), Outcome::default());
         assert!(!walk.plays() && walk.screen() == Screen::Voice);
@@ -1117,7 +1166,7 @@ mod tests {
                 let shown = walk.window.screen().intersect(button);
                 assert!(shown.height() > 0.0 && shown.width() > 0.0, "zoom {zoom}: {button:?}");
                 let outcome = walk.tap(Key::Enter);
-                assert_eq!(outcome.finished, text == Text::Continue);
+                assert_eq!(outcome.voice.is_some(), text == Text::Continue);
             }
         }
     }
@@ -1177,7 +1226,7 @@ mod tests {
         assert_eq!(carousel.unwrap().text, "Kai");
         walk.rest();
         let outcome = walk.tap(Key::Enter);
-        assert!(outcome.finished);
+        assert_eq!(outcome.moved, Some(Move::Opened(Screen::Appearance)));
         assert_eq!(outcome.voice, Some("en-4"));
     }
 
@@ -1235,7 +1284,7 @@ mod tests {
         let perla = app_voice::voices(Language::English)[1].preview;
         assert!(std::ptr::eq(walk.onboarding.sound.played[3], perla));
         walk.rest();
-        assert!(walk.click(Text::Continue).finished);
+        assert!(walk.click(Text::Continue).voice.is_some());
         assert!(!walk.plays());
         assert_eq!(walk.onboarding.sound.played.len(), 4);
     }
@@ -1318,6 +1367,281 @@ mod tests {
                 silent <= Duration::from_secs_f64(theme::ORB_CALM_INTERVAL),
                 "{silent:?}"
             );
+        }
+    }
+
+    // ----------------------------- MARK: Appearance
+
+    #[test]
+    fn appearance_keeps_the_scene_and_returns_to_the_same_voice() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.tap(Key::Enter);
+        walk.tap(Key::ArrowRight);
+        walk.rest();
+        walk.frame(Vec::new());
+        assert!(walk.plays());
+        let span = walk.onboarding.manta.swimmer_span();
+        let before = walk.onboarding.manta.sim_time();
+        assert_eq!(walk.click(Text::Continue).voice, Some("en-1"));
+        assert!(!walk.plays());
+        assert_eq!(walk.click(Text::Continue), Outcome::default());
+        assert_eq!(walk.screen(), Screen::Appearance);
+        for (text, choice) in [
+            (Text::LightTheme, ThemeChoice::Light),
+            (Text::DarkTheme, ThemeChoice::Dark),
+            (Text::SystemTheme, ThemeChoice::System),
+        ] {
+            assert_eq!(walk.click(text).theme, Some(choice));
+            assert_eq!(walk.click(text), Outcome::default());
+            assert!(!walk.plays());
+        }
+        assert_eq!(walk.onboarding.manta.swimmer_span(), span);
+        assert!(walk.onboarding.manta.sim_time() > before);
+        let back = walk.click(Text::Back);
+        assert_eq!(back.moved, Some(Move::Opened(Screen::Voice)));
+        assert_eq!((back.language, back.voice), (None, None));
+        let widgets = walk.frame(Vec::new()).0;
+        find(&widgets, "Perla");
+        assert!(walk.plays());
+        assert_eq!(walk.onboarding.sound.played.len(), 3);
+    }
+
+    #[test]
+    fn appearance_options_fit_in_each_language_and_support_keyboard_selection() {
+        for language in Language::ALL {
+            for (size, scale, zoom) in [(WINDOW, 1.0, 1.0), (SMALLEST, 1.25, 1.0), (SMALLEST, 2.0, 2.0)] {
+                let mut walk = Walk::new(size, scale, zoom);
+                walk.language = language;
+                walk.motion = MotionPreference::Reduced;
+                walk.tap(Key::Enter);
+                walk.rest();
+                walk.tap(Key::Enter);
+                walk.rest();
+                let widgets = walk.frame(Vec::new()).0;
+                let rect = |key| find(&widgets, language.text(key)).rect;
+                let options = [Text::SystemTheme, Text::DarkTheme, Text::LightTheme].map(rect);
+                assert!(options.windows(2).all(|pair| pair[0].right() < pair[1].left()));
+                for option in options {
+                    assert!(walk.window.screen().contains_rect(option));
+                    assert!(rect(Text::ChooseYourTheme).bottom() < option.top());
+                    assert!(option.bottom() < rect(Text::Continue).top());
+                }
+                assert_eq!(walk.tap(Key::ArrowLeft).theme, Some(ThemeChoice::Light));
+                assert_eq!(walk.tap(Key::ArrowRight).theme, Some(ThemeChoice::System));
+                walk.tap(Key::Tab);
+                assert_eq!(walk.tap(Key::Space).theme, Some(ThemeChoice::Dark));
+                assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
+                walk.rest();
+                let widgets = walk.frame(Vec::new()).0;
+                let action = find(&widgets, language.text(Text::GetStarted));
+                assert_eq!(action.description.as_deref(), Some(language.text(Text::OpensBrowser)));
+                let start = action.rect;
+                assert!(walk.window.screen().contains_rect(start));
+                assert!((start.center().x - walk.window.screen().center().x).abs() < 1.0);
+                // Hovering past the tooltip delay never pops up a visual tooltip.
+                walk.frame(vec![egui::Event::PointerMoved(start.center())]);
+                walk.time += 1.0;
+                let hovered = walk.frame(vec![egui::Event::PointerMoved(start.center())]).0;
+                assert!(hovered.iter().all(|w| w.text != language.text(Text::OpensBrowser)));
+                assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Finished));
+            }
+        }
+    }
+
+    #[test]
+    fn get_started_resumes_silently_supports_back_and_ignores_double_clicks() {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.window.set_theme(theme);
+            walk.onboarding = Onboarding::new(&Preferences {
+                language: Some(Language::English),
+                voice: Some("en-2".into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            assert!(!walk.plays());
+            let back = walk.click(Text::Back);
+            assert_eq!(back.moved, Some(Move::Opened(Screen::Appearance)));
+            assert!(walk.onboarding.artwork.is_none());
+            assert_eq!(back.voice, None);
+            walk.frame(Vec::new());
+            assert!(walk.onboarding.manta.shows_label());
+            let before = walk.onboarding.manta.sim_time();
+            assert_eq!(walk.click(Text::Continue).moved, Some(Move::Opened(Screen::GetStarted)));
+            walk.frame(Vec::new());
+            assert!(!walk.onboarding.manta.shows_label());
+            assert!(walk.onboarding.manta.sim_time() >= before);
+            assert_eq!(walk.click(Text::GetStarted).moved, None);
+            walk.rest();
+            assert_eq!(walk.tap(Key::Escape).moved, Some(Move::Opened(Screen::Appearance)));
+            walk.tap(Key::Enter);
+            walk.rest();
+            assert_eq!(walk.click(Text::GetStarted).moved, Some(Move::Finished));
+        }
+    }
+
+    #[test]
+    fn get_started_keeps_back_and_playback_controls_where_previous_screens_have_them() {
+        for size in [WINDOW, vec2(900.0, 600.0), SMALLEST] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                for language in Language::ALL {
+                    let mut walk = Walk::new(size, scale, 1.0);
+                    walk.language = language;
+                    walk.playback.animation_paused = true;
+                    walk.tap(Key::Enter);
+                    walk.rest();
+                    walk.tap(Key::Enter);
+                    walk.rest();
+                    let appearance = walk.frame(Vec::new()).0;
+                    let expected_back = find(&appearance, language.text(Text::Back)).rect;
+                    let expected_music = find(&appearance, language.text(Text::MuteMusic)).rect;
+                    let expected_animation = find(&appearance, language.text(Text::PlayAnimation)).rect;
+
+                    assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
+                    let widgets = walk.frame(Vec::new()).0;
+                    let at = format!("{language:?}, {size:?} at scale {scale}");
+                    let back = find(&widgets, language.text(Text::Back)).rect;
+                    let start = find(&widgets, language.text(Text::GetStarted)).rect;
+                    let music = find(&widgets, language.text(Text::MuteMusic)).rect;
+                    let animation = find(&widgets, language.text(Text::PlayAnimation)).rect;
+                    assert_eq!(back, expected_back, "{at}");
+                    assert_eq!(music, expected_music, "{at}");
+                    assert_eq!(animation, expected_animation, "{at}");
+                    assert!(start.bottom() < back.top(), "{at}: start={start:?}, back={back:?}");
+                    assert!(back.right() < music.left(), "{at}: back={back:?}, music={music:?}");
+                }
+            }
+        }
+
+        for language in Language::ALL {
+            for (scale, zoom) in [(1.0, 1.5), (1.0, 2.0), (2.0, 2.0)] {
+                let mut walk = Walk::new(SMALLEST, scale, zoom);
+                walk.language = language;
+                walk.playback.animation_paused = true;
+                walk.tap(Key::Enter);
+                walk.rest();
+                walk.tap(Key::Enter);
+                walk.rest();
+                walk.tap(Key::Enter);
+                let widgets = walk.frame(Vec::new()).0;
+                let at = format!("{language:?} at scale {scale}, zoom {zoom}");
+                let back = find(&widgets, language.text(Text::Back)).rect;
+                let start = find(&widgets, language.text(Text::GetStarted)).rect;
+                let music = find(&widgets, language.text(Text::MuteMusic)).rect;
+                let animation = find(&widgets, language.text(Text::PlayAnimation)).rect;
+                for control in [back, music, animation] {
+                    assert!(walk.window.screen().contains_rect(control), "{at}: {control:?}");
+                    let covered = widgets
+                        .iter()
+                        .filter(|w| w.rect != control && w.rect.intersects(control))
+                        .count();
+                    assert_eq!(covered, 0, "{at}: {control:?}");
+                }
+                assert!(start.bottom() + theme::BUTTON_GAP <= back.top() + 0.1, "{at}");
+            }
+        }
+    }
+
+    #[test]
+    fn get_started_stages_its_entrance_and_settles_immediately_when_still() {
+        for language in Language::ALL {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.language = language;
+            walk.onboarding = Onboarding::new(&Preferences {
+                language: Some(language),
+                voice: Some(app_voice::voices(language)[0].id.into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            // Step across the full staged entrance (chips -> mark & headline -> button) in every language.
+            for _ in 0..90 {
+                walk.frame(Vec::new());
+            }
+            let widgets = walk.frame(Vec::new()).0;
+            find(&widgets, language.text(Text::GetStarted));
+            find(&widgets, language.text(Text::StartHeadline));
+
+            // Reduced motion settles immediately on frame 0 with no timed repaints.
+            let mut still = Walk::new(WINDOW, 1.0, 1.0);
+            still.language = language;
+            still.motion = MotionPreference::Reduced;
+            still.onboarding = Onboarding::new(&Preferences {
+                language: Some(language),
+                voice: Some(app_voice::voices(language)[0].id.into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            still.frame(Vec::new());
+            still.frame(Vec::new());
+            still.time += 0.5;
+            let output = still.window.run_at(still.time, Vec::new(), |ui| {
+                still.onboarding.show(ui, still.language, still.playback, still.motion);
+            });
+            assert_eq!(output.repaint_delay, Duration::MAX, "{language:?}");
+            find(&output.widgets, language.text(Text::GetStarted));
+        }
+    }
+
+    #[test]
+    fn get_started_only_schedules_drift_while_visible_and_playing() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.onboarding = Onboarding::new(&Preferences {
+            language: Some(Language::English),
+            voice: Some("en-2".into()),
+            onboarding_step: Screen::GetStarted,
+            ..Preferences::default()
+        });
+        let settled = |walk: &mut Walk| {
+            for _ in 0..4 {
+                walk.rest();
+                walk.frame(Vec::new());
+            }
+            walk.time += 0.5;
+            walk.window
+                .run_at(walk.time, vec![], |ui| {
+                    walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+                })
+                .repaint_delay
+        };
+
+        assert!(settled(&mut walk) < Duration::from_millis(60));
+        let paused = walk.click(Text::PauseAnimation);
+        assert_eq!(paused.animation_paused, Some(true));
+        assert!(paused.music_paused.is_none());
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        assert_eq!(walk.click(Text::PlayAnimation).animation_paused, Some(false));
+        for motion in [MotionPreference::Pending, MotionPreference::Reduced] {
+            walk.motion = motion;
+            assert_eq!(settled(&mut walk), Duration::MAX);
+        }
+        walk.motion = MotionPreference::Normal;
+        walk.window.set_minimized(true);
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        walk.window.set_minimized(false);
+        walk.window.set_occluded(true);
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        walk.window.set_occluded(false);
+        assert!(settled(&mut walk) < Duration::from_millis(60));
+    }
+
+    #[test]
+    fn appearance_never_animates_on_its_own() {
+        for motion in [MotionPreference::Normal, MotionPreference::Reduced] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.motion = motion;
+            walk.playback.animation_paused = motion == MotionPreference::Normal;
+            walk.tap(Key::Enter);
+            walk.rest();
+            walk.tap(Key::Enter);
+            walk.tap(Key::ArrowRight);
+            for _ in 0..5 {
+                walk.rest();
+                walk.frame(Vec::new());
+            }
+            let output = walk.window.run_at(walk.time + 0.5, vec![], |ui| {
+                walk.onboarding.show(ui, walk.language, walk.playback, motion);
+            });
+            assert_eq!(output.repaint_delay, Duration::MAX);
         }
     }
 }

@@ -7,6 +7,10 @@ pub fn text(text: Text) -> &'static str {
         Text::Maximize => "Maximizar",
         Text::Restore => "Restaurar",
         Text::Close => "Cerrar",
+        Text::ChooseYourTheme => "Elige tu tema",
+        Text::SystemTheme => "Sistema",
+        Text::DarkTheme => "Oscuro",
+        Text::LightTheme => "Claro",
         Text::LanguageName => "Español",
         Text::ChooseYourLanguage => "Elige tu idioma",
         Text::ChooseYourVoice => "Elige tu voz",
@@ -16,7 +20,6 @@ pub fn text(text: Text) -> &'static str {
         Text::PlayAnimation => "Reproducir la animación",
         Text::MuteMusic => "Silenciar la música",
         Text::UnmuteMusic => "Activar la música",
-        Text::SignIn => "Iniciar sesión",
         Text::TryAgain => "Reintentar",
         Text::SessionEnded => "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",
         Text::CouldNotStartSignIn => "No se pudo comenzar el inicio de sesión: {error}",
@@ -25,10 +28,11 @@ pub fn text(text: Text) -> &'static str {
         Text::Cancel => "Cancelar",
         Text::CopyLink => "Copiar enlace",
         Text::LinkCopied => "Enlace copiado. Ábrelo en el navegador con el que inicias sesión.",
-        Text::Welcome => "Te damos la bienvenida, @{username}",
         Text::SessionNotSaved => {
             "El llavero no pudo guardar esta sesión: tendrás que volver a iniciar sesión la próxima vez."
         }
+        Text::StartHeadline => "Tu código, a tu manera.",
+        Text::OpensBrowser => "Abre el navegador para iniciar sesión",
         Text::GetStarted => "Empezar",
         Text::SignInTimedOut => "El navegador tardó demasiado en volver.",
         Text::SignInRejected => "El código de inicio de sesión caducó o ya se usó.",

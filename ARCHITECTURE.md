@@ -15,7 +15,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs and bundled previews |
-| [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, provisional account screen, editor panels, status bar and update dialog |
+| [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
 depends on brand. Settings and voice depend on i18n.
@@ -59,8 +59,8 @@ onboarding/
   screens/
     language/                  Language picker and its local pieces
     voice/                     Voice selection and sample controls
-    theme/                     Appearance selection
-    get_started/               Entry to browser sign-in
+    appearance.rs              System, dark and light theme previews
+    get_started.rs             Entry to browser sign-in
     waiting/                   Waiting scene and recovery actions
   widgets/
     manta_panel/               One background and one continuous animation
@@ -85,7 +85,9 @@ The waiting scene can reuse the artwork. Editor panels and the status bar belong
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
 the same double-click. Back never waits. Continue on the language screen saves and applies the
-language. Each launch starts on that screen until resuming is built.
+language. Settings stores the current step on each transition. The flow resumes at the saved
+step, falling back to language if it is missing or to voice if the saved voice no longer matches
+the language. Older profiles without a step start at language.
 The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
 its state to the onboarding, so each language keeps its voice when going back. Continue saves the
 selected voice by its permanent ID, and the next launch starts from it, or from the first one if the
@@ -97,7 +99,20 @@ window nothing moves. A still carousel requests no repaint, and the manta keeps 
 The carousel only asks to play or stop a preview, and the onboarding passes that to the sound handle.
 The selected voice speaks when the screen opens, and another one after resting 0.3 s in the center,
 so voices passed by never decode. Space or a click on its sphere stops or repeats it, and leaving the
-screen stops it.
+screen stops it. Back from appearance plays the same voice again.
+
+The [appearance screen](crates/ui/src/onboarding/screens/appearance.rs) shows three static sea
+previews. Choosing a theme updates the whole window and saves the preference immediately. System
+tracks the desktop even after a manual override ends. The app applies the saved preference before
+the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/get_started.rs)
+in the same frame, with the music control in the title bar. Back returns to appearance.
+
+Get Started suspends the manta. A short-lived worker decodes the selected horizon and the
+model logo sheet from embedded PNGs. The screen reuses both textures on resize and drops them
+when leaving or changing themes. The logos are decorative. Run `python3 scripts/model-logos.py`
+with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
+build needs only the PNGs and uses the existing eframe decoder.
+
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
@@ -128,12 +143,16 @@ backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 
 ## Session and onboarding
 
-The current [account view](crates/ui/src/account.rs) combines a valid session with a temporary
-`started` flag. Split these responsibilities when integrating onboarding.
+The [account view](crates/ui/src/account.rs) restores the session before creating onboarding.
+A restored session or a successful browser exchange opens the editor directly. The editor shows
+a warning if the session could only be kept in memory. Get Started launches one browser attempt
+per activation. The existing waiting view supports copying the link and cancelling the attempt.
+A failed attempt can be retried. Cancellation, sign-out and session expiry return to the saved
+step, normally Get Started. Voice package preparation and its waiting scene remain future work.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.
-- The coordinator owns progress and entry to the editor. On first access it joins independent
+- The planned coordinator will own entry to the editor. On first access it will join independent
   sign-in and voice preparation results. An explicit voice exception may relax the download
   requirement. Authentication remains mandatory. Ignore results from superseded attempts.
 - Settings owns local choices and resumable progress. Persist stable IDs and a format version.

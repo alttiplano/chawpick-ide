@@ -13,7 +13,7 @@ use app_i18n::Language;
 use app_settings::Settings;
 use components::window_frame;
 use eframe::egui;
-use onboarding::Onboarding;
+use onboarding::{Move, Onboarding};
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
@@ -40,19 +40,30 @@ impl App {
         // Start restoration first so it can overlap the desktop appearance query.
         let system = SystemAppearance::follow(ctx);
         let preferences = settings.preferences();
+        ctx.set_theme(theme::preference(preferences.theme));
         Self {
             left: LeftPanel::default(),
             update_offer: None,
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
-            onboarding: Some(Onboarding::new(preferences.music_paused, preferences.voice.as_deref())),
+            onboarding: None,
             settings,
             system,
         }
     }
 
     fn show_onboarding(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
+        if self.account.session_ended() {
+            egui::Panel::bottom("expired_session").show(ui, |ui| {
+                ui.label(self.language.text(app_i18n::Text::SessionEnded));
+            });
+        }
+        self.onboarding
+            .get_or_insert_with(|| Onboarding::new(self.settings.preferences()));
         drive_onboarding(&mut self.onboarding, &mut self.settings, ui, self.language, motion);
+        if self.onboarding.is_none() {
+            self.account.start_sign_in(ui.ctx());
+        }
         // Continue on the language screen applies it to the rest of the app.
         self.language = self.settings.preferences().language.unwrap_or(self.language);
     }
@@ -63,15 +74,21 @@ impl App {
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language) {
                 Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
-                Some(Clicked::SignOut) => self.account.sign_out(),
+                Some(Clicked::SignOut) => {
+                    self.account.sign_out();
+                    ui.ctx().request_repaint();
+                }
                 None => {}
             }
         });
 
-        if self.account.session().is_some() {
+        if let Some(session) = self.account.session() {
+            if !session.is_saved() {
+                egui::Panel::top("temporary_session").show(ui, |ui| {
+                    ui.label(self.language.text(app_i18n::Text::SessionNotSaved));
+                });
+            }
             self.show_editor(ui);
-        } else {
-            egui::CentralPanel::default().show(ui, |ui| self.account.show(ui, self.language));
         }
 
         let dialog = self
@@ -115,10 +132,15 @@ impl eframe::App for App {
         self.system.update(ui.ctx());
         self.account.update();
 
-        if self.onboarding.is_some() {
+        if self.account.session().is_some() {
+            self.show_main(ui);
+        } else if self.account.needs_onboarding() {
+            self.update_offer = None;
             self.show_onboarding(ui, self.system.motion_preference());
         } else {
-            self.show_main(ui);
+            window_frame::editor_bar(ui, self.language, false);
+            egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
+            window_frame::resize_edges(ui);
         }
     }
 }
@@ -152,9 +174,19 @@ fn drive_onboarding(
     if let Some(voice) = outcome.voice {
         settings.set_voice(voice);
     }
-    if outcome.finished {
-        *slot = None;
+    if let Some(choice) = outcome.theme {
+        settings.set_theme(choice);
+        ui.ctx().set_theme(theme::preference(choice));
         ui.ctx().request_repaint();
+    }
+    match outcome.moved {
+        Some(Move::Opened(screen)) => settings.set_onboarding_step(screen),
+        Some(Move::Finished) => {
+            // The saved Get Started step survives cancellation, sign-out and restart.
+            *slot = None;
+            ui.ctx().request_repaint();
+        }
+        None => {}
     }
     window_frame::resize_edges(ui);
 }
@@ -168,6 +200,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{Window, press};
+    use app_settings::OnboardingStep;
     use eframe::egui::{Key, vec2};
 
     const WINDOW_SIZE: egui::Vec2 = vec2(1200.0, 760.0);
@@ -453,12 +486,15 @@ mod tests {
     fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
         let profile = TempProfile::new();
         profile.write(r#"{"format":1,"language":"es","music_paused":true}"#);
-        // Opens the app, goes through both screens pressing `keys` on the second one, and returns
-        // the voices it showed on arrival and at the end.
+        // Open or resume Voice and return the names before and after the key presses.
         let visit = |keys: &[Key], leave: bool| {
             let mut settings = Settings::load_from(profile.file());
-            let saved = settings.preferences().clone();
-            let mut onboarding = Some(Onboarding::new(saved.music_paused, saved.voice.as_deref()));
+            let mut saved = settings.preferences().clone();
+            if saved.onboarding_step == OnboardingStep::GetStarted {
+                // Revisit the picker with the same saved preferences.
+                saved.onboarding_step = OnboardingStep::Voice;
+            }
+            let mut onboarding = Some(Onboarding::new(&saved));
             let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
             let mut time = 0.0;
             let mut draw = |events| {
@@ -480,7 +516,9 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             };
             draw(Vec::new());
-            draw(press(Key::Enter));
+            if saved.onboarding_step == OnboardingStep::Language {
+                draw(press(Key::Enter));
+            }
             let first = draw(vec![release(Key::Enter)]);
             let mut last = first.clone();
             for &key in keys {
@@ -488,6 +526,10 @@ mod tests {
                 draw(vec![release(key)]);
             }
             if leave {
+                draw(press(Key::Enter));
+                draw(vec![release(Key::Enter)]);
+                draw(press(Key::Enter));
+                draw(vec![release(Key::Enter)]);
                 draw(press(Key::Enter));
             }
             assert_eq!(onboarding.is_none(), leave);
@@ -503,6 +545,7 @@ mod tests {
         assert_eq!(visit(&next, true), names("Caspio", "Nereo"));
         let saved = Settings::load_from(profile.file());
         assert_eq!(saved.preferences().voice.as_deref(), Some("es-4"));
+        assert_eq!(saved.preferences().onboarding_step, OnboardingStep::GetStarted);
         assert!(saved.preferences().music_paused);
         assert_eq!(visit(&[Key::ArrowRight], true), names("Nereo", "Marina"));
         assert_eq!(visit(&[], true), names("Marina", "Marina"));
@@ -514,6 +557,55 @@ mod tests {
         assert_eq!(visit(&[], true), names("Marlin", "Marlin"));
         let saved = Settings::load_from(profile.file());
         assert_eq!(saved.preferences().voice.as_deref(), Some("en-2"));
+    }
+
+    #[test]
+    fn theme_changes_apply_immediately_and_resume_without_continue() {
+        use app_settings::ThemeChoice;
+        use egui::Theme;
+
+        let profile = TempProfile::new();
+        profile
+            .write(r#"{"format":1,"language":"es","voice":"es-1","onboarding_step":"appearance","music_paused":true}"#);
+        let change = |key, system, expected, choice| {
+            let mut settings = Settings::load_from(profile.file());
+            let mut onboarding = Some(Onboarding::new(settings.preferences()));
+            let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
+            let initial = theme::preference(settings.preferences().theme);
+            let widgets = window.frame(Vec::new(), |ui| {
+                ui.ctx().set_theme(initial);
+                ui.ctx().options_mut(|o| o.fallback_theme = system);
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::Spanish,
+                    MotionPreference::Reduced,
+                );
+            });
+            crate::test_support::find(&widgets, "Elige tu tema");
+            window.frame(press(key), |ui| {
+                drive_onboarding(
+                    &mut onboarding,
+                    &mut settings,
+                    ui,
+                    Language::Spanish,
+                    MotionPreference::Reduced,
+                );
+                assert_eq!(ui.ctx().theme(), expected);
+                assert_eq!(ui.ctx().options(|o| o.theme_preference), theme::preference(choice));
+            });
+            drop(settings);
+            let restored = Settings::load_from(profile.file());
+            let saved = restored.preferences();
+            assert_eq!(saved.theme, choice);
+            assert_eq!(saved.onboarding_step, OnboardingStep::Appearance);
+            assert_eq!(saved.voice.as_deref(), Some("es-1"));
+            assert!(saved.music_paused);
+        };
+        change(Key::ArrowRight, Theme::Light, Theme::Dark, ThemeChoice::Dark);
+        change(Key::ArrowRight, Theme::Dark, Theme::Light, ThemeChoice::Light);
+        change(Key::ArrowRight, Theme::Dark, Theme::Dark, ThemeChoice::System);
     }
 
     #[test]
@@ -543,7 +635,7 @@ mod tests {
                 );
             });
         }
-        // Enter opens the voice screen, and a new press there leaves.
+        // Each press advances one screen.
         let release = egui::Event::Key {
             key: Key::Enter,
             physical_key: None,
@@ -553,8 +645,12 @@ mod tests {
         };
         for (time, events) in [
             (0.04, press(Key::Enter)),
-            (0.06, vec![release]),
-            (0.5, press(Key::Enter)),
+            (0.06, vec![release.clone()]),
+            (0.4, press(Key::Enter)),
+            (0.42, vec![release.clone()]),
+            (0.8, press(Key::Enter)),
+            (0.82, vec![release]),
+            (1.2, press(Key::Enter)),
         ] {
             assert!(onboarding.is_some());
             window.run_at(time, events, |ui| {
@@ -570,7 +666,7 @@ mod tests {
         assert!(onboarding.is_none());
 
         // Subsequent steady frames outside onboarding request no timed repaints.
-        window.run_at(0.6, Vec::new(), |ui| {
+        window.run_at(1.3, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
                 &mut settings,
@@ -580,7 +676,7 @@ mod tests {
             );
             egui::CentralPanel::default().show(ui, |_| {});
         });
-        let after = window.run_at(1.0, Vec::new(), |ui| {
+        let after = window.run_at(1.5, Vec::new(), |ui| {
             drive_onboarding(
                 &mut onboarding,
                 &mut settings,

@@ -5,12 +5,12 @@ use std::process;
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use app_i18n::Language;
 
-use crate::Preferences;
+use crate::{OnboardingStep, Preferences, ThemeChoice};
 
 // ----------------------------- MARK: File format
 
@@ -23,6 +23,8 @@ const MAX_BYTES: u64 = 64 * 1024;
 pub enum Change {
     Language(Language),
     Voice(String),
+    Theme(ThemeChoice),
+    OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     MusicPaused(bool),
 }
@@ -33,6 +35,8 @@ impl Change {
         match self {
             Self::Language(language) => preferences.language = Some(*language),
             Self::Voice(id) => preferences.voice = Some(id.clone()),
+            Self::Theme(theme) => preferences.theme = *theme,
+            Self::OnboardingStep(step) => preferences.onboarding_step = *step,
             Self::AnimationPaused(paused) => preferences.animation_paused = *paused,
             Self::MusicPaused(paused) => preferences.music_paused = *paused,
         }
@@ -44,6 +48,8 @@ impl Change {
         match self {
             Self::Language(language) => ("language", language.tag().into()),
             Self::Voice(id) => ("voice", id.as_str().into()),
+            Self::Theme(theme) => ("theme", serde_json::json!(theme)),
+            Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
             Self::MusicPaused(paused) => ("music_paused", (*paused).into()),
         }
@@ -95,6 +101,14 @@ fn parse(text: &str) -> Preferences {
             .and_then(Value::as_str)
             .and_then(Language::from_tag),
         voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
+        theme: fields
+            .get("theme")
+            .and_then(|value| ThemeChoice::deserialize(value).ok())
+            .unwrap_or_default(),
+        onboarding_step: fields
+            .get("onboarding_step")
+            .and_then(|value| OnboardingStep::deserialize(value).ok())
+            .unwrap_or_default(),
         animation_paused: flag("animation_paused"),
         music_paused: flag("music_paused"),
     }
@@ -233,12 +247,16 @@ mod tests {
         let changes = [
             Change::Language(Language::SimplifiedChinese),
             Change::Voice("zh-2".to_owned()),
+            Change::Theme(ThemeChoice::Dark),
+            Change::OnboardingStep(OnboardingStep::Appearance),
             Change::AnimationPaused(true),
             Change::MusicPaused(false),
         ];
         let expected = Preferences {
             language: Some(Language::SimplifiedChinese),
             voice: Some("zh-2".to_owned()),
+            theme: ThemeChoice::Dark,
+            onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: false,
         };
@@ -304,7 +322,7 @@ mod tests {
 
     #[test]
     fn a_damaged_field_keeps_the_others() {
-        let text = r#"{"format": 1, "language": "fr", "voice": 3, "animation_paused": true, "music_paused": "yes"}"#;
+        let text = r#"{"format": 1, "language": "fr", "voice": 3, "theme": "blue", "onboarding_step": 99, "animation_paused": true, "music_paused": "yes"}"#;
         let expected = Preferences {
             animation_paused: true,
             ..Preferences::default()
