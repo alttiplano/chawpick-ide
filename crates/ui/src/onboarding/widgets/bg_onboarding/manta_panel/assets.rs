@@ -71,21 +71,8 @@ impl HeightGrid {
 
 /// Prepared logo outline and smooth elevation map.
 pub struct LogoAssets {
-    mask: Vec<u8>,
     pub outline: Outline,
     pub height_map: HeightGrid,
-}
-
-impl LogoAssets {
-    /// Coverage in the master logo's unit square, before smoothing the relief.
-    pub fn covers(&self, x: f32, y: f32) -> bool {
-        if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
-            return false;
-        }
-        let col = (x * MASK_SIZE as f32) as usize;
-        let row = (y * MASK_SIZE as f32) as usize;
-        self.mask[row * MASK_SIZE + col] >= SOLID_ALPHA
-    }
 }
 
 /// Immutable relief maps prepared once per process; `logo` degrades to `None` if the icon SVG changes incompatibly.
@@ -119,11 +106,7 @@ fn build_logo_assets(svg: &str) -> Result<LogoAssets, LogoError> {
     let logo_mask = svg_path::rasterize_path(path_data, MASK_SIZE)?;
     let outline = read_outline(&logo_mask, MASK_SIZE)?;
     let height_map = build_logo_height_map(&logo_mask, MASK_SIZE, outline);
-    Ok(LogoAssets {
-        outline,
-        height_map,
-        mask: logo_mask,
-    })
+    Ok(LogoAssets { outline, height_map })
 }
 
 fn read_outline(alpha: &[u8], size: usize) -> Result<Outline, LogoError> {

@@ -1,6 +1,5 @@
-mod dotted_manta;
 mod manta_panel;
+mod models;
 
-#[allow(unused_imports)]
-pub use dotted_manta::{DottedManta, Models};
 pub use manta_panel::MantaPanel;
+pub use models::Models;

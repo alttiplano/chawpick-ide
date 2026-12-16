@@ -1,4 +1,4 @@
-pub(super) mod assets;
+mod assets;
 mod math;
 pub(super) use math::Rng;
 mod paint;

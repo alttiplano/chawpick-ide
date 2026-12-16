@@ -10,7 +10,7 @@ gi.require_version("Rsvg", "2.0")
 from gi.repository import Rsvg
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-# Cell order matches dotted_manta/models.rs. White masks take the theme's text color.
+# Cell order matches bg_onboarding/models.rs. White masks take the theme's text color.
 LOGOS = (
     "claude-code", "opencode", "antigravity-cli", "codex",
     "github-copilot", "cursor", "grok", "kiro",

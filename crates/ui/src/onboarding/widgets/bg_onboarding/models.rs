@@ -7,11 +7,11 @@ use eframe::egui::{
     vec2,
 };
 
-use super::super::manta_panel::Rng;
+use super::manta_panel::Rng;
 use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
-const ICONS: &[u8] = include_bytes!("../../../../../../../assets/images/get-started/models.png");
+const ICONS: &[u8] = include_bytes!("../../../../../../assets/images/get-started/models.png");
 
 // Brand, center on the design grid, relative scale, monochrome. Cell order in scripts/model-logos.py.
 #[rustfmt::skip]
@@ -61,27 +61,19 @@ impl Models {
         }
     }
 
-    pub fn suspend(&mut self) {
-        self.last_frame = None;
-    }
-
     pub fn show(&mut self, ui: &Ui, frame: Rect, palette: &Palette, animate: bool) {
         if !window_frame::is_visible(ui) || !ui.is_rect_visible(frame) {
-            self.suspend();
+            self.last_frame = None;
             return;
         }
         let painter = ui.painter_at(frame);
-        self.paint(&painter, frame, palette, animate);
-    }
-
-    pub fn paint(&mut self, painter: &Painter, frame: Rect, palette: &Palette, animate: bool) {
         let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
         if frame.height() >= 240.0 && frame.width() >= 360.0 {
             let mark = frame.center() - vec2(0.0, (92.0 * scale).max(53.0));
-            self.icon(painter, 14, mark, (54.0 * scale).max(28.0), palette.foreground);
+            self.icon(&painter, 14, mark, (54.0 * scale).max(28.0), palette.foreground);
         }
         if scale < 0.36 {
-            self.suspend();
+            self.last_frame = None;
             return;
         }
         if animate {
@@ -93,7 +85,7 @@ impl Models {
                 .ctx()
                 .request_repaint_after(Duration::from_secs_f64(theme::START_FLOAT_INTERVAL));
         } else {
-            self.suspend();
+            self.last_frame = None;
         }
         let names = frame.width() >= 560.0 && frame.height() >= 325.0;
         for (i, &(name, x, y, size, mono)) in MODELS.iter().enumerate() {
@@ -104,7 +96,7 @@ impl Models {
             let unit = (size * scale).max(0.74);
             let tint = if mono { palette.foreground } else { Color32::WHITE };
             if !names {
-                self.icon(painter, i, center, 22.0 * unit, tint);
+                self.icon(&painter, i, center, 22.0 * unit, tint);
                 continue;
             }
             let text = painter.layout_no_wrap(
@@ -113,9 +105,9 @@ impl Models {
                 palette.foreground,
             );
             let rect = Rect::from_center_size(center, vec2(text.size().x + 56.0 * unit, 42.0 * unit));
-            brackets(painter, rect, unit, palette);
+            brackets(&painter, rect, unit, palette);
             self.icon(
-                painter,
+                &painter,
                 i,
                 rect.left_center() + vec2(24.0 * unit, 0.0),
                 24.0 * unit,
