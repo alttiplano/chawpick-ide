@@ -21,6 +21,15 @@ pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
 pub use reduced_motion::SystemAppearance;
 
+pub fn preference(choice: app_settings::ThemeChoice) -> egui::ThemePreference {
+    use app_settings::ThemeChoice;
+    match choice {
+        ThemeChoice::System => egui::ThemePreference::System,
+        ThemeChoice::Dark => egui::ThemePreference::Dark,
+        ThemeChoice::Light => egui::ThemePreference::Light,
+    }
+}
+
 // ----------------------------- MARK: Colors
 
 pub struct Palette {
@@ -235,6 +244,19 @@ pub const VOICE_SPEAK_DELAY: f64 = 0.3;
 pub const CAROUSEL_WHEEL_PAUSE: f64 = 0.115;
 // Trackpad travel for one voice, in points.
 pub const CAROUSEL_WHEEL_TRAVEL: f32 = 20.0;
+
+// ----------------------------- MARK: Appearance
+
+pub const SWATCH_WIDTH: f32 = 132.0;
+pub const SWATCH_MIN_WIDTH: f32 = 60.0;
+pub const SWATCH_ASPECT: f32 = 1.4;
+pub const SWATCH_GAP: f32 = 20.0;
+pub const SWATCH_CAPTION_GAP: f32 = 14.0;
+pub const SWATCH_RADIUS: f32 = 9.0;
+pub const NIGHT_SKY: Color32 = Color32::from_rgb(0x22, 0x28, 0x32);
+pub const NIGHT_INK: Color32 = Color32::from_rgb(0xd3, 0xde, 0xed);
+pub const DAY_SKY: Color32 = Color32::from_rgb(0xe9, 0xe7, 0xdf);
+pub const DAY_INK: Color32 = Color32::from_rgb(0x4e, 0x5a, 0x6e);
 
 // ----------------------------- MARK: Manta panel
 

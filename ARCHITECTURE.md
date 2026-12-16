@@ -59,7 +59,7 @@ onboarding/
   screens/
     language/                  Language picker and its local pieces
     voice/                     Voice selection and sample controls
-    theme/                     Appearance selection
+    appearance.rs              System, dark and light theme previews
     get_started/               Entry to browser sign-in
     waiting/                   Waiting scene and recovery actions
   widgets/
@@ -85,7 +85,9 @@ The waiting scene can reuse the artwork. Editor panels and the status bar belong
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
 the same double-click. Back never waits. Continue on the language screen saves and applies the
-language. Each launch starts on that screen until resuming is built.
+language. Settings stores the current step on each transition. The flow resumes at the saved
+step, falling back to language if it is missing or to voice if the saved voice no longer matches
+the language. Older profiles without a step start at language.
 The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
 its state to the onboarding, so each language keeps its voice when going back. Continue saves the
 selected voice by its permanent ID, and the next launch starts from it, or from the first one if the
@@ -97,7 +99,13 @@ window nothing moves. A still carousel requests no repaint, and the manta keeps 
 The carousel only asks to play or stop a preview, and the onboarding passes that to the sound handle.
 The selected voice speaks when the screen opens, and another one after resting 0.3 s in the center,
 so voices passed by never decode. Space or a click on its sphere stops or repeats it, and leaving the
-screen stops it.
+screen stops it. Back from appearance plays the same voice again.
+
+The [appearance screen](crates/ui/src/onboarding/screens/appearance.rs) shows three static sea
+previews. Choosing a theme updates the whole window and saves the preference immediately. System
+tracks the desktop even after a manual override ends. The app applies the saved preference before
+the first frame. Continue opens the provisional view and resets the next launch to language,
+keeping all choices. No other screen starts a second animation or audio device.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
