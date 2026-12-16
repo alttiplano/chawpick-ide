@@ -434,8 +434,7 @@ impl Carousel {
         let chosen = self.chosen[language as usize];
         let hovered = response.hover_pos().and_then(|pos| layout.target(pos));
         let keyboard = response.has_focus() && self.keyboard;
-        if hovered == Some(Target::Center) {
-            // The others light up under the pointer, but this one is already at its brightest.
+        if matches!(hovered, Some(Target::Center | Target::Arrow(_))) {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
 
@@ -1055,11 +1054,14 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_turns_into_a_hand_only_over_the_selected_voice() {
+    fn only_the_selected_voice_and_arrows_show_a_hand() {
         let mut stage = Stage::new(Language::Spanish);
         let gap = stage.layout().mark(0).center_top() - vec2(0.0, 20.0);
         for (pos, cursor) in [
             (stage.middle(), CursorIcon::PointingHand),
+            (stage.layout().arrow(-1), CursorIcon::PointingHand),
+            (stage.layout().arrow(1), CursorIcon::PointingHand),
+            (stage.side(-1.0), CursorIcon::Default),
             (stage.side(1.0), CursorIcon::Default),
             (gap, CursorIcon::Default),
         ] {
