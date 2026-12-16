@@ -4,8 +4,8 @@ use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, Event, FontId, Galley, Id, Key, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Event, FontId, Galley, Id, Key, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::{self, Palette};
@@ -135,7 +135,9 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
 
 // Registers the button and tells whether any of it, ring included, is on screen.
 fn button(ui: &mut Ui, rect: Rect, label: &str) -> (Response, bool) {
-    let response = ui.allocate_rect(rect, Sense::click());
+    let response = ui
+        .allocate_rect(rect, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if response.gained_focus() {
         // Keyboard focus can land on the button outside the visible scroll area.
@@ -188,4 +190,34 @@ fn left_arrow(painter: &Painter, shaft: Vec<Pos2>, tip: Pos2, barb: f32, color: 
     painter.add(Shape::line(shaft, stroke));
     let head = vec![tip + vec2(barb, -barb), tip, tip + vec2(barb, barb)];
     painter.add(Shape::line(head, stroke));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Window;
+
+    #[test]
+    fn only_enabled_navigation_buttons_show_a_hand() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let frame = |events, enabled: bool| {
+            window.run(events, |ui| {
+                if !enabled {
+                    ui.disable();
+                }
+                let palette = Palette::of(ui.ctx());
+                let column = ui.max_rect();
+                back_button(ui, column, palette, Language::Spanish);
+                continue_button(ui, column, palette, Language::Spanish);
+            })
+        };
+        for (enabled, cursor) in [(true, CursorIcon::PointingHand), (false, CursorIcon::Default)] {
+            let buttons = frame(Vec::new(), enabled).widgets;
+            assert_eq!(buttons.len(), 2);
+            for button in buttons {
+                let pos = button.rect.center();
+                assert_eq!(frame(vec![Event::PointerMoved(pos)], enabled).cursor, cursor);
+            }
+        }
+    }
 }
