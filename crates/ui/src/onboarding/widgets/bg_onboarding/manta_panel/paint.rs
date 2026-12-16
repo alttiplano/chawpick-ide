@@ -148,9 +148,13 @@ impl PaintBuffers {
         );
     }
 
-    pub fn paint(&self, ui: &Ui, water: Rect, palette: &Palette) {
-        let painter = ui.painter().with_clip_rect(water);
-        painter.rect_filled(water, 0.0, palette.water);
+    pub fn paint_clipped(&self, ui: &Ui, water: Rect, clip: Rect, palette: &Palette) {
+        let clip = clip.intersect(water);
+        if !clip.is_positive() {
+            return;
+        }
+        let painter = ui.painter().with_clip_rect(clip);
+        painter.rect_filled(clip, 0.0, palette.water);
         if !self.glow_mesh.is_empty() {
             painter.add(Shape::Mesh(Arc::clone(&self.glow_mesh)));
         }

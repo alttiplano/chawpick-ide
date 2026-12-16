@@ -147,9 +147,29 @@ impl Palette {
 
 // All sizes are in logical points.
 pub const TEXT_SIZE: f32 = 14.0;
-pub const START_TITLE_SIZE: f32 = 44.0;
-pub const START_MODEL_SIZE: f32 = 15.0;
+pub const START_TITLE_LEAD_SIZE: f32 = 34.0;
+pub const START_TITLE_EMPHASIS_SIZE: f32 = 46.0;
+pub const START_TITLE_LINE_GAP: f32 = 4.0;
 pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
+pub const START_EXPAND_END: f32 = 0.60;
+pub const START_WAVE_START: f32 = 0.30;
+pub const START_WAVE_END: f32 = 0.90;
+pub const START_LOGOS_START: f32 = 0.50;
+pub const START_LOGOS_END: f32 = 1.30;
+pub const START_MARK_START: f32 = 0.90;
+pub const START_MARK_END: f32 = 1.50;
+pub const START_HEADLINE_START: f32 = 1.10;
+pub const START_HEADLINE_END: f32 = 1.80;
+pub const START_BUTTON_START: f32 = 1.50;
+pub const START_BUTTON_END: f32 = 2.00;
+pub const START_INTRO_END: f64 = 2.00;
+pub const START_EXIT_CONTROLS_END: f32 = 0.15;
+pub const START_EXIT_HEADLINE_END: f32 = 0.30;
+pub const START_EXIT_LOGOS_END: f32 = 0.45;
+pub const START_EXIT_MARK_START: f32 = 0.10;
+pub const START_EXIT_MARK_END: f32 = 0.50;
+pub const START_EXIT_WAITING_START: f32 = 0.25;
+pub const START_EXIT_WAITING_END: f32 = 0.60;
 pub const START_ARROW_SECONDS: f32 = 0.14;
 pub const START_HEIGHT: f32 = 42.0;
 pub const WAITING_TITLE: f32 = 32.0;

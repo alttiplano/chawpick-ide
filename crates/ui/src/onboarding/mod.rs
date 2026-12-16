@@ -17,7 +17,7 @@ use flow::{Flow, Screen};
 use screens::voice::{Ask, Signals};
 pub use screens::waiting::Waiting;
 use widgets::audio_controls::{self, Spot, Toggled};
-use widgets::bg_onboarding::{MantaPanel, Models};
+use widgets::bg_onboarding::{FullSceneOptions, MantaPanel, Models};
 
 pub use audio_controls::Playback;
 
@@ -42,6 +42,8 @@ pub struct Onboarding {
     sound: Sound,
     picker: screens::language::Picker,
     carousel: screens::voice::Carousel,
+    last_split_left: Option<f32>,
+    pending_expand_left: Option<f32>,
 }
 
 impl Onboarding {
@@ -58,6 +60,8 @@ impl Onboarding {
             carousel,
             manta: MantaPanel::new(),
             sound: Sound::new(saved.music_paused),
+            last_split_left: None,
+            pending_expand_left: None,
         }
     }
 
@@ -70,6 +74,8 @@ impl Onboarding {
             carousel: screens::voice::Carousel::default(),
             manta: MantaPanel::with_seed(seed),
             sound: Sound::new(false),
+            last_split_left: None,
+            pending_expand_left: None,
         }
     }
 
@@ -111,13 +117,39 @@ impl Onboarding {
                             palette,
                             language,
                             |ui, frame, column| {
-                                self.manta.set_show_label(false);
-                                self.manta
-                                    .paint_scene(ui, Some(frame), palette, playback.animation_paused, motion);
                                 let animate = motion == MotionPreference::Normal && !playback.animation_paused;
-                                let models = self.artwork.get_or_insert_with(|| Models::new(ui.ctx()));
-                                let intro = models.show(ui, frame, palette, animate);
-                                screens::get_started::show(ui, frame, column, language, palette, animate, intro)
+                                let hero = screens::get_started::Layout::compute(ui, frame, column, language, palette);
+                                let models = self.artwork.get_or_insert_with(|| {
+                                    let frac = self.pending_expand_left.take().and_then(|split_left| {
+                                        let delta = (split_left - frame.left()).max(0.0);
+                                        if delta > 1.0 {
+                                            self.manta.shift_origin_left(delta);
+                                            Some(delta / frame.width().max(1.0))
+                                        } else {
+                                            None
+                                        }
+                                    });
+                                    Models::new(ui.ctx(), frac)
+                                });
+                                let intro = models.update(ui, frame, animate);
+                                self.manta.set_show_label(false);
+                                self.manta.paint_full_scene(
+                                    ui,
+                                    frame,
+                                    palette,
+                                    playback.animation_paused,
+                                    motion,
+                                    FullSceneOptions {
+                                        reveal_left: intro.reveal_left,
+                                        veil_opacity: intro.veil_opacity,
+                                        wave_progress: intro.wave_progress,
+                                    },
+                                );
+                                if intro.divider_alpha > 0.002 {
+                                    layout::paint_divider(ui, frame, intro.reveal_left, intro.divider_alpha, palette);
+                                }
+                                models.paint(ui, frame, palette, hero.mark, hero.safe_zones());
+                                screens::get_started::show(ui, &hero, column, language, palette, animate, intro)
                             },
                             |ui, frame, slot| {
                                 let fits = frame.width() >= 260.0 && frame.height() >= 140.0;
@@ -152,6 +184,7 @@ impl Onboarding {
                         }
                     },
                     |ui, water| {
+                        self.last_split_left = water.map(|rect| rect.left());
                         self.manta.set_show_label(true);
                         self.manta
                             .paint_scene(ui, water, palette, playback.animation_paused, motion);
@@ -176,6 +209,12 @@ impl Onboarding {
         let moved = step.and_then(|step| self.flow.take(step, now));
         if matches!(moved, Some(Move::Opened(_))) {
             self.artwork = None;
+            self.pending_expand_left =
+                if screen == Screen::Appearance && moved == Some(Move::Opened(Screen::GetStarted)) {
+                    self.last_split_left.take()
+                } else {
+                    None
+                };
             self.sound.stop_preview();
         }
         if moved == Some(Move::Opened(Screen::Voice)) {
@@ -211,7 +250,7 @@ mod tests {
     use crate::test_support::{Widget, Window, find, press};
     use crate::theme;
     use app_i18n::Text;
-    use eframe::egui::{Key, Modifiers, Vec2, accesskit, pos2, vec2};
+    use eframe::egui::{Key, Modifiers, Rect, Vec2, accesskit, pos2, vec2};
     use widgets::navigation;
 
     // Physical pixels at 100% display scaling.
@@ -1479,7 +1518,11 @@ mod tests {
             walk.rest();
             // The double-click guard has expired, but no frames have drawn the button yet.
             assert_eq!(walk.click(Text::GetStarted).moved, None);
-            for _ in 0..46 {
+            // Keyboard activation is never blocked by the visual entrance.
+            assert_eq!(walk.tap(Key::Escape).moved, Some(Move::Opened(Screen::Appearance)));
+            walk.tap(Key::Enter);
+            walk.rest();
+            for _ in 0..105 {
                 walk.frame(Vec::new());
             }
             assert_eq!(walk.click(Text::GetStarted).moved, Some(Move::Finished));
@@ -1559,8 +1602,8 @@ mod tests {
                 onboarding_step: Screen::GetStarted,
                 ..Preferences::default()
             });
-            // Step across the full staged entrance (chips -> mark & headline -> button) in every language.
-            for _ in 0..90 {
+            // Step across the full 2.0 s staged entrance (expansion -> wave -> logos -> mark -> headline -> button).
+            for _ in 0..110 {
                 walk.frame(Vec::new());
             }
             let widgets = walk.frame(Vec::new()).0;
@@ -1628,6 +1671,145 @@ mod tests {
         assert_eq!(settled(&mut walk), Duration::MAX);
         walk.window.set_occluded(false);
         assert!(settled(&mut walk) < Duration::from_millis(60));
+    }
+
+    #[test]
+    fn get_started_entrance_expands_manta_pulses_contours_and_keeps_central_ui_stationary() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.tap(Key::Enter);
+        walk.rest();
+        walk.tap(Key::Enter);
+        walk.rest();
+        walk.frame(Vec::new());
+        assert_eq!(walk.screen(), Screen::Appearance);
+        let split_left = walk.onboarding.last_split_left.expect("split water visible");
+        let prev_screen_x = split_left as f64 + walk.onboarding.manta.swimmer_pos().unwrap().0;
+
+        assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
+        // First Get Started frame preserves the swimmer's screen X without teleporting.
+        walk.frame(Vec::new());
+        let full_left = theme::FRAME_MARGIN as f64;
+        let next_screen_x = full_left + walk.onboarding.manta.swimmer_pos().unwrap().0;
+        assert!(
+            (next_screen_x - prev_screen_x).abs() < 4.0,
+            "swimmer jumped from {prev_screen_x} to {next_screen_x}"
+        );
+        assert!(!walk.onboarding.manta.has_active_pulse());
+
+        // Advance to ~0.46 s (inside 300-900 ms): contour wave is active.
+        for _ in 0..23 {
+            walk.frame(Vec::new());
+        }
+        assert!(walk.onboarding.manta.has_active_pulse());
+
+        // Advance past 0.90 s: contour wave clears cleanly.
+        for _ in 0..30 {
+            walk.frame(Vec::new());
+        }
+        assert!(!walk.onboarding.manta.has_active_pulse());
+
+        // Finish the 2.0 s entrance.
+        for _ in 0..60 {
+            walk.frame(Vec::new());
+        }
+        let settled_widgets = walk.frame(Vec::new()).0;
+        let headline_before = find(&settled_widgets, Language::English.text(Text::StartHeadline)).rect;
+        let button_before = find(&settled_widgets, Language::English.text(Text::GetStarted)).rect;
+        let back_before = find(&settled_widgets, Language::English.text(Text::Back)).rect;
+
+        // Verify all 12 logos fit without colliding with central content or controls, and stay non-interactive.
+        let frame_rect = Rect::from_min_max(pos2(24.0, 32.0), pos2(1176.0, 736.0));
+        let logos = walk
+            .onboarding
+            .artwork
+            .as_ref()
+            .unwrap()
+            .logo_placements(frame_rect, &[]);
+        assert_eq!(logos.len(), 12);
+        let sample_logo_pos = logos[8].2;
+        let hover_out = walk.window.run_at(
+            walk.time + 0.02,
+            vec![egui::Event::PointerMoved(sample_logo_pos)],
+            |ui| {
+                walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+            },
+        );
+        assert_eq!(hover_out.cursor, egui::CursorIcon::Default);
+
+        // Drive pointer to corner and verify logos move while headline, button and Back stay completely stationary.
+        let corner = pos2(1140.0, 700.0);
+        for _ in 0..40 {
+            walk.frame(vec![egui::Event::PointerMoved(corner)]);
+        }
+        assert!(walk.onboarding.artwork.as_ref().unwrap().parallax_offset().length() > 0.5);
+        let after_widgets = walk.frame(Vec::new()).0;
+        assert_eq!(
+            find(&after_widgets, Language::English.text(Text::StartHeadline)).rect,
+            headline_before
+        );
+        assert_eq!(
+            find(&after_widgets, Language::English.text(Text::GetStarted)).rect,
+            button_before
+        );
+        assert_eq!(
+            find(&after_widgets, Language::English.text(Text::Back)).rect,
+            back_before
+        );
+    }
+
+    #[test]
+    fn get_started_logos_never_overlap_content_across_languages_and_window_sizes() {
+        for language in Language::ALL {
+            for size in [WINDOW, SMALLEST] {
+                let mut walk = Walk::new(size, 1.0, 1.0);
+                walk.language = language;
+                walk.motion = MotionPreference::Reduced;
+                walk.onboarding = Onboarding::new(&Preferences {
+                    language: Some(language),
+                    voice: Some(app_voice::voices(language)[0].id.into()),
+                    onboarding_step: Screen::GetStarted,
+                    ..Preferences::default()
+                });
+                let widgets = walk.frame(Vec::new()).0;
+                let frame_rect = Rect::from_min_max(
+                    pos2(theme::FRAME_MARGIN, theme::WINDOW_BAR_HEIGHT),
+                    pos2(size.x - theme::FRAME_MARGIN, size.y - theme::FRAME_MARGIN),
+                );
+                let column = frame_rect.shrink(theme::COLUMN_PADDING);
+                let mut safe = Vec::new();
+                walk.window.run_at(walk.time + 0.1, Vec::new(), |ui| {
+                    let hero =
+                        screens::get_started::Layout::compute(ui, frame_rect, column, language, Palette::of(ui.ctx()));
+                    safe.extend_from_slice(hero.safe_zones());
+                });
+                let placed = walk
+                    .onboarding
+                    .artwork
+                    .as_ref()
+                    .unwrap()
+                    .logo_placements(frame_rect, &safe);
+                // All 12 logos fit cleanly at both 1200x760 and 640x400 in all three languages.
+                assert_eq!(placed.len(), 12, "{language:?} at {size:?}");
+                let protected = [
+                    find(&widgets, language.text(Text::StartHeadline)).rect,
+                    find(&widgets, language.text(Text::GetStarted)).rect,
+                    find(&widgets, language.text(Text::Back)).rect,
+                ];
+                for &(_, _, center, side, _) in &placed {
+                    let logo_rect = Rect::from_center_size(center, Vec2::splat(side));
+                    assert!(
+                        frame_rect.contains_rect(logo_rect),
+                        "{language:?} {size:?}: {logo_rect:?}"
+                    );
+                    for rect in protected {
+                        assert!(
+                            !logo_rect.intersects(rect),
+                            "{language:?} {size:?}: logo {logo_rect:?} hit {rect:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

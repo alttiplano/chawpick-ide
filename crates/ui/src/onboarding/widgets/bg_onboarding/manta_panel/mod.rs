@@ -13,7 +13,15 @@ use crate::components::window_frame;
 use crate::theme::{MotionPreference, Palette};
 
 use paint::PaintBuffers;
-use simulation::{FIXED_STEP, MotionMode, Simulation, UpdateResult};
+use simulation::{EntrancePulse, FIXED_STEP, MotionMode, Simulation, UpdateResult};
+
+/// Full-width Get Started scene controls for expanding from the split layout and pulsing the contours.
+#[derive(Clone, Copy, Debug)]
+pub struct FullSceneOptions {
+    pub reveal_left: f32,
+    pub veil_opacity: f32,
+    pub wave_progress: Option<f32>,
+}
 
 // ----------------------------- MARK: Constants
 
@@ -78,6 +86,12 @@ impl MantaPanel {
         self.simulation.set_show_label(show);
     }
 
+    /// Shifts the simulation origin when transitioning from the split right column to the full frame.
+    pub fn shift_origin_left(&mut self, delta_x: f32) {
+        self.simulation.shift_origin_left(delta_x as f64);
+        self.cache_key = None;
+    }
+
     /// Steps and paints the water, ambient light, specks and contour sheet inside `water`.
     /// Suspends simulation and timed repaints whenever paused, reduced, pending, hidden, minimized or collapsed.
     pub fn paint_scene(
@@ -88,9 +102,40 @@ impl MantaPanel {
         paused: bool,
         motion: MotionPreference,
     ) {
+        let options = water.map(|rect| FullSceneOptions {
+            reveal_left: rect.left(),
+            veil_opacity: 1.0,
+            wave_progress: None,
+        });
+        self.paint_inner(ui, water, palette, paused, motion, options);
+    }
+
+    /// Paints the full-width scene with an optional expanding reveal edge and temporary contour wave.
+    pub fn paint_full_scene(
+        &mut self,
+        ui: &mut Ui,
+        frame: Rect,
+        palette: &Palette,
+        paused: bool,
+        motion: MotionPreference,
+        options: FullSceneOptions,
+    ) {
+        self.paint_inner(ui, Some(frame), palette, paused, motion, Some(options));
+    }
+
+    fn paint_inner(
+        &mut self,
+        ui: &mut Ui,
+        water: Option<Rect>,
+        palette: &Palette,
+        paused: bool,
+        motion: MotionPreference,
+        options: Option<FullSceneOptions>,
+    ) {
         let visible = window_frame::is_visible(ui);
         let Some(water_rect) = water.filter(|rect| visible && rect.width() >= 1.0 && rect.height() >= 1.0) else {
             self.simulation.suspend();
+            self.simulation.set_pulse(None);
             self.next_frame_at = None;
             return;
         };
@@ -103,6 +148,12 @@ impl MantaPanel {
             MotionMode::ReducedMotion
         };
         let animating = mode == MotionMode::Playing;
+
+        let pulse = options
+            .filter(|_| animating)
+            .and_then(|o| o.wave_progress)
+            .and_then(|p| EntrancePulse::for_progress(water_rect.width(), water_rect.height(), p));
+        let pulse_changed = self.simulation.set_pulse(pulse);
 
         let now = ui.input(|input| input.time);
         let ppp = ui.pixels_per_point();
@@ -128,7 +179,8 @@ impl MantaPanel {
             })
             .id();
 
-        let due = !animating || key_changed || self.next_frame_at.is_none_or(|target| now + 0.001 >= target);
+        let due =
+            !animating || key_changed || pulse_changed || self.next_frame_at.is_none_or(|target| now + 0.001 >= target);
         if due {
             let started = Instant::now();
             match self
@@ -140,7 +192,7 @@ impl MantaPanel {
                     return;
                 }
                 UpdateResult::Visible { changed } => {
-                    if changed || key_changed {
+                    if changed || key_changed || pulse_changed {
                         self.buffers
                             .rebuild(&self.simulation, water_rect, key.theme, palette, glow_id, ppp);
                         self.cache_key = Some(key);
@@ -161,18 +213,21 @@ impl MantaPanel {
             }
         }
 
-        self.buffers.paint(ui, water_rect, palette);
+        let reveal_left = options.map_or(water_rect.left(), |o| o.reveal_left.max(water_rect.left()));
+        let clip = Rect::from_min_max(pos2(reveal_left, water_rect.top()), water_rect.max);
+        self.buffers.paint_clipped(ui, water_rect, clip, palette);
 
         // Mirror the existing light falloff to soften moving contours behind centered text.
-        if !self.show_label {
-            let painter = ui.painter_at(water_rect);
+        let veil = options.map_or(1.0, |o| o.veil_opacity.clamp(0.0, 1.0));
+        if !self.show_label && veil > 0.001 && clip.is_positive() {
+            let painter = ui.painter_at(clip);
             let center = water_rect.center();
             let size = vec2(water_rect.width().max(900.0), water_rect.height() * 0.55);
             for direction in [-1.0, 1.0] {
                 let rect = Rect::from_center_size(center + vec2(0.0, direction * size.y * 0.5), size);
                 let top = if direction > 0.0 { 0.0 } else { 1.0 };
                 let uv = Rect::from_min_max(pos2(0.0, top), pos2(1.0, 1.0 - top));
-                painter.image(glow_id, rect, uv, palette.water.gamma_multiply(0.86));
+                painter.image(glow_id, rect, uv, palette.water.gamma_multiply(0.86 * veil));
             }
         }
 
@@ -182,6 +237,11 @@ impl MantaPanel {
             });
             ui.ctx().request_repaint_after(Duration::from_secs_f64(delay));
         }
+    }
+
+    #[cfg(test)]
+    pub fn has_active_pulse(&self) -> bool {
+        self.simulation.has_pulse()
     }
 
     #[cfg(test)]

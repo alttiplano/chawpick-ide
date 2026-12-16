@@ -39,7 +39,7 @@ pub fn text(text: Text) -> &'static str {
         Text::Cancel => "Cancel",
         Text::LinkCopied => "Link copied. Open it in your browser.",
         Text::SessionNotSaved => "The keychain couldn't keep this session: you'll sign in again next time.",
-        Text::StartHeadline => "Your code, your way.",
+        Text::StartHeadline => "Improving the\ndeveloper experience.",
         Text::OpensBrowser => "Opens your browser to sign in",
         Text::GetStarted => "Get started",
         Text::SignInTimedOut => "The browser took too long to come back.",

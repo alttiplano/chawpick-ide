@@ -42,7 +42,7 @@ pub fn text(text: Text) -> &'static str {
         Text::SessionNotSaved => {
             "El llavero no pudo guardar esta sesión: tendrás que volver a iniciar sesión la próxima vez."
         }
-        Text::StartHeadline => "Tu código, a tu manera.",
+        Text::StartHeadline => "Mejorando la\nexperiencia de desarrollo.",
         Text::OpensBrowser => "Abre el navegador para iniciar sesión",
         Text::GetStarted => "Empezar",
         Text::SignInTimedOut => "El navegador tardó demasiado en volver.",

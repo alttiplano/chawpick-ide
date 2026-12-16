@@ -34,6 +34,9 @@ impl Waiting {
         if !music_paused {
             self.scene.set_music_paused(false);
         }
+        if let Some(artwork) = &mut self.scene.artwork {
+            artwork.return_from_waiting();
+        }
         *self.scene
     }
 
@@ -84,7 +87,7 @@ impl Waiting {
             let intro_end = if signed_in {
                 theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE
             } else {
-                theme::WAITING_FADE * 2.0
+                theme::START_EXIT_WAITING_END
             };
             let interval = if elapsed < intro_end || self.completed.is_some() {
                 theme::START_INTRO_INTERVAL
@@ -116,35 +119,56 @@ impl Waiting {
                         if !visible {
                             return;
                         }
-                        let transition = if signed_in { 1.0 } else { reveal(elapsed, 0.0) };
+                        let bg_reveal = if signed_in {
+                            1.0
+                        } else {
+                            smooth(
+                                (elapsed - theme::START_EXIT_WAITING_START)
+                                    / (theme::START_EXIT_WAITING_END - theme::START_EXIT_WAITING_START),
+                            )
+                        };
                         let painter = ui.painter_at(frame);
-                        painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(0.55 * transition));
+                        painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(0.55 * bg_reveal));
                         let expand = if signed_in { reveal(elapsed, 0.0) } else { 0.0 };
                         let metrics = Metrics::new(column, expand);
-                        if let Some(models) = &self.scene.artwork {
-                            if transition < 1.0 {
-                                models.depart(ui, frame, palette, transition);
-                                let mut previous = ui.new_child(egui::UiBuilder::new().disabled());
-                                previous.multiply_opacity(1.0 - transition);
-                                get_started::show(
-                                    &mut previous,
-                                    frame,
-                                    column,
-                                    language,
-                                    palette,
-                                    false,
-                                    f32::INFINITY,
-                                );
+                        let hero = (!signed_in && elapsed < theme::START_EXIT_MARK_END)
+                            .then(|| get_started::Layout::compute(ui, frame, column, language, palette));
+                        if let Some(models) = &mut self.scene.artwork {
+                            if let Some(hero) = &hero
+                                && elapsed < theme::START_EXIT_LOGOS_END
+                            {
+                                let logo_exit = ease_out_cubic((elapsed / theme::START_EXIT_LOGOS_END).clamp(0.0, 1.0));
+                                models.depart(ui, frame, palette, hero.safe_zones(), logo_exit);
                             }
+                            if let Some(hero) = &hero
+                                && elapsed < theme::START_EXIT_HEADLINE_END
+                            {
+                                get_started::paint_exit(ui, hero, column, language, palette, elapsed);
+                            }
+                            let mark_t = if signed_in {
+                                1.0
+                            } else {
+                                smooth(
+                                    (elapsed - theme::START_EXIT_MARK_START)
+                                        / (theme::START_EXIT_MARK_END - theme::START_EXIT_MARK_START),
+                                )
+                            };
                             if metrics.logo {
-                                let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
-                                let from = frame.center().y - (92.0 * scale).max(53.0);
-                                let y = egui::lerp(from..=metrics.top - 49.0 * metrics.scale, transition);
+                                let target_pos = pos2(frame.center().x, metrics.top - 49.0 * metrics.scale);
+                                let target_side = 48.0 * metrics.scale;
+                                let (from_pos, from_side) =
+                                    hero.as_ref().and_then(|h| h.mark).unwrap_or((target_pos, target_side));
+                                let pos = from_pos.lerp(target_pos, mark_t);
+                                let side = egui::lerp(from_side..=target_side, mark_t);
+                                models.mark(&painter, pos, side, palette.foreground);
+                            } else if let Some((from_pos, from_side)) = hero.as_ref().and_then(|h| h.mark)
+                                && mark_t < 0.999
+                            {
                                 models.mark(
                                     &painter,
-                                    pos2(frame.center().x, y),
-                                    48.0 * metrics.scale,
-                                    palette.foreground,
+                                    from_pos,
+                                    from_side,
+                                    palette.foreground.gamma_multiply(1.0 - mark_t),
                                 );
                             }
                         }
@@ -173,6 +197,11 @@ fn reveal(elapsed: f32, delay: f32) -> f32 {
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
 }
 
 // ----------------------------- MARK: Checklist layout
@@ -226,7 +255,12 @@ impl Status {
         };
         let scale = m.scale;
         let mut painter = ui.painter().clone();
-        painter.set_opacity(reveal(elapsed, 0.14));
+        let header_opacity = if self.signed_in {
+            reveal(elapsed, 0.14)
+        } else {
+            smooth((elapsed - theme::START_EXIT_WAITING_START) / 0.27)
+        };
+        painter.set_opacity(header_opacity);
         let title_rect = painter.text(
             pos2(m.center, m.top),
             Align2::CENTER_CENTER,
@@ -256,7 +290,8 @@ impl Status {
             let gap = 12.0 * scale;
             let width = radius * 2.0 + gap + galley.size().x;
             let rect = Rect::from_center_size(pos2(m.center, m.first_row), vec2(width, galley.size().y));
-            painter.set_opacity(reveal(elapsed, theme::WAITING_FADE));
+            let spinner_opacity = smooth((elapsed - (theme::START_EXIT_WAITING_START + 0.10)) / 0.25);
+            painter.set_opacity(spinner_opacity);
             Icon::Spinner(spin).paint(&painter, pos2(rect.left() + radius, m.first_row), radius, palette);
             painter.galley(rect.right_top() - vec2(galley.size().x, 0.0), galley, palette.muted);
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
@@ -574,5 +609,72 @@ mod tests {
             assert_eq!(scene.sound.music_paused, muted);
             assert_eq!(scene.flow.screen(), app_settings::OnboardingStep::GetStarted);
         }
+    }
+
+    #[test]
+    fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let saved = Preferences {
+            language: Some(Language::English),
+            voice: Some(app_voice::voices(Language::English)[0].id.to_owned()),
+            theme: ThemeChoice::Dark,
+            onboarding_step: app_settings::OnboardingStep::GetStarted,
+            music_paused: true,
+            ..Preferences::default()
+        };
+        let mut onboarding = Onboarding::new(&saved);
+        // Settle Get Started first so artwork is loaded.
+        for i in 0..30 {
+            window.run_at(i as f64 * 0.1, Vec::new(), |ui| {
+                onboarding.show(
+                    ui,
+                    Language::English,
+                    crate::onboarding::Playback::default(),
+                    MotionPreference::Normal,
+                );
+            });
+        }
+        assert!(onboarding.artwork.is_some());
+
+        let mut waiting = Waiting::new(onboarding, 10.0);
+        let run = |waiting: &mut Waiting, time: f64| {
+            window.run_at(time, Vec::new(), |ui| {
+                assert!(!waiting.show(ui, &saved, MotionPreference::Normal, false, false, None));
+            })
+        };
+        let has_text = |out: &crate::test_support::Output, needle: &str| {
+            out.shapes.iter().any(|s| match &s.shape {
+                Shape::Text(t) => t.galley.text() == needle && t.opacity_factor > 0.01,
+                _ => false,
+            })
+        };
+
+        // 0-150 ms: Get Started button, headline and logos are departing; waiting text not yet visible.
+        let early = run(&mut waiting, 10.08);
+        assert!(has_text(&early, "Get started"));
+        assert!(has_text(&early, "Improving the"));
+        assert!(!has_text(&early, "Sign in using your browser"));
+        assert!(early.repaint_delay <= Duration::from_secs_f64(theme::START_INTRO_INTERVAL + 0.002));
+
+        // 150-300 ms: controls gone, headline still fading upward, waiting text still hidden before 250 ms.
+        let mid_controls = run(&mut waiting, 10.20);
+        assert!(!has_text(&mid_controls, "Get started"));
+        assert!(has_text(&mid_controls, "Improving the"));
+        assert!(!has_text(&mid_controls, "Sign in using your browser"));
+
+        // 300-450 ms: headline gone, waiting text revealing, logos finishing departure.
+        let reveal_stage = run(&mut waiting, 10.38);
+        assert!(!has_text(&reveal_stage, "Improving the"));
+        assert!(has_text(&reveal_stage, "Sign in using your browser"));
+
+        // After 600 ms: exit choreography complete and repaint rate settles to spinner interval.
+        let steady = run(&mut waiting, 10.70);
+        assert!(has_text(&steady, "Sign in using your browser"));
+        assert!(steady.repaint_delay >= Duration::from_secs_f64(theme::WAITING_SPINNER_INTERVAL - 0.002));
+
+        // Cancelling returns to Get Started while reusing the loaded artwork texture.
+        let resumed = waiting.resume(true);
+        assert!(resumed.artwork.is_some());
+        assert!(!resumed.artwork.as_ref().unwrap().is_settled());
     }
 }

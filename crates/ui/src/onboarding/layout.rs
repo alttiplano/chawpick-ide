@@ -234,6 +234,22 @@ pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
 
 // ----------------------------- MARK: Frame drawing
 
+/// Paints a fading vertical split divider while the manta scene expands from Appearance into Get Started.
+pub fn paint_divider(ui: &Ui, frame: Rect, x: f32, opacity: f32, palette: &Palette) {
+    if opacity <= 0.002 || x <= frame.left() + 1.0 || x >= frame.right() - 1.0 {
+        return;
+    }
+    let ppp = ui.pixels_per_point();
+    let thickness = ppp.round().max(1.0) / ppp;
+    let mut mesh = Mesh::default();
+    let line = Rect::from_min_max(pos2(x, frame.top()), pos2(x + thickness, frame.bottom()));
+    dashes(&mut mesh, line, palette.dash.gamma_multiply(opacity), ppp);
+    let corner_color = palette.accent.gamma_multiply(opacity);
+    square(&mut mesh, pos2(x, frame.top()), corner_color, ppp);
+    square(&mut mesh, pos2(x, frame.bottom()), corner_color, ppp);
+    ui.painter().add(mesh);
+}
+
 // Snap the outline and corner squares to physical pixels at every scale.
 fn marks(frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) -> Mesh {
     // One point thick, and never thinner than a pixel.

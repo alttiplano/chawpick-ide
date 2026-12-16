@@ -40,7 +40,7 @@ pub fn text(text: Text) -> &'static str {
         Text::Cancel => "取消",
         Text::LinkCopied => "链接已复制。请在你用来登录的浏览器中打开。",
         Text::SessionNotSaved => "钥匙串无法保存此次登录，下次需要重新登录。",
-        Text::StartHeadline => "你的代码，你的方式。",
+        Text::StartHeadline => "持续提升\n开发者体验。",
         Text::OpensBrowser => "在浏览器中登录",
         Text::GetStarted => "开始使用",
         Text::SignInTimedOut => "等待浏览器返回超时。",

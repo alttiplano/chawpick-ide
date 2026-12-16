@@ -48,9 +48,51 @@ const LABEL_LIFT: f32 = 0.3;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RowMask {
     pub waves: u8,
+    pub pulse: bool,
     pub body: bool,
     pub tail: bool,
     pub label: bool,
+}
+
+/// Temporary outward contour wave triggered during the Get Started entrance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EntrancePulse {
+    pub x: f32,
+    pub y: f32,
+    pub front: f32,
+    pub half_width: f32,
+    pub strength: f32,
+    pub inner_sq: f32,
+    pub outer_sq: f32,
+}
+
+impl EntrancePulse {
+    pub fn for_progress(width: f32, height: f32, progress: f32) -> Option<Self> {
+        if !(0.0..1.0).contains(&progress) || width < 1.0 || height < 1.0 {
+            return None;
+        }
+        let inv = 1.0 - progress;
+        let travel = 1.0 - inv * inv;
+        let max_r = 0.5 * width.hypot(height) * 1.04;
+        let front = travel * max_r;
+        let half_width = (width.min(height) * 0.13).clamp(48.0, 104.0);
+        let envelope = smoothstep(0.0, 0.18, progress as f64) * (1.0 - smoothstep(0.45, 1.0, progress as f64));
+        let strength = 0.38 * envelope as f32;
+        if strength <= 1e-4 {
+            return None;
+        }
+        let inner = (front - half_width).max(0.0);
+        let outer = front + half_width;
+        Some(Self {
+            x: width * 0.5,
+            y: height * 0.5,
+            front,
+            half_width,
+            strength,
+            inner_sq: inner * inner,
+            outer_sq: outer * outer,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +153,8 @@ pub struct Simulation {
     swimmer: Option<Swimmer>,
     ripples: Vec<Ripple>,
     waves: Vec<ActiveWave>,
+    pulse: Option<EntrancePulse>,
+    pending_left_shift: f64,
     tail_segments: [TailSegment; TAIL_NODES - 1],
     swell: Vec<f32>,
     width: f64,
@@ -173,6 +217,8 @@ impl Simulation {
             swimmer: None,
             ripples: Vec::with_capacity(MAX_RIPPLES),
             waves: Vec::with_capacity(MAX_RIPPLES),
+            pulse: None,
+            pending_left_shift: 0.0,
             tail_segments: [TailSegment::default(); TAIL_NODES - 1],
             swell: Vec::new(),
             width: 0.0,
@@ -208,6 +254,24 @@ impl Simulation {
 
     pub fn set_show_label(&mut self, show: bool) {
         self.show_label = show;
+    }
+
+    /// Preserves the swimmer's screen X coordinate on the next leftward expansion from the split layout.
+    pub fn shift_origin_left(&mut self, delta_x: f64) {
+        self.pending_left_shift = delta_x.max(0.0);
+    }
+
+    pub fn set_pulse(&mut self, pulse: Option<EntrancePulse>) -> bool {
+        if self.pulse == pulse {
+            return false;
+        }
+        self.pulse = pulse;
+        true
+    }
+
+    #[cfg(test)]
+    pub fn has_pulse(&self) -> bool {
+        self.pulse.is_some()
     }
 
     pub fn sim_time(&self) -> f64 {
@@ -336,14 +400,24 @@ impl Simulation {
     }
 
     fn resize(&mut self, width: f64, height: f64) {
+        let shift = std::mem::take(&mut self.pending_left_shift);
         if let Some(swimmer) = &mut self.swimmer {
-            swimmer.resize(self.width, self.height, width, height);
-            if self.width >= 1.0 && self.height >= 1.0 {
-                let sx = width / self.width;
+            if shift > 0.0 && width > self.width && self.width >= 1.0 && self.height >= 1.0 {
                 let sy = height / self.height;
+                swimmer.shift_origin_left(shift, self.height, height);
                 for ripple in &mut self.ripples {
-                    ripple.x *= sx;
+                    ripple.x += shift;
                     ripple.y *= sy;
+                }
+            } else {
+                swimmer.resize(self.width, self.height, width, height);
+                if self.width >= 1.0 && self.height >= 1.0 {
+                    let sx = width / self.width;
+                    let sy = height / self.height;
+                    for ripple in &mut self.ripples {
+                        ripple.x *= sx;
+                        ripple.y *= sy;
+                    }
                 }
             }
         } else if let Some(logo) = self.logo {
@@ -547,6 +621,22 @@ impl Simulation {
             }
         }
 
+        if let Some(pulse) = self.pulse {
+            let dy = base_y - pulse.y;
+            let dy_sq = dy * dy;
+            if dy_sq < pulse.outer_sq {
+                mask.pulse = true;
+                let rx_out = (pulse.outer_sq - dy_sq).sqrt();
+                if pulse.inner_sq > 0.0 && dy_sq < pulse.inner_sq {
+                    let rx_in = (pulse.inner_sq - dy_sq).sqrt();
+                    out.push((pulse.x - rx_out - pad, pulse.x - rx_in + pad));
+                    out.push((pulse.x + rx_in - pad, pulse.x + rx_out + pad));
+                } else {
+                    out.push((pulse.x - rx_out - pad, pulse.x + rx_out + pad));
+                }
+            }
+        }
+
         if out.len() <= 1 {
             return mask;
         }
@@ -623,6 +713,21 @@ impl Simulation {
                     let frac = pos - i as f32;
                     let sample = self.ripple_lut[i] + (self.ripple_lut[i + 1] - self.ripple_lut[i]) * frac;
                     h += wave.strength * sample;
+                }
+            }
+        }
+
+        if mask.pulse
+            && let Some(pulse) = self.pulse
+        {
+            let rx = px - pulse.x;
+            let ry = py - pulse.y;
+            let dist_sq = rx * rx + ry * ry;
+            if dist_sq >= pulse.inner_sq && dist_sq <= pulse.outer_sq {
+                let rel = (dist_sq.sqrt() - pulse.front) / pulse.half_width;
+                if rel.abs() < 1.0 {
+                    let crest = 0.5 * (1.0 + (rel * std::f32::consts::PI).cos());
+                    h += pulse.strength * crest;
                 }
             }
         }
