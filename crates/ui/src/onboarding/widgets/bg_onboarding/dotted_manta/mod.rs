@@ -121,3 +121,38 @@ fn build_wings(mesh: &mut Mesh, surface: Surface, palette: &Palette) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Window;
+
+    #[test]
+    fn floating_models_reuse_the_silhouette_until_theme_or_size_changes() {
+        let mut window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        window.set_theme(Theme::Dark);
+        let mut scene = None;
+        let mut draw = |window: &Window, time| {
+            window.run_at(time, vec![], |ui| {
+                let art = scene.get_or_insert_with(|| DottedManta::new(ui.ctx()));
+                art.paint(ui, ui.max_rect(), Palette::of(ui.ctx()), true);
+            });
+            let scene = scene.as_ref().unwrap();
+            (scene.wings.clone(), scene.backdrop.clone())
+        };
+
+        let (wings, water) = draw(&window, 0.0);
+        assert!(wings.is_valid() && !wings.vertices.is_empty());
+        let (same, same_water) = draw(&window, 0.1);
+        assert!(Arc::ptr_eq(&wings, &same));
+        assert!(Arc::ptr_eq(&water, &same_water));
+        window.set_theme(Theme::Light);
+        let (light, _) = draw(&window, 0.2);
+        assert_eq!(wings.texture_id, light.texture_id);
+        assert_ne!(wings.vertices, light.vertices);
+        window.resize(vec2(640.0, 400.0), 1.0, 1.0);
+        let (small, _) = draw(&window, 0.3);
+        assert_eq!(small.texture_id, wings.texture_id);
+        assert!(window.screen().contains_rect(small.calc_bounds()));
+    }
+}

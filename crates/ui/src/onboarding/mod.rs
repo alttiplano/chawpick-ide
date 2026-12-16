@@ -1464,6 +1464,48 @@ mod tests {
     }
 
     #[test]
+    fn get_started_only_schedules_drift_while_visible_and_playing() {
+        let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+        walk.onboarding = Onboarding::new(&Preferences {
+            language: Some(Language::English),
+            voice: Some("en-2".into()),
+            onboarding_step: Screen::GetStarted,
+            ..Preferences::default()
+        });
+        let settled = |walk: &mut Walk| {
+            for _ in 0..4 {
+                walk.rest();
+                walk.frame(Vec::new());
+            }
+            walk.time += 0.5;
+            walk.window
+                .run_at(walk.time, vec![], |ui| {
+                    walk.onboarding.show(ui, walk.language, walk.playback, walk.motion);
+                })
+                .repaint_delay
+        };
+
+        assert!(settled(&mut walk) < Duration::from_millis(60));
+        let paused = walk.click(Text::PauseAnimation);
+        assert_eq!(paused.animation_paused, Some(true));
+        assert!(paused.music_paused.is_none());
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        assert_eq!(walk.click(Text::PlayAnimation).animation_paused, Some(false));
+        for motion in [MotionPreference::Pending, MotionPreference::Reduced] {
+            walk.motion = motion;
+            assert_eq!(settled(&mut walk), Duration::MAX);
+        }
+        walk.motion = MotionPreference::Normal;
+        walk.window.set_minimized(true);
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        walk.window.set_minimized(false);
+        walk.window.set_occluded(true);
+        assert_eq!(settled(&mut walk), Duration::MAX);
+        walk.window.set_occluded(false);
+        assert!(settled(&mut walk) < Duration::from_millis(60));
+    }
+
+    #[test]
     fn appearance_never_animates_on_its_own() {
         for motion in [MotionPreference::Normal, MotionPreference::Reduced] {
             let mut walk = Walk::new(WINDOW, 1.0, 1.0);

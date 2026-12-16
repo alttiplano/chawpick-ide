@@ -143,3 +143,20 @@ fn brackets(painter: &Painter, rect: Rect, unit: f32, palette: &Palette) {
         painter.line_segment([corner, corner + vec2(0.0, direction.y)], stroke);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_and_app_cells_have_ink_and_transparent_margins() {
+        let sheet = eframe::icon_data::from_png_bytes(ICONS).unwrap();
+        assert_eq!((sheet.width, sheet.height), (256, 256));
+        for index in (0..MODELS.len()).chain([14]) {
+            let offset = index / 4 * 64 * 256 + index % 4 * 64;
+            let alpha = |x: usize, y: usize| sheet.rgba[(offset + y * 256 + x) * 4 + 3];
+            assert!((0..64).any(|y| (0..64).any(|x| alpha(x, y) > 128)), "cell {index}");
+            assert!((0..64).all(|i| alpha(i, 0) == 0 && alpha(i, 63) == 0 && alpha(0, i) == 0 && alpha(63, i) == 0));
+        }
+    }
+}
