@@ -83,8 +83,8 @@ The [controller](crates/ui/src/onboarding/controller.rs) represents selection an
 waiting as mutually exclusive stages. The app keeps neither stage while using the editor.
 A single [scene](crates/ui/src/onboarding/scene/mod.rs) follows the user through all five
 screens. The first three change the left column. Get Started expands the same manta across
-the window and the browser handoff freezes it. When the
-window is too small for the water, the animation toggle hides and the music toggle moves to the
+the window and the browser handoff freezes it. When the window is too small for the water,
+the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 Editor panels and the status bar belong to the editor.
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
@@ -159,10 +159,15 @@ It releases the carousel's particle meshes and textures. Cancel returns the scen
 and restores the voice choices. The carousel builds its graphics on demand if revisited.
 Sign-out and expiry resume the saved step.
 
-The checklist shows the chosen language, theme and voice. Only the browser exchange confirms
-sign-in. There is no package installer yet. The UI can display a transfer percentage and keep
-the session check visible until the transfer finishes. Without a transfer the voice row confirms
-selection only and sign-in takes the user to the editor.
+Language, voice ID, theme, music and motion preferences stay on the device. A fresh profile
+chooses them before sign-in. The [voice catalog](crates/voice/src/catalog.rs) fixes the order of
+four voices per language. Keep all twelve [recordings](assets/audio/README.md) available offline
+and preserve their IDs when changing names or artwork. The recordings contain no synthesis engine.
+
+Only the browser exchange confirms sign-in. [App](crates/ui/src/lib.rs) currently passes
+`Progress::SignedIn { voice_percent: None }` and opens the editor immediately. The waiting
+screen can render a checklist with a transfer percentage in tests. There is no package
+installer or model download in the desktop app yet.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.
@@ -212,6 +217,19 @@ The session worker renews immediately on restore and then a minute before expiry
 awake. Network outages trigger retries starting at 10 seconds and doubling up to five minutes.
 Another window may only detect sign-out on renewal, about 59 minutes for a one-hour token.
 Exiting during token rotation can leave an older token in the keychain and require sign-in again.
+
+### Onboarding release checks
+
+Run the workspace checks in [AGENTS.md](AGENTS.md). Keep simulated authentication and
+transfer tests separate from native checks on Linux, macOS and Windows.
+
+- Start with a fresh profile and restart at each step. Check all three languages, all
+  theme choices, keyboard and pointer input, resizing, high zoom and reduced motion.
+- Play previews offline with music muted and unmuted. Check rapid changes, unplugging
+  the output device, and leaving the screen during playback.
+- Use a test account to check browser return, cancellation, retry, timeout, keychain
+  failure, offline restore, reconnection, revocation and independent browser sign-out.
+  Run two windows across a token renewal and switch accounts without overwriting a newer session.
 
 ## Startup and resources
 
