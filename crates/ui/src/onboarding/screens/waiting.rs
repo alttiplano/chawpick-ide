@@ -13,8 +13,7 @@ use crate::theme::{self, MotionPreference, Palette};
 pub struct Waiting {
     scene: Box<Onboarding>,
     started: f64,
-    session_since: Option<f64>,
-    voice_since: Option<f64>,
+    checklist_started: Option<f64>,
     completed: Option<f64>,
     copied_until: f64,
 }
@@ -25,8 +24,7 @@ impl Waiting {
         Self {
             scene: Box::new(scene),
             started: now,
-            session_since: None,
-            voice_since: None,
+            checklist_started: None,
             completed: None,
             copied_until: 0.0,
         }
@@ -39,7 +37,8 @@ impl Waiting {
         *self.scene
     }
 
-    /// A percentage represents an active transfer only. A saved voice choice alone never starts one.
+    /// Returns true without painting when the editor can take over this frame.
+    /// Only an active voice transfer supplies a percentage.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -52,19 +51,24 @@ impl Waiting {
         let now = ui.input(|i| i.time);
         let visible = window_frame::is_visible(ui);
         let animate = visible && motion == MotionPreference::Normal && !saved.animation_paused;
-        let ready = signed_in && voice_percent.is_none();
-        let elapsed = if animate && !signed_in {
-            (now - self.started) as f32
+        if signed_in && voice_percent.is_some() && visible {
+            self.checklist_started.get_or_insert(now);
+        }
+        let elapsed = if animate {
+            (now - self.checklist_started.unwrap_or(self.started)) as f32
         } else {
             f32::INFINITY
         };
-        let exit = if ready {
-            let since = self.completed.get_or_insert(now);
-            if animate {
-                ((now - *since) as f32 / theme::WAITING_EXIT).min(1.0)
-            } else {
-                1.0
+        // Only finish a voice row the user has already seen. Never wait for the checklist to play.
+        let exit = if signed_in && voice_percent.is_none() {
+            if !animate || self.checklist_started.is_none() || elapsed <= theme::WAITING_REVEAL[3] {
+                return true;
             }
+            let age = (now - *self.completed.get_or_insert(now)) as f32;
+            if age >= theme::WAITING_EXIT {
+                return true;
+            }
+            age
         } else {
             0.0
         };
@@ -76,20 +80,18 @@ impl Waiting {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(self.copied_until - now));
         }
-        let session_check = confirmation(&mut self.session_since, signed_in, now, animate);
-        let voice_check = confirmation(&mut self.voice_since, voice_percent.is_none(), now, animate);
-        // The last row shows a clock. The last check being drawn belongs to the theme.
-        let intro_end = (theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE)
-            .max(theme::WAITING_REVEAL[2] + theme::WAITING_CHECK_DELAY + theme::WAITING_CHECK_DRAW);
-        if animate
-            && (elapsed < intro_end
-                || session_check < 1.0
-                || voice_check < 1.0
-                || (ready && exit < 1.0)
-                || voice_percent.is_some())
-        {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(theme::START_INTRO_INTERVAL));
+        if animate {
+            let intro_end = if signed_in {
+                theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE
+            } else {
+                theme::WAITING_FADE * 2.0
+            };
+            let interval = if elapsed < intro_end || self.completed.is_some() {
+                theme::START_INTRO_INTERVAL
+            } else {
+                theme::WAITING_SPINNER_INTERVAL
+            };
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(interval));
         }
         let language = self.scene.language(saved.language.unwrap_or(Language::English));
         let palette = Palette::of(ui.ctx());
@@ -99,8 +101,7 @@ impl Waiting {
             voice: self.scene.carousel.voice(language).name,
             signed_in,
             voice_percent,
-            session_check,
-            voice_check,
+            voice_check: (exit / theme::WAITING_CONFIRM).min(1.0),
             notice,
         };
         egui::CentralPanel::default()
@@ -115,10 +116,11 @@ impl Waiting {
                         if !visible {
                             return;
                         }
-                        let transition = reveal(elapsed, 0.0);
+                        let transition = if signed_in { 1.0 } else { reveal(elapsed, 0.0) };
                         let painter = ui.painter_at(frame);
                         painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(0.55 * transition));
-                        let metrics = Metrics::new(column);
+                        let expand = if signed_in { reveal(elapsed, 0.0) } else { 0.0 };
+                        let metrics = Metrics::new(column, expand);
                         if let Some(models) = &self.scene.artwork {
                             if transition < 1.0 {
                                 models.depart(ui, frame, palette, transition);
@@ -152,14 +154,15 @@ impl Waiting {
                             0.0
                         };
                         status.draw(ui, palette, &metrics, elapsed, spin);
-                        if animate && exit > 0.0 {
-                            painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(exit * exit * exit));
+                        if exit > 0.0 {
+                            let fade = exit / theme::WAITING_EXIT;
+                            painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(fade * fade * fade));
                         }
                     },
                     |_, _, _| (),
                 );
             });
-        ready && exit >= 1.0
+        false
     }
 }
 
@@ -170,20 +173,6 @@ fn reveal(elapsed: f32, delay: f32) -> f32 {
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-// A late confirmation draws just the icon, within the existing exit transition.
-fn confirmation(since: &mut Option<f64>, done: bool, now: f64, animate: bool) -> f32 {
-    if !done {
-        *since = None;
-        return 1.0;
-    }
-    let start = *since.get_or_insert(now);
-    if animate {
-        ((now - start) as f32 / theme::WAITING_CONFIRM).clamp(0.0, 1.0)
-    } else {
-        1.0
-    }
 }
 
 // ----------------------------- MARK: Checklist layout
@@ -198,12 +187,14 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(column: Rect) -> Self {
+    fn new(column: Rect, expand: f32) -> Self {
         let logo = column.height() >= 228.0;
         let height = if logo { 330.0 } else { 246.0 };
         let scale = (column.width() / 530.0).min(column.height() / height).clamp(0.54, 1.0);
-        let gap = if logo { theme::WAITING_LIST_GAP } else { 56.0 };
-        let top = column.center().y - if logo { 98.0 } else { 111.0 } * scale;
+        let list_gap = if logo { theme::WAITING_LIST_GAP } else { 56.0 };
+        let gap = egui::lerp(theme::WAITING_SPINNER_GAP..=list_gap, expand);
+        let offset = if logo { 16.0..=98.0 } else { 42.0..=111.0 };
+        let top = column.center().y - egui::lerp(offset, expand) * scale;
         Self {
             top,
             first_row: top + (40.0 + gap) * scale,
@@ -221,7 +212,6 @@ struct Status {
     voice: &'static str,
     signed_in: bool,
     voice_percent: Option<u8>,
-    session_check: f32,
     voice_check: f32,
     notice: bool,
 }
@@ -231,7 +221,7 @@ impl Status {
         let text = |key| self.language.text(key);
         let (title, subtitle) = match (self.signed_in, self.voice_percent) {
             (false, _) => (Text::WaitingForBrowser, Text::FinishInBrowser),
-            (true, Some(_)) => (Text::PreparingVoice, Text::EditorWillOpen),
+            (true, Some(_)) => (Text::PreparingWorkspace, Text::EditorWillOpen),
             (true, None) => (Text::SetupReady, Text::OpeningEditor),
         };
         let scale = m.scale;
@@ -258,40 +248,47 @@ impl Status {
         ui.interact(subtitle_rect, ui.scope_id().with("waiting_subtitle"), Sense::hover())
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, subtitle.as_str()));
 
+        if !self.signed_in {
+            let label = text(Text::SessionPending);
+            let font = FontId::proportional(theme::WAITING_TEXT * scale);
+            let galley = painter.layout_no_wrap(label.to_owned(), font, palette.muted);
+            let radius = theme::WAITING_ICON * scale / 2.0;
+            let gap = 12.0 * scale;
+            let width = radius * 2.0 + gap + galley.size().x;
+            let rect = Rect::from_center_size(pos2(m.center, m.first_row), vec2(width, galley.size().y));
+            painter.set_opacity(reveal(elapsed, theme::WAITING_FADE));
+            Icon::Spinner(spin).paint(&painter, pos2(rect.left() + radius, m.first_row), radius, palette);
+            painter.galley(rect.right_top() - vec2(galley.size().x, 0.0), galley, palette.muted);
+            ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
+                .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
+            return;
+        }
+
         let choice = match self.theme {
             ThemeChoice::System => Text::SystemTheme,
             ThemeChoice::Dark => Text::DarkTheme,
             ThemeChoice::Light => Text::LightTheme,
-        };
-        let session = if self.signed_in {
-            Text::SessionReady
-        } else {
-            Text::SessionPending
         };
         let voice = self.language.text_with(Text::SetupVoice, &[("voice", self.voice)]);
         let transfer = self.voice_percent.map(|percent| {
             self.language
                 .text_with(Text::VoiceDownloading, &[("percent", &percent.to_string())])
         });
+        let check = |index: usize| {
+            let age = elapsed - theme::WAITING_REVEAL[index] - theme::WAITING_CHECK_DELAY;
+            Icon::Check((age / theme::WAITING_CHECK_DRAW).clamp(0.0, 1.0))
+        };
         let rows = [
-            (text(Text::SetupLanguage), text(Text::LanguageName), Icon::Check(1.0)),
+            (text(Text::SetupSession), text(Text::SessionReady), check(0)),
+            (text(Text::SetupLanguage), text(Text::LanguageName), check(1)),
+            (text(Text::SetupTheme), text(choice), check(2)),
             (
                 voice.as_str(),
-                transfer.as_deref().unwrap_or(text(Text::VoiceSelected)),
+                transfer.as_deref().unwrap_or(text(Text::VoiceReady)),
                 if transfer.is_some() {
                     Icon::Spinner(spin)
                 } else {
                     Icon::Check(self.voice_check)
-                },
-            ),
-            (text(Text::SetupTheme), text(choice), Icon::Check(1.0)),
-            (
-                text(Text::SetupSession),
-                text(session),
-                if self.signed_in {
-                    Icon::Check(self.session_check)
-                } else {
-                    Icon::Clock
                 },
             ),
         ];
@@ -311,8 +308,7 @@ impl Status {
             row.set_opacity(progress);
             let y = y + (1.0 - progress) * theme::WAITING_ROW_RISE * scale;
             let radius = theme::WAITING_ICON * scale / 2.0;
-            let draw = ((age - theme::WAITING_CHECK_DELAY) / theme::WAITING_CHECK_DRAW).clamp(0.0, 1.0);
-            icon.paint(&row, pos2(left + radius, y), radius, palette, draw);
+            icon.paint(&row, pos2(left + radius, y), radius, palette);
             for (text, anchor, x) in [
                 (label, Align2::LEFT_CENTER, left + 50.0 * scale),
                 (value, Align2::RIGHT_CENTER, rect.right()),
@@ -344,17 +340,15 @@ fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {
 
 enum Icon {
     Check(f32),
-    Clock,
     Spinner(f32),
 }
 
 impl Icon {
-    fn paint(self, painter: &Painter, center: Pos2, radius: f32, palette: &Palette, progress: f32) {
+    fn paint(self, painter: &Painter, center: Pos2, radius: f32, palette: &Palette) {
         let width = (radius * 0.16).max(1.0);
         let point = |x, y| center + vec2(x, y) * radius;
         match self {
-            Self::Check(confirmation) => {
-                let draw = progress.min(confirmation);
+            Self::Check(draw) => {
                 let ring = smooth(draw / 0.6);
                 let stroke = Stroke::new(width, palette.success);
                 if ring >= 1.0 {
@@ -381,18 +375,12 @@ impl Icon {
                     painter.line_segment([bend, bend.lerp(end, (progress * 1.5 - 0.5).min(1.0))], stroke);
                 }
             }
-            Self::Clock => {
-                let stroke = Stroke::new(width, palette.muted);
-                painter.circle_stroke(center, radius, stroke);
-                painter.line_segment([point(0.0, -0.62), center], stroke);
-                painter.line_segment([center, point(0.48, 0.0)], stroke);
-            }
             Self::Spinner(angle) => {
                 painter.circle_stroke(center, radius, Stroke::new(width, palette.control_pressed));
                 let points = (0..=24)
                     .map(|i| center + egui::Vec2::angled(angle + i as f32 * 0.18) * radius)
                     .collect();
-                painter.add(Shape::line(points, Stroke::new(width, palette.foreground)));
+                painter.add(Shape::line(points, Stroke::new(width, palette.muted)));
             }
         }
     }
@@ -416,12 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn rows_rise_as_they_fade_in_then_checks_finish_and_rest() {
+    fn the_checklist_starts_at_sign_in_even_after_a_long_browser_wait() {
         let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
         let (mut waiting, saved) = setup(Language::Spanish, true);
         let mut frame = |time| {
             window.run_at(time, vec![], |ui| {
-                waiting.show(ui, &saved, MotionPreference::Normal, false, false, None);
+                assert!(!waiting.show(ui, &saved, MotionPreference::Normal, time >= 10.0, false, Some(95)));
             })
         };
         let samples = |out: &crate::test_support::Output, label: &str| {
@@ -433,9 +421,15 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let mut before = frame(0.59);
-        for (i, label) in ["Idioma", "Voz · Coral", "Tema", "Sesión"].iter().enumerate() {
-            let start = 0.60 + 0.50 * i as f64;
+        let pending = frame(9.9);
+        find(&pending.widgets, "Esperando sesión…");
+        assert!(pending.widgets.iter().all(|w| !w.text.contains('·')));
+        assert!(samples(&pending, "Sesión").is_empty());
+        assert!(pending.repaint_delay < Duration::from_millis(40));
+        let mut before = frame(10.0);
+        find(&before.widgets, "Preparando tu espacio");
+        for (i, label) in ["Sesión", "Idioma", "Tema", "Voz · Coral"].iter().enumerate() {
+            let start = 10.60 + 0.50 * i as f64;
             assert!(samples(&before, label).is_empty());
             let early = samples(&frame(start + 0.25), label);
             before = frame(start + 0.50);
@@ -445,18 +439,19 @@ mod tests {
             assert!(early.last().unwrap().0 > late[0].0);
             assert!(early.iter().all(|&(_, opacity)| opacity < late[0].1));
         }
-        frame(2.7);
-        assert_eq!(frame(3.0).repaint_delay, Duration::MAX);
+        assert!(frame(13.0).repaint_delay < Duration::from_millis(40));
+        window.set_occluded(true);
+        frame(14.0);
+        assert_eq!(frame(15.0).repaint_delay, Duration::MAX);
     }
 
     #[test]
     fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
         let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
-        let mut since = None;
-        let mut draw = |time| {
+        let draw = |time| {
             let out = window.run_at(time, vec![], |ui| {
-                let check = confirmation(&mut since, true, time, true);
-                Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()), 1.0);
+                let check = (((time - 1.0) as f32) / theme::WAITING_CONFIRM).clamp(0.0, 1.0);
+                Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()));
             });
             let mut counts = [0; 3];
             for shape in out.shapes {
@@ -477,40 +472,54 @@ mod tests {
     }
 
     #[test]
-    fn the_session_and_transfer_can_finish_in_either_order() {
+    fn ready_opens_the_editor_in_the_same_frame_without_flashing_checks() {
         let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
-        for session_first in [true, false] {
-            let (mut waiting, saved) = setup(Language::Spanish, false);
-            let mut frame = |time, signed_in, percent| {
-                let mut done = false;
-                let out = window.run_at(time, vec![], |ui| {
-                    done = waiting.show(ui, &saved, MotionPreference::Normal, signed_in, false, percent);
-                });
-                (out, done)
-            };
-            let (first, done) = frame(1.5, false, Some(12));
-            assert!(!done);
-            let language = find(&first.widgets, "Idioma · Español").rect;
-            let theme = find(&first.widgets, "Tema · Oscuro").rect;
-            let session = find(&first.widgets, "Sesión · En espera").rect;
-            let voice = find(&first.widgets, "Voz · Coral · Descargando · 12 %").rect;
-            assert!(language.top() < voice.top() && voice.top() < theme.top() && theme.top() < session.top());
-            let (second, done) = frame(2.0, session_first, session_first.then_some(95));
-            assert!(!done);
-            if session_first {
-                assert_eq!(session, find(&second.widgets, "Sesión · Iniciada").rect);
-                assert_eq!(voice, find(&second.widgets, "Voz · Coral · Descargando · 95 %").rect);
-                assert!(second.repaint_delay < Duration::from_millis(40));
-            } else {
-                assert_eq!(session, find(&second.widgets, "Sesión · En espera").rect);
-            }
-            assert!(!frame(3.0, true, None).1);
-            assert!(frame(3.5, true, None).1);
+        for percent in [None, Some(12)] {
+            let (mut waiting, saved) = setup(Language::Spanish, true);
+            window.run_at(1.0, vec![], |ui| {
+                assert!(!waiting.show(ui, &saved, MotionPreference::Normal, false, false, percent));
+            });
+            let out = window.run_at(2.0, vec![], |ui| {
+                assert!(waiting.show(ui, &saved, MotionPreference::Normal, true, false, None));
+            });
+            assert!(out.shapes.is_empty());
         }
     }
 
     #[test]
-    fn the_checklist_fits_without_actions_or_idle_repaints() {
+    fn only_an_already_visible_download_gets_a_final_check() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        for short in [true, false] {
+            let (mut waiting, saved) = setup(Language::Spanish, true);
+            let mut frame = |time, percent| {
+                let mut done = false;
+                let out = window.run_at(time, vec![], |ui| {
+                    done = waiting.show(ui, &saved, MotionPreference::Normal, true, false, percent);
+                });
+                (out, done)
+            };
+            assert!(!frame(1.0, Some(12)).1);
+            if short {
+                assert!(frame(1.5, None).1);
+                continue;
+            }
+            let (out, done) = frame(4.0, Some(95));
+            assert!(!done);
+            let session = find(&out.widgets, "Sesión · Iniciada").rect;
+            let language = find(&out.widgets, "Idioma · Español").rect;
+            let theme = find(&out.widgets, "Tema · Oscuro").rect;
+            let voice = find(&out.widgets, "Voz · Coral · Descargando · 95 %").rect;
+            assert!(session.top() < language.top() && language.top() < theme.top() && theme.top() < voice.top());
+            assert!(!frame(4.1, None).1);
+            let (out, done) = frame(4.3, None);
+            assert!(!done);
+            assert_eq!(voice, find(&out.widgets, "Voz · Coral · Lista").rect);
+            assert!(frame(4.41, None).1);
+        }
+    }
+
+    #[test]
+    fn both_stages_fit_without_actions_or_idle_repaints_with_reduced_motion() {
         for language in Language::ALL {
             for (size, zoom) in [
                 (vec2(1200.0, 760.0), 1.0),
@@ -521,22 +530,34 @@ mod tests {
                 for mode in [egui::Theme::Dark, egui::Theme::Light] {
                     window.set_theme(mode);
                     let (mut waiting, saved) = setup(language, true);
-                    let mut frame = |time| {
-                        window.run_at(time, vec![], |ui| {
-                            assert!(!waiting.show(ui, &saved, MotionPreference::Reduced, false, false, None));
-                        })
-                    };
-                    frame(0.0);
-                    frame(0.5);
-                    let out = frame(1.0);
-                    assert_eq!(out.repaint_delay, Duration::MAX);
-                    find(&out.widgets, language.text(Text::WaitingForBrowser));
-                    for widget in &out.widgets {
-                        assert!(window.screen().contains_rect(widget.rect), "{language:?}: {widget:?}");
-                        assert_ne!(widget.text, language.text(Text::Cancel));
-                        assert!(!widget.text.contains('%'));
-                        if widget.role == Role::Button {
-                            assert!(widget.rect.bottom() <= theme::WINDOW_BAR_HEIGHT);
+                    for (time, signed_in, heading) in [
+                        (0.0, false, Text::WaitingForBrowser),
+                        (2.0, true, Text::PreparingWorkspace),
+                    ] {
+                        let mut frame = |time| {
+                            window.run_at(time, vec![], |ui| {
+                                assert!(!waiting.show(
+                                    ui,
+                                    &saved,
+                                    MotionPreference::Reduced,
+                                    signed_in,
+                                    false,
+                                    Some(99)
+                                ));
+                            })
+                        };
+                        frame(time);
+                        frame(time + 0.5);
+                        let out = frame(time + 1.0);
+                        assert_eq!(out.repaint_delay, Duration::MAX);
+                        find(&out.widgets, language.text(heading));
+                        assert_eq!(out.widgets.iter().any(|w| w.text.contains('%')), signed_in);
+                        for widget in &out.widgets {
+                            assert!(window.screen().contains_rect(widget.rect), "{language:?}: {widget:?}");
+                            assert_ne!(widget.text, language.text(Text::Cancel));
+                            if widget.role == Role::Button {
+                                assert!(widget.rect.bottom() <= theme::WINDOW_BAR_HEIGHT);
+                            }
                         }
                     }
                 }

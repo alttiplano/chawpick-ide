@@ -141,10 +141,11 @@ impl eframe::App for App {
         {
             let copied = self.account.waiting_input(ui.ctx());
             let done = waiting.show(ui, self.settings.preferences(), motion, signed_in, copied, None);
-            window_frame::resize_edges(ui);
             if done {
                 self.waiting = None;
-                ui.ctx().request_repaint();
+                self.show_main(ui);
+            } else {
+                window_frame::resize_edges(ui);
             }
         } else if signed_in {
             self.show_main(ui);
