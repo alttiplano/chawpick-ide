@@ -12,6 +12,8 @@ use crate::theme::{self, MotionPreference, Palette};
 pub struct Waiting {
     scene: Box<Onboarding>,
     started: f64,
+    session_since: Option<f64>,
+    voice_since: Option<f64>,
     completed: Option<f64>,
     copied_until: f64,
 }
@@ -22,6 +24,8 @@ impl Waiting {
         Self {
             scene: Box::new(scene),
             started: now,
+            session_since: None,
+            voice_since: None,
             completed: None,
             copied_until: 0.0,
         }
@@ -71,8 +75,13 @@ impl Waiting {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(self.copied_until - now));
         }
+        let session_check = confirmation(&mut self.session_since, signed_in, now, animate);
+        let voice_check = confirmation(&mut self.voice_since, voice_percent.is_none(), now, animate);
+        let intro_end = theme::WAITING_REVEAL[3] + theme::WAITING_CHECK_DELAY + theme::WAITING_CHECK_DRAW;
         if animate
-            && (elapsed < theme::WAITING_REVEAL[3] + theme::WAITING_FADE
+            && (elapsed < intro_end
+                || session_check < 1.0
+                || voice_check < 1.0
                 || (ready && exit < 1.0)
                 || voice_percent.is_some())
         {
@@ -87,6 +96,8 @@ impl Waiting {
             voice: self.scene.carousel.voice(language).name,
             signed_in,
             voice_percent,
+            session_check,
+            voice_check,
             notice,
         };
         egui::CentralPanel::default()
@@ -150,8 +161,26 @@ impl Waiting {
 }
 
 fn reveal(elapsed: f32, delay: f32) -> f32 {
-    let t = ((elapsed - delay) / theme::WAITING_FADE).clamp(0.0, 1.0);
+    smooth((elapsed - delay) / theme::WAITING_FADE)
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+// A late confirmation draws just the icon, within the existing exit transition.
+fn confirmation(since: &mut Option<f64>, done: bool, now: f64, animate: bool) -> f32 {
+    if !done {
+        *since = None;
+        return 1.0;
+    }
+    let start = *since.get_or_insert(now);
+    if animate {
+        ((now - start) as f32 / theme::WAITING_CONFIRM).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
 }
 
 // ----------------------------- MARK: Checklist layout
@@ -189,6 +218,8 @@ struct Status {
     voice: &'static str,
     signed_in: bool,
     voice_percent: Option<u8>,
+    session_check: f32,
+    voice_check: f32,
     notice: bool,
 }
 
@@ -240,12 +271,16 @@ impl Status {
                 .text_with(Text::VoiceDownloading, &[("percent", &percent.to_string())])
         });
         let rows = [
-            (text(Text::SetupLanguage), text(Text::LanguageName), Icon::Check),
-            (text(Text::SetupTheme), text(choice), Icon::Check),
+            (text(Text::SetupLanguage), text(Text::LanguageName), Icon::Check(1.0)),
+            (text(Text::SetupTheme), text(choice), Icon::Check(1.0)),
             (
                 text(Text::SetupSession),
                 text(session),
-                if self.signed_in { Icon::Check } else { Icon::Clock },
+                if self.signed_in {
+                    Icon::Check(self.session_check)
+                } else {
+                    Icon::Clock
+                },
             ),
             (
                 voice.as_str(),
@@ -253,14 +288,15 @@ impl Status {
                 if transfer.is_some() {
                     Icon::Spinner(spin)
                 } else {
-                    Icon::Check
+                    Icon::Check(self.voice_check)
                 },
             ),
         ];
         let left = m.center - m.width / 2.0;
         let font = FontId::proportional(theme::WAITING_TEXT * scale);
         for (i, (label, value, icon)) in rows.into_iter().enumerate() {
-            let progress = reveal(elapsed, theme::WAITING_REVEAL[i]);
+            let age = elapsed - theme::WAITING_REVEAL[i];
+            let progress = smooth(age / theme::WAITING_ROW_FADE);
             let y = m.first_row + i as f32 * theme::WAITING_ROW * scale;
             let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, theme::WAITING_ROW * scale));
             ui.interact(rect, ui.scope_id().with(("setup", i)), Sense::hover())
@@ -270,8 +306,10 @@ impl Status {
             }
             let mut row = ui.painter().clone();
             row.set_opacity(progress);
+            let y = y + (1.0 - progress) * theme::WAITING_ROW_RISE * scale;
             let radius = theme::WAITING_ICON * scale / 2.0;
-            icon.paint(&row, pos2(left + radius, y), radius, palette, progress);
+            let draw = ((age - theme::WAITING_CHECK_DELAY) / theme::WAITING_CHECK_DRAW).clamp(0.0, 1.0);
+            icon.paint(&row, pos2(left + radius, y), radius, palette, draw);
             row.text(
                 pos2(left + 50.0 * scale, y),
                 Align2::LEFT_CENTER,
@@ -280,7 +318,7 @@ impl Status {
                 palette.foreground,
             );
             row.text(
-                rect.right_center(),
+                pos2(rect.right(), y),
                 Align2::RIGHT_CENTER,
                 value,
                 font.clone(),
@@ -293,7 +331,7 @@ impl Status {
 // ----------------------------- MARK: Status icons
 
 enum Icon {
-    Check,
+    Check(f32),
     Clock,
     Spinner(f32),
 }
@@ -303,9 +341,26 @@ impl Icon {
         let width = (radius * 0.16).max(1.0);
         let point = |x, y| center + vec2(x, y) * radius;
         match self {
-            Self::Check => {
+            Self::Check(confirmation) => {
+                let draw = progress.min(confirmation);
+                let ring = smooth(draw / 0.6);
                 let stroke = Stroke::new(width, palette.success);
-                painter.circle_stroke(center, radius, stroke);
+                if ring >= 1.0 {
+                    painter.circle_stroke(center, radius, stroke);
+                } else if ring > 0.0 {
+                    let steps = (ring * 32.0).ceil() as usize;
+                    let arc = (0..=steps)
+                        .map(|i| {
+                            let angle = (ring * i as f32 / steps as f32 - 0.25) * std::f32::consts::TAU;
+                            center + egui::Vec2::angled(angle) * radius
+                        })
+                        .collect();
+                    painter.add(Shape::line(arc, stroke));
+                }
+                let progress = smooth((draw - 0.6) / 0.4);
+                if progress <= 0.0 {
+                    return;
+                }
                 let start = point(-0.51, 0.0);
                 let bend = point(-0.14, 0.36);
                 let end = point(0.55, -0.36);
@@ -346,6 +401,58 @@ mod tests {
             ..Preferences::default()
         };
         (Waiting::new(Onboarding::new(&saved), 0.0), saved)
+    }
+
+    #[test]
+    fn rows_rise_as_they_fade_in_then_checks_finish_and_rest() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let (mut waiting, saved) = setup(Language::Spanish, true);
+        let mut frame = |time| {
+            window.run_at(time, vec![], |ui| {
+                waiting.show(ui, &saved, MotionPreference::Normal, false, false, None);
+            })
+        };
+        let label = |out: &crate::test_support::Output| {
+            out.shapes.iter().find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.text() == "Idioma" => Some((t.pos.y, t.fallback_color.a())),
+                _ => None,
+            })
+        };
+        assert!(label(&frame(0.28)).is_none());
+        let early = label(&frame(0.39)).unwrap();
+        let late = label(&frame(0.56)).unwrap();
+        assert!(early.0 > late.0 && early.1 < late.1);
+        assert!(frame(1.42).repaint_delay < Duration::from_millis(40));
+        frame(1.6);
+        frame(1.7);
+        assert_eq!(frame(2.0).repaint_delay, Duration::MAX);
+    }
+
+    #[test]
+    fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let mut since = None;
+        let mut draw = |time| {
+            let out = window.run_at(time, vec![], |ui| {
+                let check = confirmation(&mut since, true, time, true);
+                Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()), 1.0);
+            });
+            let mut counts = [0; 3];
+            for shape in out.shapes {
+                match shape.shape {
+                    Shape::Path(_) => counts[0] += 1,
+                    Shape::Circle(_) => counts[1] += 1,
+                    Shape::LineSegment { .. } => counts[2] += 1,
+                    _ => {}
+                }
+            }
+            counts
+        };
+        assert_eq!(draw(1.0), [0, 0, 0]);
+        assert_eq!(draw(1.06), [1, 0, 0]);
+        assert_eq!(draw(1.12), [0, 1, 1]);
+        assert_eq!(draw(1.20), [0, 1, 2]);
+        assert_eq!(draw(2.0), [0, 1, 2]);
     }
 
     #[test]
