@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use app_i18n::{Language, Text};
 use app_settings::{Preferences, ThemeChoice};
+use eframe::egui::epaint::TextShape;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::get_started;
@@ -77,7 +78,9 @@ impl Waiting {
         }
         let session_check = confirmation(&mut self.session_since, signed_in, now, animate);
         let voice_check = confirmation(&mut self.voice_since, voice_percent.is_none(), now, animate);
-        let intro_end = theme::WAITING_REVEAL[3] + theme::WAITING_CHECK_DELAY + theme::WAITING_CHECK_DRAW;
+        // The last row shows a clock. The last check being drawn belongs to the theme.
+        let intro_end = (theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE)
+            .max(theme::WAITING_REVEAL[2] + theme::WAITING_CHECK_DELAY + theme::WAITING_CHECK_DRAW);
         if animate
             && (elapsed < intro_end
                 || session_check < 1.0
@@ -272,6 +275,15 @@ impl Status {
         });
         let rows = [
             (text(Text::SetupLanguage), text(Text::LanguageName), Icon::Check(1.0)),
+            (
+                voice.as_str(),
+                transfer.as_deref().unwrap_or(text(Text::VoiceSelected)),
+                if transfer.is_some() {
+                    Icon::Spinner(spin)
+                } else {
+                    Icon::Check(self.voice_check)
+                },
+            ),
             (text(Text::SetupTheme), text(choice), Icon::Check(1.0)),
             (
                 text(Text::SetupSession),
@@ -280,15 +292,6 @@ impl Status {
                     Icon::Check(self.session_check)
                 } else {
                     Icon::Clock
-                },
-            ),
-            (
-                voice.as_str(),
-                transfer.as_deref().unwrap_or(text(Text::VoiceSelected)),
-                if transfer.is_some() {
-                    Icon::Spinner(spin)
-                } else {
-                    Icon::Check(self.voice_check)
                 },
             ),
         ];
@@ -310,22 +313,31 @@ impl Status {
             let radius = theme::WAITING_ICON * scale / 2.0;
             let draw = ((age - theme::WAITING_CHECK_DELAY) / theme::WAITING_CHECK_DRAW).clamp(0.0, 1.0);
             icon.paint(&row, pos2(left + radius, y), radius, palette, draw);
-            row.text(
-                pos2(left + 50.0 * scale, y),
-                Align2::LEFT_CENTER,
-                label,
-                font.clone(),
-                palette.foreground,
-            );
-            row.text(
-                pos2(rect.right(), y),
-                Align2::RIGHT_CENTER,
-                value,
-                font.clone(),
-                palette.foreground,
-            );
+            for (text, anchor, x) in [
+                (label, Align2::LEFT_CENTER, left + 50.0 * scale),
+                (value, Align2::RIGHT_CENTER, rect.right()),
+            ] {
+                let galley = row.layout_no_wrap(text.to_owned(), font.clone(), palette.foreground);
+                let origin = anchor.anchor_size(pos2(x, y), galley.size()).min;
+                let shape = TextShape::new(origin, galley, palette.foreground);
+                fade_text(ui.painter(), shape, progress, scale);
+            }
         }
     }
+}
+
+fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {
+    // Share the glyph mesh across four faint samples, then draw only the sharp text at rest.
+    let blur = progress * (1.0 - progress) * 0.75;
+    if blur > 0.0 {
+        let r = theme::WAITING_ROW_BLUR * scale;
+        for offset in [vec2(-r, 0.0), vec2(r, 0.0), vec2(0.0, -r), vec2(0.0, r)] {
+            let mut sample = text.clone();
+            sample.pos += offset;
+            painter.add(sample.with_opacity_factor(blur * 0.25));
+        }
+    }
+    painter.add(text.with_opacity_factor(progress - blur));
 }
 
 // ----------------------------- MARK: Status icons
@@ -412,20 +424,29 @@ mod tests {
                 waiting.show(ui, &saved, MotionPreference::Normal, false, false, None);
             })
         };
-        let label = |out: &crate::test_support::Output| {
-            out.shapes.iter().find_map(|shape| match &shape.shape {
-                Shape::Text(t) if t.galley.text() == "Idioma" => Some((t.pos.y, t.fallback_color.a())),
-                _ => None,
-            })
+        let samples = |out: &crate::test_support::Output, label: &str| {
+            out.shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    Shape::Text(t) if t.galley.text() == label => Some((t.pos.y, t.opacity_factor)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
         };
-        assert!(label(&frame(0.28)).is_none());
-        let early = label(&frame(0.39)).unwrap();
-        let late = label(&frame(0.56)).unwrap();
-        assert!(early.0 > late.0 && early.1 < late.1);
-        assert!(frame(1.42).repaint_delay < Duration::from_millis(40));
-        frame(1.6);
-        frame(1.7);
-        assert_eq!(frame(2.0).repaint_delay, Duration::MAX);
+        let mut before = frame(0.59);
+        for (i, label) in ["Idioma", "Voz · Coral", "Tema", "Sesión"].iter().enumerate() {
+            let start = 0.60 + 0.50 * i as f64;
+            assert!(samples(&before, label).is_empty());
+            let early = samples(&frame(start + 0.25), label);
+            before = frame(start + 0.50);
+            let late = samples(&before, label);
+            assert!(early.len() > 1);
+            assert_eq!(late.len(), 1);
+            assert!(early.last().unwrap().0 > late[0].0);
+            assert!(early.iter().all(|&(_, opacity)| opacity < late[0].1));
+        }
+        frame(2.7);
+        assert_eq!(frame(3.0).repaint_delay, Duration::MAX);
     }
 
     #[test]
@@ -469,10 +490,11 @@ mod tests {
             };
             let (first, done) = frame(1.5, false, Some(12));
             assert!(!done);
-            find(&first.widgets, "Idioma · Español");
-            find(&first.widgets, "Tema · Oscuro");
+            let language = find(&first.widgets, "Idioma · Español").rect;
+            let theme = find(&first.widgets, "Tema · Oscuro").rect;
             let session = find(&first.widgets, "Sesión · En espera").rect;
             let voice = find(&first.widgets, "Voz · Coral · Descargando · 12 %").rect;
+            assert!(language.top() < voice.top() && voice.top() < theme.top() && theme.top() < session.top());
             let (second, done) = frame(2.0, session_first, session_first.then_some(95));
             assert!(!done);
             if session_first {
