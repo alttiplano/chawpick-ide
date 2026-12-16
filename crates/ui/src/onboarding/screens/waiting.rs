@@ -158,6 +158,7 @@ fn reveal(elapsed: f32, delay: f32) -> f32 {
 
 struct Metrics {
     top: f32,
+    first_row: f32,
     center: f32,
     width: f32,
     scale: f32,
@@ -169,8 +170,11 @@ impl Metrics {
         let logo = column.height() >= 228.0;
         let height = if logo { 330.0 } else { 246.0 };
         let scale = (column.width() / 530.0).min(column.height() / height).clamp(0.54, 1.0);
+        let gap = if logo { theme::WAITING_LIST_GAP } else { 56.0 };
+        let top = column.center().y - if logo { 98.0 } else { 111.0 } * scale;
         Self {
-            top: column.center().y - if logo { 92.0 } else { 111.0 } * scale,
+            top,
+            first_row: top + (40.0 + gap) * scale,
             center: column.center().x,
             width: (theme::WAITING_WIDTH * scale).min(column.width()),
             scale,
@@ -257,7 +261,7 @@ impl Status {
         let font = FontId::proportional(theme::WAITING_TEXT * scale);
         for (i, (label, value, icon)) in rows.into_iter().enumerate() {
             let progress = reveal(elapsed, theme::WAITING_REVEAL[i]);
-            let y = m.top + (96.0 + i as f32 * theme::WAITING_ROW) * scale;
+            let y = m.first_row + i as f32 * theme::WAITING_ROW * scale;
             let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, theme::WAITING_ROW * scale));
             ui.interact(rect, ui.scope_id().with(("setup", i)), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} · {value}")));
@@ -296,7 +300,7 @@ enum Icon {
 
 impl Icon {
     fn paint(self, painter: &Painter, center: Pos2, radius: f32, palette: &Palette, progress: f32) {
-        let width = (radius * 0.14).max(1.0);
+        let width = (radius * 0.16).max(1.0);
         let point = |x, y| center + vec2(x, y) * radius;
         match self {
             Self::Check => {

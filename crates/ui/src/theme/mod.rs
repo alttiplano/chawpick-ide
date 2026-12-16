@@ -76,7 +76,7 @@ const DARK: Palette = Palette {
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
-    success:              Color32::from_rgb(0x88, 0xdc, 0x9b),
+    success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
     water:                Color32::from_rgb(0x1e, 0x1f, 0x20),
@@ -109,7 +109,7 @@ const LIGHT: Palette = Palette {
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
-    success:              Color32::from_rgb(0x1a, 0x74, 0x43),
+    success:              Color32::from_rgb(0x15, 0x68, 0x35),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
     water:                Color32::from_rgb(0xe4, 0xe4, 0xe1),
@@ -156,7 +156,8 @@ pub const WAITING_TITLE: f32 = 32.0;
 pub const WAITING_TEXT: f32 = 17.0;
 pub const WAITING_WIDTH: f32 = 400.0;
 pub const WAITING_ROW: f32 = 44.0;
-pub const WAITING_ICON: f32 = 22.0;
+pub const WAITING_ICON: f32 = 16.0;
+pub const WAITING_LIST_GAP: f32 = 68.0;
 pub const WAITING_REVEAL: [f32; 4] = [0.30, 0.60, 0.90, 1.10];
 pub const WAITING_FADE: f32 = 0.22;
 pub const WAITING_EXIT: f32 = 0.30;
