@@ -144,6 +144,8 @@ impl Palette {
 
 // All sizes are in logical points.
 pub const TEXT_SIZE: f32 = 14.0;
+pub const START_TITLE_SIZE: f32 = 52.0;
+pub const START_HEIGHT: f32 = 42.0;
 pub const FRAME_MARGIN: f32 = 24.0;
 pub const COLUMN_PADDING: f32 = 24.0;
 pub const COMPACT_FRAME_MARGIN: f32 = 8.0;

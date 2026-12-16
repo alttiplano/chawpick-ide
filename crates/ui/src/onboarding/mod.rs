@@ -33,10 +33,10 @@ pub struct Outcome {
     pub music_paused: Option<bool>,
 }
 
-/// Persistent onboarding presentation state. The screens only replace the left column, so the
-/// manta and the sound live on across them.
+/// Sound spans all steps. Only the split screens share the manta scene.
 pub struct Onboarding {
     flow: Flow,
+    artwork: Option<screens::get_started::Artwork>,
     manta: MantaPanel,
     sound: Sound,
     picker: screens::language::Picker,
@@ -52,6 +52,7 @@ impl Onboarding {
         }
         Self {
             flow,
+            artwork: None,
             picker: screens::language::Picker::default(),
             carousel,
             manta: MantaPanel::new(),
@@ -63,6 +64,7 @@ impl Onboarding {
     pub fn with_seed(seed: u64) -> Self {
         Self {
             flow: Flow::resume(&Preferences::default()),
+            artwork: None,
             picker: screens::language::Picker::default(),
             carousel: screens::voice::Carousel::default(),
             manta: MantaPanel::with_seed(seed),
@@ -102,6 +104,21 @@ impl Onboarding {
                     Screen::Language => screens::language::needs(ui, palette, language),
                     Screen::Voice => screens::voice::needs(ui, palette, language),
                     Screen::Appearance => screens::appearance::needs(ui, palette, language),
+                    Screen::GetStarted => {
+                        self.manta
+                            .paint_scene(ui, None, palette, playback.animation_paused, motion);
+                        return layout::full(
+                            ui,
+                            palette,
+                            language,
+                            |ui, frame, bar| {
+                                screens::get_started::show(ui, frame, bar, language, palette, &mut self.artwork)
+                            },
+                            |ui, slot| {
+                                audio_controls::show(ui, slot.map(Spot::TitleBar), palette, language, playback, motion)
+                            },
+                        );
+                    }
                 };
                 let params = layout::SplitParams {
                     palette,
@@ -120,6 +137,7 @@ impl Onboarding {
                             ask = asked;
                             step
                         }
+                        Screen::GetStarted => unreachable!("full-width screen"),
                         Screen::Appearance => {
                             let (step, choice) = screens::appearance::show(ui, palette, language);
                             theme = choice;
@@ -149,6 +167,7 @@ impl Onboarding {
         let now = ui.input(|input| input.time);
         let moved = step.and_then(|step| self.flow.take(step, now));
         if moved.is_some() {
+            self.artwork = None;
             self.sound.stop_preview();
         }
         if moved == Some(Move::Opened(Screen::Voice)) {
@@ -166,7 +185,8 @@ impl Onboarding {
         Outcome {
             language: (screen == Screen::Language && moved == Some(Move::Opened(Screen::Voice)))
                 .then(|| self.language(language)),
-            voice: (moved == Some(Move::Opened(Screen::Appearance))).then(|| self.carousel.voice(language).id),
+            voice: (screen == Screen::Voice && moved == Some(Move::Opened(Screen::Appearance)))
+                .then(|| self.carousel.voice(language).id),
             moved,
             theme,
             animation_paused: (toggled == Some(Toggled::Animation)).then_some(!playback.animation_paused),
@@ -1403,8 +1423,42 @@ mod tests {
                 assert_eq!(walk.tap(Key::ArrowRight).theme, Some(ThemeChoice::System));
                 walk.tap(Key::Tab);
                 assert_eq!(walk.tap(Key::Space).theme, Some(ThemeChoice::Dark));
+                assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
+                walk.rest();
+                let widgets = walk.frame(Vec::new()).0;
+                let action = find(&widgets, language.text(Text::GetStarted));
+                assert_eq!(action.description.as_deref(), Some(language.text(Text::OpensBrowser)));
+                let start = action.rect;
+                assert!(walk.window.screen().contains_rect(start));
+                assert!((start.center().x - walk.window.screen().center().x).abs() < 1.0);
                 assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Finished));
             }
+        }
+    }
+
+    #[test]
+    fn get_started_resumes_silently_supports_back_and_ignores_double_clicks() {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.window.set_theme(theme);
+            walk.onboarding = Onboarding::new(&Preferences {
+                language: Some(Language::English),
+                voice: Some("en-2".into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            assert!(!walk.plays());
+            let back = walk.click(Text::Back);
+            assert_eq!(back.moved, Some(Move::Opened(Screen::Appearance)));
+            assert!(walk.onboarding.artwork.is_none());
+            assert_eq!(back.voice, None);
+            assert_eq!(walk.click(Text::Continue).moved, Some(Move::Opened(Screen::GetStarted)));
+            assert_eq!(walk.click(Text::GetStarted).moved, None);
+            walk.rest();
+            assert_eq!(walk.tap(Key::Escape).moved, Some(Move::Opened(Screen::Appearance)));
+            walk.tap(Key::Enter);
+            walk.rest();
+            assert_eq!(walk.click(Text::GetStarted).moved, Some(Move::Finished));
         }
     }
 

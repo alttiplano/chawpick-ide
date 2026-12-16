@@ -17,6 +17,8 @@ pub enum OnboardingStep {
     Language,
     Voice,
     Appearance,
+    #[serde(rename = "get_started")]
+    GetStarted,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

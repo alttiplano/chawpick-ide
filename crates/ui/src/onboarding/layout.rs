@@ -79,8 +79,38 @@ pub fn split<R, O>(
         })
         .inner;
 
-    // Paint frame marks above the water scene, then register playback and window controls in tab order.
     ui.painter().add(marks(frame, middle, palette, ppp));
+    let (bar, slot) = title_bar(area, frame, ppp);
+    let right_output = water_controls(ui, water, slot.filter(|_| water.is_none()));
+    window_frame::controls(ui, bar, language);
+    (inner, right_output)
+}
+
+pub fn full<R, O>(
+    ui: &mut Ui,
+    palette: &Palette,
+    language: Language,
+    content: impl FnOnce(&mut Ui, Rect, Rect) -> R,
+    music: impl FnOnce(&mut Ui, Option<Rect>) -> O,
+) -> (R, O) {
+    let area = ui.max_rect();
+    let ppp = ui.pixels_per_point();
+    let margin = (area.width() * 0.02).min(theme::FRAME_MARGIN);
+    let frame = area
+        .shrink(margin)
+        .with_min_y(area.top() + theme::WINDOW_BAR_HEIGHT)
+        .round_to_pixels(ppp);
+    let (bar, slot) = title_bar(area, frame, ppp);
+    window_frame::drag_area(ui, bar);
+    let result = content(ui, frame, bar);
+    ui.painter().add(marks(frame, None, palette, ppp));
+    let toggled = music(ui, slot);
+    window_frame::controls(ui, bar, language);
+    (result, toggled)
+}
+
+fn title_bar(area: Rect, frame: Rect, ppp: f32) -> (Rect, Option<Rect>) {
+    let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
     // Align the close icon with the corner without overlapping the resize handle.
     let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
     let size = theme::WINDOW_BUTTON_SIZE;
@@ -93,9 +123,7 @@ pub fn split<R, O>(
     )
     .round_to_pixels(ppp);
     let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
-    let right_output = water_controls(ui, water, (water.is_none() && fits).then_some(slot));
-    window_frame::controls(ui, bar.with_max_x(right), language);
-    (inner, right_output)
+    (bar.with_max_x(right), fits.then_some(slot))
 }
 
 // ----------------------------- MARK: Responsive sizing
