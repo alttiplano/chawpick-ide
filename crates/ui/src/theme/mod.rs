@@ -146,8 +146,7 @@ impl Palette {
 pub const TEXT_SIZE: f32 = 14.0;
 pub const START_TITLE_SIZE: f32 = 44.0;
 pub const START_MODEL_SIZE: f32 = 15.0;
-pub const START_FLOAT_HEIGHT: f32 = 7.0;
-pub const START_FLOAT_INTERVAL: f64 = 1.0 / 60.0;
+pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
 pub const START_ARROW_SECONDS: f32 = 0.14;
 pub const START_HEIGHT: f32 = 42.0;
 pub const FRAME_MARGIN: f32 = 24.0;

@@ -1,6 +1,5 @@
 mod assets;
 mod math;
-pub(super) use math::Rng;
 mod paint;
 mod simulation;
 mod svg_path;

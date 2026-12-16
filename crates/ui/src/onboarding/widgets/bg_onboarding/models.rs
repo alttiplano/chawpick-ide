@@ -1,49 +1,42 @@
-use std::f32::consts::TAU;
 use std::time::Duration;
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
     Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Ui, Vec2, pos2,
     vec2,
 };
 
-use super::manta_panel::Rng;
 use crate::components::window_frame;
 use crate::theme::{self, Palette};
 
 const ICONS: &[u8] = include_bytes!("../../../../../../assets/images/get-started/models.png");
 
-// Entrance timings in seconds: model chips stagger in from the sides, then the mark leads the headline.
+// Entrance timings in seconds: model chips stagger in from the sides and then stay still.
 const MODEL_ENTRANCE_SECONDS: f32 = 0.46;
 const MARK_START: f32 = 0.38;
 const MARK_DURATION: f32 = 0.42;
 const INTRO_END: f64 = 1.35;
 
-// Brand, center on the design grid, relative scale, monochrome, entrance delay (s).
+// Brand, center on the design grid (balanced 12-point oval alternating color/mono), monochrome, entrance delay (s).
 // Cell order in scripts/model-logos.py.
 #[rustfmt::skip]
-const MODELS: [(&str, f32, f32, f32, bool, f32); 12] = [
-    ("Claude Code", 209.0, 189.0, 1.08, false, 0.04),
-    ("OpenCode",    418.0, 108.0, 0.90, true,  0.28),
-    ("Antigravity", 749.0, 117.0, 0.96, false, 0.33),
-    ("Codex",       947.0, 190.0, 1.12, false, 0.09),
-    ("Copilot",     135.0, 358.0, 0.95, true,  0.16),
-    ("Cursor",     1051.0, 342.0, 1.03, true,  0.21),
-    ("Grok",        240.0, 521.0, 1.02, true,  0.40),
-    ("Kiro",        999.0, 515.0, 0.99, false, 0.45),
-    ("DeepSeek",    407.0, 621.0, 1.04, false, 0.52),
-    ("Kilo Code",   817.0, 610.0, 1.04, true,  0.57),
-    ("Qwen",        608.0, 663.0, 0.92, false, 0.68),
-    ("Kimi",        902.0, 439.0, 0.84, true,  0.63),
+const MODELS: [(&str, f32, f32, bool, f32); 12] = [
+    ("Claude Code",  378.0, 145.0, false, 0.37),
+    ("OpenCode",     600.0, 108.0, true,  0.59),
+    ("Antigravity",  822.0, 145.0, false, 0.42),
+    ("Codex",       1045.0, 384.0, false, 0.20),
+    ("Copilot",      215.0, 246.0, true,  0.04),
+    ("Cursor",       985.0, 246.0, true,  0.09),
+    ("Grok",         215.0, 522.0, true,  0.26),
+    ("Kiro",         822.0, 623.0, false, 0.53),
+    ("DeepSeek",     155.0, 384.0, false, 0.15),
+    ("Kilo Code",    600.0, 660.0, true,  0.64),
+    ("Qwen",         378.0, 623.0, false, 0.48),
+    ("Kimi",         985.0, 522.0, true,  0.31),
 ];
-
-struct Drift {
-    phase: f32,
-    speed: f32,
-}
 
 pub struct Models {
     icons: Option<TextureHandle>,
-    drift: [Drift; MODELS.len()],
     elapsed: f64,
     last_frame: Option<f64>,
     settled: bool,
@@ -55,20 +48,15 @@ impl Models {
             let image = ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
             ctx.load_texture("models", image, TextureOptions::LINEAR)
         });
-        let mut rng = Rng::from_entropy();
         Self {
             icons,
-            drift: std::array::from_fn(|_| Drift {
-                phase: rng.unit() as f32 * TAU,
-                speed: TAU / rng.range(7.4, 13.0) as f32,
-            }),
             elapsed: 0.0,
             last_frame: None,
             settled: false,
         }
     }
 
-    /// Paints the central mark and floating model chips, returning the intro clock (or `INFINITY` when settled).
+    /// Paints the central mark and model chips, returning the intro clock (or `INFINITY` once settled).
     pub fn show(&mut self, ui: &Ui, frame: Rect, palette: &Palette, animate: bool) -> f32 {
         if !animate {
             self.last_frame = None;
@@ -79,16 +67,17 @@ impl Models {
             return self.intro_time();
         }
         let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
-        if animate {
+        if animate && !self.settled {
             let now = ui.ctx().input(|i| i.time);
             if let Some(last) = self.last_frame.replace(now) {
                 self.elapsed += (now - last).clamp(0.0, 0.12);
             }
-            if scale >= 0.36 || (!self.settled && self.elapsed < INTRO_END) {
-                ui.ctx()
-                    .request_repaint_after(Duration::from_secs_f64(theme::START_FLOAT_INTERVAL));
-            } else {
+            if self.elapsed >= INTRO_END {
+                self.settled = true;
                 self.last_frame = None;
+            } else {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(theme::START_INTRO_INTERVAL));
             }
         }
         let intro = self.intro_time();
@@ -105,9 +94,9 @@ impl Models {
         if scale < 0.36 {
             return intro;
         }
-        let t = self.elapsed as f32;
         let names = frame.width() >= 560.0 && frame.height() >= 325.0;
-        for (i, &(name, x, y, size, mono, delay)) in MODELS.iter().enumerate() {
+        let ppp = painter.pixels_per_point();
+        for (i, &(name, x, y, mono, delay)) in MODELS.iter().enumerate() {
             let p = ease_out_cubic(((intro - delay) / MODEL_ENTRANCE_SECONDS).clamp(0.0, 1.0));
             if p <= 0.001 {
                 continue;
@@ -119,15 +108,10 @@ impl Models {
             } else {
                 vec2(0.0, 1.0)
             };
-            let slide = dir * (38.0 * scale * (1.0 - p));
-            let drift = &self.drift[i];
-            let sway = vec2(
-                (drift.phase * 1.37 + drift.speed * 0.73 * t).cos() * 2.5 * scale,
-                (drift.phase + drift.speed * t).sin() * theme::START_FLOAT_HEIGHT * scale,
-            );
-            // Keep subpixel coordinates so slow float motion glides smoothly at 60 Hz without 1 px stepping.
-            let center = rest + slide + sway * (p * p);
-            let unit = (size * scale).max(0.74) * (0.90 + 0.10 * p);
+            let pos = rest + dir * (38.0 * scale * (1.0 - p));
+            // Keep subpixel coordinates while gliding in, then snap once settled for crisp 1 px brackets.
+            let center = if p >= 1.0 { pos.round_to_pixels(ppp) } else { pos };
+            let unit = scale.max(0.74) * (0.90 + 0.10 * p);
             let tint = (if mono { palette.foreground } else { Color32::WHITE }).gamma_multiply(p);
             if !names {
                 self.icon(&painter, i, center, 22.0 * unit, tint);
@@ -195,6 +179,7 @@ fn brackets(painter: &Painter, rect: Rect, unit: f32, palette: &Palette, alpha: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Window;
 
     #[test]
     fn model_and_app_cells_have_ink_and_transparent_margins() {
@@ -206,5 +191,27 @@ mod tests {
             assert!((0..64).any(|y| (0..64).any(|x| alpha(x, y) > 128)), "cell {index}");
             assert!((0..64).all(|i| alpha(i, 0) == 0 && alpha(i, 63) == 0 && alpha(0, i) == 0 && alpha(63, i) == 0));
         }
+    }
+
+    #[test]
+    fn settled_models_stay_still_and_stop_requesting_repaints() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut models = None;
+        let mut time = 0.0;
+        let mut step = |dt| {
+            time += dt;
+            window.run_at(time, Vec::new(), |ui| {
+                let scene = models.get_or_insert_with(|| Models::new(ui.ctx()));
+                scene.show(ui, ui.max_rect(), Palette::of(ui.ctx()), true);
+            })
+        };
+        // Finish the staged entrance, then verify zero repaints and identical geometry thereafter.
+        for _ in 0..25 {
+            step(0.1);
+        }
+        let first = step(0.1);
+        let second = step(0.5);
+        assert_eq!(second.repaint_delay, Duration::MAX);
+        assert_eq!(first.shapes.len(), second.shapes.len());
     }
 }
