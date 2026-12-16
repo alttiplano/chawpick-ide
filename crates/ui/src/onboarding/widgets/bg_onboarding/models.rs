@@ -1,7 +1,6 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
     Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Ui, Vec2, pos2,
     vec2,
@@ -13,21 +12,28 @@ use crate::theme::{self, Palette};
 
 const ICONS: &[u8] = include_bytes!("../../../../../../assets/images/get-started/models.png");
 
-// Brand, center on the design grid, relative scale, monochrome. Cell order in scripts/model-logos.py.
+// Entrance timings in seconds: model chips stagger in from the sides, then the mark leads the headline.
+const MODEL_ENTRANCE_SECONDS: f32 = 0.46;
+const MARK_START: f32 = 0.38;
+const MARK_DURATION: f32 = 0.42;
+const INTRO_END: f64 = 1.35;
+
+// Brand, center on the design grid, relative scale, monochrome, entrance delay (s).
+// Cell order in scripts/model-logos.py.
 #[rustfmt::skip]
-const MODELS: [(&str, f32, f32, f32, bool); 12] = [
-    ("Claude Code", 209.0, 189.0, 1.08, false),
-    ("OpenCode",    418.0, 108.0, 0.90, true),
-    ("Antigravity", 749.0, 117.0, 0.96, false),
-    ("Codex",       947.0, 190.0, 1.12, false),
-    ("Copilot",     135.0, 358.0, 0.95, true),
-    ("Cursor",     1051.0, 342.0, 1.03, true),
-    ("Grok",        240.0, 521.0, 1.02, true),
-    ("Kiro",        999.0, 515.0, 0.99, false),
-    ("DeepSeek",    407.0, 621.0, 1.04, false),
-    ("Kilo Code",   817.0, 610.0, 1.04, true),
-    ("Qwen",        608.0, 663.0, 0.92, false),
-    ("Kimi",        902.0, 439.0, 0.84, true),
+const MODELS: [(&str, f32, f32, f32, bool, f32); 12] = [
+    ("Claude Code", 209.0, 189.0, 1.08, false, 0.04),
+    ("OpenCode",    418.0, 108.0, 0.90, true,  0.28),
+    ("Antigravity", 749.0, 117.0, 0.96, false, 0.33),
+    ("Codex",       947.0, 190.0, 1.12, false, 0.09),
+    ("Copilot",     135.0, 358.0, 0.95, true,  0.16),
+    ("Cursor",     1051.0, 342.0, 1.03, true,  0.21),
+    ("Grok",        240.0, 521.0, 1.02, true,  0.40),
+    ("Kiro",        999.0, 515.0, 0.99, false, 0.45),
+    ("DeepSeek",    407.0, 621.0, 1.04, false, 0.52),
+    ("Kilo Code",   817.0, 610.0, 1.04, true,  0.57),
+    ("Qwen",        608.0, 663.0, 0.92, false, 0.68),
+    ("Kimi",        902.0, 439.0, 0.84, true,  0.63),
 ];
 
 struct Drift {
@@ -40,6 +46,7 @@ pub struct Models {
     drift: [Drift; MODELS.len()],
     elapsed: f64,
     last_frame: Option<f64>,
+    settled: bool,
 }
 
 impl Models {
@@ -57,54 +64,83 @@ impl Models {
             }),
             elapsed: 0.0,
             last_frame: None,
+            settled: false,
         }
     }
 
-    pub fn show(&mut self, ui: &Ui, frame: Rect, palette: &Palette, animate: bool) {
+    /// Paints the central mark and floating model chips, returning the intro clock (or `INFINITY` when settled).
+    pub fn show(&mut self, ui: &Ui, frame: Rect, palette: &Palette, animate: bool) -> f32 {
+        if !animate {
+            self.last_frame = None;
+            self.settled = true;
+        }
         if !window_frame::is_visible(ui) || !ui.is_rect_visible(frame) {
             self.last_frame = None;
-            return;
+            return self.intro_time();
         }
-        let painter = ui.painter_at(frame);
         let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
-        if frame.height() >= 240.0 && frame.width() >= 360.0 {
-            let mark = frame.center() - vec2(0.0, (92.0 * scale).max(53.0));
-            self.icon(&painter, 14, mark, (54.0 * scale).max(28.0), palette.foreground);
-        }
-        if scale < 0.36 {
-            self.last_frame = None;
-            return;
-        }
         if animate {
-            let now = painter.ctx().input(|i| i.time);
+            let now = ui.ctx().input(|i| i.time);
             if let Some(last) = self.last_frame.replace(now) {
                 self.elapsed += (now - last).clamp(0.0, 0.12);
             }
-            painter
-                .ctx()
-                .request_repaint_after(Duration::from_secs_f64(theme::START_FLOAT_INTERVAL));
-        } else {
-            self.last_frame = None;
+            if scale >= 0.36 || (!self.settled && self.elapsed < INTRO_END) {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(theme::START_FLOAT_INTERVAL));
+            } else {
+                self.last_frame = None;
+            }
         }
+        let intro = self.intro_time();
+        let painter = ui.painter_at(frame);
+        if frame.height() >= 240.0 && frame.width() >= 360.0 {
+            let mark_p = ease_out_cubic(((intro - MARK_START) / MARK_DURATION).clamp(0.0, 1.0));
+            if mark_p > 0.001 {
+                let rise = (1.0 - mark_p) * 8.0 * scale;
+                let mark = frame.center() - vec2(0.0, (92.0 * scale).max(53.0) - rise);
+                let side = (54.0 * scale).max(28.0) * (0.94 + 0.06 * mark_p);
+                self.icon(&painter, 14, mark, side, palette.foreground.gamma_multiply(mark_p));
+            }
+        }
+        if scale < 0.36 {
+            return intro;
+        }
+        let t = self.elapsed as f32;
         let names = frame.width() >= 560.0 && frame.height() >= 325.0;
-        for (i, &(name, x, y, size, mono)) in MODELS.iter().enumerate() {
+        for (i, &(name, x, y, size, mono, delay)) in MODELS.iter().enumerate() {
+            let p = ease_out_cubic(((intro - delay) / MODEL_ENTRANCE_SECONDS).clamp(0.0, 1.0));
+            if p <= 0.001 {
+                continue;
+            }
+            let rest = frame.lerp_inside(vec2((x - 24.0) / 1152.0, (y - 32.0) / 704.0));
+            let outward = rest - frame.center();
+            let dir = if outward.length_sq() > 1.0 {
+                outward.normalized()
+            } else {
+                vec2(0.0, 1.0)
+            };
+            let slide = dir * (38.0 * scale * (1.0 - p));
             let drift = &self.drift[i];
-            let offset = (drift.phase + drift.speed * self.elapsed as f32).sin() * theme::START_FLOAT_HEIGHT * scale;
-            let center = (frame.lerp_inside(vec2((x - 24.0) / 1152.0, (y - 32.0) / 704.0)) + vec2(0.0, offset))
-                .round_to_pixels(painter.pixels_per_point());
-            let unit = (size * scale).max(0.74);
-            let tint = if mono { palette.foreground } else { Color32::WHITE };
+            let sway = vec2(
+                (drift.phase * 1.37 + drift.speed * 0.73 * t).cos() * 2.5 * scale,
+                (drift.phase + drift.speed * t).sin() * theme::START_FLOAT_HEIGHT * scale,
+            );
+            // Keep subpixel coordinates so slow float motion glides smoothly at 60 Hz without 1 px stepping.
+            let center = rest + slide + sway * (p * p);
+            let unit = (size * scale).max(0.74) * (0.90 + 0.10 * p);
+            let tint = (if mono { palette.foreground } else { Color32::WHITE }).gamma_multiply(p);
             if !names {
                 self.icon(&painter, i, center, 22.0 * unit, tint);
                 continue;
             }
+            let ink = palette.foreground.gamma_multiply(p);
             let text = painter.layout_no_wrap(
                 name.to_owned(),
                 FontId::proportional(theme::START_MODEL_SIZE * unit),
-                palette.foreground,
+                ink,
             );
             let rect = Rect::from_center_size(center, vec2(text.size().x + 56.0 * unit, 42.0 * unit));
-            brackets(&painter, rect, unit, palette);
+            brackets(&painter, rect, unit, palette, p);
             self.icon(
                 &painter,
                 i,
@@ -112,11 +148,16 @@ impl Models {
                 24.0 * unit,
                 tint,
             );
-            painter.galley(
-                rect.left_center() + vec2(44.0 * unit, -text.size().y / 2.0),
-                text,
-                palette.foreground,
-            );
+            painter.galley(rect.left_center() + vec2(44.0 * unit, -text.size().y / 2.0), text, ink);
+        }
+        intro
+    }
+
+    fn intro_time(&self) -> f32 {
+        if self.settled {
+            f32::INFINITY
+        } else {
+            self.elapsed as f32
         }
     }
 
@@ -129,10 +170,15 @@ impl Models {
     }
 }
 
-fn brackets(painter: &Painter, rect: Rect, unit: f32, palette: &Palette) {
+fn ease_out_cubic(t: f32) -> f32 {
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
+}
+
+fn brackets(painter: &Painter, rect: Rect, unit: f32, palette: &Palette, alpha: f32) {
     let fill = palette.background.lerp_to_gamma(palette.water, 0.35);
-    painter.rect_filled(rect, 0.0, fill.gamma_multiply(0.94));
-    let stroke = Stroke::new(1.0, palette.accent.gamma_multiply(0.64));
+    painter.rect_filled(rect, 0.0, fill.gamma_multiply(0.94 * alpha));
+    let stroke = Stroke::new(1.0, palette.accent.gamma_multiply(0.64 * alpha));
     for corner in [
         rect.left_top(),
         rect.right_top(),

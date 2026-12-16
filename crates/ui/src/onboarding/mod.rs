@@ -115,8 +115,8 @@ impl Onboarding {
                                     .paint_scene(ui, Some(frame), palette, playback.animation_paused, motion);
                                 let animate = motion == MotionPreference::Normal && !playback.animation_paused;
                                 let models = self.artwork.get_or_insert_with(|| Models::new(ui.ctx()));
-                                models.show(ui, frame, palette, animate);
-                                screens::get_started::show(ui, frame, column, language, palette, animate)
+                                let intro = models.show(ui, frame, palette, animate);
+                                screens::get_started::show(ui, frame, column, language, palette, animate, intro)
                             },
                             |ui, frame, slot| {
                                 let fits = frame.width() >= 260.0 && frame.height() >= 140.0;
@@ -1539,6 +1539,46 @@ mod tests {
                 }
                 assert!(start.bottom() + theme::BUTTON_GAP <= back.top() + 0.1, "{at}");
             }
+        }
+    }
+
+    #[test]
+    fn get_started_stages_its_entrance_and_settles_immediately_when_still() {
+        for language in Language::ALL {
+            let mut walk = Walk::new(WINDOW, 1.0, 1.0);
+            walk.language = language;
+            walk.onboarding = Onboarding::new(&Preferences {
+                language: Some(language),
+                voice: Some(app_voice::voices(language)[0].id.into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            // Step across the full staged entrance (chips -> mark & headline -> button) in every language.
+            for _ in 0..90 {
+                walk.frame(Vec::new());
+            }
+            let widgets = walk.frame(Vec::new()).0;
+            find(&widgets, language.text(Text::GetStarted));
+            find(&widgets, language.text(Text::StartHeadline));
+
+            // Reduced motion settles immediately on frame 0 with no timed repaints.
+            let mut still = Walk::new(WINDOW, 1.0, 1.0);
+            still.language = language;
+            still.motion = MotionPreference::Reduced;
+            still.onboarding = Onboarding::new(&Preferences {
+                language: Some(language),
+                voice: Some(app_voice::voices(language)[0].id.into()),
+                onboarding_step: Screen::GetStarted,
+                ..Preferences::default()
+            });
+            still.frame(Vec::new());
+            still.frame(Vec::new());
+            still.time += 0.5;
+            let output = still.window.run_at(still.time, Vec::new(), |ui| {
+                still.onboarding.show(ui, still.language, still.playback, still.motion);
+            });
+            assert_eq!(output.repaint_delay, Duration::MAX, "{language:?}");
+            find(&output.widgets, language.text(Text::GetStarted));
         }
     }
 
