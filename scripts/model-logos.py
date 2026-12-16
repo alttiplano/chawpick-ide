@@ -14,7 +14,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 LOGOS = (
     "claude-code", "opencode", "antigravity-cli", "codex",
     "github-copilot", "cursor", "grok", "kiro",
-    "deepseek", "mistral", "qwen", "kimi", "kilocode",
+    "deepseek", "kilocode", "qwen", "kimi",
 )
 MONO = {"opencode", "github-copilot", "cursor", "grok", "kimi", "kilocode"}
 CELL = 64

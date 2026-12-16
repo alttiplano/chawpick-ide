@@ -95,11 +95,12 @@ fn start_button(
         palette.foreground
     };
     let painter = ui.painter();
-    painter.rect_filled(button, theme::BUTTON_RADIUS, fill);
+    let radius = size.y / 2.0;
+    painter.rect_filled(button, radius, fill);
     if start.has_focus() {
         painter.rect_stroke(
             button.expand(theme::FOCUS_RING_OFFSET),
-            theme::BUTTON_RADIUS + theme::FOCUS_RING_OFFSET,
+            radius + theme::FOCUS_RING_OFFSET,
             Stroke::new(theme::FOCUS_RING, palette.foreground),
             StrokeKind::Outside,
         );

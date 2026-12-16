@@ -15,7 +15,7 @@ const ICONS: &[u8] = include_bytes!("../../../../../../assets/images/get-started
 
 // Brand, center on the design grid, relative scale, monochrome. Cell order in scripts/model-logos.py.
 #[rustfmt::skip]
-const MODELS: [(&str, f32, f32, f32, bool); 13] = [
+const MODELS: [(&str, f32, f32, f32, bool); 12] = [
     ("Claude Code", 209.0, 189.0, 1.08, false),
     ("OpenCode",    418.0, 108.0, 0.90, true),
     ("Antigravity", 749.0, 117.0, 0.96, false),
@@ -25,10 +25,9 @@ const MODELS: [(&str, f32, f32, f32, bool); 13] = [
     ("Grok",        240.0, 521.0, 1.02, true),
     ("Kiro",        999.0, 515.0, 0.99, false),
     ("DeepSeek",    407.0, 621.0, 1.04, false),
-    ("Mistral",     817.0, 610.0, 1.04, false),
+    ("Kilo Code",   817.0, 610.0, 1.04, true),
     ("Qwen",        608.0, 663.0, 0.92, false),
     ("Kimi",        902.0, 439.0, 0.84, true),
-    ("Kilo Code",   296.0, 432.0, 0.84, true),
 ];
 
 struct Drift {
