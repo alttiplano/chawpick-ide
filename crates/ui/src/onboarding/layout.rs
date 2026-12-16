@@ -54,7 +54,7 @@ pub fn split<R, O>(
         content: room,
     } = arrange(area, needs, window_frame::BAR_HEIGHT, ppp);
 
-    let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
+    let (bar, slot) = title_bar(area, frame, ppp);
     window_frame::drag_area(ui, bar);
 
     let water = middle.map(|x| Rect::from_min_max(pos2(x, frame.top()), frame.max));
@@ -80,7 +80,6 @@ pub fn split<R, O>(
         .inner;
 
     ui.painter().add(marks(frame, middle, palette, ppp));
-    let (bar, slot) = title_bar(area, frame, ppp);
     let right_output = water_controls(ui, water, slot.filter(|_| water.is_none()));
     window_frame::controls(ui, bar, language);
     (inner, right_output)
@@ -124,19 +123,14 @@ pub fn full<R, O>(
 
 fn title_bar(area: Rect, frame: Rect, ppp: f32) -> (Rect, Option<Rect>) {
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
-    // Align the close icon with the corner without overlapping the resize handle.
-    let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
     let size = theme::WINDOW_BUTTON_SIZE;
     let slot = Rect::from_min_size(
-        pos2(
-            right - window_frame::CONTROLS_WIDTH - size.x,
-            bar.center().y - size.y / 2.0,
-        ),
+        pos2(window_frame::controls_left(bar) - size.x, bar.center().y - size.y / 2.0),
         size,
     )
     .round_to_pixels(ppp);
     let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
-    (bar.with_max_x(right), fits.then_some(slot))
+    (bar, fits.then_some(slot))
 }
 
 // ----------------------------- MARK: Responsive sizing
