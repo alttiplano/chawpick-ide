@@ -86,7 +86,9 @@ fn start_button(
         .interact(button, ui.scope_id().with("get_started"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     start.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-    let start = start.on_hover_text(language.text(Text::OpensBrowser));
+    ui.ctx().accesskit_node_builder(start.id, |node| {
+        node.set_description(language.text(Text::OpensBrowser));
+    });
     let fill = if start.hovered() || start.is_pointer_button_down_on() {
         palette.hover
     } else {

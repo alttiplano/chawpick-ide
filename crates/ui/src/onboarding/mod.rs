@@ -1438,6 +1438,11 @@ mod tests {
                 let start = action.rect;
                 assert!(walk.window.screen().contains_rect(start));
                 assert!((start.center().x - walk.window.screen().center().x).abs() < 1.0);
+                // Hovering past the tooltip delay never pops up a visual tooltip.
+                walk.frame(vec![egui::Event::PointerMoved(start.center())]);
+                walk.time += 1.0;
+                let hovered = walk.frame(vec![egui::Event::PointerMoved(start.center())]).0;
+                assert!(hovered.iter().all(|w| w.text != language.text(Text::OpensBrowser)));
                 assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Finished));
             }
         }
