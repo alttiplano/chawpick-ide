@@ -91,19 +91,25 @@ pub fn full<R, O>(
     palette: &Palette,
     language: Language,
     content: impl FnOnce(&mut Ui, Rect, Rect) -> R,
-    music: impl FnOnce(&mut Ui, Option<Rect>) -> O,
+    controls: impl FnOnce(&mut Ui, Rect, Option<Rect>) -> O,
 ) -> (R, O) {
     let area = ui.max_rect();
     let ppp = ui.pixels_per_point();
-    let (margin, padding) = if area.width() >= 500.0 && area.height() >= 300.0 {
-        (theme::FRAME_MARGIN, theme::COLUMN_PADDING)
+    let roomy = area.width() >= 500.0 && area.height() >= 300.0;
+    let (margin, padding, top) = if roomy {
+        (
+            theme::FRAME_MARGIN,
+            theme::COLUMN_PADDING,
+            theme::FRAME_MARGIN.max(window_frame::BAR_HEIGHT),
+        )
     } else {
-        (theme::COMPACT_FRAME_MARGIN, theme::COMPACT_COLUMN_PADDING)
+        (
+            theme::COMPACT_FRAME_MARGIN,
+            theme::COMPACT_COLUMN_PADDING,
+            theme::WINDOW_BAR_HEIGHT,
+        )
     };
-    let frame = area
-        .shrink(margin)
-        .with_min_y(area.top() + theme::WINDOW_BAR_HEIGHT)
-        .round_to_pixels(ppp);
+    let frame = area.shrink(margin).with_min_y(area.top() + top).round_to_pixels(ppp);
     let column = frame
         .shrink2(Vec2::splat(padding).min(frame.size() / 2.0))
         .round_to_pixels(ppp);
@@ -111,7 +117,7 @@ pub fn full<R, O>(
     window_frame::drag_area(ui, bar);
     let result = content(ui, frame, column);
     ui.painter().add(marks(frame, None, palette, ppp));
-    let toggled = music(ui, slot);
+    let toggled = controls(ui, frame, slot);
     window_frame::controls(ui, bar, language);
     (result, toggled)
 }

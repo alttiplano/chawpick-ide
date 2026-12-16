@@ -118,7 +118,11 @@ impl Onboarding {
                                 models.show(ui, frame, palette, animate);
                                 screens::get_started::show(ui, frame, column, language, palette, animate)
                             },
-                            |ui, slot| audio_controls::full_width(ui, slot, language, playback, motion),
+                            |ui, frame, slot| {
+                                let fits = frame.width() >= 260.0 && frame.height() >= 140.0;
+                                let spot = fits.then_some(Spot::Water(frame)).or(slot.map(Spot::TitleBar));
+                                audio_controls::show(ui, spot, palette, language, playback, motion)
+                            },
                         );
                     }
                 };
@@ -1472,27 +1476,34 @@ mod tests {
     }
 
     #[test]
-    fn get_started_keeps_back_in_the_same_bottom_left_spot_as_previous_screens() {
+    fn get_started_keeps_back_and_playback_controls_where_previous_screens_have_them() {
         for size in [WINDOW, vec2(900.0, 600.0), SMALLEST] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 for language in Language::ALL {
                     let mut walk = Walk::new(size, scale, 1.0);
                     walk.language = language;
-                    walk.motion = MotionPreference::Reduced;
+                    walk.playback.animation_paused = true;
                     walk.tap(Key::Enter);
                     walk.rest();
                     walk.tap(Key::Enter);
                     walk.rest();
                     let appearance = walk.frame(Vec::new()).0;
-                    let expected = find(&appearance, language.text(Text::Back)).rect;
+                    let expected_back = find(&appearance, language.text(Text::Back)).rect;
+                    let expected_music = find(&appearance, language.text(Text::MuteMusic)).rect;
+                    let expected_animation = find(&appearance, language.text(Text::PlayAnimation)).rect;
 
                     assert_eq!(walk.tap(Key::Enter).moved, Some(Move::Opened(Screen::GetStarted)));
                     let widgets = walk.frame(Vec::new()).0;
                     let at = format!("{language:?}, {size:?} at scale {scale}");
                     let back = find(&widgets, language.text(Text::Back)).rect;
                     let start = find(&widgets, language.text(Text::GetStarted)).rect;
-                    assert_eq!(back, expected, "{at}");
+                    let music = find(&widgets, language.text(Text::MuteMusic)).rect;
+                    let animation = find(&widgets, language.text(Text::PlayAnimation)).rect;
+                    assert_eq!(back, expected_back, "{at}");
+                    assert_eq!(music, expected_music, "{at}");
+                    assert_eq!(animation, expected_animation, "{at}");
                     assert!(start.bottom() < back.top(), "{at}: start={start:?}, back={back:?}");
+                    assert!(back.right() < music.left(), "{at}: back={back:?}, music={music:?}");
                 }
             }
         }
@@ -1501,7 +1512,7 @@ mod tests {
             for (scale, zoom) in [(1.0, 1.5), (1.0, 2.0), (2.0, 2.0)] {
                 let mut walk = Walk::new(SMALLEST, scale, zoom);
                 walk.language = language;
-                walk.motion = MotionPreference::Reduced;
+                walk.playback.animation_paused = true;
                 walk.tap(Key::Enter);
                 walk.rest();
                 walk.tap(Key::Enter);
@@ -1511,13 +1522,17 @@ mod tests {
                 let at = format!("{language:?} at scale {scale}, zoom {zoom}");
                 let back = find(&widgets, language.text(Text::Back)).rect;
                 let start = find(&widgets, language.text(Text::GetStarted)).rect;
-                assert!(walk.window.screen().contains_rect(back), "{at}: {back:?}");
+                let music = find(&widgets, language.text(Text::MuteMusic)).rect;
+                let animation = find(&widgets, language.text(Text::PlayAnimation)).rect;
+                for control in [back, music, animation] {
+                    assert!(walk.window.screen().contains_rect(control), "{at}: {control:?}");
+                    let covered = widgets
+                        .iter()
+                        .filter(|w| w.rect != control && w.rect.intersects(control))
+                        .count();
+                    assert_eq!(covered, 0, "{at}: {control:?}");
+                }
                 assert!(start.bottom() + theme::BUTTON_GAP <= back.top() + 0.1, "{at}");
-                let covered = widgets
-                    .iter()
-                    .filter(|w| w.rect != back && w.rect.intersects(back))
-                    .count();
-                assert_eq!(covered, 0, "{at}: {back:?}");
             }
         }
     }

@@ -101,51 +101,27 @@ pub fn show(
     toggled
 }
 
-/// Get Started has a full-width illustration and keeps both playback controls in the bar.
-pub fn full_width(
-    ui: &mut Ui,
-    slot: Option<Rect>,
-    language: Language,
-    playback: Playback,
-    motion: MotionPreference,
-) -> Option<Toggled> {
-    let slot = slot?;
-    let beside = slot.translate(vec2(-slot.width(), 0.0));
-    if motion != MotionPreference::Normal || beside.left() < ui.max_rect().left() + 100.0 {
-        return title_bar_toggle(ui, slot, language, playback.music_paused);
-    }
-    let music = title_bar_toggle(ui, beside, language, playback.music_paused);
-    let (label, glyph) = if playback.animation_paused {
-        (Text::PlayAnimation, Glyph::Play)
-    } else {
-        (Text::PauseAnimation, Glyph::Pause)
-    };
-    let animation = bar_toggle(
-        ui,
-        slot,
-        Id::unique("onboarding_animation_toggle"),
-        language.text(label),
-        glyph,
-    );
-    music.or(animation.then_some(Toggled::Animation))
-}
-
 // Styled like the window buttons beside it, always visible and never animated.
 fn title_bar_toggle(ui: &mut Ui, slot: Rect, language: Language, music_paused: bool) -> Option<Toggled> {
     let label = music_label(language, music_paused);
-    bar_toggle(ui, slot, Id::unique(MUSIC_ID), label, music_glyph(music_paused)).then_some(Toggled::Music)
-}
-
-fn bar_toggle(ui: &mut Ui, slot: Rect, id: Id, label: &str, glyph: Glyph) -> bool {
-    let (response, color) = window_frame::bar_button(ui, slot, id, label);
+    let (response, color) = window_frame::bar_button(ui, slot, Id::unique(MUSIC_ID), label);
     if let Some(color) = color {
         let (painter, ppp) = (ui.painter(), ui.pixels_per_point());
-        glyph::paint(painter, slot.center(), glyph, theme::TITLE_BAR_GLYPH_SCALE, color, ppp);
+        glyph::paint(
+            painter,
+            slot.center(),
+            music_glyph(music_paused),
+            theme::TITLE_BAR_GLYPH_SCALE,
+            color,
+            ppp,
+        );
     }
     if response.clicked() {
         ui.ctx().request_repaint();
+        Some(Toggled::Music)
+    } else {
+        None
     }
-    response.clicked()
 }
 
 fn music_label(language: Language, paused: bool) -> &'static str {
