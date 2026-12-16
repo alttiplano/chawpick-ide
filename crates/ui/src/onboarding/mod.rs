@@ -16,7 +16,7 @@ pub use flow::Move;
 use flow::{Flow, Screen};
 use screens::voice::{Ask, Signals};
 use widgets::audio_controls::{self, Spot, Toggled};
-use widgets::manta_panel::MantaPanel;
+use widgets::bg_onboarding::{DottedManta, MantaPanel};
 
 pub use audio_controls::Playback;
 
@@ -36,7 +36,7 @@ pub struct Outcome {
 /// Sound spans all steps. Only the split screens share the manta scene.
 pub struct Onboarding {
     flow: Flow,
-    artwork: Option<screens::get_started::Artwork>,
+    artwork: Option<DottedManta>,
     manta: MantaPanel,
     sound: Sound,
     picker: screens::language::Picker,
@@ -112,11 +112,12 @@ impl Onboarding {
                             palette,
                             language,
                             |ui, frame, bar| {
-                                screens::get_started::show(ui, frame, bar, language, palette, &mut self.artwork)
+                                let animate = motion == MotionPreference::Normal && !playback.animation_paused;
+                                let scene = self.artwork.get_or_insert_with(|| DottedManta::new(ui.ctx()));
+                                scene.paint(ui, frame, palette, animate);
+                                screens::get_started::show(ui, frame, bar, language, palette, animate)
                             },
-                            |ui, slot| {
-                                audio_controls::show(ui, slot.map(Spot::TitleBar), palette, language, playback, motion)
-                            },
+                            |ui, slot| audio_controls::full_width(ui, slot, language, playback, motion),
                         );
                     }
                 };

@@ -1,3 +1,4 @@
 pub mod audio_controls;
-pub mod manta_panel;
+pub mod bg_onboarding;
+pub mod dots;
 pub mod navigation;
