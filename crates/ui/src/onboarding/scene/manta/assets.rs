@@ -7,7 +7,7 @@ use super::svg_path::{self, LogoError};
 
 // ----------------------------- MARK: Constants
 
-const APP_ICON_SVG: &str = include_str!("../../../../../../../assets/app-icon/app-icon.svg");
+const APP_ICON_SVG: &str = include_str!("../../../../../../assets/app-icon/app-icon.svg");
 
 // Two mask pixels per logo unit over the 100×100 source coordinates.
 const MASK_SIZE: usize = 200;

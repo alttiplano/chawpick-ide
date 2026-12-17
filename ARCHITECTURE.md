@@ -53,17 +53,20 @@ panels and dialogs only when working on them.
 ```text
 lib.rs                         App lifetime and top-level view selection
 onboarding/
-  mod.rs                       Presentation state and actions
+  mod.rs                       Selection screens and their shared state
+  controller.rs                Selection, browser handoff and preference updates
   flow.rs                      Current screen and the steps between screens
   layout.rs                    Split or full-width composition
+  scene/                       Shared border, sound and visual state
+    manta/                     Continuous contour animation
+    logos.rs                   Get Started artwork and transitions
   screens/
     language/                  Language picker and its local pieces
     voice/                     Voice selection and sample controls
     appearance.rs              System, dark and light theme previews
-    get_started.rs             Entry to browser sign-in
-    waiting/                   Waiting scene and recovery actions
+    get_started/               Layout, headline and browser sign-in button
+    waiting/                   Browser waiting scene and setup checklist
   widgets/
-    manta_panel/               One background and one continuous animation
     audio_controls/            Ambient sound and motion controls
     navigation.rs              Back, Continue and the Enter key
 editor/                        Editor layout, panels and widgets
@@ -76,11 +79,14 @@ Keep a piece beside its only caller. Move it to onboarding widgets when several 
 then to components if another feature uses it. A small screen can start as a single Rust file.
 A larger module's entry point composes its parts. The nearest common parent owns shared UI state.
 
-The onboarding layout keeps one manta scene alive across language, voice and theme. Only the
-left content changes. The two full-width steps stop the hidden scene's repaint loop. When the
-window is too small for the water, the animation toggle hides and the music toggle moves to the
+The [controller](crates/ui/src/onboarding/controller.rs) represents selection and browser
+waiting as mutually exclusive stages. The app keeps neither stage while using the editor.
+A single [scene](crates/ui/src/onboarding/scene/mod.rs) follows the user through all five
+screens. The first three change the left column. Get Started expands the same manta across
+the window and the browser handoff freezes it. When the window is too small for the water,
+the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
-The waiting scene can reuse the artwork. Editor panels and the status bar belong to the editor.
+Editor panels and the status bar belong to the editor.
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to
@@ -88,7 +94,7 @@ the same double-click. Back never waits. Continue on the language screen saves a
 language. Settings stores the current step on each transition. The flow resumes at the saved
 step, falling back to language if it is missing or to voice if the saved voice no longer matches
 the language. Older profiles without a step start at language.
-The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel.rs) belongs to the voice screen and
+The [voice carousel](crates/ui/src/onboarding/screens/voice/carousel/mod.rs) belongs to the voice screen and
 its state to the onboarding, so each language keeps its voice when going back. Continue saves the
 selected voice by its permanent ID, and the next launch starts from it, or from the first one if the
 catalog no longer has it. The look of a voice follows its ID, apart from the catalog. The selected sphere has a mesh of its own. It follows how loud
@@ -104,14 +110,13 @@ screen stops it. Back from appearance plays the same voice again.
 The [appearance screen](crates/ui/src/onboarding/screens/appearance.rs) shows three static sea
 previews. Choosing a theme updates the whole window and saves the preference immediately. System
 tracks the desktop even after a manual override ends. The app applies the saved preference before
-the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/get_started.rs)
-in the same frame, with the music control in the title bar. Back returns to appearance.
+the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/get_started/mod.rs)
+in the same window. Back returns to appearance.
 
-Get Started suspends the manta. A short-lived worker decodes the selected horizon and the
-model logo sheet from embedded PNGs. The screen reuses both textures on resize and drops them
-when leaving or changing themes. The logos are decorative. Run `python3 scripts/model-logos.py`
+Get Started expands the same contour scene, with the version label hidden. The decorative
+models and the Chawpick mark share a single texture. Run `python3 scripts/model-logos.py`
 with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
-build needs only the PNGs and uses the existing eframe decoder.
+build needs only the PNG and the existing eframe decoder.
 
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
@@ -144,11 +149,25 @@ backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 ## Session and onboarding
 
 The [account view](crates/ui/src/account.rs) restores the session before creating onboarding.
-A restored session or a successful browser exchange opens the editor directly. The editor shows
-a warning if the session could only be kept in memory. Get Started launches one browser attempt
-per activation. The existing waiting view supports copying the link and cancelling the attempt.
-A failed attempt can be retried. Cancellation, sign-out and session expiry return to the saved
-step, normally Get Started. Voice package preparation and its waiting scene remain future work.
+A restored session opens the editor directly. The editor shows a warning if the session could
+only be kept in memory. Get Started launches one browser attempt per activation and hands its
+scene to [Waiting](crates/ui/src/onboarding/screens/waiting/mod.rs). Waiting freezes the water and
+fades the music over 1.5 seconds without changing the saved mute. Account handles Escape to
+cancel and the platform copy shortcut for the sign-in link. A failure allows retry or cancellation.
+Waiting keeps the scene, navigation context, language picker and per-language voice indices.
+It releases the carousel's particle meshes and textures. Cancel returns the scene to Get Started
+and restores the voice choices. The carousel builds its graphics on demand if revisited.
+Sign-out and expiry resume the saved step.
+
+Language, voice ID, theme, music and motion preferences stay on the device. A fresh profile
+chooses them before sign-in. The [voice catalog](crates/voice/src/catalog.rs) fixes the order of
+four voices per language. Keep all twelve [recordings](assets/audio/README.md) available offline
+and preserve their IDs when changing names or artwork. The recordings contain no synthesis engine.
+
+Only the browser exchange confirms sign-in. [App](crates/ui/src/lib.rs) currently passes
+`Progress::SignedIn { voice_percent: None }` and opens the editor immediately. The waiting
+screen can render a checklist with a transfer percentage in tests. There is no package
+installer or model download in the desktop app yet.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.
@@ -198,6 +217,19 @@ The session worker renews immediately on restore and then a minute before expiry
 awake. Network outages trigger retries starting at 10 seconds and doubling up to five minutes.
 Another window may only detect sign-out on renewal, about 59 minutes for a one-hour token.
 Exiting during token rotation can leave an older token in the keychain and require sign-in again.
+
+### Onboarding release checks
+
+Run the workspace checks in [AGENTS.md](AGENTS.md). Keep simulated authentication and
+transfer tests separate from native checks on Linux, macOS and Windows.
+
+- Start with a fresh profile and restart at each step. Check all three languages, all
+  theme choices, keyboard and pointer input, resizing, high zoom and reduced motion.
+- Play previews offline with music muted and unmuted. Check rapid changes, unplugging
+  the output device, and leaving the screen during playback.
+- Use a test account to check browser return, cancellation, retry, timeout, keychain
+  failure, offline restore, reconnection, revocation and independent browser sign-out.
+  Run two windows across a token renewal and switch accounts without overwriting a newer session.
 
 ## Startup and resources
 

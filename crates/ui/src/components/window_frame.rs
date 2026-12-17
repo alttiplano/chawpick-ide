@@ -17,12 +17,24 @@ pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     theme::WINDOW_BAR_HEIGHT
 };
 
+/// Space between the Close button and the window's right edge, matching the onboarding frame corner.
+const CONTROLS_RIGHT_INSET: f32 = if NATIVE_TITLE_BAR {
+    0.0
+} else {
+    theme::FRAME_MARGIN - theme::WINDOW_BUTTON_SIZE.x / 2.0
+};
+
 /// The room minimize, maximize and close take at the right end of the bar.
-pub const CONTROLS_WIDTH: f32 = if NATIVE_TITLE_BAR {
+const CONTROLS_WIDTH: f32 = if NATIVE_TITLE_BAR {
     0.0
 } else {
     3.0 * theme::WINDOW_BUTTON_SIZE.x
 };
+
+/// Left edge of the window button cluster inside `bar`.
+pub fn controls_left(bar: Rect) -> f32 {
+    bar.right() - CONTROLS_RIGHT_INSET - CONTROLS_WIDTH
+}
 
 // ----------------------------- MARK: Title bar
 
@@ -83,8 +95,9 @@ pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
     };
     let size = theme::WINDOW_BUTTON_SIZE;
     let top = bar.center().y - size.y / 2.0;
+    let start = controls_left(bar);
     for (index, button) in [Button::Minimize, middle, Button::Close].into_iter().enumerate() {
-        let left = bar.right() - CONTROLS_WIDTH + size.x * index as f32;
+        let left = start + size.x * index as f32;
         let rect = Rect::from_min_size(pos2(left, top), size).round_to_pixels(ui.pixels_per_point());
         if window_button(ui, rect, button, palette, language).clicked() {
             ui.ctx().send_viewport_cmd(button.command());
@@ -380,7 +393,7 @@ mod tests {
                 let middle = if maximized { Text::Restore } else { Text::Maximize };
                 let names = [Text::Minimize, middle, Text::Close].map(|text| language.text(text));
                 let rects = names.map(|name| find(&widgets, name).rect);
-                assert_eq!(rects[2].right(), 1200.0, "{language:?}");
+                assert_eq!(rects[2].right(), 1200.0 - CONTROLS_RIGHT_INSET, "{language:?}");
                 assert!(rects[0].right() <= rects[1].left() && rects[1].right() <= rects[2].left());
                 for rect in rects {
                     assert_eq!(rect.size(), theme::WINDOW_BUTTON_SIZE);
@@ -429,9 +442,9 @@ mod tests {
         frame(Vec::new());
         let bar = pos2(400.0, 16.0);
         let cases = [
-            (pos2(1110.0, 16.0), ViewportCommand::Minimized(true)),
-            (pos2(1146.0, 16.0), ViewportCommand::Maximized(true)),
-            (pos2(1182.0, 16.0), ViewportCommand::Close),
+            (pos2(1104.0, 16.0), ViewportCommand::Minimized(true)),
+            (pos2(1140.0, 16.0), ViewportCommand::Maximized(true)),
+            (pos2(1176.0, 16.0), ViewportCommand::Close),
             (pos2(1.0, 200.0), ViewportCommand::BeginResize(ResizeDirection::West)),
             (bar, ViewportCommand::StartDrag),
         ];
@@ -521,7 +534,7 @@ mod tests {
     fn a_maximized_window_has_no_edges_to_resize() {
         let window = Window::new(SIZE, 1.0, 1.0);
         window.set_maximized(true);
-        assert_eq!(click(&window, pos2(1198.0, 8.0)), [ViewportCommand::Close]);
+        assert_eq!(click(&window, pos2(1176.0, 4.0)), [ViewportCommand::Close]);
         assert_eq!(click(&window, pos2(2.0, 300.0)), []);
     }
 

@@ -111,8 +111,34 @@ impl Swimmer {
         self.pose();
     }
 
+    /// Shifts the swimmer rightward without teleporting when the split panel expands left into the full frame.
+    pub fn shift_origin_left(&mut self, shift_x: f64, previous_height: f64, height: f64) {
+        let sy = if previous_height >= 1.0 {
+            height / previous_height
+        } else {
+            1.0
+        };
+        self.x += shift_x;
+        self.y *= sy;
+        for joint in &mut self.tail {
+            joint[0] += shift_x;
+            joint[1] *= sy;
+        }
+        for joint in &mut self.whip {
+            joint[0] += shift_x;
+            joint[1] *= sy;
+        }
+        self.pose();
+    }
+
     pub fn step(&mut self, dt: f64, time: f64, width: f64, height: f64, rng: &mut Rng) {
         self.presence = (self.presence + dt / FADE_SECONDS).min(1.0);
+        let target_span = span_for(width, height);
+        if (self.span - target_span).abs() > 0.01 {
+            self.span += (target_span - self.span) * damp(2.2, dt);
+        } else {
+            self.span = target_span;
+        }
 
         if time > self.next_switch {
             self.flapping = !self.flapping;

@@ -1,4 +1,4 @@
-mod flags;
+use super::flags;
 
 use app_i18n::{Language, Text};
 use eframe::egui::emath::GuiRounding;
@@ -8,6 +8,7 @@ use eframe::egui::{
     Role, Sense, Shape, Stroke, Ui, WidgetInfo, lerp, pos2, vec2,
 };
 
+use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 
 #[derive(Default)]
@@ -22,8 +23,10 @@ pub struct Picker {
 
 fn offset(language: Language, steps: i32) -> Language {
     let languages = Language::ALL;
-    let index = languages.iter().position(|&l| l == language).unwrap() as i32;
-    languages[(index + steps).rem_euclid(languages.len() as i32) as usize]
+    let Some(index) = languages.iter().position(|&l| l == language) else {
+        return language;
+    };
+    languages[(index as i32 + steps).rem_euclid(languages.len() as i32) as usize]
 }
 
 fn pointer_step(rect: Rect, pos: Pos2) -> i32 {
@@ -69,6 +72,9 @@ impl Picker {
             info
         });
 
+        if !window_frame::is_visible(ui) || !ui.is_rect_visible(rect) {
+            return (selected, response);
+        }
         let mut shift = 0.0;
         if let Some((start, direction)) = self.transition {
             let remaining = 1.0 - (now - start) / theme::PICKER_SECONDS;
@@ -237,6 +243,9 @@ fn band(rect: Rect, color: Color32, share: f32) -> Mesh {
     let right = ramp.rev().map(|t| (rect.right() - t * fade, t));
 
     let mut mesh = Mesh::default();
+    let columns = 2 * (STEPS + 1);
+    mesh.reserve_vertices(2 * columns);
+    mesh.reserve_triangles(2 * (columns - 1));
     for (x, t) in left.chain(right) {
         // Ease the ramp so neither end shows a visible edge.
         let shade = color.gamma_multiply(t * t * (3.0 - 2.0 * t));
@@ -375,6 +384,35 @@ mod tests {
                 assert_eq!(lines(events), expected, "{mode:?} at {scale}, step {step}");
             }
         }
+    }
+
+    #[test]
+    fn a_covered_wheel_keeps_the_selection_without_animating() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let mut picker = Picker::default();
+        let mut run = |time, events| {
+            window.run_at(time, events, |ui| {
+                let initial = picker.selected.unwrap_or(Language::English);
+                picker.show(
+                    ui,
+                    ui.max_rect(),
+                    Palette::of(ui.ctx()),
+                    initial,
+                    MotionPreference::Normal,
+                );
+            })
+        };
+        run(0.0, Vec::new());
+        run(0.1, press(Key::ArrowDown));
+        window.set_occluded(true);
+        run(0.11, Vec::new());
+        let hidden = run(0.12, Vec::new());
+        assert!(hidden.shapes.is_empty());
+        assert_eq!(hidden.repaint_delay, std::time::Duration::MAX);
+        window.set_occluded(false);
+        assert!(!run(1.0, Vec::new()).shapes.is_empty());
+        assert_eq!(picker.selected, Some(Language::Spanish));
+        assert!(picker.transition.is_none());
     }
 
     #[test]

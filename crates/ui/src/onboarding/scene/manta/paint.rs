@@ -148,9 +148,13 @@ impl PaintBuffers {
         );
     }
 
-    pub fn paint(&self, ui: &Ui, water: Rect, palette: &Palette) {
-        let painter = ui.painter().with_clip_rect(water);
-        painter.rect_filled(water, 0.0, palette.water);
+    pub fn paint_clipped(&self, ui: &Ui, water: Rect, clip: Rect, palette: &Palette) {
+        let clip = clip.intersect(water);
+        if !clip.is_positive() {
+            return;
+        }
+        let painter = ui.painter().with_clip_rect(clip);
+        painter.rect_filled(clip, 0.0, palette.water);
         if !self.glow_mesh.is_empty() {
             painter.add(Shape::Mesh(Arc::clone(&self.glow_mesh)));
         }
@@ -591,7 +595,7 @@ fn miter_normal(n0: eframe::egui::Vec2, n1: eframe::egui::Vec2) -> eframe::egui:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onboarding::widgets::bg_onboarding::manta_panel::simulation::MotionMode;
+    use crate::onboarding::scene::manta::simulation::MotionMode;
 
     #[test]
     fn sample_row_visits_every_active_column_regardless_of_fractional_interval_edges() {

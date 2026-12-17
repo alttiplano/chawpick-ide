@@ -35,6 +35,7 @@ pub struct SplitParams<'a> {
 /// Playback controls get the water, or a title bar slot beside the window buttons without it.
 pub fn split<R, O>(
     ui: &mut Ui,
+    border: &mut Border,
     params: SplitParams<'_>,
     content: impl FnOnce(&mut Ui) -> R,
     water_background: impl FnOnce(&mut Ui, Option<Rect>),
@@ -54,7 +55,7 @@ pub fn split<R, O>(
         content: room,
     } = arrange(area, needs, window_frame::BAR_HEIGHT, ppp);
 
-    let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
+    let (bar, slot) = title_bar(area, frame, ppp);
     window_frame::drag_area(ui, bar);
 
     let water = middle.map(|x| Rect::from_min_max(pos2(x, frame.top()), frame.max));
@@ -79,8 +80,7 @@ pub fn split<R, O>(
         })
         .inner;
 
-    ui.painter().add(marks(frame, middle, palette, ppp));
-    let (bar, slot) = title_bar(area, frame, ppp);
+    border.paint(ui, frame, middle, palette, ppp);
     let right_output = water_controls(ui, water, slot.filter(|_| water.is_none()));
     window_frame::controls(ui, bar, language);
     (inner, right_output)
@@ -88,6 +88,7 @@ pub fn split<R, O>(
 
 pub fn full<R, O>(
     ui: &mut Ui,
+    border: &mut Border,
     palette: &Palette,
     language: Language,
     content: impl FnOnce(&mut Ui, Rect, Rect) -> R,
@@ -116,7 +117,7 @@ pub fn full<R, O>(
     let (bar, slot) = title_bar(area, frame, ppp);
     window_frame::drag_area(ui, bar);
     let result = content(ui, frame, column);
-    ui.painter().add(marks(frame, None, palette, ppp));
+    border.paint(ui, frame, None, palette, ppp);
     let toggled = controls(ui, frame, slot);
     window_frame::controls(ui, bar, language);
     (result, toggled)
@@ -124,19 +125,14 @@ pub fn full<R, O>(
 
 fn title_bar(area: Rect, frame: Rect, ppp: f32) -> (Rect, Option<Rect>) {
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
-    // Align the close icon with the corner without overlapping the resize handle.
-    let right = (frame.right() + theme::WINDOW_BUTTON_SIZE.x / 2.0).min(area.right() - theme::RESIZE_EDGE);
     let size = theme::WINDOW_BUTTON_SIZE;
     let slot = Rect::from_min_size(
-        pos2(
-            right - window_frame::CONTROLS_WIDTH - size.x,
-            bar.center().y - size.y / 2.0,
-        ),
+        pos2(window_frame::controls_left(bar) - size.x, bar.center().y - size.y / 2.0),
         size,
     )
     .round_to_pixels(ppp);
     let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
-    (bar.with_max_x(right), fits.then_some(slot))
+    (bar, fits.then_some(slot))
 }
 
 // ----------------------------- MARK: Responsive sizing
@@ -233,6 +229,55 @@ pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
 }
 
 // ----------------------------- MARK: Frame drawing
+
+/// Paints a fading vertical split divider while the manta scene expands from Appearance into Get Started.
+pub fn paint_divider(ui: &Ui, frame: Rect, x: f32, opacity: f32, palette: &Palette) {
+    if opacity <= 0.002 || x <= frame.left() + 1.0 || x >= frame.right() - 1.0 {
+        return;
+    }
+    let ppp = ui.pixels_per_point();
+    let thickness = ppp.round().max(1.0) / ppp;
+    let mut mesh = Mesh::default();
+    let line = Rect::from_min_max(pos2(x, frame.top()), pos2(x + thickness, frame.bottom()));
+    dashes(&mut mesh, line, palette.dash.gamma_multiply(opacity), ppp);
+    let corner_color = palette.accent.gamma_multiply(opacity);
+    square(&mut mesh, pos2(x, frame.top()), corner_color, ppp);
+    square(&mut mesh, pos2(x, frame.bottom()), corner_color, ppp);
+    ui.painter().add(mesh);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct BorderKey {
+    frame: Rect,
+    middle: Option<f32>,
+    ppp: f32,
+    dash: Color32,
+    accent: Color32,
+}
+
+// Only the current outline survives a resize or a switch between split and full width.
+#[derive(Default)]
+pub struct Border {
+    key: Option<BorderKey>,
+    mesh: Arc<Mesh>,
+}
+
+impl Border {
+    fn paint(&mut self, ui: &Ui, frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) {
+        let key = BorderKey {
+            frame,
+            middle,
+            ppp,
+            dash: palette.dash,
+            accent: palette.accent,
+        };
+        if self.key != Some(key) {
+            self.mesh = Arc::new(marks(frame, middle, palette, ppp));
+            self.key = Some(key);
+        }
+        ui.painter().add(Arc::clone(&self.mesh));
+    }
+}
 
 // Snap the outline and corner squares to physical pixels at every scale.
 fn marks(frame: Rect, middle: Option<f32>, palette: &Palette, ppp: f32) -> Mesh {
@@ -369,6 +414,29 @@ mod tests {
     }
 
     #[test]
+    fn the_border_only_changes_with_geometry_scale_or_colors() {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut border = Border::default();
+        let mut draw = |width, split, scale| {
+            window.frame(Vec::new(), |ui| {
+                border.paint(ui, area(width, 704.0), split, Palette::of(ui.ctx()), scale);
+            });
+            Arc::clone(&border.mesh)
+        };
+        window.set_theme(egui::Theme::Dark);
+        let first = draw(1152.0, Some(600.0), 1.0);
+        assert!(Arc::ptr_eq(&first, &draw(1152.0, Some(600.0), 1.0)));
+        let full = draw(1152.0, None, 1.0);
+        assert!(full.vertices.len() < first.vertices.len());
+        let resized = draw(1000.0, None, 1.0);
+        assert_ne!(full.vertices, resized.vertices);
+        let scaled = draw(1000.0, None, 1.25);
+        assert_ne!(resized.vertices, scaled.vertices);
+        window.set_theme(egui::Theme::Light);
+        assert_ne!(scaled.vertices, draw(1000.0, None, 1.25).vertices);
+    }
+
+    #[test]
     fn lines_and_squares_land_on_whole_pixels() {
         let palette = Palette::of(&egui::Context::default());
         for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
@@ -401,7 +469,14 @@ mod tests {
                     screen: Screen::Language,
                     needs: NEEDS,
                 };
-                split(ui, params, |ui| room = ui.max_rect(), |_, _| {}, |_, _, _| {})
+                split(
+                    ui,
+                    &mut Border::default(),
+                    params,
+                    |ui| room = ui.max_rect(),
+                    |_, _| {},
+                    |_, _, _| {},
+                )
             });
         });
         (window, screen, room, ppp)

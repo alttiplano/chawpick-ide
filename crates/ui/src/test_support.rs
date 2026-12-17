@@ -151,6 +151,10 @@ impl Sound {
         self.music_paused = paused;
     }
 
+    pub fn fade_out(&mut self) {
+        self.music_paused = true;
+    }
+
     pub fn play_language_change(&mut self) {
         self.language_changes += 1;
     }

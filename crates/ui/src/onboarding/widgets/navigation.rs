@@ -98,8 +98,7 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
 /// Back, in the column's bottom-left corner. Quieter than Continue: it has no fill at rest.
 pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
     let label = language.text(Text::Back);
-    let size = vec2(button_width(ui, palette, label), theme::BUTTON_HEIGHT);
-    let rect = Rect::from_min_size(pos2(column.left() + RING, top(column)), size);
+    let rect = back_rect(ui, column, palette, label);
     let (response, visible) = button(ui, rect, label);
     if !visible {
         return response;
@@ -117,7 +116,32 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
+    paint_back_contents(ui, painter, rect, label, color);
+    response
+}
 
+/// Bounds of the Back button in `column`, used for safe-zone clearance on full-width screens.
+pub fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
+    back_rect(ui, column, palette, language.text(Text::Back))
+}
+
+/// Non-interactive resting Back button painted at `opacity` during exit transitions.
+pub fn paint_back_faded(ui: &Ui, column: Rect, palette: &Palette, language: Language, opacity: f32) {
+    if opacity <= 0.002 {
+        return;
+    }
+    let label = language.text(Text::Back);
+    let rect = back_rect(ui, column, palette, label);
+    let color = palette.muted.gamma_multiply(opacity);
+    paint_back_contents(ui, ui.painter(), rect, label, color);
+}
+
+fn back_rect(ui: &Ui, column: Rect, palette: &Palette, label: &str) -> Rect {
+    let size = vec2(button_width(ui, palette, label), theme::BUTTON_HEIGHT);
+    Rect::from_min_size(pos2(column.left() + RING, top(column)), size)
+}
+
+fn paint_back_contents(ui: &Ui, painter: &Painter, rect: Rect, label: &str, color: Color32) {
     let icon = theme::BUTTON_ICON;
     let glyph = Rect::from_min_size(
         pos2(rect.left() + theme::BUTTON_PADDING, rect.center().y - icon.y / 2.0),
@@ -130,7 +154,6 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
         rect.center().y - text.size().y / 2.0,
     );
     painter.galley(at, text, color);
-    response
 }
 
 // Registers the button and tells whether any of it, ring included, is on screen.
