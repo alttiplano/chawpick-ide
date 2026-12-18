@@ -9,16 +9,16 @@ The desktop UI uses egui through eframe 0.37.
 | Entry point | Responsibility |
 |---|---|
 | [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
-| [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository and web origin |
+| [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository, web and asset origins |
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
-| [app-voice](crates/voice/src/lib.rs) | The voices of each language with their stable IDs and bundled previews |
+| [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
 The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
-depends on brand. Settings and voice depend on i18n.
+depends on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -166,8 +166,26 @@ and preserve their IDs when changing names or artwork. The recordings contain no
 
 Only the browser exchange confirms sign-in. [App](crates/ui/src/lib.rs) currently passes
 `Progress::SignedIn { voice_percent: None }` and opens the editor immediately. The waiting
-screen can render a checklist with a transfer percentage in tests. There is no package
-installer or model download in the desktop app yet.
+screen can render a checklist with a transfer percentage in tests. The desktop flow does
+not start the installer yet.
+
+[VoiceInstall](crates/voice/src/install/mod.rs) starts a worker on explicit request, returns a
+single typed result through polling and wakes its caller on completion. Dropping the handle
+requests cancellation. A blocked read can take until its timeout. A dedicated HTTP client
+uses the brand asset origin without session credentials or redirects. The bundled
+[distribution catalog](crates/voice/src/install/catalog.json) pins exact manifest sizes and
+SHA-256 values. Update these pins only after reviewing a new distribution. Each manifest
+authenticates both downloaded and decoded files. The worker checks the platform, runtime
+versions and audio format, then streams Zstandard decompression with output bounds.
+
+The current artifacts target Linux x86_64 GNU. Other targets return UnsupportedPlatform
+and keep their bundled previews. On Linux the IDE owns one voice store per OS user under
+`$XDG_DATA_HOME/chawpick-ide/voices` or `~/.local/share/chawpick-ide/voices`. An OS file
+lock coordinates installers. The store keeps resumable transfers under `tmp/`, verified
+content in `blobs/<sha256>` and complete trees in `installed/<id>/<version>/`. Hard links
+share data where supported. A same-volume rename publishes the tree and manifest together.
+Earlier versions survive a failed update. Settings owns the selected ID. Changing project
+or signing out leaves the installed files in place.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.

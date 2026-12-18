@@ -1,0 +1,169 @@
+mod manifest;
+mod store;
+mod transfer;
+
+#[cfg(test)]
+mod tests;
+
+use std::{
+    io,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum InstallError {
+    UnknownVoice,
+    UnsupportedPlatform,
+    InvalidManifest,
+    Network,
+    Http(u16),
+    InvalidResponse,
+    Integrity,
+    Storage(io::ErrorKind),
+    Canceled,
+    WorkerStopped,
+}
+
+impl From<io::Error> for InstallError {
+    fn from(error: io::Error) -> Self {
+        Self::Storage(error.kind())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct InstalledVoice {
+    pub id: String,
+    pub version: String,
+    pub directory: PathBuf,
+}
+
+type Result<T> = std::result::Result<T, InstallError>;
+
+/// One background installation. Dropping the handle requests cancellation without blocking the UI.
+pub struct VoiceInstall {
+    cancel: Arc<AtomicBool>,
+    result: mpsc::Receiver<Result<InstalledVoice>>,
+    finished: bool,
+}
+
+impl VoiceInstall {
+    /// Starts only on explicit request. The callback wakes the caller once a result is available.
+    pub fn start(id: &str, wake: impl FnOnce() + Send + 'static) -> Result<Self> {
+        let pin = manifest::lookup(id)?;
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")) {
+            return Err(InstallError::UnsupportedPlatform);
+        }
+        let root = data_directory().ok_or(InstallError::Storage(io::ErrorKind::NotFound))?;
+        Self::spawn(root, app_brand::ASSET_ORIGIN.to_owned(), pin, wake)
+    }
+
+    fn spawn(root: PathBuf, origin: String, pin: manifest::Pin, wake: impl FnOnce() + Send + 'static) -> Result<Self> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let token = cancel.clone();
+        let (sender, result) = mpsc::channel();
+        thread::Builder::new()
+            .name("voice-install".into())
+            .spawn(move || {
+                let outcome = std::panic::catch_unwind(|| {
+                    let context = Context::new(root, origin, &token);
+                    store::install(&context, &pin)
+                })
+                .unwrap_or(Err(InstallError::WorkerStopped));
+                if sender.send(outcome).is_ok() {
+                    wake()
+                }
+            })
+            .map_err(|_| InstallError::WorkerStopped)?;
+        Ok(Self {
+            cancel,
+            result,
+            finished: false,
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+
+    /// Returns the terminal outcome at most once.
+    pub fn poll(&mut self) -> Option<Result<InstalledVoice>> {
+        if self.finished {
+            return None;
+        }
+        let outcome = match self.result.try_recv() {
+            Ok(outcome) => outcome,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err(InstallError::WorkerStopped),
+        };
+        self.finished = true;
+        Some(outcome)
+    }
+}
+
+impl Drop for VoiceInstall {
+    fn drop(&mut self) {
+        self.cancel()
+    }
+}
+
+fn data_directory() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::home_dir().map(|p| p.join(".local/share")))?;
+    Some(base.join(app_brand::MACHINE_NAME).join("voices"))
+}
+
+struct Context<'a> {
+    root: PathBuf,
+    origin: String,
+    cancel: &'a AtomicBool,
+    agent: ureq::Agent,
+}
+
+impl<'a> Context<'a> {
+    fn new(root: PathBuf, origin: String, cancel: &'a AtomicBool) -> Self {
+        let timeout = Some(Duration::from_secs(8));
+        let agent = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_resolve(timeout)
+            .timeout_connect(timeout)
+            .timeout_recv_response(timeout)
+            .timeout_per_read(timeout)
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .into();
+        Self {
+            root,
+            origin,
+            cancel,
+            agent,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.cancel.load(Ordering::Acquire) {
+            Err(InstallError::Canceled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(DIGITS[usize::from(b >> 4)] as char);
+        s.push(DIGITS[usize::from(b & 15)] as char);
+    }
+    s
+}
