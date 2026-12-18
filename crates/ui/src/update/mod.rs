@@ -23,6 +23,7 @@ pub struct Updates {
     suppress_hover: bool,
     first_click: Option<f64>,
     leave_at: Option<f64>,
+    hidden_since: f64,
 }
 
 impl Updates {
@@ -36,6 +37,7 @@ impl Updates {
             suppress_hover: false,
             first_click: None,
             leave_at: None,
+            hidden_since: 0.0,
         }
     }
 
@@ -44,14 +46,16 @@ impl Updates {
     }
 
     fn dispatch(&mut self, ctx: &Context, action: Action) {
-        self.preview.act(action, ctx.input(|i| i.time));
+        let now = ctx.input(|i| i.time);
+        self.preview.act(action, now);
         self.notes = false;
-        if !self.is_open() || matches!(action, Action::Check | Action::Open) {
+        if !self.is_open() || matches!(action, Action::Check | Action::Open | Action::Start) {
             self.pointer_open = false;
             self.leave_at = None;
             self.first_click = None;
         }
         if !self.is_open() {
+            self.hidden_since = now;
             // A deliberate dismissal under the cursor must survive the next repaint.
             self.suppress_hover = self
                 .trigger
@@ -64,10 +68,17 @@ impl Updates {
         self.dispatch(ctx, Action::Check);
     }
 
-    pub fn title(&mut self, ui: &mut Ui, language: Language) {
+    pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
         if let Some(key) = self.preview.title_action() {
             let palette = Palette::of(ui.ctx());
-            let button = Button::new(RichText::new(language.text(key)).color(palette.update).strong())
+            let label = egui::WidgetText::from(RichText::new(language.text(key)).color(palette.update).strong())
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Button,
+                );
+            let button = Button::new(label.clone())
                 .fill(palette.update.gamma_multiply(0.12))
                 .corner_radius(theme::BUTTON_RADIUS)
                 .min_size(theme::WINDOW_BUTTON_SIZE);
@@ -75,6 +86,16 @@ impl Updates {
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
             show_focus(ui, &response, palette.update);
             self.trigger = Some(response.rect);
+            if self.preview.step == Step::Downloading {
+                if response.clicked() && !self.is_open() {
+                    self.dispatch(ui.ctx(), Action::Open);
+                }
+                if !self.is_open() && motion == MotionPreference::Normal && window_frame::is_visible(ui) {
+                    let elapsed = ui.input(|i| i.time) - self.hidden_since;
+                    shimmer(ui, response.rect, &label, elapsed, palette);
+                }
+                return;
+            }
             if !response.contains_pointer() {
                 self.suppress_hover = false;
             }
@@ -291,17 +312,6 @@ impl Updates {
         if step == Step::Available && temporary {
             ui.label(language.text(Text::SessionNotSaved));
         }
-        if step == Step::Downloading {
-            let progress = self.preview.progress(ui.input(|i| i.time));
-            let percent = (progress * 100.0).floor() as u32;
-            ui.label(language.text_with(Text::UpdateDownload, &[("percent", &percent.to_string())]));
-            ui.add(
-                egui::ProgressBar::new(progress)
-                    .desired_height(5.0)
-                    .fill(palette.update),
-            );
-            return;
-        }
         let message = match step {
             Step::Idle | Step::Available | Step::Downloading => return,
             Step::Checking => Text::UpdateChecking,
@@ -334,7 +344,18 @@ impl Updates {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
             Step::Failed => (Some((Text::TryAgain, Start)), (Text::Later, Hide)),
             Step::Offline => (Some((Text::TryAgain, Check)), (Text::Close, Hide)),
-            Step::Downloading => (Some((Text::UpdateHide, Hide)), (Text::Cancel, Cancel)),
+            Step::Downloading => {
+                let progress = self.preview.progress(ui.input(|i| i.time));
+                let percent = (progress * 100.0).floor() as u32;
+                ui.spacing_mut().item_spacing.y = theme::UPDATE_PROGRESS_GAP;
+                ui.label(language.text_with(Text::UpdateDownload, &[("percent", &percent.to_string())]));
+                ui.add(
+                    egui::ProgressBar::new(progress)
+                        .desired_height(theme::UPDATE_PROGRESS_HEIGHT)
+                        .fill(palette.update),
+                );
+                return None;
+            }
             Step::Authorization => (Some((Text::UpdateAllow, Allow)), (Text::Cancel, Cancel)),
             Step::Busy => (None, (Text::RestartLater, Defer)),
             Step::Ready => (Some((Text::Restart, Restart)), (Text::RestartLater, Defer)),
@@ -355,7 +376,7 @@ impl Updates {
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
-                    let white = matches!(self.preview.step, Step::Available | Step::Downloading);
+                    let white = self.preview.step == Step::Available;
                     let response = if white {
                         white_button(ui, label)
                     } else {
@@ -378,6 +399,27 @@ impl Updates {
         });
         choice
     }
+}
+
+fn shimmer(ui: &Ui, button: egui::Rect, label: &std::sync::Arc<egui::Galley>, elapsed: f64, palette: &Palette) {
+    let bounds = egui::Rect::from_center_size(button.center(), label.size());
+    let phase = (elapsed / theme::UPDATE_SHINE_PERIOD).fract() as f32;
+    let width = theme::UPDATE_SHINE_WIDTH;
+    let left = bounds.left() - width + (bounds.width() + width) * phase;
+    // Clip the highlight to the glyphs, leaving the button background untouched.
+    for (i, alpha) in theme::UPDATE_SHINE_ALPHA.iter().enumerate() {
+        let strip = width / theme::UPDATE_SHINE_ALPHA.len() as f32;
+        let start = left + i as f32 * strip;
+        let clip = egui::Rect::from_min_size(egui::pos2(start, bounds.top()), vec2(strip, bounds.height()));
+        if bounds.intersects(clip) {
+            ui.painter().with_clip_rect(clip).galley_with_override_text_color(
+                bounds.min,
+                label.clone(),
+                palette.foreground.gamma_multiply(*alpha),
+            );
+        }
+    }
+    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / 30.0));
 }
 
 fn white_button(ui: &mut Ui, label: &str) -> egui::Response {

@@ -73,7 +73,7 @@ impl App {
         }
         window_frame::editor_bar(ui, self.language, |ui| {
             if let Some(updates) = &mut self.updates {
-                updates.title(ui, self.language);
+                updates.title(ui, self.language, motion);
             }
         });
 

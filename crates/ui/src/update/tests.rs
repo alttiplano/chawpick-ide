@@ -155,6 +155,71 @@ fn offer_fits_in_both_themes_and_all_languages() {
 }
 
 #[cfg(not(target_os = "macos"))]
+fn click(pos: egui::Pos2) -> Vec<Event> {
+    [true, false]
+        .map(|pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        })
+        .to_vec()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn download_stays_compact_and_only_shimmers_while_hidden() {
+    use crate::test_support::Output;
+    let window = Window::new(vec2(640., 400.), 1., 1.);
+    let mut updates = Updates::new();
+    updates.preview = offer(Scenario::Slow);
+    let mut render = |time, events, motion| {
+        let mut panel = None;
+        let out = window.run_at(time, events, |ui| {
+            updates.tick(ui, motion);
+            window_frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English, motion));
+            egui::CentralPanel::default().show(ui, |_| {});
+            updates.overlay(ui, Language::English, motion, false);
+            panel = ui.memory(|m| m.area_rect(Id::unique("update_panel")));
+        });
+        (out, updates.is_open(), panel)
+    };
+    let shine = |out: &Output| {
+        out.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Updating…" && shape.clip_rect.width() < 10. => {
+                Some(shape.clip_rect.left())
+            }
+            _ => None,
+        })
+    };
+    let moved = |pos| vec![Event::PointerMoved(pos)];
+    let outside = egui::pos2(40., 300.);
+    use MotionPreference::{Normal, Reduced};
+    let title = find(&render(2., vec![], Reduced).0.widgets, "Update").rect.center();
+    render(2.1, moved(title), Reduced);
+    let (offer, _, initial) = render(2.2, vec![], Reduced);
+    let start = find(&offer.widgets, "Update and restart").rect.center();
+    render(2.3, moved(start), Reduced);
+    render(2.4, click(start), Reduced);
+    render(2.5, moved(outside), Normal);
+    let (download, open, progress) = render(3., vec![], Normal);
+    assert!(open);
+    let updating = find(&download.widgets, "Updating…").rect.center();
+    assert_eq!(initial.unwrap().size(), progress.unwrap().size());
+    assert!(shine(&download).is_none());
+    assert!(!render(3.1, click(outside), Normal).1);
+    let (hidden, open, _) = render(3.7, moved(updating), Normal);
+    assert!(!open);
+    assert!(shine(&hidden).unwrap() < shine(&render(4.1, vec![], Normal).0).unwrap());
+    assert!(shine(&render(4.2, vec![], Reduced).0).is_none());
+    assert!(render(4.3, click(updating), Normal).1);
+    render(4.4, moved(outside), Normal);
+    let (reopened, open, _) = render(5., vec![], Normal);
+    assert!(open && shine(&reopened).is_none());
+    find(&reopened.widgets, "Downloading · 8%");
+}
+
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn title_hover_and_clicks_share_one_panel() {
     let window = Window::new(vec2(640., 400.), 1., 1.);
@@ -163,7 +228,9 @@ fn title_hover_and_clicks_share_one_panel() {
     let mut render = |time, events| {
         let out = window.run_at(time, events, |ui| {
             updates.tick(ui, MotionPreference::Reduced);
-            window_frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English));
+            window_frame::editor_bar(ui, Language::English, |ui| {
+                updates.title(ui, Language::English, MotionPreference::Reduced)
+            });
             egui::CentralPanel::default().show(ui, |_| {});
             updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
         });
@@ -176,17 +243,6 @@ fn title_hover_and_clicks_share_one_panel() {
     let pos = rect.center();
     let outside = egui::pos2(40., 300.);
     let moved = |pos| vec![Event::PointerMoved(pos)];
-    let click = |pos| {
-        [true, false]
-            .map(|pressed| Event::PointerButton {
-                pos,
-                pressed,
-                button: egui::PointerButton::Primary,
-                modifiers: egui::Modifiers::NONE,
-            })
-            .to_vec()
-    };
-
     let (hover, open) = render(2.1, moved(pos));
     assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
     assert!(open);
@@ -251,12 +307,11 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
     render(1.5, press(Key::Enter));
     let out = render(3.5, vec![]);
     find(&out.widgets, "Downloading · 50%");
-    let download = render(3.6, vec![]);
-    for (time, label) in [(3.7, "Cancel"), (3.8, "Hide")] {
-        let pos = find(&download.widgets, label).rect.center();
-        let hover = render(time, vec![Event::PointerMoved(pos)]);
-        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand, "{label}");
-    }
+    assert!(
+        out.widgets
+            .iter()
+            .all(|w| !matches!(w.text.as_str(), "Cancel" | "Hide"))
+    );
     for (time, label) in [
         (5.6, "Verifying update…"),
         (7.0, "Installing update…"),

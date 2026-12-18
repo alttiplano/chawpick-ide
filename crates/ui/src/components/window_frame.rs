@@ -425,7 +425,9 @@ mod tests {
                     if !updates.is_open() {
                         updates.check(ui.ctx());
                     }
-                    editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English));
+                    editor_bar(ui, Language::English, |ui| {
+                        updates.title(ui, Language::English, theme::MotionPreference::Reduced)
+                    });
                     egui::CentralPanel::default().show(ui, |_| {});
                     updates.overlay(ui, Language::English, theme::MotionPreference::Reduced, false);
                 })
