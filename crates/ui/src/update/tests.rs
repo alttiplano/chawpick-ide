@@ -250,6 +250,12 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
     render(1.5, press(Key::Enter));
     let out = render(3.5, vec![]);
     find(&out.widgets, "Downloading · 50%");
+    let download = render(3.6, vec![]);
+    for (time, label) in [(3.7, "Cancel"), (3.8, "Hide")] {
+        let pos = find(&download.widgets, label).rect.center();
+        let hover = render(time, vec![Event::PointerMoved(pos)]);
+        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand, "{label}");
+    }
     for (time, label) in [
         (5.6, "Verifying update…"),
         (7.0, "Installing update…"),

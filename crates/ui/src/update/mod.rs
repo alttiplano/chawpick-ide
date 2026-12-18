@@ -347,7 +347,10 @@ impl Updates {
             if self.preview.step == Step::Available {
                 borderless(ui);
             }
-            let secondary_button = ui.button(language.text(secondary.0));
+            let mut secondary_button = ui.button(language.text(secondary.0));
+            if self.preview.step == Step::Downloading {
+                secondary_button = secondary_button.on_hover_cursor(egui::CursorIcon::PointingHand);
+            }
             if self.preview.step == Step::Available {
                 show_focus(ui, &secondary_button, palette.update);
             }
@@ -357,8 +360,8 @@ impl Updates {
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
-                    let response = if self.preview.step == Step::Available {
-                        install_button(ui, label)
+                    let response = if matches!(self.preview.step, Step::Available | Step::Downloading) {
+                        white_button(ui, label)
                     } else {
                         ui.add(
                             Button::new(RichText::new(label).strong().color(palette.background))
@@ -376,7 +379,8 @@ impl Updates {
     }
 }
 
-fn install_button(ui: &mut Ui, label: &str) -> egui::Response {
+fn white_button(ui: &mut Ui, label: &str) -> egui::Response {
+    borderless(ui);
     let widgets = &mut ui.visuals_mut().widgets;
     widgets.inactive.weak_bg_fill = theme::INSTALL_FILL;
     widgets.hovered.weak_bg_fill = theme::INSTALL_HOVER;
