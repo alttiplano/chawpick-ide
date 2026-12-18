@@ -58,7 +58,6 @@ pub fn text(text: Text) -> &'static str {
         Text::ViewProfile => "查看个人资料",
         Text::Offline => "离线",
         Text::OfflineDetail => "无法连接到网站。你的登录状态会保留，并在后台自动重试。",
-        Text::UpdateTitle => "更新 {app}",
         Text::WhatsNew => "更新内容",
         Text::UpdateAndRestart => "更新并重启",
         Text::Update => "更新",

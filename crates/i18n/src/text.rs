@@ -81,7 +81,6 @@ texts! {
 
     // Update dialog
     /// `{app}` is the display name.
-    UpdateTitle,
     WhatsNew,
     UpdateAndRestart,
     Update,

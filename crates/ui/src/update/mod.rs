@@ -17,6 +17,7 @@ const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/ap
 pub struct Updates {
     preview: Preview,
     icon: Option<TextureHandle>,
+    gradient: Option<TextureHandle>,
     notes: bool,
     trigger: Option<egui::Rect>,
     pointer_open: bool,
@@ -30,6 +31,7 @@ impl Updates {
         Self {
             preview: Preview::new(),
             icon: None,
+            gradient: None,
             notes: false,
             trigger: None,
             pointer_open: false,
@@ -71,18 +73,9 @@ impl Updates {
                 .fill(palette.update.gamma_multiply(0.12))
                 .corner_radius(theme::BUTTON_RADIUS)
                 .min_size(theme::WINDOW_BUTTON_SIZE);
-            // egui subtracts the stroke from the padding before applying button overrides.
-            let widgets = &mut ui.visuals_mut().widgets;
-            widgets.inactive.bg_stroke = egui::Stroke::NONE;
-            widgets.hovered.bg_stroke = egui::Stroke::NONE;
-            widgets.active.bg_stroke = egui::Stroke::NONE;
+            borderless(ui);
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
-            if response.has_focus() && !response.hovered() {
-                ui.painter().line_segment(
-                    [response.rect.left_bottom(), response.rect.right_bottom()],
-                    egui::Stroke::new(1.0, palette.update),
-                );
-            }
+            show_focus(ui, &response, palette.update);
             self.trigger = Some(response.rect);
             if !response.contains_pointer() {
                 self.suppress_hover = false;
@@ -260,11 +253,7 @@ impl Updates {
             ui.image((icon.id(), vec2(36.0, 36.0)));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(
-                    RichText::new(language.text_with(Text::UpdateTitle, &[("app", app_brand::DISPLAY_NAME)]))
-                        .strong()
-                        .size(17.0),
-                );
+                ui.label(RichText::new(app_brand::DISPLAY_NAME).strong().size(17.0));
                 ui.label(
                     RichText::new(language.text(Text::UpdatePreview))
                         .small()
@@ -341,7 +330,7 @@ impl Updates {
         });
     }
 
-    fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
+    fn actions(&mut self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
@@ -357,21 +346,74 @@ impl Updates {
         let mut choice = None;
         ui.spacing_mut().button_padding = vec2(12.0, 6.0);
         ui.horizontal(|ui| {
-            if ui.button(language.text(secondary.0)).clicked() {
+            if self.preview.step == Step::Available {
+                borderless(ui);
+            }
+            let secondary_button = ui.button(language.text(secondary.0));
+            if self.preview.step == Step::Available {
+                show_focus(ui, &secondary_button, palette.update);
+            }
+            if secondary_button.clicked() {
                 choice = Some(secondary.1);
             }
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = Button::new(RichText::new(language.text(text)).strong().color(palette.background))
-                        .fill(palette.update)
+                    let color = if self.preview.step == Step::Available {
+                        theme::INSTALL_TEXT
+                    } else {
+                        palette.background
+                    };
+                    let button = Button::new(RichText::new(language.text(text)).strong().color(color))
                         .corner_radius(theme::BUTTON_RADIUS);
-                    if ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    let response = if self.preview.step == Step::Available {
+                        self.install_button(ui, button)
+                    } else {
+                        ui.add(button.fill(palette.update))
+                    };
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         choice = Some(action);
                     }
                 });
             }
         });
         choice
+    }
+
+    fn install_button(&mut self, ui: &mut Ui, button: Button<'_>) -> egui::Response {
+        let background = ui.painter().add(egui::Shape::Noop);
+        let response = ui.add(button.fill(egui::Color32::TRANSPARENT));
+        let mut fill = egui::epaint::RectShape::filled(response.rect, theme::BUTTON_RADIUS, theme::INSTALL_FILL);
+        if response.hovered() {
+            let texture = self.gradient.get_or_insert_with(|| {
+                let image = ColorImage::new([1, 2], theme::INSTALL_HOVER.to_vec());
+                ui.ctx()
+                    .load_texture("update_hover", image, egui::TextureOptions::LINEAR)
+            });
+            // Sample between texel centers for a smooth vertical gradient.
+            let uv = egui::Rect::from_min_max(egui::pos2(0., 0.25), egui::pos2(1., 0.75));
+            fill.fill = egui::Color32::WHITE;
+            fill = fill.with_texture(texture.id(), uv);
+        }
+        ui.painter().set(background, fill);
+        show_focus(ui, &response, theme::INSTALL_TEXT);
+        response
+    }
+}
+
+fn borderless(ui: &mut Ui) {
+    // egui subtracts the stroke from the padding before applying button overrides.
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke = egui::Stroke::NONE;
+    widgets.hovered.bg_stroke = egui::Stroke::NONE;
+    widgets.active.bg_stroke = egui::Stroke::NONE;
+}
+
+fn show_focus(ui: &Ui, response: &egui::Response, color: egui::Color32) {
+    if response.has_focus() && !response.hovered() {
+        ui.painter().line_segment(
+            [response.rect.left_bottom(), response.rect.right_bottom()],
+            egui::Stroke::new(1.0, color),
+        );
     }
 }
 

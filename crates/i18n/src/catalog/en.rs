@@ -57,7 +57,6 @@ pub fn text(text: Text) -> &'static str {
         Text::ViewProfile => "View profile",
         Text::Offline => "Offline",
         Text::OfflineDetail => "Couldn't reach the website. Your session is kept and retried in the background.",
-        Text::UpdateTitle => "Update {app}",
         Text::WhatsNew => "What's new",
         Text::UpdateAndRestart => "Update and restart",
         Text::Update => "Update",

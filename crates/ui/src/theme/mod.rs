@@ -392,6 +392,9 @@ pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
 // The speaker beside the window buttons, scaled down to their icons' size.
 pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
+pub const INSTALL_TEXT: Color32 = Color32::WHITE;
+pub const INSTALL_FILL: Color32 = Color32::from_rgb(0xbe, 0x46, 0x09);
+pub const INSTALL_HOVER: [Color32; 2] = [Color32::from_rgb(0xce, 0x46, 0x03), Color32::from_rgb(0xb4, 0x2a, 0x04)];
 pub const UPDATE_WIDTH: f32 = 306.0;
 pub const UPDATE_CLICK_DELAY: f64 = 2.0;
 pub const UPDATE_LEAVE_DELAY: f64 = 0.18;
@@ -416,6 +419,16 @@ mod tests {
         };
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn update_button_text_stays_readable_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            assert!(contrast(palette.update, palette.background) >= 4.5);
+        }
+        for fill in INSTALL_HOVER.into_iter().chain([INSTALL_FILL]) {
+            assert!(contrast(fill, INSTALL_TEXT) >= 4.5, "{fill:?}");
+        }
     }
 
     #[test]

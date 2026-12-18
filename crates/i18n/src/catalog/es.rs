@@ -62,7 +62,6 @@ pub fn text(text: Text) -> &'static str {
         Text::OfflineDetail => {
             "No se pudo conectar con el sitio web. Tu sesión se conserva y se reintenta en segundo plano."
         }
-        Text::UpdateTitle => "Actualizar {app}",
         Text::WhatsNew => "Novedades",
         Text::UpdateAndRestart => "Actualizar y reiniciar",
         Text::Update => "Actualizar",

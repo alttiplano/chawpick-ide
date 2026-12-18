@@ -132,6 +132,7 @@ fn offer_fits_in_both_themes_and_all_languages() {
                 render(vec![]);
                 render(vec![]);
                 let out = render(vec![]);
+                find(&out.widgets, app_brand::DISPLAY_NAME);
                 let buttons = [Text::Later, Text::UpdateAndRestart, Text::WhatsNew]
                     .map(|key| find(&out.widgets, language.text(key)).rect);
                 let [later, install, notes] = buttons;
@@ -201,10 +202,12 @@ fn title_hover_and_clicks_share_one_panel() {
     assert!(render(2.5, moved(egui::pos2(pos.x, rect.bottom() + 2.))).1);
     assert!(render(2.9, vec![]).1);
     let install = find(&panel.widgets, "Update and restart").rect;
-    assert_eq!(
-        render(2.95, moved(install.center())).0.cursor,
-        egui::CursorIcon::PointingHand
-    );
+    let later = find(&panel.widgets, "Later").rect;
+    let (hover_later, _) = render(2.92, moved(later.center()));
+    assert_eq!(find(&hover_later.widgets, "Later").rect, later);
+    let (hover_install, _) = render(2.95, moved(install.center()));
+    assert_eq!(find(&hover_install.widgets, "Update and restart").rect, install);
+    assert_eq!(hover_install.cursor, egui::CursorIcon::PointingHand);
     assert!(render(3., moved(notes.center())).1);
     assert!(render(3.3, click(notes.center())).1);
     let (expanded, open) = render(3.5, vec![]);
