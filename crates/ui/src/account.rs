@@ -11,7 +11,7 @@ enum Step {
     Restoring(Restore),
     SignedOut,
     Expired,
-    Waiting { sign_in: SignIn, copied: bool },
+    Waiting(SignIn),
     Failed(Failure),
     SignedIn(Session),
 }
@@ -59,7 +59,7 @@ impl Account {
                 Some(session) => Step::SignedIn(session),
                 None => Step::SignedOut,
             }),
-            Step::Waiting { sign_in, .. } => sign_in.poll().map(|outcome| match outcome {
+            Step::Waiting(sign_in) => sign_in.poll().map(|outcome| match outcome {
                 Ok(session) => Step::SignedIn(session),
                 Err(error) => Step::Failed(Failure::SignIn(error)),
             }),
@@ -99,6 +99,25 @@ impl Account {
         }
     }
 
+    pub fn waiting(&self) -> bool {
+        matches!(self.step, Step::Waiting(_))
+    }
+
+    /// Handle the browser shortcuts here so the URL stays inside account.
+    pub fn waiting_input(&mut self, ctx: &egui::Context) -> bool {
+        let Step::Waiting(sign_in) = &self.step else {
+            return false;
+        };
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.step = Step::SignedOut;
+            ctx.request_repaint();
+        } else if ctx.input(|i| i.events.contains(&egui::Event::Copy)) {
+            ctx.copy_text(sign_in.url().to_owned());
+            return true;
+        }
+        false
+    }
+
     pub fn show_pending(&mut self, ui: &mut egui::Ui, language: Language) {
         let mut cancel = false;
         let mut retry = false;
@@ -115,25 +134,7 @@ impl Account {
                         None => {}
                     }
                 }
-                Step::Waiting { sign_in, copied } => {
-                    ui.spinner();
-                    ui.heading(language.text(Text::WaitingForBrowser));
-                    ui.label(language.text(Text::FinishInBrowser));
-                    ui.add_space(GAP);
-                    match buttons(ui, &[language.text(Text::Cancel), language.text(Text::CopyLink)]) {
-                        Some(0) => cancel = true,
-                        Some(_) => {
-                            ui.ctx().copy_text(sign_in.url().to_owned());
-                            *copied = true;
-                        }
-                        None => {}
-                    }
-                    if *copied {
-                        ui.add_space(GAP);
-                        ui.weak(language.text(Text::LinkCopied));
-                    }
-                }
-                Step::SignedOut | Step::Expired | Step::SignedIn(_) => {}
+                Step::SignedOut | Step::Expired | Step::SignedIn(_) | Step::Waiting(_) => {}
             }
         });
         if cancel {
@@ -151,7 +152,7 @@ fn start(web: &str, ctx: &egui::Context) -> Step {
     match SignIn::start(web, repaint(ctx)) {
         Ok(sign_in) => {
             ctx.open_url(egui::OpenUrl::new_tab(sign_in.url()));
-            Step::Waiting { sign_in, copied: false }
+            Step::Waiting(sign_in)
         }
         Err(error) => Step::Failed(Failure::Start(error.to_string())),
     }
@@ -206,7 +207,7 @@ mod tests {
                 .count();
             out.drop_without_applying_deltas();
             assert_eq!(requests, 1);
-            assert!(matches!(account.step, Step::Waiting { .. }));
+            assert!(matches!(account.step, Step::Waiting(_)));
         };
         launch(&mut account);
 
@@ -228,12 +229,19 @@ mod tests {
             draw(vec![Event::PointerMoved(pos), button(true)]);
             draw(vec![button(false)]);
         };
-        click(&mut account, Text::Cancel);
+        window.frame(vec![Event::Copy], |ui| {
+            assert!(account.waiting_input(ui.ctx()));
+        });
+        assert!(account.waiting());
+        window.frame(crate::test_support::press(egui::Key::Escape), |ui| {
+            account.waiting_input(ui.ctx());
+        });
         assert!(account.needs_onboarding());
         launch(&mut account);
         account.step = Step::Failed(Failure::SignIn(Error::Network));
         click(&mut account, Text::TryAgain);
-        assert!(matches!(account.step, Step::Waiting { .. }));
+        assert!(matches!(account.step, Step::Waiting(_)));
+        account.step = Step::Failed(Failure::SignIn(Error::TimedOut));
         click(&mut account, Text::Cancel);
         assert!(account.needs_onboarding());
     }

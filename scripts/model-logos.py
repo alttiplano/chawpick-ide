@@ -10,7 +10,7 @@ gi.require_version("Rsvg", "2.0")
 from gi.repository import Rsvg
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-# Cell order matches bg_onboarding/models.rs. White masks take the theme's text color.
+# Cell order matches onboarding/scene/logos.rs. White masks take the theme's text color.
 LOGOS = (
     "claude-code", "opencode", "antigravity-cli", "codex",
     "github-copilot", "cursor", "grok", "kiro",
@@ -27,7 +27,7 @@ box.width = box.height = CELL - 2
 for index, name in enumerate(LOGOS):
     ctx.save()
     ctx.translate(index % 4 * CELL, index // 4 * CELL)
-    svg = Rsvg.Handle.new_from_file(str(ASSETS / "icons" / "ai-model-logos" / f"{name}.svg"))
+    svg = Rsvg.Handle.new_from_file(str(ASSETS / "icons" / "ai-logos" / f"{name}.svg"))
     svg.render_document(ctx, box)
     if name in MONO:
         ctx.set_operator(cairo.OPERATOR_IN)

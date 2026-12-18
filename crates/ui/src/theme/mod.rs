@@ -41,6 +41,7 @@ pub struct Palette {
     pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
+    pub success: Color32,
 
     pub dash: Color32,
     pub water: Color32,
@@ -75,6 +76,7 @@ const DARK: Palette = Palette {
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
+    success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
     water:                Color32::from_rgb(0x1e, 0x1f, 0x20),
@@ -107,6 +109,7 @@ const LIGHT: Palette = Palette {
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
+    success:              Color32::from_rgb(0x15, 0x68, 0x35),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
     water:                Color32::from_rgb(0xe4, 0xe4, 0xe1),
@@ -142,13 +145,63 @@ impl Palette {
 
 // ----------------------------- MARK: Onboarding layout
 
-// All sizes are in logical points.
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
+}
+
+// Sizes are in logical points and durations in seconds.
 pub const TEXT_SIZE: f32 = 14.0;
-pub const START_TITLE_SIZE: f32 = 44.0;
-pub const START_MODEL_SIZE: f32 = 15.0;
+pub const START_TITLE_LEAD_SIZE: f32 = 34.0;
+pub const START_TITLE_EMPHASIS_SIZE: f32 = 46.0;
+pub const START_TITLE_LINE_GAP: f32 = 4.0;
+pub const START_LEAD_OPACITY: f32 = 0.86;
+pub const START_HEADLINE_RISE: f32 = 10.0;
+pub const START_BUTTON_RISE: f32 = 12.0;
+pub const START_EXIT_HEADLINE_RISE: f32 = 12.0;
 pub const START_INTRO_INTERVAL: f64 = 1.0 / 60.0;
+pub const START_EXPAND_END: f32 = 0.60;
+pub const START_WAVE_START: f32 = 0.30;
+pub const START_WAVE_END: f32 = 0.90;
+pub const START_LOGOS_START: f32 = 0.50;
+pub const START_LOGOS_END: f32 = 1.30;
+pub const START_MARK_START: f32 = 0.90;
+pub const START_MARK_END: f32 = 1.50;
+pub const START_HEADLINE_START: f32 = 1.10;
+pub const START_HEADLINE_END: f32 = 1.80;
+pub const START_BUTTON_START: f32 = 1.50;
+pub const START_BUTTON_END: f32 = 2.00;
+pub const START_INTRO_END: f64 = 2.00;
+pub const START_EXIT_CONTROLS_END: f32 = 0.15;
+pub const START_EXIT_HEADLINE_END: f32 = 0.30;
+pub const START_EXIT_LOGOS_END: f32 = 0.45;
+pub const START_EXIT_MARK_START: f32 = 0.10;
+pub const START_EXIT_MARK_END: f32 = 0.50;
+pub const START_EXIT_WAITING_START: f32 = 0.25;
+pub const START_EXIT_WAITING_END: f32 = 0.60;
 pub const START_ARROW_SECONDS: f32 = 0.14;
 pub const START_HEIGHT: f32 = 42.0;
+pub const WAITING_COPY_SECONDS: f64 = 2.0;
+pub const WAITING_OVERLAY_OPACITY: f32 = 0.55;
+pub const WAITING_MARK_SIZE: f32 = 48.0;
+pub const WAITING_MARK_OFFSET: f32 = 49.0;
+pub const WAITING_TITLE: f32 = 32.0;
+pub const WAITING_TEXT: f32 = 17.0;
+pub const WAITING_WIDTH: f32 = 400.0;
+pub const WAITING_ROW: f32 = 44.0;
+pub const WAITING_ICON: f32 = 16.0;
+pub const WAITING_LIST_GAP: f32 = 68.0;
+pub const WAITING_SPINNER_GAP: f32 = 44.0;
+pub const WAITING_SPINNER_INTERVAL: f64 = 1.0 / 30.0;
+pub const WAITING_REVEAL: [f32; 4] = [0.60, 1.10, 1.60, 2.10];
+pub const WAITING_ROW_FADE: f32 = 0.50;
+pub const WAITING_ROW_RISE: f32 = 4.0;
+pub const WAITING_ROW_BLUR: f32 = 1.0;
+pub const WAITING_CHECK_DELAY: f32 = 0.20;
+pub const WAITING_CHECK_DRAW: f32 = 0.80;
+pub const WAITING_CONFIRM: f32 = 0.18;
+pub const WAITING_FADE: f32 = 0.22;
+pub const WAITING_EXIT: f32 = 0.30;
 pub const FRAME_MARGIN: f32 = 24.0;
 pub const COLUMN_PADDING: f32 = 24.0;
 pub const COMPACT_FRAME_MARGIN: f32 = 8.0;
@@ -262,6 +315,36 @@ pub const NIGHT_SKY: Color32 = Color32::from_rgb(0x22, 0x28, 0x32);
 pub const NIGHT_INK: Color32 = Color32::from_rgb(0xd3, 0xde, 0xed);
 pub const DAY_SKY: Color32 = Color32::from_rgb(0xe9, 0xe7, 0xdf);
 pub const DAY_INK: Color32 = Color32::from_rgb(0x4e, 0x5a, 0x6e);
+
+pub const SWATCH_REVEAL_SECONDS: f32 = 0.22;
+pub const SWATCH_CODE_SIZE: f32 = 12.0;
+
+pub struct Syntax {
+    pub background: Color32,
+    pub text: Color32,
+    pub keyword: Color32,
+    pub function: Color32,
+    pub number: Color32,
+    pub macro_name: Color32,
+}
+
+// Lynx NVIM and Light, limited to the tokens used in the appearance preview.
+pub const NIGHT_CODE: Syntax = Syntax {
+    background: Color32::from_rgb(0x0f, 0x10, 0x12),
+    text: Color32::from_rgb(0xed, 0xee, 0xf0),
+    keyword: Color32::from_rgb(0xde, 0x51, 0xa8),
+    function: Color32::from_rgb(0x3b, 0x9e, 0xff),
+    number: Color32::from_rgb(0xf5, 0xa6, 0x23),
+    macro_name: Color32::from_rgb(0xb3, 0x6f, 0xe0),
+};
+pub const DAY_CODE: Syntax = Syntax {
+    background: Color32::from_rgb(0xf4, 0xf4, 0xf4),
+    text: Color32::from_rgb(0x2d, 0x2d, 0x2d),
+    keyword: Color32::from_rgb(0x7c, 0x3a, 0xed),
+    function: Color32::from_rgb(0x25, 0x63, 0xeb),
+    number: Color32::from_rgb(0x04, 0x64, 0x4f),
+    macro_name: Color32::from_rgb(0x7c, 0x3a, 0xed),
+};
 
 // ----------------------------- MARK: Manta panel
 

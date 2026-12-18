@@ -33,6 +33,15 @@ Opening a PR doesn't guarantee it gets merged. Confirming the idea first gives y
 You need Rust installed with [rustup](https://rustup.rs). The `rust-toolchain.toml` file picks the
 exact version for you.
 
+If you don't have Rust installed yet, run this on Linux or macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+On Windows, use the installer from [rustup.rs](https://rustup.rs). Skip this step if Rustup is
+already installed.
+
 1. [Fork](https://github.com/alttiplano/chawpick-ide/fork) the repository.
 2. Clone your fork and create a branch for your change from `dev`:
 

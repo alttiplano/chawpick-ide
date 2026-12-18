@@ -1,0 +1,295 @@
+mod checklist;
+
+use checklist::{Metrics, Status};
+use std::time::Duration;
+
+use crate::onboarding::preparation::Preparation;
+use app_i18n::{Language, Text};
+use app_settings::Preferences;
+use eframe::egui::{self, Rect, Ui, pos2};
+
+use super::get_started;
+use crate::components::window_frame;
+use crate::onboarding::{
+    Onboarding, Resume, layout,
+    scene::{Logos, Scene},
+};
+use crate::theme::{self, MotionPreference, Palette};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Progress {
+    Browser { copied: bool },
+    Failed(Text),
+    SignedIn { voice_percent: Option<u8> },
+}
+
+impl Progress {
+    fn signed_in(self) -> bool {
+        !matches!(self, Self::Browser { .. })
+    }
+}
+
+struct Timing {
+    elapsed: f32,
+    exit: f32,
+    spin: f32,
+    notice: bool,
+}
+
+pub struct Waiting {
+    scene: Scene,
+    resume: Resume,
+    started: f64,
+    checklist_started: Option<f64>,
+    completed: Option<f64>,
+    copied_until: f64,
+    preparation: Preparation,
+}
+
+impl Waiting {
+    pub fn new(onboarding: Onboarding, now: f64) -> Self {
+        let (mut scene, resume) = onboarding.suspend();
+        scene.sound.fade_out();
+        Self {
+            scene,
+            resume,
+            started: now,
+            checklist_started: None,
+            completed: None,
+            copied_until: 0.0,
+            preparation: Preparation::default(),
+        }
+    }
+
+    pub fn interrupt(&mut self) {
+        self.preparation.interrupt();
+    }
+
+    pub fn update(&mut self, ctx: &egui::Context, language: Language, signed_in: bool, copied: bool) -> Progress {
+        self.preparation.update(signed_in, copied, || {
+            let ctx = ctx.clone();
+            app_voice::VoiceInstall::start(self.resume.voices.voice(language).id, move || ctx.request_repaint())
+        })
+    }
+
+    pub fn resume(mut self, music_paused: bool) -> Onboarding {
+        if !music_paused {
+            self.scene.sound.set_music_paused(false);
+        }
+        if let Some(artwork) = &mut self.scene.artwork {
+            artwork.return_from_waiting();
+        }
+        self.resume.restore(self.scene)
+    }
+
+    /// Returns true without painting when the editor can take over this frame.
+    /// Only an active voice transfer supplies a percentage.
+    pub fn show(&mut self, ui: &mut Ui, saved: &Preferences, motion: MotionPreference, progress: Progress) -> bool {
+        let now = ui.input(|i| i.time);
+        let visible = window_frame::is_visible(ui);
+        let animate = visible && motion == MotionPreference::Normal && !saved.animation_paused;
+        let Some(Timing {
+            elapsed,
+            exit,
+            spin,
+            notice,
+        }) = self.advance(ui, progress, now, visible, animate)
+        else {
+            return true;
+        };
+        let signed_in = progress.signed_in();
+        let language = self
+            .resume
+            .picker
+            .selected
+            .or(saved.language)
+            .unwrap_or(Language::English);
+        let palette = Palette::of(ui.ctx());
+        let status = Status {
+            language,
+            theme: saved.theme,
+            voice: self.resume.voices.voice(language).name,
+            progress,
+            voice_check: (exit / theme::WAITING_CONFIRM).min(1.0),
+            notice,
+        };
+        let mut retry = false;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(palette.background))
+            .show(ui, |ui| {
+                layout::full(
+                    ui,
+                    &mut self.scene.border,
+                    palette,
+                    language,
+                    |ui, frame, column| {
+                        self.scene.manta.paint_scene(ui, Some(frame), palette, true, motion);
+                        if !visible {
+                            return;
+                        }
+                        let bg_reveal = if signed_in {
+                            1.0
+                        } else {
+                            smooth(
+                                (elapsed - theme::START_EXIT_WAITING_START)
+                                    / (theme::START_EXIT_WAITING_END - theme::START_EXIT_WAITING_START),
+                            )
+                        };
+                        let painter = ui.painter_at(frame);
+                        painter.rect_filled(
+                            frame,
+                            0.0,
+                            palette
+                                .background
+                                .gamma_multiply(theme::WAITING_OVERLAY_OPACITY * bg_reveal),
+                        );
+                        let expand = if signed_in { reveal(elapsed, 0.0) } else { 0.0 };
+                        let metrics = Metrics::new(column, expand);
+                        if let Some(logos) = &mut self.scene.artwork {
+                            status.paint_departure(ui, frame, column, logos, &metrics, elapsed);
+                        }
+                        retry = status.draw(ui, palette, &metrics, elapsed, spin);
+                        if exit > 0.0 {
+                            let fade = exit / theme::WAITING_EXIT;
+                            painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(fade * fade * fade));
+                        }
+                    },
+                    |_, _, _| (),
+                );
+            });
+        if retry {
+            self.preparation.retry();
+            ui.ctx().request_repaint();
+        }
+        false
+    }
+
+    /// None lets the editor draw immediately, without an extra checklist frame.
+    fn advance(&mut self, ui: &Ui, progress: Progress, now: f64, visible: bool, animate: bool) -> Option<Timing> {
+        if matches!(
+            progress,
+            Progress::SignedIn { voice_percent: Some(_) } | Progress::Failed(_)
+        ) && visible
+        {
+            self.checklist_started.get_or_insert(now);
+        }
+        let elapsed = if animate {
+            (now - self.checklist_started.unwrap_or(self.started)) as f32
+        } else {
+            f32::INFINITY
+        };
+        // Only finish a voice row the user has already seen. Never wait for the checklist to play.
+        let exit = if matches!(progress, Progress::SignedIn { voice_percent: None }) {
+            if !animate || self.checklist_started.is_none() || elapsed <= theme::WAITING_REVEAL[3] {
+                return None;
+            }
+            let age = (now - *self.completed.get_or_insert(now)) as f32;
+            if age >= theme::WAITING_EXIT {
+                return None;
+            }
+            age
+        } else {
+            0.0
+        };
+        if matches!(progress, Progress::Browser { copied: true }) {
+            self.copied_until = now + theme::WAITING_COPY_SECONDS;
+        }
+        let notice = !progress.signed_in() && now < self.copied_until;
+        if visible && notice {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(self.copied_until - now));
+        }
+        if animate {
+            let intro_end = if progress.signed_in() {
+                theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE
+            } else {
+                theme::START_EXIT_WAITING_END
+            };
+            if matches!(progress, Progress::Failed(_)) && elapsed >= intro_end {
+                return Some(Timing {
+                    elapsed,
+                    exit,
+                    spin: 0.0,
+                    notice,
+                });
+            }
+            let interval = if elapsed < intro_end || self.completed.is_some() {
+                theme::START_INTRO_INTERVAL
+            } else {
+                theme::WAITING_SPINNER_INTERVAL
+            };
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(interval));
+        }
+        let spin = if animate {
+            (now % 1.0) as f32 * std::f32::consts::TAU
+        } else {
+            0.0
+        };
+        Some(Timing {
+            elapsed,
+            exit,
+            spin,
+            notice,
+        })
+    }
+}
+
+impl Status {
+    fn paint_departure(&self, ui: &Ui, frame: Rect, column: Rect, logos: &mut Logos, metrics: &Metrics, elapsed: f32) {
+        let signed_in = self.progress.signed_in();
+        let language = self.language;
+        let palette = Palette::of(ui.ctx());
+        let painter = ui.painter_at(frame);
+        let hero = (!signed_in && elapsed < theme::START_EXIT_MARK_END)
+            .then(|| get_started::Layout::compute(ui, frame, column, language, palette));
+
+        if let Some(hero) = &hero {
+            if elapsed < theme::START_EXIT_LOGOS_END {
+                let logo_exit = theme::ease_out_cubic((elapsed / theme::START_EXIT_LOGOS_END).clamp(0.0, 1.0));
+                logos.depart(ui, frame, palette, hero.safe_zones(), logo_exit);
+            }
+            if elapsed < theme::START_EXIT_HEADLINE_END {
+                get_started::paint_exit(ui, hero, column, language, palette, elapsed);
+            }
+        }
+        let mark_t = if signed_in {
+            1.0
+        } else {
+            smooth(
+                (elapsed - theme::START_EXIT_MARK_START) / (theme::START_EXIT_MARK_END - theme::START_EXIT_MARK_START),
+            )
+        };
+        if metrics.logo {
+            let target_pos = pos2(
+                frame.center().x,
+                metrics.top - theme::WAITING_MARK_OFFSET * metrics.scale,
+            );
+            let target_side = theme::WAITING_MARK_SIZE * metrics.scale;
+            let (from_pos, from_side) = hero.as_ref().and_then(|h| h.mark).unwrap_or((target_pos, target_side));
+            let pos = from_pos.lerp(target_pos, mark_t);
+            let side = egui::lerp(from_side..=target_side, mark_t);
+            logos.mark(&painter, pos, side, palette.foreground);
+        } else if let Some((from_pos, from_side)) = hero.as_ref().and_then(|h| h.mark)
+            && mark_t < 0.999
+        {
+            logos.mark(
+                &painter,
+                from_pos,
+                from_side,
+                palette.foreground.gamma_multiply(1.0 - mark_t),
+            );
+        }
+    }
+}
+
+fn reveal(elapsed: f32, delay: f32) -> f32 {
+    smooth((elapsed - delay) / theme::WAITING_FADE)
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests;

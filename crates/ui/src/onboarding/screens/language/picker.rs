@@ -1,13 +1,14 @@
-mod flags;
+use super::flags;
 
 use app_i18n::{Language, Text};
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Color32, Event, FocusDirection, FontId, Key, Mesh, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Shape,
-    Stroke, Ui, WidgetInfo, lerp, pos2, vec2,
+    Color32, CursorIcon, Event, FocusDirection, FontId, Key, Mesh, Modifiers, MouseWheelUnit, Pos2, Rect, Response,
+    Role, Sense, Shape, Stroke, Ui, WidgetInfo, lerp, pos2, vec2,
 };
 
+use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 
 #[derive(Default)]
@@ -22,8 +23,18 @@ pub struct Picker {
 
 fn offset(language: Language, steps: i32) -> Language {
     let languages = Language::ALL;
-    let index = languages.iter().position(|&l| l == language).unwrap() as i32;
-    languages[(index + steps).rem_euclid(languages.len() as i32) as usize]
+    let Some(index) = languages.iter().position(|&l| l == language) else {
+        return language;
+    };
+    languages[(index as i32 + steps).rem_euclid(languages.len() as i32) as usize]
+}
+
+fn pointer_step(rect: Rect, pos: Pos2) -> i32 {
+    let dy = pos.y - rect.center().y;
+    if pos.x <= rect.right() - theme::PICKER_ARROW_WIDTH && dy.abs() <= rect.height() / 6.0 {
+        return 0;
+    }
+    if dy < 0.0 { -1 } else { 1 }
 }
 
 impl Picker {
@@ -61,6 +72,9 @@ impl Picker {
             info
         });
 
+        if !window_frame::is_visible(ui) || !ui.is_rect_visible(rect) {
+            return (selected, response);
+        }
         let mut shift = 0.0;
         if let Some((start, direction)) = self.transition {
             let remaining = 1.0 - (now - start) / theme::PICKER_SECONDS;
@@ -100,9 +114,9 @@ impl Picker {
         {
             self.keyboard = false;
             response.request_focus();
-            let dy = p.y - rect.center().y;
-            if p.x > rect.right() - theme::PICKER_ARROW_WIDTH || dy.abs() > rect.height() / 6.0 {
-                return if dy < 0.0 { -1 } else { 1 };
+            let step = pointer_step(rect, p);
+            if step != 0 {
+                return step;
             }
         }
         if !response.hovered() || ui.clip_rect().height() < rect.height() {
@@ -192,12 +206,14 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
         painter.galley(pos2(flag.right() + 8.0, y - text.size().y / 2.0), text, color);
     }
 
+    let pointer = response.hover_pos();
+    if pointer.is_some_and(|pos| pointer_step(rect, pos) != 0) {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
     for direction in [-1.0, 1.0] {
         let x = rect.right() - arrow.min(rect.width() * 0.18) / 2.0;
         let y = center.y + direction * row * 0.4;
-        let hovered = response
-            .hover_pos()
-            .is_some_and(|p| p.x > rect.right() - arrow && (p.y - center.y) * direction > 0.0);
+        let hovered = pointer.is_some_and(|p| p.x > rect.right() - arrow && (p.y - center.y) * direction > 0.0);
         let color = if hovered { palette.foreground } else { palette.muted };
         painter.add(Shape::line(
             vec![pos2(x - 4.5, y), pos2(x, y + 4.0 * direction), pos2(x + 4.5, y)],
@@ -227,6 +243,9 @@ fn band(rect: Rect, color: Color32, share: f32) -> Mesh {
     let right = ramp.rev().map(|t| (rect.right() - t * fade, t));
 
     let mut mesh = Mesh::default();
+    let columns = 2 * (STEPS + 1);
+    mesh.reserve_vertices(2 * columns);
+    mesh.reserve_triangles(2 * (columns - 1));
     for (x, t) in left.chain(right) {
         // Ease the ramp so neither end shows a visible edge.
         let shade = color.gamma_multiply(t * t * (3.0 - 2.0 * t));
@@ -368,6 +387,35 @@ mod tests {
     }
 
     #[test]
+    fn a_covered_wheel_keeps_the_selection_without_animating() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let mut picker = Picker::default();
+        let mut run = |time, events| {
+            window.run_at(time, events, |ui| {
+                let initial = picker.selected.unwrap_or(Language::English);
+                picker.show(
+                    ui,
+                    ui.max_rect(),
+                    Palette::of(ui.ctx()),
+                    initial,
+                    MotionPreference::Normal,
+                );
+            })
+        };
+        run(0.0, Vec::new());
+        run(0.1, press(Key::ArrowDown));
+        window.set_occluded(true);
+        run(0.11, Vec::new());
+        let hidden = run(0.12, Vec::new());
+        assert!(hidden.shapes.is_empty());
+        assert_eq!(hidden.repaint_delay, std::time::Duration::MAX);
+        window.set_occluded(false);
+        assert!(!run(1.0, Vec::new()).shapes.is_empty());
+        assert_eq!(picker.selected, Some(Language::Spanish));
+        assert!(picker.transition.is_none());
+    }
+
+    #[test]
     fn arrows_wrap_and_stop_repainting_after_the_transition() {
         for motion in [
             MotionPreference::Normal,
@@ -402,6 +450,36 @@ mod tests {
             run(1.1, vec![]);
             assert_eq!(run(1.2, vec![]).2, std::time::Duration::MAX);
         }
+    }
+
+    #[test]
+    fn only_rows_and_arrows_that_change_the_language_show_a_hand() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let mut picker = Picker::default();
+        let rect = Rect::from_center_size(window.screen().center(), vec2(360.0, 126.0));
+        let mut frame = |events| {
+            window.run(events, |ui| {
+                picker.show(
+                    ui,
+                    rect,
+                    Palette::of(ui.ctx()),
+                    Language::English,
+                    MotionPreference::Reduced,
+                );
+            })
+        };
+        frame(Vec::new());
+        for (pos, cursor) in [
+            (rect.center() - vec2(0.0, 42.0), CursorIcon::PointingHand),
+            (rect.center(), CursorIcon::Default),
+            (rect.center() + vec2(0.0, 42.0), CursorIcon::PointingHand),
+            (rect.right_center() + vec2(-16.0, -16.0), CursorIcon::PointingHand),
+            (rect.right_center() + vec2(-16.0, 16.0), CursorIcon::PointingHand),
+            (rect.right_center() + vec2(20.0, 0.0), CursorIcon::Default),
+        ] {
+            assert_eq!(frame(vec![Event::PointerMoved(pos)]).cursor, cursor, "{pos:?}");
+        }
+        assert_eq!(picker.selected, None);
     }
 
     #[test]

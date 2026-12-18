@@ -1,6 +1,6 @@
 mod carousel;
 
-pub use carousel::{Ask, Carousel, Signals};
+pub use carousel::{Ask, Carousel, Choices, Signals};
 
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2, pos2, vec2};

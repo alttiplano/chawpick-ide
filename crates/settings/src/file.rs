@@ -23,6 +23,7 @@ const MAX_BYTES: u64 = 64 * 1024;
 pub enum Change {
     Language(Language),
     Voice(String),
+    VoicePending(bool),
     Theme(ThemeChoice),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
@@ -34,6 +35,7 @@ impl Change {
         let before = preferences.clone();
         match self {
             Self::Language(language) => preferences.language = Some(*language),
+            Self::VoicePending(value) => preferences.voice_pending = *value,
             Self::Voice(id) => preferences.voice = Some(id.clone()),
             Self::Theme(theme) => preferences.theme = *theme,
             Self::OnboardingStep(step) => preferences.onboarding_step = *step,
@@ -47,6 +49,7 @@ impl Change {
     fn field(&self) -> (&'static str, Value) {
         match self {
             Self::Language(language) => ("language", language.tag().into()),
+            Self::VoicePending(value) => ("voice_pending", (*value).into()),
             Self::Voice(id) => ("voice", id.as_str().into()),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
@@ -100,6 +103,7 @@ fn parse(text: &str) -> Preferences {
             .get("language")
             .and_then(Value::as_str)
             .and_then(Language::from_tag),
+        voice_pending: flag("voice_pending"),
         voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
         theme: fields
             .get("theme")
@@ -253,6 +257,7 @@ mod tests {
             Change::MusicPaused(false),
         ];
         let expected = Preferences {
+            voice_pending: false,
             language: Some(Language::SimplifiedChinese),
             voice: Some("zh-2".to_owned()),
             theme: ThemeChoice::Dark,

@@ -37,6 +37,7 @@ struct Worker {
 #[derive(Debug, PartialEq)]
 enum Command {
     MusicPaused(bool),
+    FadeOut,
     Effect,
     Preview(Preview),
 }
@@ -71,6 +72,13 @@ impl Sound {
         self.request(Command::MusicPaused(paused), Instant::now(), spawn);
     }
 
+    /// Temporarily fade the music for browser sign-in without changing the saved mute.
+    pub fn fade_out(&mut self) {
+        if !self.music_paused {
+            self.request(Command::FadeOut, Instant::now(), spawn);
+        }
+    }
+
     /// Plays even while the music is muted. The first request opens the device.
     pub fn play_language_change(&mut self) {
         self.request(Command::Effect, Instant::now(), spawn);
@@ -90,8 +98,9 @@ impl Sound {
     /// How loud the preview sounds now, or None when none plays. It only reads memory, and
     /// nothing announces the end, so ask again while it is Some.
     pub fn preview(&self) -> Option<Loudness> {
+        let request = self.preview?;
         let shared = self.worker.as_ref()?.shared.upgrade()?;
-        shared.preview.loudness(self.preview?)
+        shared.preview.loudness(request)
     }
 
     fn ask_preview(&mut self, sound: &'static [u8], now: Instant, start: impl FnOnce(bool) -> Worker) {
@@ -111,7 +120,10 @@ impl Sound {
             },
             None => command,
         };
-        let plays = !matches!(command, Command::MusicPaused(true) | Command::Preview(Preview::Stop));
+        let plays = !matches!(
+            command,
+            Command::FadeOut | Command::MusicPaused(true) | Command::Preview(Preview::Stop)
+        );
         let rested = self.started.is_none_or(|at| now.duration_since(at) >= RETRY_DELAY);
         if plays && rested {
             let worker = start(self.music_paused);
@@ -140,6 +152,10 @@ fn spawn(music_paused: bool) -> Worker {
 const BLOCK: usize = RATE as usize * CHANNELS / 16;
 const VOLUME: f32 = 0.15;
 const INTRO_FRAMES: usize = RATE as usize * 2;
+const EXIT_DURATION: Duration = Duration::from_millis(1500);
+const EXIT_FRAMES: usize = RATE as usize * EXIT_DURATION.as_millis() as usize / 1000;
+// Three units per intro frame give integral steps for all three ramps.
+const FULL_LEVEL: usize = INTRO_FRAMES * 3;
 const TOGGLE_FRAMES: usize = RATE as usize / 8;
 const REFILL: Duration = Duration::from_millis(60);
 // Leave enough time for the short ramp and the device's last period.
@@ -152,6 +168,7 @@ const WATCH: Duration = Duration::from_millis(250);
 /// Read by the device callback, which must never wait for the worker.
 struct Shared {
     music_muted: AtomicBool,
+    fading_out: AtomicBool,
     effect: AtomicBool,
     preview: Desk,
 }
@@ -160,6 +177,7 @@ impl Shared {
     fn new(music_paused: bool) -> Self {
         Self {
             music_muted: AtomicBool::new(music_paused),
+            fading_out: AtomicBool::new(false),
             effect: AtomicBool::new(false),
             preview: Desk::default(),
         }
@@ -168,6 +186,7 @@ impl Shared {
     /// Passes the requests read so far on to the callback. Once the handle is gone, everything
     /// fades out.
     fn publish(&self, state: &mut State, open: bool) {
+        self.fading_out.store(open && state.fading_out, Ordering::Relaxed);
         self.music_muted.store(state.music_paused || !open, Ordering::Relaxed);
         if !open {
             self.preview.cue(None);
@@ -192,7 +211,7 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: boo
     let mut track = None;
     let mut running = false;
     loop {
-        if !state.music_paused {
+        if state.needs_music(Instant::now()) {
             feed(&mut writer, &mut track)?;
         }
         let now = Instant::now();
@@ -209,6 +228,14 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: boo
             running = !running;
         }
         let open = state.receive(&commands, now).is_some();
+        if !open && running && state.fading_out {
+            // A quick sign-in can release the scene while the music is still fading.
+            shared.publish(&mut state, true);
+            while Instant::now() + DRAIN < state.hold && device.is_started() {
+                feed(&mut writer, &mut track)?;
+                thread::sleep(REFILL);
+            }
+        }
         shared.publish(&mut state, open);
         if !open {
             break;
@@ -237,6 +264,7 @@ fn feed(writer: &mut RingBufferSend<f32>, track: &mut Option<Track>) -> Option<(
 /// What the device should do, from the requests read so far.
 struct State {
     music_paused: bool,
+    fading_out: bool,
     /// Requested since the callback last heard of one.
     effect: bool,
     /// Requested since the desk last heard of one.
@@ -253,12 +281,18 @@ impl State {
         let now = Instant::now();
         Self {
             music_paused,
+            fading_out: false,
             effect: false,
             preview: None,
             hold: now,
             preview_hold: now,
             effect_length,
         }
+    }
+
+    // The exit ramp outlasts the quarter-second ring, so keep decoding until it finishes.
+    fn needs_music(&self, now: Instant) -> bool {
+        !self.music_paused || (self.fading_out && now < self.hold)
     }
 
     fn running(&self, now: Instant) -> bool {
@@ -284,7 +318,7 @@ impl State {
 
     /// Waits for a request, then reads every queued one. None once the handle is gone.
     fn receive(&mut self, commands: &mpsc::Receiver<Command>, now: Instant) -> Option<()> {
-        let first = if !self.music_paused {
+        let first = if self.needs_music(now) {
             commands.recv_timeout(REFILL)
         } else if now < self.needed() {
             commands.recv_timeout((self.needed() - now).min(WATCH))
@@ -309,7 +343,15 @@ impl State {
     fn apply(&mut self, command: Command) {
         let now = Instant::now();
         match command {
+            Command::FadeOut => {
+                if !self.music_paused {
+                    self.music_paused = true;
+                    self.fading_out = true;
+                    self.hold = self.hold.max(now + EXIT_DURATION + DRAIN);
+                }
+            }
             Command::MusicPaused(paused) => {
+                self.fading_out = false;
                 if paused && !self.music_paused {
                     self.hold = self.hold.max(now + DRAIN);
                 }
@@ -335,7 +377,12 @@ fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -
     let mut voice = Voice::default();
     device.set_data_callback(move |_, frames, _| {
         let out = frames.as_samples_mut();
-        fade.render(&music, out, shared.music_muted.load(Ordering::Relaxed));
+        fade.render(
+            &music,
+            out,
+            shared.music_muted.load(Ordering::Relaxed),
+            shared.fading_out.load(Ordering::Relaxed),
+        );
         duck.apply(out, voice.speaks(&shared.preview));
         effect.mix(out, shared.effect.swap(false, Ordering::Relaxed));
         voice.mix(out, &shared.preview);
@@ -350,12 +397,12 @@ struct Fade {
 }
 
 impl Fade {
-    fn render(&mut self, source: &RingBufferRecv<f32>, out: &mut [f32], muted: bool) {
-        const STEP: usize = INTRO_FRAMES / TOGGLE_FRAMES;
+    fn render(&mut self, source: &RingBufferRecv<f32>, out: &mut [f32], muted: bool, fading_out: bool) {
+        let step = FULL_LEVEL / if fading_out { EXIT_FRAMES } else { TOGGLE_FRAMES };
         let count = if muted {
             // A device started for an effect alone keeps the music's first intro.
             self.resumed |= self.level > 0;
-            out.len().min(self.level.div_ceil(STEP) * CHANNELS)
+            out.len().min(self.level.div_ceil(step) * CHANNELS)
         } else {
             out.len()
         };
@@ -368,13 +415,19 @@ impl Fade {
             read += n;
         }
         out[read..].fill(0.0);
+        if !muted && self.level == FULL_LEVEL {
+            for sample in &mut out[..read] {
+                *sample *= VOLUME;
+            }
+            return;
+        }
         for frame in out[..read].as_chunks_mut::<CHANNELS>().0 {
             self.level = if muted {
-                self.level.saturating_sub(STEP)
+                self.level.saturating_sub(step)
             } else {
-                (self.level + if self.resumed { STEP } else { 1 }).min(INTRO_FRAMES)
+                (self.level + if self.resumed { step } else { FULL_LEVEL / INTRO_FRAMES }).min(FULL_LEVEL)
             };
-            let gain = VOLUME * (self.level as f32 / INTRO_FRAMES as f32);
+            let gain = VOLUME * (self.level as f32 / FULL_LEVEL as f32);
             for sample in frame {
                 *sample *= gain;
             }
@@ -610,22 +663,50 @@ mod tests {
         let mut samples = [0.0; BLOCK];
         for _ in 0..INTRO_FRAMES * CHANNELS / BLOCK {
             assert_eq!(writer.write(&[1.0; BLOCK]), BLOCK);
-            fade.render(&reader, &mut samples, false);
+            fade.render(&reader, &mut samples, false, false);
             assert!(samples.as_chunks::<2>().0.iter().all(|pair| pair[0] == pair[1]));
             assert!(samples.windows(2).all(|w| w[0] <= w[1]));
         }
         assert_eq!(samples[BLOCK - 1], VOLUME);
         assert_eq!(writer.write(&[1.0; BLOCK * 3]), BLOCK * 3);
         let mut tail = [1.0; BLOCK * 3];
-        fade.render(&reader, &mut tail, true);
+        fade.render(&reader, &mut tail, true, false);
         assert!(tail.windows(2).all(|w| w[0] >= w[1]));
         assert_eq!(tail[TOGGLE_FRAMES * CHANNELS - 1], 0.0);
-        fade.render(&reader, &mut samples, true);
+        fade.render(&reader, &mut samples, true, false);
         assert_eq!(samples, [0.0; BLOCK]);
         assert_eq!(reader.available(), BLOCK);
-        fade.render(&reader, &mut samples, false);
+        fade.render(&reader, &mut samples, false, false);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
         assert_eq!(reader.available(), 0);
+    }
+
+    #[test]
+    fn browser_fade_refills_the_ring_until_silent_and_can_resume() {
+        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let mut state = State::new(false, EFFECT);
+        state.apply(Command::FadeOut);
+        let now = Instant::now();
+        assert!(state.needs_music(now + Duration::from_secs(1)));
+        assert!(!state.running(now + EXIT_DURATION + DRAIN));
+        let mut fade = Fade {
+            level: FULL_LEVEL,
+            resumed: false,
+        };
+        let mut samples = [0.0; BLOCK];
+        let mut last = VOLUME;
+        for block in 0..EXIT_FRAMES * CHANNELS / BLOCK {
+            assert_eq!(writer.write(&[1.0; BLOCK]), BLOCK);
+            fade.render(&reader, &mut samples, state.music_paused, state.fading_out);
+            assert!(samples[0] > 0.0 && samples[0] <= last, "{block}");
+            assert!(samples.windows(2).all(|pair| pair[0] >= pair[1]));
+            last = samples[BLOCK - 1];
+        }
+        assert_eq!(last, 0.0);
+        state.apply(Command::MusicPaused(false));
+        writer.write(&[1.0; BLOCK]);
+        fade.render(&reader, &mut samples, state.music_paused, state.fading_out);
+        assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
     }
 
     #[test]
@@ -633,12 +714,12 @@ mod tests {
         let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
         let (shared, mut state) = (Shared::new(false), State::new(false, EFFECT));
         let mut fade = Fade {
-            level: INTRO_FRAMES,
+            level: FULL_LEVEL,
             resumed: false,
         };
         let mut render = |frames: usize| {
             let mut out = vec![0.0; frames * CHANNELS];
-            fade.render(&reader, &mut out, shared.music_muted.load(Ordering::Relaxed));
+            fade.render(&reader, &mut out, shared.music_muted.load(Ordering::Relaxed), false);
             out
         };
         assert_eq!(writer.write(&[1.0; BLOCK * 4]), BLOCK * 4);
@@ -656,12 +737,12 @@ mod tests {
         let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
         let mut fade = Fade::default();
         let mut samples = [1.0; BLOCK];
-        fade.render(&reader, &mut samples, true);
+        fade.render(&reader, &mut samples, true, false);
         assert_eq!(samples, [0.0; BLOCK]);
         assert!(!fade.resumed);
         writer.write(&[1.0; BLOCK]);
-        fade.render(&reader, &mut samples, false);
-        assert_eq!(fade.level, BLOCK / CHANNELS);
+        fade.render(&reader, &mut samples, false, false);
+        assert_eq!(fade.level, BLOCK / CHANNELS * (FULL_LEVEL / INTRO_FRAMES));
     }
 
     #[test]
@@ -671,11 +752,11 @@ mod tests {
         reader.read(&mut [0.0; 6]);
         writer.write(&[0.5; 4]);
         let mut fade = Fade {
-            level: INTRO_FRAMES,
+            level: FULL_LEVEL,
             resumed: false,
         };
         let mut samples = [1.0; 8];
-        fade.render(&reader, &mut samples, false);
+        fade.render(&reader, &mut samples, false, false);
         assert_eq!(samples[..2], [VOLUME; 2]);
         assert_eq!(samples[2..6], [VOLUME / 2.0; 4]);
         assert_eq!(samples[6..], [0.0; 2]);

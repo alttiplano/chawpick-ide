@@ -27,6 +27,8 @@ pub struct Preferences {
     pub language: Option<Language>,
     /// A voice's permanent ID, as it was saved. Whoever uses it checks that the voice still exists.
     pub voice: Option<String>,
+    /// Only first installs that haven't reached the editor need recovery.
+    pub voice_pending: bool,
     pub theme: ThemeChoice,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,

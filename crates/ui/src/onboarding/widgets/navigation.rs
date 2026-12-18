@@ -4,8 +4,8 @@ use app_i18n::{Language, Text};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, Event, FontId, Galley, Id, Key, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Event, FontId, Galley, Id, Key, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::{self, Palette};
@@ -98,8 +98,7 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
 /// Back, in the column's bottom-left corner. Quieter than Continue: it has no fill at rest.
 pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
     let label = language.text(Text::Back);
-    let size = vec2(button_width(ui, palette, label), theme::BUTTON_HEIGHT);
-    let rect = Rect::from_min_size(pos2(column.left() + RING, top(column)), size);
+    let rect = back_rect(ui, column, palette, label);
     let (response, visible) = button(ui, rect, label);
     if !visible {
         return response;
@@ -117,7 +116,32 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
+    paint_back_contents(ui, painter, rect, label, color);
+    response
+}
 
+/// Bounds of the Back button in `column`, used for safe-zone clearance on full-width screens.
+pub fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
+    back_rect(ui, column, palette, language.text(Text::Back))
+}
+
+/// Non-interactive resting Back button painted at `opacity` during exit transitions.
+pub fn paint_back_faded(ui: &Ui, column: Rect, palette: &Palette, language: Language, opacity: f32) {
+    if opacity <= 0.002 {
+        return;
+    }
+    let label = language.text(Text::Back);
+    let rect = back_rect(ui, column, palette, label);
+    let color = palette.muted.gamma_multiply(opacity);
+    paint_back_contents(ui, ui.painter(), rect, label, color);
+}
+
+fn back_rect(ui: &Ui, column: Rect, palette: &Palette, label: &str) -> Rect {
+    let size = vec2(button_width(ui, palette, label), theme::BUTTON_HEIGHT);
+    Rect::from_min_size(pos2(column.left() + RING, top(column)), size)
+}
+
+fn paint_back_contents(ui: &Ui, painter: &Painter, rect: Rect, label: &str, color: Color32) {
     let icon = theme::BUTTON_ICON;
     let glyph = Rect::from_min_size(
         pos2(rect.left() + theme::BUTTON_PADDING, rect.center().y - icon.y / 2.0),
@@ -130,12 +154,13 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
         rect.center().y - text.size().y / 2.0,
     );
     painter.galley(at, text, color);
-    response
 }
 
 // Registers the button and tells whether any of it, ring included, is on screen.
 fn button(ui: &mut Ui, rect: Rect, label: &str) -> (Response, bool) {
-    let response = ui.allocate_rect(rect, Sense::click());
+    let response = ui
+        .allocate_rect(rect, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if response.gained_focus() {
         // Keyboard focus can land on the button outside the visible scroll area.
@@ -188,4 +213,34 @@ fn left_arrow(painter: &Painter, shaft: Vec<Pos2>, tip: Pos2, barb: f32, color: 
     painter.add(Shape::line(shaft, stroke));
     let head = vec![tip + vec2(barb, -barb), tip, tip + vec2(barb, barb)];
     painter.add(Shape::line(head, stroke));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Window;
+
+    #[test]
+    fn only_enabled_navigation_buttons_show_a_hand() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let frame = |events, enabled: bool| {
+            window.run(events, |ui| {
+                if !enabled {
+                    ui.disable();
+                }
+                let palette = Palette::of(ui.ctx());
+                let column = ui.max_rect();
+                back_button(ui, column, palette, Language::Spanish);
+                continue_button(ui, column, palette, Language::Spanish);
+            })
+        };
+        for (enabled, cursor) in [(true, CursorIcon::PointingHand), (false, CursorIcon::Default)] {
+            let buttons = frame(Vec::new(), enabled).widgets;
+            assert_eq!(buttons.len(), 2);
+            for button in buttons {
+                let pos = button.rect.center();
+                assert_eq!(frame(vec![Event::PointerMoved(pos)], enabled).cursor, cursor);
+            }
+        }
+    }
 }
