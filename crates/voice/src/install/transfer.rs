@@ -112,6 +112,11 @@ fn request(ctx: &Context<'_>, obj: &Object, part: &Path, tag: &Path, resume: Opt
         }
         remaining = remaining.checked_sub(count as u64).ok_or(InvalidResponse)?;
         file.write_all(&buf[..count])?;
+        let (done, total) = ctx.payload.get();
+        let received = done + obj.bytes - remaining;
+        if let Some(percent) = (received * 100).checked_div(total) {
+            (ctx.report)(percent.min(99) as u8);
+        }
     }
     if remaining != 0 {
         return Err(Network);

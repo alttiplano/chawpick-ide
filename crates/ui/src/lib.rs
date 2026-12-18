@@ -13,7 +13,7 @@ use app_i18n::Language;
 use app_settings::Settings;
 use components::window_frame;
 use eframe::egui;
-use onboarding::{Progress, Stage};
+use onboarding::Stage;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
@@ -131,18 +131,21 @@ impl eframe::App for App {
 
         let signed_in = self.account.session().is_some();
         let motion = self.system.motion_preference();
+        if signed_in && self.onboarding.is_none() && self.settings.preferences().voice_pending {
+            self.onboarding = Stage::restore_pending(self.settings.preferences(), ui.input(|i| i.time));
+        }
+        let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
+        let active = signed_in || self.account.waiting();
+        if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
+            waiting.interrupt();
+        }
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding
-            && (self.account.waiting() || signed_in)
+            && active
         {
-            let progress = if signed_in {
-                Progress::SignedIn { voice_percent: None }
-            } else {
-                Progress::Browser {
-                    copied: self.account.waiting_input(ui.ctx()),
-                }
-            };
+            let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
             let done = waiting.show(ui, self.settings.preferences(), motion, progress);
             if done {
+                self.settings.set_voice_pending(false);
                 self.onboarding = None;
                 self.show_main(ui);
             } else {

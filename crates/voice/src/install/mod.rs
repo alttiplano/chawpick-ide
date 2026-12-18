@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc,
     },
     thread,
@@ -51,11 +51,12 @@ pub struct VoiceInstall {
     cancel: Arc<AtomicBool>,
     result: mpsc::Receiver<Result<InstalledVoice>>,
     finished: bool,
+    percent: Arc<AtomicU8>,
 }
 
 impl VoiceInstall {
-    /// Starts only on explicit request. The callback wakes the caller once a result is available.
-    pub fn start(id: &str, wake: impl FnOnce() + Send + 'static) -> Result<Self> {
+    /// Starts only on explicit request. The callback wakes the caller on percentage changes and completion.
+    pub fn start(id: &str, wake: impl Fn() + Send + 'static) -> Result<Self> {
         let pin = manifest::lookup(id)?;
         if !cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")) {
             return Err(InstallError::UnsupportedPlatform);
@@ -64,17 +65,25 @@ impl VoiceInstall {
         Self::spawn(root, app_brand::ASSET_ORIGIN.to_owned(), pin, wake)
     }
 
-    fn spawn(root: PathBuf, origin: String, pin: manifest::Pin, wake: impl FnOnce() + Send + 'static) -> Result<Self> {
+    fn spawn(root: PathBuf, origin: String, pin: manifest::Pin, wake: impl Fn() + Send + 'static) -> Result<Self> {
         let cancel = Arc::new(AtomicBool::new(false));
         let token = cancel.clone();
+        let percent = Arc::new(AtomicU8::new(0));
+        let progress = percent.clone();
         let (sender, result) = mpsc::channel();
         thread::Builder::new()
             .name("voice-install".into())
             .spawn(move || {
-                let outcome = std::panic::catch_unwind(|| {
-                    let context = Context::new(root, origin, &token);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let report = |value| {
+                        if progress.swap(value, Ordering::Relaxed) != value && !token.load(Ordering::Acquire) {
+                            wake();
+                        }
+                    };
+                    let mut context = Context::new(root, origin, &token);
+                    context.report = &report;
                     store::install(&context, &pin)
-                })
+                }))
                 .unwrap_or(Err(InstallError::WorkerStopped));
                 if sender.send(outcome).is_ok() {
                     wake()
@@ -85,7 +94,13 @@ impl VoiceInstall {
             cancel,
             result,
             finished: false,
+            percent,
         })
+    }
+
+    /// Percentage of missing compressed payload. Only a successful poll confirms installation.
+    pub fn percent(&self) -> u8 {
+        self.percent.load(Ordering::Relaxed)
     }
 
     pub fn cancel(&self) {
@@ -126,6 +141,9 @@ struct Context<'a> {
     origin: String,
     cancel: &'a AtomicBool,
     agent: ureq::Agent,
+    report: &'a dyn Fn(u8),
+    // Already fetched bytes and total missing bytes, excluding the manifest.
+    payload: std::cell::Cell<(u64, u64)>,
 }
 
 impl<'a> Context<'a> {
@@ -146,6 +164,8 @@ impl<'a> Context<'a> {
             origin,
             cancel,
             agent,
+            report: &|_| {},
+            payload: std::cell::Cell::default(),
         }
     }
 

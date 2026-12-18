@@ -1,3 +1,6 @@
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod reader;
+
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
@@ -188,11 +191,19 @@ fn concurrent_installs_share_blobs_and_restart_offline() {
             .unwrap()
         })
         .collect();
-    for _ in 0..2 {
+    let mut results = [None, None];
+    while results.iter().any(Option::is_none) {
         rx.recv_timeout(Duration::from_secs(8)).unwrap();
+        for (job, result) in jobs.iter_mut().zip(&mut results) {
+            if let Some(outcome) = job.poll() {
+                *result = Some(outcome.unwrap());
+            }
+        }
     }
-    let a = jobs[0].poll().unwrap().unwrap();
-    assert_eq!(jobs[1].poll().unwrap().unwrap(), a);
+    assert_eq!(jobs.iter().map(VoiceInstall::percent).max(), Some(99));
+    let [first, second] = results;
+    let a = first.unwrap();
+    assert_eq!(second.unwrap(), a);
     assert!(jobs[0].poll().is_none());
     assert_eq!(server.count(), 3);
     fs::remove_file(a.directory.join("reader")).unwrap();
@@ -319,7 +330,7 @@ fn output_limit_prevents_activation() {
 }
 
 #[test]
-#[ignore = "requires a local distribution root in VOICE_FIXTURE"]
+#[ignore = "runs pinned native readers from a local distribution root in VOICE_FIXTURE"]
 fn install_published_layout_from_loopback() {
     let path = PathBuf::from(std::env::var_os("VOICE_FIXTURE").unwrap());
     let server = Server::new(move |key, stream| reply(stream, 200, "", &fs::read(path.join(key)).unwrap()));
@@ -341,7 +352,10 @@ fn install_published_layout_from_loopback() {
     let ctx = Context::new(tmp.path().into(), origin, &stop);
     for lang in app_i18n::Language::ALL {
         for v in crate::voices(lang) {
-            store::install(&ctx, &manifest::lookup(v.id).unwrap()).unwrap();
+            let installed = store::install(&ctx, &manifest::lookup(v.id).unwrap()).unwrap();
+            assert_eq!(installed.id, v.id);
+            #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+            reader::probe(&installed, lang);
         }
     }
 }
@@ -415,4 +429,32 @@ fn refuses_a_redirected_cache_directory() {
     ));
     assert_eq!(server.count(), 0);
     assert!(elsewhere.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn percentage_counts_only_missing_compressed_payloads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let manifest = sample();
+    let server = fixture(manifest.clone());
+    let pin = pin(&manifest);
+    let values = std::cell::RefCell::new(Vec::new());
+    let record = |percent| values.borrow_mut().push(percent);
+    let cancel = AtomicBool::new(false);
+    let mut ctx = Context::new(tmp.path().into(), server.origin.clone(), &cancel);
+    ctx.report = &record;
+    let first = store::install(&ctx, &pin).unwrap();
+    let compressed = manifest["files"][0]["bytes"].as_u64().unwrap();
+    let expected = (100 * compressed / (compressed + 7)) as u8;
+    let reports = values.take();
+    assert!(reports.contains(&expected));
+    assert_eq!(reports.last(), Some(&99));
+    fs::remove_file(first.directory.join("reader")).unwrap();
+    fs::remove_file(tmp.path().join("blobs").join(sha(b"reader"))).unwrap();
+    let mut next = Context::new(tmp.path().into(), server.origin.clone(), &cancel);
+    next.report = &record;
+    assert_eq!(store::install(&next, &pin).unwrap(), first);
+    assert_eq!(server.count(), 4);
+    assert_eq!(values.take().last(), Some(&99));
+    assert_eq!(store::install(&next, &pin).unwrap(), first);
+    assert!(values.take().is_empty());
 }

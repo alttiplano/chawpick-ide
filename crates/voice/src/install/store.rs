@@ -71,9 +71,9 @@ pub(super) fn verified(ctx: &Context<'_>, path: &Path, size: u64, hash: &str) ->
     Ok(super::hex(&digest.finalize()) == hash)
 }
 
-fn blob(ctx: &Context<'_>, asset: &Asset) -> Result<PathBuf> {
+fn blob(ctx: &Context<'_>, asset: &Asset, missing: bool) -> Result<PathBuf> {
     let path = ctx.root.join("blobs").join(&asset.installed_sha256);
-    if !verified(ctx, &path, asset.installed_bytes, &asset.installed_sha256)? {
+    if missing {
         let part = fetch(ctx, &asset.object)?;
         let mut decoded = tempfile::NamedTempFile::new_in(ctx.root.join("tmp"))?;
         let input = File::open(&part)?;
@@ -175,9 +175,24 @@ pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
     if complete {
         return Ok(outcome);
     }
-    let stage = tempfile::tempdir_in(&tmp)?;
+    let mut files = Vec::with_capacity(manifest.files.len());
+    let mut total = 0;
     for asset in &manifest.files {
-        let path = blob(ctx, asset)?;
+        let path = ctx.root.join("blobs").join(&asset.installed_sha256);
+        let missing = !verified(ctx, &path, asset.installed_bytes, &asset.installed_sha256)?;
+        if missing {
+            total += asset.object.bytes;
+        }
+        files.push((asset, missing));
+    }
+    let stage = tempfile::tempdir_in(&tmp)?;
+    let mut done = 0;
+    for (asset, missing) in files {
+        ctx.payload.set((done, total));
+        let path = blob(ctx, asset, missing)?;
+        if missing {
+            done += asset.object.bytes;
+        }
         link(&path, &stage.path().join(&asset.path))?;
     }
     let mut saved = File::create_new(stage.path().join("manifest.json"))?;

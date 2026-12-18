@@ -56,6 +56,10 @@ impl Settings {
         self.change(Change::Voice(id.to_owned()));
     }
 
+    pub fn set_voice_pending(&mut self, pending: bool) {
+        self.change(Change::VoicePending(pending));
+    }
+
     pub fn set_theme(&mut self, theme: ThemeChoice) {
         self.change(Change::Theme(theme));
     }
@@ -146,6 +150,7 @@ mod tests {
         let expected = Preferences {
             language: Some(Language::Spanish),
             voice: Some("es-3".to_owned()),
+            voice_pending: false,
             theme: ThemeChoice::Light,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,

@@ -472,6 +472,7 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
     let Some(Stage::Waiting(mut waiting)) = onboarding.take() else {
         panic!("expected browser sign-in")
     };
+    assert!(settings.preferences().voice_pending);
     window.run_at(1.25, Vec::new(), |ui| {
         assert!(waiting.show(
             ui,
@@ -539,4 +540,24 @@ fn cancellation_returns_to_get_started_and_allows_a_new_attempt() {
             assert!(setup.scene.sound.music_paused);
         }
     }
+}
+
+#[test]
+fn only_an_unfinished_install_restores_waiting() {
+    let profile = TempProfile::new();
+    profile.write(r#"{"language":"es","voice":"es-3","onboarding_step":"get_started"}"#);
+    let mut settings = Settings::load_from(profile.file());
+    assert!(Stage::restore_pending(settings.preferences(), 1.0).is_none());
+    settings.set_voice_pending(true);
+    drop(settings);
+    let mut restored = Settings::load_from(profile.file());
+    assert!(matches!(
+        Stage::restore_pending(restored.preferences(), 2.0),
+        Some(Stage::Waiting(_))
+    ));
+    assert_eq!(restored.preferences().voice.as_deref(), Some("es-3"));
+    assert!(!restored.preferences().music_paused);
+    restored.set_voice_pending(false);
+    drop(restored);
+    assert!(Stage::restore_pending(Settings::load_from(profile.file()).preferences(), 3.0).is_none());
 }

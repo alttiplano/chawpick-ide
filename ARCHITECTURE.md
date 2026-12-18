@@ -149,7 +149,7 @@ backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
 ## Session and onboarding
 
 The [account view](crates/ui/src/account.rs) restores the session before creating onboarding.
-A restored session opens the editor directly. The editor shows a warning if the session could
+A restored session opens the editor directly unless a voice installation is pending. The editor shows a warning if the session could
 only be kept in memory. Get Started launches one browser attempt per activation and hands its
 scene to [Waiting](crates/ui/src/onboarding/screens/waiting/mod.rs). Waiting freezes the water and
 fades the music over 1.5 seconds without changing the saved mute. Account handles Escape to
@@ -164,13 +164,22 @@ chooses them before sign-in. The [voice catalog](crates/voice/src/catalog.rs) fi
 four voices per language. Keep all twelve [recordings](assets/audio/README.md) available offline
 and preserve their IDs when changing names or artwork. The recordings contain no synthesis engine.
 
-Only the browser exchange confirms sign-in. [App](crates/ui/src/lib.rs) currently passes
-`Progress::SignedIn { voice_percent: None }` and opens the editor immediately. The waiting
-screen can render a checklist with a transfer percentage in tests. The desktop flow does
-not start the installer yet.
+Get Started records `voice_pending` and starts browser sign-in. During Waiting,
+[preparation](crates/ui/src/onboarding/preparation.rs) starts a single installation of the
+selected voice in parallel. Only a valid session and a verified installation allow first
+entry. A failed transfer keeps the session and offers a localized retry. A browser failure
+cancels ongoing work and leaves verified data available. Each attempt uses its own channel
+as its identity, so superseded workers cannot supply a result to a later attempt.
+
+The waiting screen shows browser instructions until authentication succeeds, then reports
+compressed byte progress across missing files. A resumed file includes its accepted offset.
+Progress stays below 100% until verification and publication succeed. The editor consumes the
+completed stage once and clears the pending flag. A restored session with this flag reuses
+Waiting without reopening the browser. Existing profiles without the flag skip model checks.
+There is no timeout bypass. Unsupported platforms cannot complete a new voice installation.
 
 [VoiceInstall](crates/voice/src/install/mod.rs) starts a worker on explicit request, returns a
-single typed result through polling and wakes its caller on completion. Dropping the handle
+single typed result through polling and wakes its caller on percentage changes and completion. Dropping the handle
 requests cancellation. A blocked read can take until its timeout. A dedicated HTTP client
 uses the brand asset origin without session credentials or redirects. The bundled
 [distribution catalog](crates/voice/src/install/catalog.json) pins exact manifest sizes and
@@ -189,9 +198,6 @@ or signing out leaves the installed files in place.
 
 - Account owns authentication and credentials. A successful exchange and a restored session
   are separate events. It knows nothing about language screens or model downloads.
-- The planned coordinator will own entry to the editor. On first access it will join independent
-  sign-in and voice preparation results. An explicit voice exception may relax the download
-  requirement. Authentication remains mandatory. Ignore results from superseded attempts.
 - Settings owns local choices and resumable progress. Persist stable IDs and a format version.
   Keep transient animation state, browser attempts and credentials out of preferences.
   [Settings](crates/settings/src/lib.rs) reads `settings.json` once at startup and replaces it

@@ -11,6 +11,15 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
+    pub(crate) fn restore_pending(saved: &app_settings::Preferences, now: f64) -> Option<Self> {
+        if !saved.voice_pending {
+            return None;
+        }
+        let mut quiet = saved.clone();
+        quiet.music_paused = true;
+        Some(Self::Waiting(Box::new(Waiting::new(Onboarding::new(&quiet), now))))
+    }
+
     /// Called only when the account requests onboarding. Returning from the browser resumes Get Started.
     pub(crate) fn choose(
         slot: &mut Option<Stage>,
@@ -52,6 +61,7 @@ impl Stage {
         match outcome.moved {
             Some(Move::Opened(screen)) => settings.set_onboarding_step(screen),
             Some(Move::Finished) => {
+                settings.set_voice_pending(true);
                 // The saved Get Started step survives cancellation, sign-out and restart.
                 ui.ctx().request_repaint();
                 *slot = Some(Self::Waiting(Box::new(Waiting::new(*onboarding, ui.input(|i| i.time)))));

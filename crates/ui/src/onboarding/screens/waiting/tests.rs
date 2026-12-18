@@ -315,3 +315,39 @@ fn copy_notice_expires_or_disappears_on_sign_in_even_with_reduced_motion() {
         assert!(next.widgets.iter().all(|widget| widget.text != notice));
     }
 }
+
+#[test]
+fn failed_voice_stays_blocked_and_retry_is_localized_and_clickable() {
+    for language in Language::ALL {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+            window.set_theme(theme);
+            let (mut waiting, saved) = setup(language, true);
+            waiting.preparation = Preparation::Failed(app_voice::InstallError::Network);
+            let mut frame = |time, events| {
+                window.run_at(time, events, |ui| {
+                    assert!(!waiting.show(
+                        ui,
+                        &saved,
+                        MotionPreference::Reduced,
+                        Progress::Failed(Text::VoiceNetwork)
+                    ));
+                })
+            };
+            let out = frame(0.0, vec![]);
+            find(&out.widgets, language.text(Text::VoiceNetwork));
+            let rect = find(&out.widgets, language.text(Text::TryAgain)).rect;
+            assert!(window.screen().contains_rect(rect));
+            let pos = rect.center();
+            let click = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(601.0, vec![egui::Event::PointerMoved(pos), click(true)]);
+            frame(601.1, vec![click(false)]);
+            assert!(matches!(waiting.preparation, Preparation::Idle));
+        }
+    }
+}
