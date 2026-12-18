@@ -358,17 +358,15 @@ impl Updates {
             }
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let color = if self.preview.step == Step::Available {
-                        theme::INSTALL_TEXT
-                    } else {
-                        palette.background
-                    };
-                    let button = Button::new(RichText::new(language.text(text)).strong().color(color))
-                        .corner_radius(theme::BUTTON_RADIUS);
+                    let label = language.text(text);
                     let response = if self.preview.step == Step::Available {
-                        self.install_button(ui, button)
+                        self.install_button(ui, Button::new(label))
                     } else {
-                        ui.add(button.fill(palette.update))
+                        ui.add(
+                            Button::new(RichText::new(label).strong().color(palette.background))
+                                .corner_radius(theme::BUTTON_RADIUS)
+                                .fill(palette.update),
+                        )
                     };
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         choice = Some(action);
@@ -380,10 +378,15 @@ impl Updates {
     }
 
     fn install_button(&mut self, ui: &mut Ui, button: Button<'_>) -> egui::Response {
+        let visuals = ui.visuals_mut();
+        visuals.override_text_color = None;
+        visuals.widgets.inactive.fg_stroke.color = theme::INSTALL_TEXT;
+        visuals.widgets.hovered.fg_stroke.color = theme::INSTALL_HOVER_TEXT;
+        visuals.widgets.active.fg_stroke.color = theme::INSTALL_HOVER_TEXT;
         let background = ui.painter().add(egui::Shape::Noop);
         let response = ui.add(button.fill(egui::Color32::TRANSPARENT));
         let mut fill = egui::epaint::RectShape::filled(response.rect, theme::BUTTON_RADIUS, theme::INSTALL_FILL);
-        if response.hovered() {
+        if ui.style().interact(&response).text_color() == theme::INSTALL_HOVER_TEXT {
             let texture = self.gradient.get_or_insert_with(|| {
                 let image = ColorImage::new([1, 2], theme::INSTALL_HOVER.to_vec());
                 ui.ctx()
@@ -395,7 +398,7 @@ impl Updates {
             fill = fill.with_texture(texture.id(), uv);
         }
         ui.painter().set(background, fill);
-        show_focus(ui, &response, theme::INSTALL_TEXT);
+        show_focus(ui, &response, theme::INSTALL_HOVER_TEXT);
         response
     }
 }
