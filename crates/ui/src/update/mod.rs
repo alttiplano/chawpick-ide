@@ -86,7 +86,10 @@ impl Updates {
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
             show_focus(ui, &response, palette.update);
             self.trigger = Some(response.rect);
-            if self.preview.step == Step::Downloading {
+            if matches!(
+                self.preview.step,
+                Step::Downloading | Step::Verifying | Step::Installing | Step::Restarting
+            ) {
                 if response.clicked() && !self.is_open() {
                     self.dispatch(ui.ctx(), Action::Open);
                 }

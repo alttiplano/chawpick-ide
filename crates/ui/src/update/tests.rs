@@ -168,7 +168,7 @@ fn click(pos: egui::Pos2) -> Vec<Event> {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn download_stays_compact_and_only_shimmers_while_hidden() {
+fn update_progress_stays_compact_and_only_shimmers_while_hidden() {
     use crate::test_support::Output;
     let window = Window::new(vec2(640., 400.), 1., 1.);
     let mut updates = Updates::new();
@@ -186,7 +186,9 @@ fn download_stays_compact_and_only_shimmers_while_hidden() {
     };
     let shine = |out: &Output| {
         out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == "Updating…" && shape.clip_rect.width() < 10. => {
+            egui::Shape::Text(text)
+                if matches!(text.galley.text(), "Updating…" | "Restart") && shape.clip_rect.width() < 10. =>
+            {
                 Some(shape.clip_rect.left())
             }
             _ => None,
@@ -226,6 +228,19 @@ fn download_stays_compact_and_only_shimmers_while_hidden() {
         assert!(open);
         find(&out.widgets, label);
         assert_eq!(panel.unwrap().size(), initial.unwrap().size(), "{label}");
+        assert!(shine(&out).is_none());
+        let title = if label == "Restarting…" {
+            "Restart"
+        } else {
+            "Updating…"
+        };
+        let pos = find(&out.widgets, title).rect.center();
+        assert!(!render(time + 0.1, click(outside), Normal).1);
+        let (hidden, open, _) = render(time + 0.5, moved(pos), Normal);
+        assert!(!open && shine(&hidden).is_some(), "{label}");
+        let (reopened, open, _) = render(time + 0.6, click(pos), Normal);
+        assert!(open && shine(&reopened).is_none(), "{label}");
+        render(time + 0.7, moved(outside), Normal);
     }
 }
 
