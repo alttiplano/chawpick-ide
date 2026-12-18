@@ -163,20 +163,35 @@ fn success_notice_fits_one_row_and_opens_notes() {
             let mut updates = Updates::new();
             updates.preview.step = Step::Current;
             updates.preview.notice_until = Some(6.);
-            let mut render = |events| {
-                window.run_at(2., events, |ui| {
+            let mut link_color = egui::Color32::TRANSPARENT;
+            let mut render = |time, events| {
+                window.run_at(time, events, |ui| {
+                    link_color = ui.visuals().hyperlink_color;
                     updates.overlay(ui, language, MotionPreference::Reduced, false);
                 })
             };
-            render(vec![]);
-            let out = render(vec![]);
+            render(2., vec![]);
+            let out = render(3., vec![]);
             let message = language.text_with(Text::UpdateSuccess, &[("version", TARGET)]);
             let status = find(&out.widgets, &message).rect;
             let notes = find(&out.widgets, language.text(Text::WhatsNew)).rect;
             assert!(window.screen().contains_rect(status.union(notes)));
             assert!(status.right() < notes.left() && (status.center().y - notes.center().y).abs() <= 1.);
-            render(vec![Event::PointerMoved(notes.center())]);
-            render(click(notes.center()));
+            let color = |out: &crate::test_support::Output| {
+                out.shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.text() == language.text(Text::WhatsNew) => {
+                            Some(text.fallback_color)
+                        }
+                        _ => None,
+                    })
+                    .expect("release notes link")
+            };
+            let hover = render(3.1, vec![Event::PointerMoved(notes.center())]);
+            render(3.2, click(notes.center()));
+            assert_ne!(color(&out), link_color);
+            assert_eq!(color(&hover), link_color);
             assert!(updates.is_open() && updates.notes && updates.preview.notice_until.is_none());
         }
     }

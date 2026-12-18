@@ -239,7 +239,9 @@ impl Updates {
                             RichText::new(language.text_with(Text::UpdateSuccess, &[("version", TARGET)]))
                                 .color(palette.foreground),
                         );
-                        ui.visuals_mut().hyperlink_color = palette.muted;
+                        if !ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.hovered()) {
+                            ui.visuals_mut().hyperlink_color = palette.muted;
+                        }
                         ui.link(language.text(Text::WhatsNew)).clicked()
                     })
                     .inner
