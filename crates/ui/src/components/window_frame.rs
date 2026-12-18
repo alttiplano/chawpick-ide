@@ -38,10 +38,9 @@ pub fn controls_left(bar: Rect) -> f32 {
 
 // ----------------------------- MARK: Title bar
 
-/// Returns the bar bounds when a modal needs to draw the controls on its layer.
-pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool, actions: impl FnOnce(&mut Ui)) -> Option<Rect> {
+pub fn editor_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)) {
     if NATIVE_TITLE_BAR {
-        return None;
+        return;
     }
     egui::Panel::top("window_bar")
         .exact_size(BAR_HEIGHT)
@@ -49,9 +48,6 @@ pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool, actions: im
         .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
         .show(ui, |ui| {
             let bar = ui.max_rect();
-            if modal_open {
-                return Some(bar);
-            }
             drag_area(ui, bar);
             let mut tools = bar;
             tools.max.x = controls_left(bar) - theme::BUTTON_GAP;
@@ -62,18 +58,7 @@ pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool, actions: im
                 actions,
             );
             controls(ui, bar, language);
-            None
-        })
-        .inner
-}
-
-/// Keep the frame interactive while the modal blocks the editor.
-pub fn above_modal(ui: &mut Ui, bar: Rect, language: Language, layer: egui::LayerId) {
-    let mut overlay = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(bar));
-    overlay.painter().rect_filled(bar, 0.0, ui.visuals().panel_fill);
-    drag_area(&mut overlay, bar);
-    controls(&mut overlay, bar, language);
-    resize_edges(&mut overlay);
+        });
 }
 
 /// Register before the content so overlapping widgets receive clicks first.
@@ -429,25 +414,23 @@ mod tests {
     }
 
     #[test]
-    fn the_update_dialog_leaves_window_controls_and_edges_active() {
-        use crate::update_dialog::Updates;
+    fn the_update_panel_leaves_window_controls_and_edges_active() {
+        use crate::update::Updates;
 
         let window = Window::new(SIZE, 1.0, 1.0);
         let mut updates = Updates::new();
         let mut frame = |events| {
-            let mut dismissed = false;
-            let output = window.run(events, |ui| {
-                let bar = editor_bar(ui, Language::English, true, |_| {}).unwrap();
-                egui::CentralPanel::default().show(ui, |_| {});
-                let dialog = updates.show(ui.ctx(), Language::English, theme::MotionPreference::Reduced, false);
-                dismissed |= dialog.should_close() || dialog.inner.is_some();
-                above_modal(ui, bar, Language::English, dialog.response.layer_id);
-            });
-            (output.commands, dismissed)
+            window
+                .run(events, |ui| {
+                    if !updates.is_open() {
+                        updates.check(ui.ctx());
+                    }
+                    editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English));
+                    egui::CentralPanel::default().show(ui, |_| {});
+                    updates.overlay(ui, Language::English, theme::MotionPreference::Reduced, false);
+                })
+                .commands
         };
-        // Let the modal finish its sizing pass before interacting.
-        frame(Vec::new());
-        frame(Vec::new());
         let bar = pos2(400.0, 16.0);
         let cases = [
             (pos2(1104.0, 16.0), ViewportCommand::Minimized(true)),
@@ -465,17 +448,10 @@ mod tests {
                 pointer(end, None),
                 pointer(end, Some(false)),
             ] {
-                let (actions, dismissed) = frame(events);
-                assert!(!dismissed);
-                commands.extend(actions);
+                commands.extend(frame(events));
             }
             assert_eq!(commands, [expected]);
         }
-        let backdrop = pos2(100.0, 200.0);
-        frame(pointer(backdrop, None));
-        frame(pointer(backdrop, Some(true)));
-        assert!(frame(pointer(backdrop, Some(false))).1);
-        assert!(frame(press(Key::Escape)).1);
     }
 
     #[test]

@@ -392,9 +392,12 @@ pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
 // The speaker beside the window buttons, scaled down to their icons' size.
 pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
-pub const UPDATE_WIDTH: f32 = 368.0;
-pub const UPDATE_INSET: i8 = 18;
-pub const UPDATE_RADIUS: u8 = 12;
+pub const UPDATE_WIDTH: f32 = 306.0;
+pub const UPDATE_CLICK_DELAY: f64 = 2.0;
+pub const UPDATE_LEAVE_DELAY: f64 = 0.18;
+pub const UPDATE_GAP: f32 = 5.0;
+pub const UPDATE_INSET: i8 = 14;
+pub const UPDATE_RADIUS: u8 = 7;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;

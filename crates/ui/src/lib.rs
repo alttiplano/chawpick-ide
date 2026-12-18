@@ -3,7 +3,7 @@ mod components;
 mod onboarding;
 mod panels;
 mod theme;
-mod update_dialog;
+mod update;
 
 #[cfg(test)]
 mod test_support;
@@ -17,7 +17,7 @@ use onboarding::Stage;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
-use update_dialog::Updates;
+use update::Updates;
 
 /// Pass this to the viewport builder to avoid drawing two title bars.
 pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
@@ -71,8 +71,7 @@ impl App {
             let updates = self.updates.get_or_insert_with(Updates::new);
             updates.tick(ui, motion);
         }
-        let modal = self.updates.as_ref().is_some_and(Updates::is_open);
-        let deferred_bar = window_frame::editor_bar(ui, self.language, modal, |ui| {
+        window_frame::editor_bar(ui, self.language, |ui| {
             if let Some(updates) = &mut self.updates {
                 updates.title(ui, self.language);
             }
@@ -104,7 +103,7 @@ impl App {
 
         if let Some(updates) = &mut self.updates {
             let temporary = self.account.session().is_some_and(|s| !s.is_saved());
-            updates.overlay(ui, deferred_bar, self.language, motion, temporary);
+            updates.overlay(ui, self.language, motion, temporary);
         } else {
             window_frame::resize_edges(ui);
         }
@@ -163,7 +162,7 @@ impl eframe::App for App {
             self.updates = None;
             self.show_onboarding(ui, motion);
         } else {
-            window_frame::editor_bar(ui, self.language, false, |_| {});
+            window_frame::editor_bar(ui, self.language, |_| {});
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             window_frame::resize_edges(ui);
         }

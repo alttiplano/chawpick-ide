@@ -126,7 +126,7 @@ fn offer_fits_in_both_themes_and_all_languages() {
                 updates.preview.act(Action::Open, 2.0);
                 let mut render = |events| {
                     window.run_at(2.0, events, |ui| {
-                        updates.overlay(ui, None, language, MotionPreference::Reduced, true);
+                        updates.overlay(ui, language, MotionPreference::Reduced, true);
                     })
                 };
                 render(vec![]);
@@ -148,35 +148,63 @@ fn offer_fits_in_both_themes_and_all_languages() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn title_click_opens_offer_without_dragging_the_window() {
+fn title_hover_and_clicks_share_one_panel() {
     let window = Window::new(vec2(640., 400.), 1., 1.);
     let mut updates = Updates::new();
     updates.preview = offer(Scenario::AppImage);
-    let mut render = |events| {
-        window.run_at(2., events, |ui| {
-            let bar = window_frame::editor_bar(ui, Language::English, updates.is_open(), |ui| {
-                updates.title(ui, Language::English)
-            });
+    let mut render = |time, events| {
+        let out = window.run_at(time, events, |ui| {
+            updates.tick(ui, MotionPreference::Reduced);
+            window_frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English));
             egui::CentralPanel::default().show(ui, |_| {});
-            updates.overlay(ui, bar, Language::English, MotionPreference::Normal, false);
-        })
+            updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+        });
+        assert!(out.commands.is_empty());
+        (out, updates.is_open())
     };
-    let widgets = render(vec![]).widgets;
+    let widgets = render(2., vec![]).0.widgets;
     let rect = find(&widgets, "Update").rect;
     assert!(rect.right() < find(&widgets, "Minimize").rect.left());
     let pos = rect.center();
-    render(vec![Event::PointerMoved(pos)]);
-    for pressed in [true, false] {
-        let out = render(vec![Event::PointerButton {
-            pos,
-            pressed,
-            button: egui::PointerButton::Primary,
-            modifiers: egui::Modifiers::NONE,
-        }]);
-        assert!(out.commands.is_empty());
-    }
-    render(vec![]);
-    assert!(updates.is_open());
+    let outside = egui::pos2(40., 300.);
+    let moved = |pos| vec![Event::PointerMoved(pos)];
+    let click = |pos| {
+        [true, false]
+            .map(|pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .to_vec()
+    };
+
+    let (hover, open) = render(2.1, moved(pos));
+    assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+    assert!(open);
+    let (panel, _) = render(2.2, vec![]);
+    let notes = find(&panel.widgets, "What's new").rect;
+    assert!(notes.top() > rect.bottom() && notes.right() <= rect.right());
+    assert!(render(2.3, click(pos)).1);
+    assert!(render(2.4, click(pos)).1);
+    assert!(render(2.5, moved(egui::pos2(pos.x, rect.bottom() + 2.))).1);
+    assert!(render(2.9, vec![]).1);
+    assert!(render(3., moved(notes.center())).1);
+    assert!(render(3.3, click(notes.center())).1);
+    let (expanded, open) = render(3.5, vec![]);
+    assert!(open);
+    find(&expanded.widgets, Language::English.text(Text::UpdateNotes));
+    assert!(render(4.4, moved(pos)).1);
+    assert!(!render(4.5, click(pos)).1);
+    assert!(!render(4.9, vec![]).1);
+
+    render(5., moved(outside));
+    assert!(render(5.1, moved(pos)).1);
+    assert!(render(5.2, moved(outside)).1);
+    assert!(!render(5.5, vec![]).1);
+    assert!(render(5.6, moved(pos)).1);
+    assert!(!render(5.7, press(Key::Escape)).1);
+    assert!(!render(6., vec![]).1);
 }
 
 #[test]
@@ -189,7 +217,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
         window.run_at(time, events, |ui| {
             updates.tick(ui, MotionPreference::Reduced);
             egui::CentralPanel::default().show(ui, |_| {});
-            updates.overlay(ui, None, Language::English, MotionPreference::Reduced, false);
+            updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
         })
     };
     render(1., vec![]);

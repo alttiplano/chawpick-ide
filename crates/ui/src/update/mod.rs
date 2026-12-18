@@ -12,12 +12,17 @@ use crate::theme::{self, MotionPreference, Palette};
 use state::{Action, Preview, Step};
 
 const TARGET: &str = "0.0.2";
-const ICON: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
+const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
 
 pub struct Updates {
     preview: Preview,
     icon: Option<TextureHandle>,
     notes: bool,
+    trigger: Option<egui::Rect>,
+    pointer_open: bool,
+    suppress_hover: bool,
+    first_click: Option<f64>,
+    leave_at: Option<f64>,
 }
 
 impl Updates {
@@ -26,6 +31,11 @@ impl Updates {
             preview: Preview::new(),
             icon: None,
             notes: false,
+            trigger: None,
+            pointer_open: false,
+            suppress_hover: false,
+            first_click: None,
+            leave_at: None,
         }
     }
 
@@ -36,6 +46,17 @@ impl Updates {
     fn dispatch(&mut self, ctx: &Context, action: Action) {
         self.preview.act(action, ctx.input(|i| i.time));
         self.notes = false;
+        if !self.is_open() || matches!(action, Action::Check | Action::Open) {
+            self.pointer_open = false;
+            self.leave_at = None;
+            self.first_click = None;
+        }
+        if !self.is_open() {
+            // A deliberate dismissal under the cursor must survive the next repaint.
+            self.suppress_hover = self
+                .trigger
+                .is_some_and(|rect| ctx.pointer_hover_pos().is_some_and(|pos| rect.contains(pos)));
+        }
         ctx.request_repaint();
     }
 
@@ -48,18 +69,51 @@ impl Updates {
             let palette = Palette::of(ui.ctx());
             let button = Button::new(RichText::new(language.text(key)).color(palette.update).strong())
                 .fill(palette.update.gamma_multiply(0.12))
+                .stroke(egui::Stroke::NONE)
                 .corner_radius(theme::BUTTON_RADIUS)
                 .min_size(theme::WINDOW_BUTTON_SIZE);
-            if ui.add(button).clicked() {
+            let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.has_focus() && !response.hovered() {
+                ui.painter().line_segment(
+                    [response.rect.left_bottom(), response.rect.right_bottom()],
+                    egui::Stroke::new(1.0, palette.update),
+                );
+            }
+            self.trigger = Some(response.rect);
+            if !response.contains_pointer() {
+                self.suppress_hover = false;
+            }
+            if response.clicked() {
+                let now = ui.input(|i| i.time);
+                if self.is_open()
+                    && self
+                        .first_click
+                        .is_some_and(|first| now - first >= theme::UPDATE_CLICK_DELAY)
+                {
+                    self.dispatch(ui.ctx(), Action::Hide);
+                } else {
+                    if !self.is_open() {
+                        self.dispatch(ui.ctx(), Action::Open);
+                        self.pointer_open = response.hovered();
+                    }
+                    self.first_click.get_or_insert(now);
+                }
+            } else if response.hovered() && !self.is_open() && !self.suppress_hover {
                 self.dispatch(ui.ctx(), Action::Open);
+                self.pointer_open = true;
             }
         }
     }
 
     pub fn tick(&mut self, ui: &Ui, motion: MotionPreference) {
+        self.trigger = None;
         let ctx = ui.ctx();
         let now = ctx.input(|i| i.time);
-        if let Some(deadline) = self.preview.tick(now) {
+        let deadline = self.preview.tick(now);
+        if self.preview.title_action().is_none() {
+            self.suppress_hover = false;
+        }
+        if let Some(deadline) = deadline {
             let mut delay = deadline - now;
             if self.is_open() && self.preview.step == Step::Downloading && window_frame::is_visible(ui) {
                 delay = delay.min(if motion == MotionPreference::Normal {
@@ -72,32 +126,55 @@ impl Updates {
         }
     }
 
-    pub fn overlay(
-        &mut self,
-        ui: &mut Ui,
-        bar: Option<egui::Rect>,
-        language: Language,
-        motion: MotionPreference,
-        temporary: bool,
-    ) {
+    pub fn overlay(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference, temporary: bool) {
+        let ctx = ui.ctx();
         if self.is_open() {
-            let dialog = self.show(ui.ctx(), language, motion, temporary);
-            if let Some(bar) = bar {
-                window_frame::above_modal(ui, bar, language, dialog.response.layer_id);
-            } else {
-                window_frame::resize_edges(ui);
+            let panel = self.show(ctx, language, motion, temporary);
+            if let Some(action) = panel.inner {
+                self.dispatch(ctx, action);
+            } else if self.should_hide(ctx, panel.response.rect) {
+                self.dispatch(ctx, Action::Hide);
             }
-            if let Some(action) = dialog.inner {
-                self.dispatch(ui.ctx(), action);
-            } else if dialog.should_close() {
-                self.dispatch(ui.ctx(), Action::Hide);
-            }
-        } else {
-            window_frame::resize_edges(ui);
-            if self.preview.notice_until.is_some() {
-                self.notice(ui.ctx(), language);
-            }
+        } else if self.preview.notice_until.is_some() {
+            self.notice(ctx, language);
         }
+        window_frame::resize_edges(ui);
+    }
+
+    fn should_hide(&mut self, ctx: &Context, panel: egui::Rect) -> bool {
+        let (now, pos, pressed, escape, tab) = ctx.input(|i| {
+            (
+                i.time,
+                i.pointer.hover_pos(),
+                i.pointer.any_pressed(),
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Tab),
+            )
+        });
+        if tab {
+            self.pointer_open = false;
+        }
+        // Bridge the small gap so the pointer can travel from the button to the panel.
+        let inside = pos.is_some_and(|point| {
+            panel.contains(point)
+                || self.trigger.is_some_and(|mut button| {
+                    button.max.y = panel.top().max(button.bottom());
+                    button.contains(point)
+                })
+        });
+        if escape || (pressed && !inside) {
+            return true;
+        }
+        if inside || !self.pointer_open {
+            self.leave_at = None;
+            return false;
+        }
+        let deadline = *self.leave_at.get_or_insert(now + theme::UPDATE_LEAVE_DELAY);
+        if now >= deadline {
+            return true;
+        }
+        ctx.request_repaint_after(Duration::from_secs_f64(deadline - now));
+        false
     }
 
     fn notice(&mut self, ctx: &Context, language: Language) {
@@ -124,34 +201,47 @@ impl Updates {
             });
     }
 
-    pub(crate) fn show(
+    fn show(
         &mut self,
         ctx: &Context,
         language: Language,
         motion: MotionPreference,
         temporary: bool,
-    ) -> egui::ModalResponse<Option<Action>> {
+    ) -> egui::InnerResponse<Option<Action>> {
         let palette = Palette::of(ctx);
         let frame = Frame::popup(&ctx.style_of(ctx.theme()))
             .inner_margin(theme::UPDATE_INSET)
             .corner_radius(theme::UPDATE_RADIUS)
             .fill(palette.background);
         let width = theme::UPDATE_WIDTH.min((ctx.content_rect().width() - 56.0).max(1.0));
-        egui::Modal::new(Id::unique("update_dialog"))
-            .frame(frame)
+        let anchor = self.trigger.map_or_else(
+            || ctx.content_rect().right_top() + vec2(-12.0, window_frame::BAR_HEIGHT),
+            |rect| rect.right_bottom() + vec2(0.0, theme::UPDATE_GAP),
+        );
+        egui::Area::new(Id::unique("update_panel"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::RIGHT_TOP)
+            .fixed_pos(anchor)
+            .default_width(width + 2.0 * f32::from(theme::UPDATE_INSET))
+            .fade_in(motion == MotionPreference::Normal)
+            .sense(egui::Sense::hover())
             .show(ctx, |ui| {
-                ui.set_width(width);
-                ui.visuals_mut().override_text_color = Some(palette.foreground);
-                ui.spacing_mut().item_spacing.y = 8.0;
-                self.header(ui, language, palette);
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 190.0).max(48.0))
+                frame
                     .show(ui, |ui| {
-                        self.body(ui, language, motion, temporary);
-                    });
-                ui.add_space(4.0);
-                self.actions(ui, language, palette)
+                        ui.set_width(width);
+                        ui.visuals_mut().override_text_color = Some(palette.foreground);
+                        ui.spacing_mut().item_spacing.y = 8.0;
+                        self.header(ui, language, palette);
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .max_height((ctx.content_rect().height() - 190.0).max(48.0))
+                            .show(ui, |ui| {
+                                self.body(ui, language, motion, temporary);
+                            });
+                        ui.add_space(4.0);
+                        self.actions(ui, language, palette)
+                    })
+                    .inner
             })
     }
 

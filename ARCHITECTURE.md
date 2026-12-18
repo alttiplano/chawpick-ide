@@ -88,9 +88,11 @@ the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 Editor panels and the status bar belong to the editor.
 
-In debug builds the editor owns an [update preview](crates/ui/src/update_dialog.rs).
-The [state machine](crates/ui/src/update_dialog/state.rs) takes timestamps and user actions.
-The title bar and manual check share the same state. Dismissing the dialog preserves the
+In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs).
+The [state machine](crates/ui/src/update/state.rs) takes timestamps and user actions.
+The title bar and manual check share a single nonmodal panel. Hover opens it below the
+title action. The button and panel share a hover region with a short grace period for
+pointer travel. Keyboard and manual checks also work without hovering. Dismissing the panel preserves the
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
 
