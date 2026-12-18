@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  build:
+    name: linux / build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - run: cargo build --locked --workspace
+
+  test:
+    name: linux / test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Check loopback for account and voice tests
+        run: |
+          python3 - <<'PY'
+          import socket
+
+          with socket.create_server(("127.0.0.1", 0)) as listener:
+              print("Listening on", listener.getsockname())
+          PY
+      - run: cargo test --locked --workspace
+
+  gate:
+    needs: [format, lint, build, test]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every check to succeed
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key) = \(.value.result)"' <<< "$CHECKS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$CHECKS" > /dev/null
