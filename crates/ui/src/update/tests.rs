@@ -154,7 +154,34 @@ fn offer_fits_in_both_themes_and_all_languages() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[test]
+fn success_notice_fits_one_row_and_opens_notes() {
+    for language in Language::ALL {
+        for theme in [Theme::Light, Theme::Dark] {
+            let window = Window::new(vec2(640., 400.), 1., 1.);
+            window.set_theme(theme);
+            let mut updates = Updates::new();
+            updates.preview.step = Step::Current;
+            updates.preview.notice_until = Some(6.);
+            let mut render = |events| {
+                window.run_at(2., events, |ui| {
+                    updates.overlay(ui, language, MotionPreference::Reduced, false);
+                })
+            };
+            render(vec![]);
+            let out = render(vec![]);
+            let message = language.text_with(Text::UpdateSuccess, &[("version", TARGET)]);
+            let status = find(&out.widgets, &message).rect;
+            let notes = find(&out.widgets, language.text(Text::WhatsNew)).rect;
+            assert!(window.screen().contains_rect(status.union(notes)));
+            assert!(status.right() < notes.left() && (status.center().y - notes.center().y).abs() <= 1.);
+            render(vec![Event::PointerMoved(notes.center())]);
+            render(click(notes.center()));
+            assert!(updates.is_open() && updates.notes && updates.preview.notice_until.is_none());
+        }
+    }
+}
+
 fn click(pos: egui::Pos2) -> Vec<Event> {
     [true, false]
         .map(|pressed| Event::PointerButton {
@@ -237,7 +264,8 @@ fn update_progress_stays_compact_and_only_shimmers_while_hidden() {
         let pos = find(&out.widgets, title).rect.center();
         assert!(!render(time + 0.1, click(outside), Normal).1);
         let (hidden, open, _) = render(time + 0.5, moved(pos), Normal);
-        assert!(!open && shine(&hidden).is_some(), "{label}");
+        assert!(!open);
+        assert_eq!(shine(&hidden).is_some(), title == "Updating…", "{label}");
         let (reopened, open, _) = render(time + 0.6, click(pos), Normal);
         assert!(open && shine(&reopened).is_none(), "{label}");
         render(time + 0.7, moved(outside), Normal);

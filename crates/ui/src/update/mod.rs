@@ -17,6 +17,7 @@ const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/ap
 pub struct Updates {
     preview: Preview,
     icon: Option<TextureHandle>,
+    notice_fade: Option<TextureHandle>,
     notes: bool,
     trigger: Option<egui::Rect>,
     pointer_open: bool,
@@ -31,6 +32,7 @@ impl Updates {
         Self {
             preview: Preview::new(),
             icon: None,
+            notice_fade: None,
             notes: false,
             trigger: None,
             pointer_open: false,
@@ -93,7 +95,11 @@ impl Updates {
                 if response.clicked() && !self.is_open() {
                     self.dispatch(ui.ctx(), Action::Open);
                 }
-                if !self.is_open() && motion == MotionPreference::Normal && window_frame::is_visible(ui) {
+                if key == Text::Updating
+                    && !self.is_open()
+                    && motion == MotionPreference::Normal
+                    && window_frame::is_visible(ui)
+                {
                     let elapsed = ui.input(|i| i.time) - self.hidden_since;
                     shimmer(ui, response.rect, &label, elapsed, palette);
                 }
@@ -198,26 +204,66 @@ impl Updates {
 
     fn notice(&mut self, ctx: &Context, language: Language) {
         let palette = Palette::of(ctx);
-        egui::Area::new(Id::unique("update_notice"))
+        let fade = self
+            .notice_fade
+            .get_or_insert_with(|| {
+                let pixels = vec![egui::Color32::WHITE, egui::Color32::TRANSPARENT];
+                ctx.load_texture(
+                    "update_notice_fade",
+                    ColorImage::new([2, 1], pixels),
+                    egui::TextureOptions::LINEAR,
+                )
+            })
+            .id();
+        let notice = egui::Area::new(Id::unique("update_notice"))
             .order(egui::Order::Foreground)
             .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -42.0))
             .show(ctx, |ui| {
-                Frame::popup(ui.style())
-                    .fill(palette.background)
-                    .inner_margin(12)
-                    .corner_radius(theme::UPDATE_RADIUS)
-                    .show(ui, |ui| {
+                let background = ui.painter().add(egui::Shape::Noop);
+                let row = Frame::NONE.inner_margin(theme::NOTICE_INSET).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let size = theme::NOTICE_ICON_SIZE;
+                        let (icon, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+                        let center = icon.center();
+                        let stroke = egui::Stroke::new(1.5, palette.success);
+                        ui.painter().circle_stroke(center, size * 0.45, stroke);
+                        ui.painter().add(egui::Shape::line(
+                            vec![
+                                center + vec2(-3.5, 0.0),
+                                center + vec2(-1.0, 2.5),
+                                center + vec2(3.5, -2.5),
+                            ],
+                            stroke,
+                        ));
                         ui.label(
                             RichText::new(language.text_with(Text::UpdateSuccess, &[("version", TARGET)]))
-                                .color(palette.success),
+                                .color(palette.foreground),
                         );
-                        if ui.link(language.text(Text::WhatsNew)).clicked() {
-                            self.preview.notice_until = None;
-                            self.dispatch(ctx, Action::Open);
-                            self.notes = true;
-                        }
-                    });
+                        ui.visuals_mut().hyperlink_color = palette.muted;
+                        ui.link(language.text(Text::WhatsNew)).clicked()
+                    })
+                    .inner
+                });
+                let rect = row.response.rect;
+                let radius = theme::NOTICE_RADIUS;
+                let uv = egui::Rect::from_min_max(egui::pos2(0.25, 0.), egui::pos2(0.75, 1.));
+                let tint =
+                    egui::epaint::RectShape::filled(rect, radius, palette.success.gamma_multiply(theme::NOTICE_TINT))
+                        .with_texture(fade, uv);
+                ui.painter().set(
+                    background,
+                    egui::Shape::Vec(vec![
+                        egui::Shape::rect_filled(rect, radius, palette.background),
+                        tint.into(),
+                    ]),
+                );
+                row.inner
             });
+        if notice.inner {
+            self.preview.notice_until = None;
+            self.dispatch(ctx, Action::Open);
+            self.notes = true;
+        }
     }
 
     fn show(
