@@ -69,9 +69,13 @@ impl Updates {
             let palette = Palette::of(ui.ctx());
             let button = Button::new(RichText::new(language.text(key)).color(palette.update).strong())
                 .fill(palette.update.gamma_multiply(0.12))
-                .stroke(egui::Stroke::NONE)
                 .corner_radius(theme::BUTTON_RADIUS)
                 .min_size(theme::WINDOW_BUTTON_SIZE);
+            // egui subtracts the stroke from the padding before applying button overrides.
+            let widgets = &mut ui.visuals_mut().widgets;
+            widgets.inactive.bg_stroke = egui::Stroke::NONE;
+            widgets.hovered.bg_stroke = egui::Stroke::NONE;
+            widgets.active.bg_stroke = egui::Stroke::NONE;
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.has_focus() && !response.hovered() {
                 ui.painter().line_segment(
@@ -275,9 +279,18 @@ impl Updates {
         let palette = Palette::of(ui.ctx());
         if self.preview.title_action().is_some() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(app_brand::VERSION).monospace().color(palette.muted));
+                ui.label(
+                    RichText::new(format!("v{}", app_brand::VERSION))
+                        .monospace()
+                        .color(palette.muted),
+                );
                 ui.label("→");
-                ui.label(RichText::new(TARGET).monospace().strong().color(palette.update));
+                ui.label(
+                    RichText::new(format!("v{TARGET}"))
+                        .monospace()
+                        .strong()
+                        .color(palette.update),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.link(language.text(Text::WhatsNew)).clicked() {
                         self.notes = !self.notes;
@@ -343,17 +356,19 @@ impl Updates {
         };
         let mut choice = None;
         ui.spacing_mut().button_padding = vec2(12.0, 6.0);
-        ui.horizontal_wrapped(|ui| {
-            if let Some((text, action)) = primary {
-                let button = Button::new(RichText::new(language.text(text)).strong().color(palette.background))
-                    .fill(palette.update)
-                    .corner_radius(theme::BUTTON_RADIUS);
-                if ui.add(button).clicked() {
-                    choice = Some(action);
-                }
-            }
+        ui.horizontal(|ui| {
             if ui.button(language.text(secondary.0)).clicked() {
                 choice = Some(secondary.1);
+            }
+            if let Some((text, action)) = primary {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let button = Button::new(RichText::new(language.text(text)).strong().color(palette.background))
+                        .fill(palette.update)
+                        .corner_radius(theme::BUTTON_RADIUS);
+                    if ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        choice = Some(action);
+                    }
+                });
             }
         });
         choice

@@ -134,6 +134,13 @@ fn offer_fits_in_both_themes_and_all_languages() {
                 let out = render(vec![]);
                 let buttons = [Text::Later, Text::UpdateAndRestart, Text::WhatsNew]
                     .map(|key| find(&out.widgets, language.text(key)).rect);
+                let [later, install, notes] = buttons;
+                let current = find(&out.widgets, &format!("v{}", app_brand::VERSION)).rect;
+                let target = find(&out.widgets, &format!("v{TARGET}")).rect;
+                assert!(current.right() < target.left() && target.right() < notes.left());
+                assert!(later.right() < install.left());
+                assert!((later.left() - current.left()).abs() <= 1.0);
+                assert!((install.right() - notes.right()).abs() <= 1.0);
                 for (i, rect) in buttons.iter().enumerate() {
                     assert!(window.screen().contains_rect(*rect), "{language:?} {buttons:?}");
                     assert!(buttons[..i].iter().all(|b| !b.intersects(*rect)), "{buttons:?}");
@@ -183,12 +190,21 @@ fn title_hover_and_clicks_share_one_panel() {
     assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
     assert!(open);
     let (panel, _) = render(2.2, vec![]);
+    assert_eq!(find(&hover.widgets, "Update").rect, rect);
+    assert_eq!(find(&panel.widgets, "Update").rect, rect);
     let notes = find(&panel.widgets, "What's new").rect;
     assert!(notes.top() > rect.bottom() && notes.right() <= rect.right());
-    assert!(render(2.3, click(pos)).1);
+    let (clicked, open) = render(2.3, click(pos));
+    assert!(open);
+    assert_eq!(find(&clicked.widgets, "Update").rect, rect);
     assert!(render(2.4, click(pos)).1);
     assert!(render(2.5, moved(egui::pos2(pos.x, rect.bottom() + 2.))).1);
     assert!(render(2.9, vec![]).1);
+    let install = find(&panel.widgets, "Update and restart").rect;
+    assert_eq!(
+        render(2.95, moved(install.center())).0.cursor,
+        egui::CursorIcon::PointingHand
+    );
     assert!(render(3., moved(notes.center())).1);
     assert!(render(3.3, click(notes.center())).1);
     let (expanded, open) = render(3.5, vec![]);
@@ -227,6 +243,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
     let out = render(1.3, vec![]);
     find(&out.widgets, Language::English.text(Text::UpdateNotes));
     render(1.4, press(Key::Tab));
+    render(1.45, press(Key::Tab));
     render(1.5, press(Key::Enter));
     let out = render(3.5, vec![]);
     find(&out.widgets, "Downloading · 50%");
