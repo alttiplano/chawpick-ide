@@ -394,8 +394,8 @@ pub const WINDOW_ICON: f32 = 10.0;
 pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
 pub const INSTALL_TEXT: Color32 = Color32::from_rgb(0x14, 0x14, 0x13);
 pub const INSTALL_FILL: Color32 = Color32::WHITE;
-pub const INSTALL_HOVER_TEXT: Color32 = Color32::WHITE;
-pub const INSTALL_HOVER: [Color32; 2] = [Color32::from_rgb(0xce, 0x46, 0x03), Color32::from_rgb(0xb4, 0x2a, 0x04)];
+pub const INSTALL_HOVER: Color32 = Color32::from_rgb(0xea, 0xe8, 0xe5);
+pub const INSTALL_ACTIVE: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xd2);
 pub const UPDATE_WIDTH: f32 = 306.0;
 pub const UPDATE_CLICK_DELAY: f64 = 2.0;
 pub const UPDATE_LEAVE_DELAY: f64 = 0.18;
@@ -427,9 +427,8 @@ mod tests {
         for palette in [&DARK, &LIGHT] {
             assert!(contrast(palette.update, palette.background) >= 4.5);
         }
-        assert!(contrast(INSTALL_FILL, INSTALL_TEXT) >= 4.5);
-        for fill in INSTALL_HOVER {
-            assert!(contrast(fill, INSTALL_HOVER_TEXT) >= 4.5, "{fill:?}");
+        for fill in [INSTALL_FILL, INSTALL_HOVER, INSTALL_ACTIVE] {
+            assert!(contrast(fill, INSTALL_TEXT) >= 4.5, "{fill:?}");
         }
     }
 

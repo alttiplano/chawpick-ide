@@ -17,7 +17,6 @@ const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/ap
 pub struct Updates {
     preview: Preview,
     icon: Option<TextureHandle>,
-    gradient: Option<TextureHandle>,
     notes: bool,
     trigger: Option<egui::Rect>,
     pointer_open: bool,
@@ -31,7 +30,6 @@ impl Updates {
         Self {
             preview: Preview::new(),
             icon: None,
-            gradient: None,
             notes: false,
             trigger: None,
             pointer_open: false,
@@ -330,7 +328,7 @@ impl Updates {
         });
     }
 
-    fn actions(&mut self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
+    fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
@@ -360,7 +358,7 @@ impl Updates {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
                     let response = if self.preview.step == Step::Available {
-                        self.install_button(ui, Button::new(label))
+                        install_button(ui, label)
                     } else {
                         ui.add(
                             Button::new(RichText::new(label).strong().color(palette.background))
@@ -376,31 +374,17 @@ impl Updates {
         });
         choice
     }
+}
 
-    fn install_button(&mut self, ui: &mut Ui, button: Button<'_>) -> egui::Response {
-        let visuals = ui.visuals_mut();
-        visuals.override_text_color = None;
-        visuals.widgets.inactive.fg_stroke.color = theme::INSTALL_TEXT;
-        visuals.widgets.hovered.fg_stroke.color = theme::INSTALL_HOVER_TEXT;
-        visuals.widgets.active.fg_stroke.color = theme::INSTALL_HOVER_TEXT;
-        let background = ui.painter().add(egui::Shape::Noop);
-        let response = ui.add(button.fill(egui::Color32::TRANSPARENT));
-        let mut fill = egui::epaint::RectShape::filled(response.rect, theme::BUTTON_RADIUS, theme::INSTALL_FILL);
-        if ui.style().interact(&response).text_color() == theme::INSTALL_HOVER_TEXT {
-            let texture = self.gradient.get_or_insert_with(|| {
-                let image = ColorImage::new([1, 2], theme::INSTALL_HOVER.to_vec());
-                ui.ctx()
-                    .load_texture("update_hover", image, egui::TextureOptions::LINEAR)
-            });
-            // Sample between texel centers for a smooth vertical gradient.
-            let uv = egui::Rect::from_min_max(egui::pos2(0., 0.25), egui::pos2(1., 0.75));
-            fill.fill = egui::Color32::WHITE;
-            fill = fill.with_texture(texture.id(), uv);
-        }
-        ui.painter().set(background, fill);
-        show_focus(ui, &response, theme::INSTALL_HOVER_TEXT);
-        response
-    }
+fn install_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.weak_bg_fill = theme::INSTALL_FILL;
+    widgets.hovered.weak_bg_fill = theme::INSTALL_HOVER;
+    widgets.active.weak_bg_fill = theme::INSTALL_ACTIVE;
+    let button = Button::new(RichText::new(label).color(theme::INSTALL_TEXT)).corner_radius(theme::BUTTON_RADIUS);
+    let response = ui.add(button);
+    show_focus(ui, &response, theme::INSTALL_TEXT);
+    response
 }
 
 fn borderless(ui: &mut Ui) {
