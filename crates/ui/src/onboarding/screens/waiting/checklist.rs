@@ -45,9 +45,12 @@ pub(super) struct Status {
 }
 
 impl Status {
-    pub(super) fn draw(&self, ui: &Ui, palette: &Palette, m: &Metrics, elapsed: f32, spin: f32) {
+    pub(super) fn draw(&self, ui: &mut Ui, palette: &Palette, m: &Metrics, elapsed: f32, spin: f32) -> bool {
+        let mut retry = false;
         let text = |key| self.language.text(key);
         let (title, subtitle, voice_percent) = match self.progress {
+            Progress::Failed(Text::VoiceFailed) => (Text::PreparingWorkspace, Text::VoiceFailed, None),
+            Progress::Failed(reason) => (Text::VoiceFailed, reason, None),
             Progress::Browser { .. } => (Text::WaitingForBrowser, Text::FinishInBrowser, None),
             Progress::SignedIn {
                 voice_percent: Some(percent),
@@ -97,7 +100,7 @@ impl Status {
             painter.galley(rect.right_top() - vec2(galley.size().x, 0.0), galley, palette.muted);
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
-            return;
+            return false;
         }
 
         let choice = match self.theme {
@@ -120,7 +123,11 @@ impl Status {
             (text(Text::SetupTheme), text(choice), check(2)),
             (
                 voice.as_str(),
-                transfer.as_deref().unwrap_or(text(Text::VoiceReady)),
+                if matches!(self.progress, Progress::Failed(_)) {
+                    text(Text::TryAgain)
+                } else {
+                    transfer.as_deref().unwrap_or(text(Text::VoiceReady))
+                },
                 if transfer.is_some() {
                     Icon::Spinner(spin)
                 } else {
@@ -144,17 +151,39 @@ impl Status {
             row.set_opacity(progress);
             let y = y + (1.0 - progress) * theme::WAITING_ROW_RISE * scale;
             let radius = theme::WAITING_ICON * scale / 2.0;
-            icon.paint(&row, pos2(left + radius, y), radius, palette);
+            let failed = i == 3 && matches!(self.progress, Progress::Failed(_));
+            if failed {
+                row.text(
+                    pos2(left + radius, y),
+                    Align2::CENTER_CENTER,
+                    "!",
+                    font.clone(),
+                    palette.foreground,
+                );
+                if progress >= 1.0 {
+                    let button =
+                        Rect::from_center_size(pos2(rect.right() - 68.0 * scale, y), vec2(136.0 * scale, 32.0 * scale));
+                    retry = ui
+                        .put(button, egui::Button::new(egui::RichText::new(value).font(font.clone())))
+                        .clicked();
+                }
+            } else {
+                icon.paint(&row, pos2(left + radius, y), radius, palette);
+            }
             for (text, anchor, x) in [
                 (label, Align2::LEFT_CENTER, left + 50.0 * scale),
                 (value, Align2::RIGHT_CENTER, rect.right()),
             ] {
+                if failed && anchor == Align2::RIGHT_CENTER {
+                    continue;
+                }
                 let galley = row.layout_no_wrap(text.to_owned(), font.clone(), palette.foreground);
                 let origin = anchor.anchor_size(pos2(x, y), galley.size()).min;
                 let shape = TextShape::new(origin, galley, palette.foreground);
                 fade_text(ui.painter(), shape, progress, scale);
             }
         }
+        retry
     }
 }
 

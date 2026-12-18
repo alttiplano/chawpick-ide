@@ -6,6 +6,8 @@ pub const MACHINE_NAME: &str = "chawpick-ide";
 pub const GITHUB_REPO: &str = "alttiplano/chawpick-ide";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub const ASSET_ORIGIN: &str = "https://assets.chawpick.com";
+
 const WEB_ORIGIN: &str = "https://chawpick.com";
 
 /// Sign-in origin without a trailing slash. Only debug builds honor `APP_WEB_URL`.

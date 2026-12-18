@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "voices": [
+    {
+      "downloadBytes": 36926044,
+      "engine": "kitten-nano",
+      "id": "en-1",
+      "installedBytes": 71951516,
+      "language": "en-US",
+      "manifest": {
+        "bytes": 4871,
+        "key": "ide/voices/manifests/en-1/1.0.0/manifest.json",
+        "sha256": "7a7547c18e64fbea8b2ebd1cb33b87f541c3bcebbd754c5ed47a8ecec631f5d4"
+      },
+      "name": "Perla",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "serena",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 36889595,
+      "engine": "kitten-nano",
+      "id": "en-2",
+      "installedBytes": 71951516,
+      "language": "en-US",
+      "manifest": {
+        "bytes": 4870,
+        "key": "ide/voices/manifests/en-2/1.0.0/manifest.json",
+        "sha256": "7a584d227dd1068944d58bc470d606ca33131c57cd6e6c98e5f580065a197034"
+      },
+      "name": "Marlin",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "otis",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 36914049,
+      "engine": "kitten-nano",
+      "id": "en-3",
+      "installedBytes": 71951516,
+      "language": "en-US",
+      "manifest": {
+        "bytes": 4870,
+        "key": "ide/voices/manifests/en-3/1.0.0/manifest.json",
+        "sha256": "dfc9460c35bf514988c66335c79e65800bf2621e1c39998ba5652a9c35a92926"
+      },
+      "name": "Shelly",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "iris",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 36937653,
+      "engine": "kitten-nano",
+      "id": "en-4",
+      "installedBytes": 71951516,
+      "language": "en-US",
+      "manifest": {
+        "bytes": 4868,
+        "key": "ide/voices/manifests/en-4/1.0.0/manifest.json",
+        "sha256": "5feff941af4b2f67a5fb690c13b9a675c8414366385d00b841e6d5b3c5f5ea3b"
+      },
+      "name": "Kai",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "danny",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 84810029,
+      "engine": "kitten-mini",
+      "id": "es-1",
+      "installedBytes": 121724077,
+      "language": "es-419",
+      "manifest": {
+        "bytes": 7300,
+        "key": "ide/voices/manifests/es-1/1.0.0/manifest.json",
+        "sha256": "9a22b504ff17f88d0003f9f1b0350486157ad8c918c5359e3a9d03b553ab8b21"
+      },
+      "name": "Coral",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "serena",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 27292663,
+      "engine": "kitten-nano",
+      "id": "es-2",
+      "installedBytes": 56377502,
+      "language": "es-419",
+      "manifest": {
+        "bytes": 7300,
+        "key": "ide/voices/manifests/es-2/1.0.0/manifest.json",
+        "sha256": "d375e8db69f9437ae85a222e37b83c2e3323b07343242d0adf21921482584069"
+      },
+      "name": "Caspio",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "pablo",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 27285993,
+      "engine": "kitten-nano",
+      "id": "es-3",
+      "installedBytes": 56377502,
+      "language": "es-419",
+      "manifest": {
+        "bytes": 7300,
+        "key": "ide/voices/manifests/es-3/1.0.0/manifest.json",
+        "sha256": "112fcba19fb49614eb6b74ab9fd3486b06d0b76e092b9093785c08ffa00844ba"
+      },
+      "name": "Marina",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "sofia",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 84806606,
+      "engine": "kitten-mini",
+      "id": "es-4",
+      "installedBytes": 121724077,
+      "language": "es-419",
+      "manifest": {
+        "bytes": 7298,
+        "key": "ide/voices/manifests/es-4/1.0.0/manifest.json",
+        "sha256": "b1a35863d481015f52c3d450688c4d586d43a4ceee527de32e22690244cbdf31"
+      },
+      "name": "Nereo",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "otis",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 30525096,
+      "engine": "tiny-voca",
+      "id": "zh-1",
+      "installedBytes": 66098842,
+      "language": "zh-CN",
+      "manifest": {
+        "bytes": 4921,
+        "key": "ide/voices/manifests/zh-1/1.0.0/manifest.json",
+        "sha256": "f82306e22168fada52603f08869dad15ee279233d2d029ac4d60631efba4dbb0"
+      },
+      "name": "海月",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "female",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 74241666,
+      "engine": "kokoro",
+      "id": "zh-2",
+      "installedBytes": 128601627,
+      "language": "zh-CN",
+      "manifest": {
+        "bytes": 6501,
+        "key": "ide/voices/manifests/zh-2/1.0.0/manifest.json",
+        "sha256": "e70897255f89aee6807540b8c305cb664bfb7d41bdde7a0c6a87c1c36fa9c3cd"
+      },
+      "name": "沧海",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "zm_055",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 74247045,
+      "engine": "kokoro",
+      "id": "zh-3",
+      "installedBytes": 128601627,
+      "language": "zh-CN",
+      "manifest": {
+        "bytes": 6501,
+        "key": "ide/voices/manifests/zh-3/1.0.0/manifest.json",
+        "sha256": "004da6a0e0f66cf19965589268a706d9af09a4d607eb546be153e0e7d64965b2"
+      },
+      "name": "听澜",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "zf_099",
+      "version": "1.0.0"
+    },
+    {
+      "downloadBytes": 74242453,
+      "engine": "kokoro",
+      "id": "zh-4",
+      "installedBytes": 128601627,
+      "language": "zh-CN",
+      "manifest": {
+        "bytes": 6501,
+        "key": "ide/voices/manifests/zh-4/1.0.0/manifest.json",
+        "sha256": "2444380e75856a7c92c4de0b0ec6f58de06fb2a1e42595dc51e1c8b22db5008c"
+      },
+      "name": "潮生",
+      "platform": "linux-x86_64-gnu",
+      "speaker": "zm_053",
+      "version": "1.0.0"
+    }
+  ]
+}

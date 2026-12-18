@@ -3,7 +3,8 @@ mod checklist;
 use checklist::{Metrics, Status};
 use std::time::Duration;
 
-use app_i18n::Language;
+use crate::onboarding::preparation::Preparation;
+use app_i18n::{Language, Text};
 use app_settings::Preferences;
 use eframe::egui::{self, Rect, Ui, pos2};
 
@@ -15,15 +16,16 @@ use crate::onboarding::{
 };
 use crate::theme::{self, MotionPreference, Palette};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Progress {
     Browser { copied: bool },
+    Failed(Text),
     SignedIn { voice_percent: Option<u8> },
 }
 
 impl Progress {
     fn signed_in(self) -> bool {
-        matches!(self, Self::SignedIn { .. })
+        !matches!(self, Self::Browser { .. })
     }
 }
 
@@ -41,6 +43,7 @@ pub struct Waiting {
     checklist_started: Option<f64>,
     completed: Option<f64>,
     copied_until: f64,
+    preparation: Preparation,
 }
 
 impl Waiting {
@@ -54,7 +57,19 @@ impl Waiting {
             checklist_started: None,
             completed: None,
             copied_until: 0.0,
+            preparation: Preparation::default(),
         }
+    }
+
+    pub fn interrupt(&mut self) {
+        self.preparation.interrupt();
+    }
+
+    pub fn update(&mut self, ctx: &egui::Context, language: Language, signed_in: bool, copied: bool) -> Progress {
+        self.preparation.update(signed_in, copied, || {
+            let ctx = ctx.clone();
+            app_voice::VoiceInstall::start(self.resume.voices.voice(language).id, move || ctx.request_repaint())
+        })
     }
 
     pub fn resume(mut self, music_paused: bool) -> Onboarding {
@@ -98,6 +113,7 @@ impl Waiting {
             voice_check: (exit / theme::WAITING_CONFIRM).min(1.0),
             notice,
         };
+        let mut retry = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| {
@@ -132,7 +148,7 @@ impl Waiting {
                         if let Some(logos) = &mut self.scene.artwork {
                             status.paint_departure(ui, frame, column, logos, &metrics, elapsed);
                         }
-                        status.draw(ui, palette, &metrics, elapsed, spin);
+                        retry = status.draw(ui, palette, &metrics, elapsed, spin);
                         if exit > 0.0 {
                             let fade = exit / theme::WAITING_EXIT;
                             painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(fade * fade * fade));
@@ -141,12 +157,20 @@ impl Waiting {
                     |_, _, _| (),
                 );
             });
+        if retry {
+            self.preparation.retry();
+            ui.ctx().request_repaint();
+        }
         false
     }
 
     /// None lets the editor draw immediately, without an extra checklist frame.
     fn advance(&mut self, ui: &Ui, progress: Progress, now: f64, visible: bool, animate: bool) -> Option<Timing> {
-        if matches!(progress, Progress::SignedIn { voice_percent: Some(_) }) && visible {
+        if matches!(
+            progress,
+            Progress::SignedIn { voice_percent: Some(_) } | Progress::Failed(_)
+        ) && visible
+        {
             self.checklist_started.get_or_insert(now);
         }
         let elapsed = if animate {
@@ -181,6 +205,14 @@ impl Waiting {
             } else {
                 theme::START_EXIT_WAITING_END
             };
+            if matches!(progress, Progress::Failed(_)) && elapsed >= intro_end {
+                return Some(Timing {
+                    elapsed,
+                    exit,
+                    spin: 0.0,
+                    notice,
+                });
+            }
             let interval = if elapsed < intro_end || self.completed.is_some() {
                 theme::START_INTRO_INTERVAL
             } else {

@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use app_i18n::{Language, Text};
 use app_settings::ThemeChoice;
 use eframe::egui::style::ScrollAnimation;
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align2, CursorIcon, FocusDirection, FontId, Key, Modifiers, Painter, Rect, Response, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -33,7 +34,7 @@ pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     )
 }
 
-pub fn show(ui: &mut Ui, palette: &Palette, language: Language) -> (Option<Step>, Option<ThemeChoice>) {
+pub fn show(ui: &mut Ui, palette: &Palette, language: Language, animate: bool) -> (Option<Step>, Option<ThemeChoice>) {
     let column = ui.max_rect();
     let title = layout::title(ui, palette, language.text(Text::ChooseYourTheme), column.width());
     let bottom = navigation::top(column) - 2.0 * INSET;
@@ -55,6 +56,10 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language) -> (Option<Step>
             .on_hover_cursor(CursorIcon::PointingHand)
     });
     let next = select(ui, &buttons, selected);
+    let target = buttons
+        .iter()
+        .position(Response::hovered)
+        .or_else(|| buttons.iter().position(Response::has_focus));
     for (i, button) in buttons.iter().enumerate() {
         let (choice, text) = OPTIONS[i];
         let label = language.text(text);
@@ -64,7 +69,21 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language) -> (Option<Step>
             button.scroll_to_me_animation(None, ScrollAnimation::none());
         }
         if ui.is_rect_visible(button.rect) {
-            paint_option(ui.painter(), button, palette, height, choice, label, active);
+            let rect = button.rect.with_max_y(button.rect.top() + height);
+            let reveal = if choice == ThemeChoice::System {
+                0.0
+            } else if animate {
+                let t = ui.ctx().animate_bool_with_time(
+                    button.id.with("code"),
+                    target == Some(i),
+                    theme::SWATCH_REVEAL_SECONDS,
+                );
+                t * t * (3.0 - 2.0 * t)
+            } else {
+                f32::from(target == Some(i))
+            };
+            preview(ui.painter(), rect, choice, reveal);
+            paint_option(ui.painter(), button, palette, rect, label, active);
         }
     }
     layout::show_title(ui, column, top + title.size().y, title);
@@ -102,17 +121,7 @@ fn select(ui: &Ui, buttons: &[Response; 3], selected: usize) -> Option<usize> {
 
 // ----------------------------- MARK: Day and night
 
-fn paint_option(
-    painter: &Painter,
-    button: &Response,
-    palette: &Palette,
-    height: f32,
-    choice: ThemeChoice,
-    label: &str,
-    active: bool,
-) {
-    let rect = button.rect.with_max_y(button.rect.top() + height);
-    preview(painter, rect, choice);
+fn paint_option(painter: &Painter, button: &Response, palette: &Palette, rect: Rect, label: &str, active: bool) {
     let bright = active || button.hovered() || button.has_focus();
     let ink = if bright { palette.foreground } else { palette.muted };
     if active || button.hovered() {
@@ -157,7 +166,7 @@ static WAVES: LazyLock<[[Vec2; 33]; 7]> = LazyLock::new(|| {
     })
 });
 
-fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice) {
+fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice, reveal: f32) {
     let split = choice == ThemeChoice::System;
     let center = rect.center().x;
     let radius = theme::SWATCH_RADIUS.min(rect.height() * 0.13);
@@ -170,6 +179,8 @@ fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice) {
         } else {
             (theme::DAY_SKY, theme::DAY_INK)
         };
+        let syntax = if night { &theme::NIGHT_CODE } else { &theme::DAY_CODE };
+        let sky = sky.lerp_to_gamma(syntax.background, reveal);
         let half = if !split {
             rect
         } else if night {
@@ -181,8 +192,8 @@ fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice) {
         painter.rect_filled(rect, radius, sky);
 
         let unit = rect.height();
-        let at = pos2(half.center().x, rect.top() + unit * 0.335);
-        let r = unit * 0.115;
+        let at = pos2(half.center().x, rect.top() + unit * 0.335).lerp(rect.lerp_inside(vec2(0.855, 0.68)), reveal);
+        let r = unit * (0.115 - reveal * 0.062);
         painter.circle_filled(at, r, ink);
         if night {
             painter.circle_filled(at + vec2(0.44, -0.32) * r, r * 0.89, sky);
@@ -192,7 +203,7 @@ fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice) {
                 (0.73, 0.47, 0.8),
                 (0.85, 0.23, 1.1),
             ] {
-                painter.circle_filled(half.lerp_inside(vec2(x, y)), size, ink);
+                painter.circle_filled(half.lerp_inside(vec2(x, y)), size, ink.gamma_multiply(1.0 - reveal));
             }
         } else {
             for i in 0..8 {
@@ -204,11 +215,100 @@ fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice) {
         // Both halves share the same horizon, so the lines meet at the system preview's seam.
         for (row, wave) in WAVES.iter().enumerate() {
             let t = row as f32 / 6.0;
-            let points = wave.iter().map(|&point| rect.lerp_inside(point)).collect();
+            let points = wave
+                .iter()
+                .map(|&point| {
+                    let y = point.y + (0.62 * (1.0 - point.y) - 0.02) * reveal;
+                    rect.lerp_inside(vec2(point.x, y))
+                })
+                .collect();
             painter.add(Shape::line(
                 points,
-                Stroke::new(1.0, ink.gamma_multiply(0.75 - t * 0.55)),
+                Stroke::new(1.0, ink.gamma_multiply((0.75 - t * 0.55) * (1.0 - reveal * 0.42))),
             ));
         }
+        if reveal > 0.0 {
+            paint_code(&painter, rect, syntax, reveal);
+        }
+    }
+}
+
+fn paint_code(painter: &Painter, rect: Rect, syntax: &theme::Syntax, reveal: f32) {
+    let scale = (rect.width() / theme::SWATCH_WIDTH).min(rect.height() * theme::SWATCH_ASPECT / theme::SWATCH_WIDTH);
+    let font = FontId::monospace(theme::SWATCH_CODE_SIZE * scale);
+    let gutter = syntax.text.gamma_multiply(0.44);
+    let mut job = LayoutJob::default();
+    for (text, color) in [
+        ("1  ", gutter),
+        ("fn ", syntax.keyword),
+        ("main", syntax.function),
+        ("() {\n", syntax.text),
+        ("2  ", gutter),
+        ("  let ", syntax.keyword),
+        ("n = ", syntax.text),
+        ("7", syntax.number),
+        (";\n", syntax.text),
+        ("3  ", gutter),
+        ("  dbg!", syntax.macro_name),
+        ("(n);\n", syntax.text),
+        ("4  ", gutter),
+        ("}", syntax.text),
+    ] {
+        job.append(text, 0.0, TextFormat::simple(font.clone(), color));
+    }
+    let galley = painter.layout_job(job);
+    let origin = rect.lerp_inside(vec2(0.072, 0.41 + 0.29 * (1.0 - reveal))) - vec2(0.0, galley.size().y / 2.0);
+    let mut code = painter.clone();
+    code.multiply_opacity(((reveal - 0.5) / 0.5).max(0.0));
+    code.galley(origin, galley, syntax.text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Window, find, press};
+    use eframe::egui::{self, Event};
+
+    #[test]
+    fn hover_previews_without_selecting_and_keyboard_uses_the_same_sample() {
+        let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+        let frame = |events, expected| {
+            let output = window.run(events, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let result = show(ui, Palette::of(ui.ctx()), Language::English, false);
+                    assert_eq!(result, (None, expected));
+                });
+            });
+            let samples = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    Shape::Text(text) if text.galley.text().contains("fn main()") => Some(text.pos),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (output.widgets, samples)
+        };
+        let (widgets, samples) = frame(vec![], None);
+        assert!(samples.is_empty());
+        for (choice, key) in OPTIONS {
+            let rect = find(&widgets, Language::English.text(key)).rect;
+            let (_, samples) = frame(vec![Event::PointerMoved(rect.center())], None);
+            if choice == ThemeChoice::System {
+                assert!(samples.is_empty());
+            } else {
+                assert_eq!(samples.len(), 1);
+                assert!(rect.contains(samples[0]));
+            }
+        }
+        assert!(frame(vec![Event::PointerMoved(pos2(10.0, 10.0))], None).1.is_empty());
+        frame(press(Key::ArrowRight), Some(ThemeChoice::Dark));
+        let (_, samples) = frame(vec![], None);
+        assert_eq!(samples.len(), 1);
+        assert!(
+            find(&widgets, Language::English.text(Text::DarkTheme))
+                .rect
+                .contains(samples[0])
+        );
     }
 }

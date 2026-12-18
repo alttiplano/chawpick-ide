@@ -1,6 +1,7 @@
 mod controller;
 mod flow;
 mod layout;
+mod preparation;
 mod scene;
 mod screens;
 mod widgets;
@@ -208,7 +209,8 @@ impl Onboarding {
                         }
                         Screen::GetStarted => unreachable!("full-width screen"),
                         Screen::Appearance => {
-                            let (step, choice) = screens::appearance::show(ui, palette, language);
+                            let animate = !playback.animation_paused && motion == MotionPreference::Normal;
+                            let (step, choice) = screens::appearance::show(ui, palette, language, animate);
                             theme = choice;
                             step
                         }
