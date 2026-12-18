@@ -87,6 +87,13 @@ the window and the browser handoff freezes it. When the window is too small for 
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 Editor panels and the status bar belong to the editor.
+
+In debug builds the editor owns an [update preview](crates/ui/src/update_dialog.rs).
+The [state machine](crates/ui/src/update_dialog/state.rs) takes timestamps and user actions.
+The title bar and manual check share the same state. Dismissing the dialog preserves the
+offer or active transfer. Signing out discards the preview. The preview uses no network,
+installer or process control. Release builds omit the simulated controls.
+
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to

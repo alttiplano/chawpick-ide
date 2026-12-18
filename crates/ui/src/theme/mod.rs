@@ -41,6 +41,7 @@ pub struct Palette {
     pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
+    pub update: Color32,
     pub success: Color32,
 
     pub dash: Color32,
@@ -76,6 +77,7 @@ const DARK: Palette = Palette {
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
+    update:               Color32::from_rgb(0xff, 0x93, 0x54),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
@@ -109,6 +111,7 @@ const LIGHT: Palette = Palette {
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
+    update:               Color32::from_rgb(0xac, 0x42, 0x08),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
@@ -389,6 +392,9 @@ pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
 // The speaker beside the window buttons, scaled down to their icons' size.
 pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
+pub const UPDATE_WIDTH: f32 = 368.0;
+pub const UPDATE_INSET: i8 = 18;
+pub const UPDATE_RADIUS: u8 = 12;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;

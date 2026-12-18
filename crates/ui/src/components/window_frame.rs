@@ -39,7 +39,7 @@ pub fn controls_left(bar: Rect) -> f32 {
 // ----------------------------- MARK: Title bar
 
 /// Returns the bar bounds when a modal needs to draw the controls on its layer.
-pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool) -> Option<Rect> {
+pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool, actions: impl FnOnce(&mut Ui)) -> Option<Rect> {
     if NATIVE_TITLE_BAR {
         return None;
     }
@@ -53,6 +53,14 @@ pub fn editor_bar(ui: &mut Ui, language: Language, modal_open: bool) -> Option<R
                 return Some(bar);
             }
             drag_area(ui, bar);
+            let mut tools = bar;
+            tools.max.x = controls_left(bar) - theme::BUTTON_GAP;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(tools)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                actions,
+            );
             controls(ui, bar, language);
             None
         })
@@ -422,16 +430,16 @@ mod tests {
 
     #[test]
     fn the_update_dialog_leaves_window_controls_and_edges_active() {
-        use crate::update_dialog::{self, UpdateOffer};
+        use crate::update_dialog::Updates;
 
         let window = Window::new(SIZE, 1.0, 1.0);
-        let offer = UpdateOffer::fake();
-        let frame = |events| {
+        let mut updates = Updates::new();
+        let mut frame = |events| {
             let mut dismissed = false;
             let output = window.run(events, |ui| {
-                let bar = editor_bar(ui, Language::English, true).unwrap();
+                let bar = editor_bar(ui, Language::English, true, |_| {}).unwrap();
                 egui::CentralPanel::default().show(ui, |_| {});
-                let dialog = update_dialog::show(ui.ctx(), &offer, Language::English);
+                let dialog = updates.show(ui.ctx(), Language::English, theme::MotionPreference::Reduced, false);
                 dismissed |= dialog.should_close() || dialog.inner.is_some();
                 above_modal(ui, bar, Language::English, dialog.response.layer_id);
             });

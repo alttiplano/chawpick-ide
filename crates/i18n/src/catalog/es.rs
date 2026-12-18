@@ -65,6 +65,28 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateTitle => "Actualizar {app}",
         Text::WhatsNew => "Novedades",
         Text::UpdateAndRestart => "Actualizar y reiniciar",
+        Text::Update => "Actualizar",
+        Text::Updating => "Actualizando…",
+        Text::UpdatePreview => "Simulación · Sin cambios en tu equipo",
+        Text::UpdateChecking => "Buscando actualizaciones…",
+        Text::UpdateCurrent => "Ya tienes la última versión.",
+        Text::UpdateOffline => "No se pudo buscar la actualización. Revisa tu conexión.",
+        Text::UpdateNotes => {
+            "Prueba el nuevo botón de actualización, el progreso de descarga y las opciones de reinicio."
+        }
+        Text::UpdateDownload => "Descargando · {percent}%",
+        Text::UpdateFailed => "Se interrumpió la descarga. Inténtalo de nuevo.",
+        Text::UpdateVerify => "Verificando actualización…",
+        Text::UpdateAuthorize => "Linux pedirá permiso para instalar el paquete .deb.",
+        Text::UpdateAllow => "Simular autorización",
+        Text::UpdateInstall => "Instalando actualización…",
+        Text::UpdateBusy => "Hay una tarea en curso. Reinicia cuando termine.",
+        Text::UpdateReady => "Actualización lista. Reinicia cuando quieras.",
+        Text::RestartLater => "Reiniciar más tarde",
+        Text::Restart => "Reiniciar",
+        Text::UpdateRestarting => "Reiniciando…",
+        Text::UpdateSuccess => "Simulación completada · {version}",
+        Text::UpdateHide => "Ocultar",
         Text::Later => "Más tarde",
     }
 }
