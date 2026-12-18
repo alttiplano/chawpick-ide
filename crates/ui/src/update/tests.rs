@@ -204,6 +204,7 @@ fn title_hover_and_clicks_share_one_panel() {
     let install = find(&panel.widgets, "Update and restart").rect;
     let later = find(&panel.widgets, "Later").rect;
     let (hover_later, _) = render(2.92, moved(later.center()));
+    assert_eq!(hover_later.cursor, egui::CursorIcon::PointingHand);
     assert_eq!(find(&hover_later.widgets, "Later").rect, later);
     let (hover_install, _) = render(2.95, moved(install.center()));
     assert_eq!(find(&hover_install.widgets, "Update and restart").rect, install);
@@ -265,6 +266,12 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
         render(time, vec![]);
         let out = render(time, vec![]);
         find(&out.widgets, label);
+        if label == "Installing update…" {
+            let hide = find(&out.widgets, "Hide").rect;
+            let hover = render(time + 0.1, vec![Event::PointerMoved(hide.center())]);
+            assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+            assert_eq!(find(&hover.widgets, "Hide").rect, hide);
+        }
         assert!(out.commands.is_empty());
     }
     assert!(!updates.is_open());

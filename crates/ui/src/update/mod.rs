@@ -344,23 +344,19 @@ impl Updates {
         let mut choice = None;
         ui.spacing_mut().button_padding = vec2(12.0, 6.0);
         ui.horizontal(|ui| {
-            if self.preview.step == Step::Available {
-                borderless(ui);
-            }
-            let mut secondary_button = ui.button(language.text(secondary.0));
-            if self.preview.step == Step::Downloading {
-                secondary_button = secondary_button.on_hover_cursor(egui::CursorIcon::PointingHand);
-            }
-            if self.preview.step == Step::Available {
-                show_focus(ui, &secondary_button, palette.update);
-            }
+            borderless(ui);
+            let secondary_button = ui
+                .button(language.text(secondary.0))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            show_focus(ui, &secondary_button, palette.update);
             if secondary_button.clicked() {
                 choice = Some(secondary.1);
             }
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
-                    let response = if matches!(self.preview.step, Step::Available | Step::Downloading) {
+                    let white = matches!(self.preview.step, Step::Available | Step::Downloading);
+                    let response = if white {
                         white_button(ui, label)
                     } else {
                         ui.add(
@@ -369,6 +365,11 @@ impl Updates {
                                 .fill(palette.update),
                         )
                     };
+                    show_focus(
+                        ui,
+                        &response,
+                        if white { theme::INSTALL_TEXT } else { palette.background },
+                    );
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         choice = Some(action);
                     }
@@ -380,15 +381,12 @@ impl Updates {
 }
 
 fn white_button(ui: &mut Ui, label: &str) -> egui::Response {
-    borderless(ui);
     let widgets = &mut ui.visuals_mut().widgets;
     widgets.inactive.weak_bg_fill = theme::INSTALL_FILL;
     widgets.hovered.weak_bg_fill = theme::INSTALL_HOVER;
     widgets.active.weak_bg_fill = theme::INSTALL_ACTIVE;
     let button = Button::new(RichText::new(label).color(theme::INSTALL_TEXT)).corner_radius(theme::BUTTON_RADIUS);
-    let response = ui.add(button);
-    show_focus(ui, &response, theme::INSTALL_TEXT);
-    response
+    ui.add(button)
 }
 
 fn borderless(ui: &mut Ui) {
