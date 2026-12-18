@@ -79,7 +79,6 @@ pub fn text(text: Text) -> &'static str {
         Text::Restart => "重启",
         Text::UpdateRestarting => "正在重启…",
         Text::UpdateSuccess => "模拟完成 · {version}",
-        Text::UpdateHide => "隐藏",
         Text::Later => "稍后",
     }
 }

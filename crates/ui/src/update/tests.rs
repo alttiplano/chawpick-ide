@@ -217,6 +217,16 @@ fn download_stays_compact_and_only_shimmers_while_hidden() {
     let (reopened, open, _) = render(5., vec![], Normal);
     assert!(open && shine(&reopened).is_none());
     find(&reopened.widgets, "Downloading · 8%");
+    for (time, label) in [
+        (32.5, "Verifying update…"),
+        (34., "Installing update…"),
+        (36., "Restarting…"),
+    ] {
+        let (out, open, panel) = render(time, vec![], Normal);
+        assert!(open);
+        find(&out.widgets, label);
+        assert_eq!(panel.unwrap().size(), initial.unwrap().size(), "{label}");
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -321,12 +331,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
         render(time, vec![]);
         let out = render(time, vec![]);
         find(&out.widgets, label);
-        if label == "Installing update…" {
-            let hide = find(&out.widgets, "Hide").rect;
-            let hover = render(time + 0.1, vec![Event::PointerMoved(hide.center())]);
-            assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
-            assert_eq!(find(&hover.widgets, "Hide").rect, hide);
-        }
+        assert!(out.widgets.iter().all(|w| w.text != "Hide"));
         assert!(out.commands.is_empty());
     }
     assert!(!updates.is_open());

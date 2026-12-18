@@ -254,7 +254,6 @@ impl Updates {
                             .show(ui, |ui| {
                                 self.body(ui, language, motion, temporary);
                             });
-                        ui.add_space(4.0);
                         self.actions(ui, language, palette)
                     })
                     .inner
@@ -325,13 +324,19 @@ impl Updates {
             Step::Ready => Text::UpdateReady,
             Step::Restarting => Text::UpdateRestarting,
         };
+        let in_progress = matches!(
+            step,
+            Step::Checking | Step::Verifying | Step::Installing | Step::Restarting
+        );
+        if in_progress {
+            // Keep the status in the same space as the download label and progress bar.
+            ui.add_space(4.0);
+            ui.spacing_mut().interact_size.y = ui.text_style_height(&egui::TextStyle::Body)
+                + theme::UPDATE_PROGRESS_GAP
+                + theme::UPDATE_PROGRESS_HEIGHT;
+        }
         ui.horizontal_wrapped(|ui| {
-            if matches!(
-                step,
-                Step::Checking | Step::Verifying | Step::Installing | Step::Restarting
-            ) && motion == MotionPreference::Normal
-                && window_frame::is_visible(ui)
-            {
+            if in_progress && motion == MotionPreference::Normal && window_frame::is_visible(ui) {
                 ui.add(egui::Spinner::new().size(15.0).color(palette.update));
             }
             ui.label(language.text(message));
@@ -345,6 +350,7 @@ impl Updates {
             Step::Failed => (Some((Text::TryAgain, Start)), (Text::Later, Hide)),
             Step::Offline => (Some((Text::TryAgain, Check)), (Text::Close, Hide)),
             Step::Downloading => {
+                ui.add_space(4.0);
                 let progress = self.preview.progress(ui.input(|i| i.time));
                 let percent = (progress * 100.0).floor() as u32;
                 ui.spacing_mut().item_spacing.y = theme::UPDATE_PROGRESS_GAP;
@@ -360,8 +366,9 @@ impl Updates {
             Step::Busy => (None, (Text::RestartLater, Defer)),
             Step::Ready => (Some((Text::Restart, Restart)), (Text::RestartLater, Defer)),
             Step::Current | Step::Idle => (None, (Text::Close, Hide)),
-            _ => (None, (Text::UpdateHide, Hide)),
+            Step::Checking | Step::Verifying | Step::Installing | Step::Restarting => return None,
         };
+        ui.add_space(4.0);
         let mut choice = None;
         ui.spacing_mut().button_padding = vec2(12.0, 6.0);
         ui.horizontal(|ui| {

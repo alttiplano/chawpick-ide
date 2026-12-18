@@ -102,7 +102,6 @@ texts! {
     Restart,
     UpdateRestarting,
     UpdateSuccess,
-    UpdateHide,
     Later,
 }
 

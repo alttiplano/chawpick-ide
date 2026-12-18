@@ -85,7 +85,6 @@ pub fn text(text: Text) -> &'static str {
         Text::Restart => "Reiniciar",
         Text::UpdateRestarting => "Reiniciando…",
         Text::UpdateSuccess => "Simulación completada · {version}",
-        Text::UpdateHide => "Ocultar",
         Text::Later => "Más tarde",
     }
 }
