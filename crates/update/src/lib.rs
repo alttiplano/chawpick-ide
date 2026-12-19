@@ -26,7 +26,9 @@ use transfer::Github;
 
 const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 // Provision reviewed production public keys here. Never accept rehearsal keys at runtime.
-static TRUSTED_KEYS: &[[u8; 32]] = &[];
+const KEY_BYTES: &[u8] = include_bytes!("trusted-keys.bin");
+const _: () = assert!(KEY_BYTES.len().is_multiple_of(32));
+static TRUSTED_KEYS: &[[u8; 32]] = KEY_BYTES.as_chunks::<32>().0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {

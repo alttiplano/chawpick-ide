@@ -120,12 +120,12 @@ the exact OS version, session type, package versions and result for each run.
 ## Release dry run
 
 Once [Release](../../.github/workflows/release.yml) is on the default branch,
-open **Actions → Release → Run workflow**. Choose a ref containing the workflow
+open **Actions → Release → Run workflow**. Manual runs are always rehearsals. Choose a ref containing the workflow
 and a successful CI run for its current commit. Enter the proposed stable tag,
 for example `v0.0.1` for workspace version `0.0.1`. Check the commit SHA in the
 run summary. A new commit requires its own successful CI run.
 
-The workflow checks the version, lockfile and dated changelog entry, then
+The dry run checks the version, lockfile and dated changelog entry, then
 builds the unmarked binary and both marked packages from that SHA. It uses
 read-only repository permissions and creates no Git tag or GitHub release.
 The final `TEST-ONLY-draft-<sha>` artifact expires after three days. It contains

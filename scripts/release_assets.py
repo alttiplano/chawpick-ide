@@ -1,4 +1,4 @@
-"""Assemble and verify a local release rehearsal using a disposable signing key."""
+"""Assemble release metadata, verify packages and rehearse with a disposable key."""
 
 import argparse
 import base64
@@ -76,6 +76,25 @@ def expected(folder, version):
     return sums.encode(), (json.dumps(manifest, indent=2) + "\n").encode()
 
 
+def release_body(manifest):
+    """Use the verified package list for both the rehearsal preview and the public page."""
+    base = f"https://github.com/{brand('GITHUB_REPO')}/releases/download/{manifest['tag']}"
+    notes = release_notes(Path.cwd(), manifest["version"]).strip()
+    lines = ["## What's new", "", notes, "", "## Downloads", "",
+             "| Platform | Architecture | Download |", "| --- | --- | --- |"]
+    for package in sorted(manifest["packages"], key=lambda item: item["format"] != "deb"):
+        platform = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}[package["os"]]
+        arch = {"x86_64": "x64", "aarch64": "ARM64"}[package["arch"]]
+        filename = package["filename"]
+        label = Path(filename).suffix
+        lines.append(f"| {platform} | {arch} | [{label}]({base}/{filename}) |")
+    lines.extend(["", "## Verification", "",
+                  f"- [SHA-256 checksums]({base}/{SUMS})",
+                  f"- [Update manifest]({base}/{MANIFEST})",
+                  f"- [Ed25519 signature]({base}/{SIGNATURE})"])
+    return "\n".join(lines) + "\n"
+
+
 def check_files(folder, version):
     # Regenerate from the two expected files, never from paths supplied by the manifest.
     sums, data = expected(folder, version)
@@ -142,11 +161,9 @@ def main():
         require({p.name for p in folder.iterdir()} == names | {SUMS, MANIFEST, SIGNATURE},
                 "Unexpected files in draft")
         repo = brand("GITHUB_REPO")
-        notes = release_notes(Path.cwd(), version)
         review = folder.parent / "REVIEW.md"
-        urls = [f"https://github.com/{repo}/releases/download/v{version}/{name}" for name in sorted(names)]
-        review.write_text(f"# Test draft v{version} — do not publish\n\n{notes}\n"
-                          "## Expected download URLs after publication\n\n" + "\n".join(urls) + "\n")
+        review.write_text(f"# Test draft v{version} — do not publish\n\n"
+                          "Links below refer to the future public release.\n\n" + release_body(manifest))
         (folder.parent / "test-public.der").write_bytes(public)
         print(f"Verified test draft v{version} for {repo}")
 

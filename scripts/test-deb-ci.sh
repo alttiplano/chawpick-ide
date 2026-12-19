@@ -30,11 +30,8 @@ import release_assets as release
 
 root = Path(sys.argv[1])
 public = (root / "release/public.der").read_bytes()
-lib = root / "crates/update/src/lib.rs"
-source = lib.read_text()
-marker = "static TRUSTED_KEYS: &[[u8; 32]] = &[];"
-release.require(source.count(marker) == 1, "Review rehearsal key isolation")
-lib.write_text(source.replace(marker, f"static TRUSTED_KEYS: &[[u8; 32]] = &[{list(public[-32:])}];"))
+release.require(len(public) == 44, "Invalid rehearsal public key")
+(root / "crates/update/src/trusted-keys.bin").write_bytes(public[-32:])
 PYTHON
 cargo build --locked --offline --manifest-path "$fixture/Cargo.toml" --target-dir "$fixture/target" \
     --release -p app-update --features deb-helper --bin chawpick-deb

@@ -237,6 +237,7 @@ fn canceled_short_long_or_modified_packages_do_not_survive() {
 fn no_network_or_idle_deadline_without_trust_or_package_identity() {
     for (format, reason) in [(None, Error::Unsupported), (Some(Format::Deb), Error::Unconfigured)] {
         let mut client = Client::new(format, || panic!("unexpected wake"));
+        Arc::get_mut(&mut client.backend).unwrap().keys.clear();
         assert_eq!(client.poll(SystemTime::now()), None);
         client.check(SystemTime::now());
         assert_eq!(client.status(), Status::Failed(reason));
