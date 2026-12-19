@@ -43,6 +43,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - *checkout
+      - name: Test release validation
+        run: python3 -B scripts/test_release.py
       - name: Check loopback for account and voice tests
         run: |
           python3 - <<'PY'
@@ -66,7 +68,10 @@ jobs:
             squashfs-tools desktop-file-utils xvfb xauth xdotool \
             libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
       - name: Build and smoke-test the portable package
-        run: scripts/build-appimage.sh
+        run: |
+          scripts/build-appimage.sh
+          source scripts/linux-package.sh
+          python3 scripts/release.py artifact appimage "$version"
       - name: Open the packaged window outside the checkout
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -98,7 +103,10 @@ jobs:
           GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build and inspect the DEB
-        run: scripts/build-deb.sh
+        run: |
+          scripts/build-deb.sh
+          source scripts/linux-package.sh
+          python3 scripts/release.py artifact deb "$version"
       - name: Build a second version in a disposable workspace
         run: |
           next=$(mktemp -d)

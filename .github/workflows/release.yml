@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Proposed stable tag (vX.Y.Z) for this dry run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check selected commit, CI, tag, lockfile and release notes
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA" > "$RUNNER_TEMP/ci.json"
+          version=$(python3 scripts/release.py validate "$TAG" "$GITHUB_SHA" < "$RUNNER_TEMP/ci.json")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Dry run for $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - run: cargo metadata --locked --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
+
+  build:
+    name: linux / build
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Check the unmarked release build
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          cargo build --locked --release --workspace
+          test "$(target/release/chawpick-ide --version)" = "Chawpick IDE $VERSION (unpackaged)"
+
+  package:
+    name: linux / ${{ matrix.format }}
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [appimage, deb]
+    steps:
+      - *checkout
+      - name: Prepare packaging tools
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          sudo apt-get update
+          if [[ "$FORMAT" == deb ]]; then
+            sudo apt-get install -y --no-install-recommends desktop-file-utils dpkg-dev gettext-base
+            mkdir -p "$RUNNER_TEMP/bin"
+            GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          else
+            sudo apt-get install -y --no-install-recommends desktop-file-utils squashfs-tools
+          fi
+      - name: Build and check the exact versioned file
+        id: package
+        env:
+          FORMAT: ${{ matrix.format }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          "scripts/build-$FORMAT.sh"
+          path=$(python3 scripts/release.py artifact "$FORMAT" "$VERSION")
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+      - name: Keep the dry-run package for inspection
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dry-run-${{ matrix.format }}-${{ github.sha }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

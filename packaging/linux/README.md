@@ -55,3 +55,21 @@ Check the initial permissions before using `chmod +x` if the download lost them.
 Run the image normally, inspect its version, then verify the window and dock
 icon. Check that a desktop launcher points to the image and works with the
 checkout unavailable. Record extraction-mode results separately from FUSE runs.
+
+## Release dry run
+
+Once [Release](../../.github/workflows/release.yml) is on the default branch,
+open **Actions → Release → Run workflow**. Choose a ref containing the workflow
+and a successful CI run for its current commit. Enter the proposed stable tag,
+for example `v0.0.1` for workspace version `0.0.1`. Check the commit SHA in the
+run summary. A new commit requires its own successful CI run.
+
+The workflow checks the version, lockfile and dated changelog entry, then
+builds the unmarked binary and both marked packages from that SHA. Inspect
+the two temporary artifacts within three days. After extracting the AppImage
+from the archive, restore its executable bit if necessary. The workflow has
+read-only repository permissions and creates no Git tag, draft or publication.
+
+Run `python3 -B scripts/test_release.py` with Python 3.11 or newer for the
+offline validation tests. The PR checks also verify each package's expected
+filename before installation or graphical testing.
