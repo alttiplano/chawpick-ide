@@ -9,10 +9,18 @@ use app_i18n::Language;
 use file::Change;
 pub use preferences::{OnboardingStep, Preferences, ThemeChoice};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveState {
+    Saved,
+    Pending,
+    Failed,
+}
+
 /// Local preferences. Dropping the handle waits for pending writes.
 pub struct Settings {
     preferences: Preferences,
     found: bool,
+    volatile: bool,
     // Without a settings directory, changes last only for this run.
     path: Option<PathBuf>,
     writer: Option<file::Writer>,
@@ -33,10 +41,18 @@ impl Settings {
         let saved = path.as_deref().and_then(file::read);
         Self {
             found: saved.is_some(),
+            volatile: false,
             preferences: saved.unwrap_or_default(),
             path,
             writer: None,
         }
+    }
+
+    pub fn save_state(&self) -> SaveState {
+        if self.volatile {
+            return SaveState::Failed;
+        }
+        self.writer.as_ref().map_or(SaveState::Saved, file::Writer::state)
     }
 
     pub fn preferences(&self) -> &Preferences {
@@ -83,6 +99,8 @@ impl Settings {
         if let Some(path) = &self.path {
             let writer = self.writer.get_or_insert_with(|| file::Writer::start(path.clone()));
             writer.save(change);
+        } else {
+            self.volatile = true;
         }
     }
 }
@@ -130,6 +148,33 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn pending_saves_and_read_only_formats_block_restart() {
+        let folder = Folder::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let settle = |settings: &Settings| {
+            while settings.save_state() == SaveState::Pending {
+                assert!(std::time::Instant::now() < deadline);
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+            settings.save_state()
+        };
+        let mut settings = folder.open();
+        settings.set_language(Language::Spanish);
+        assert_eq!(settle(&settings), SaveState::Saved);
+        folder.write(r#"{"format":999}"#);
+        settings.set_language(Language::English);
+        assert_eq!(settle(&settings), SaveState::Failed);
+    }
+
+    #[test]
+    fn unsaved_settings_block_restart() {
+        let mut settings = Settings::open(None);
+        assert_eq!(settings.save_state(), SaveState::Saved);
+        settings.set_language(Language::Spanish);
+        assert_eq!(settings.save_state(), SaveState::Failed);
     }
 
     #[test]

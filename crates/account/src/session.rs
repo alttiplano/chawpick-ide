@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -29,6 +30,7 @@ pub struct Session {
     offline: bool,
     news: Receiver<News>,
     orders: Sender<Order>,
+    renewal: Arc<AtomicBool>,
     signed_out: Arc<Mutex<bool>>,
 }
 
@@ -42,7 +44,32 @@ enum Order {
     SignOut,
 }
 
+/// A short reservation shared by the renewal worker and the desktop restart.
+pub struct RenewalGuard(Arc<AtomicBool>);
+
+impl RenewalGuard {
+    fn acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self(flag.clone()))
+    }
+}
+
+impl Drop for RenewalGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 impl Session {
+    pub fn renewal_in_progress(&self) -> bool {
+        self.renewal.load(Ordering::Acquire)
+    }
+
+    pub fn pause_renewal(&self) -> Option<RenewalGuard> {
+        RenewalGuard::acquire(&self.renewal)
+    }
+
     /// Call off the UI thread because the initial keychain write may block.
     pub(crate) fn begin(origin: &str, grant: Grant, notify: Notify) -> Self {
         let saved = Saved {
@@ -76,7 +103,9 @@ impl Session {
         let (outbox, news) = mpsc::channel();
         let signed_out = Arc::default();
         let (user_id, username) = (user.id.clone(), user.username.clone());
+        let renewal = Arc::default();
         let keeper = Keeper {
+            renewal: Arc::clone(&renewal),
             origin: origin.to_owned(),
             user,
             refresh_token,
@@ -100,6 +129,7 @@ impl Session {
             offline: false,
             news,
             orders,
+            renewal,
             signed_out,
         }
     }
@@ -208,6 +238,7 @@ struct Keeper {
     expires_at: u64,
     saved: bool,
     offline: bool,
+    renewal: Arc<AtomicBool>,
     signed_out: Arc<Mutex<bool>>,
     news: Sender<News>,
     notify: Notify,
@@ -232,6 +263,10 @@ impl Keeper {
                 Err(RecvTimeoutError::Timeout) if now() < due => continue,
                 Err(RecvTimeoutError::Timeout) => {}
             }
+            let Some(_guard) = RenewalGuard::acquire(&self.renewal) else {
+                due = now() + 1;
+                continue;
+            };
             due = match self.renew() {
                 Ok(()) => {
                     retry = FIRST_RETRY;
@@ -632,4 +667,13 @@ mod tests {
             assert!(found(&restore, &news).is_none(), "{origin}");
         }
     }
+}
+
+#[test]
+fn renewal_and_restart_are_mutually_exclusive() {
+    let flag = Arc::default();
+    let guard = RenewalGuard::acquire(&flag).unwrap();
+    assert!(RenewalGuard::acquire(&flag).is_none());
+    drop(guard);
+    assert!(RenewalGuard::acquire(&flag).is_some());
 }

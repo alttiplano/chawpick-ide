@@ -3,7 +3,7 @@ mod components;
 mod onboarding;
 mod panels;
 mod theme;
-mod update_dialog;
+mod update;
 
 #[cfg(test)]
 mod test_support;
@@ -17,14 +17,15 @@ use onboarding::Stage;
 use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
-use update_dialog::UpdateOffer;
+use update::Updates;
 
 /// Pass this to the viewport builder to avoid drawing two title bars.
 pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 
 pub struct App {
+    launch: app_update::Launcher,
     left: LeftPanel,
-    update_offer: Option<UpdateOffer>,
+    updates: Option<Updates>,
     account: Account,
     settings: Settings,
     language: Language,
@@ -34,7 +35,12 @@ pub struct App {
 
 impl App {
     /// Starts session restoration in the background before the first onboarding frame.
-    pub fn new(web: String, ctx: &egui::Context) -> Self {
+    pub fn new(
+        web: String,
+        ctx: &egui::Context,
+        format: Option<app_update::Format>,
+        launch: app_update::Launcher,
+    ) -> Self {
         let account = Account::new(web, ctx);
         let settings = Settings::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -42,8 +48,9 @@ impl App {
         let preferences = settings.preferences();
         ctx.set_theme(theme::preference(preferences.theme));
         Self {
+            launch,
             left: LeftPanel::default(),
-            update_offer: None,
+            updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
@@ -66,11 +73,24 @@ impl App {
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
-        let deferred_bar = window_frame::editor_bar(ui, self.language, self.update_offer.is_some());
+        let motion = self.system.motion_preference();
+        if cfg!(debug_assertions) {
+            let updates = self.updates.get_or_insert_with(Updates::new);
+            updates.tick(ui, motion);
+        }
+        window_frame::editor_bar(ui, self.language, |ui| {
+            if let Some(updates) = &mut self.updates {
+                updates.title(ui, self.language, motion);
+            }
+        });
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
-            match status_bar::show(ui, self.account.session(), self.language) {
-                Some(Clicked::CheckForUpdates) => self.update_offer = Some(UpdateOffer::fake()),
+            match status_bar::show(ui, self.account.session(), self.language, self.updates.is_some()) {
+                Some(Clicked::CheckForUpdates) => {
+                    if let Some(updates) = &mut self.updates {
+                        updates.check(ui.ctx());
+                    }
+                }
                 Some(Clicked::SignOut) => {
                     self.account.sign_out();
                     ui.ctx().request_repaint();
@@ -88,19 +108,11 @@ impl App {
             self.show_editor(ui);
         }
 
-        let dialog = self
-            .update_offer
-            .as_ref()
-            .map(|offer| update_dialog::show(ui.ctx(), offer, self.language));
-        if let (Some(bar), Some(dialog)) = (deferred_bar, &dialog) {
-            window_frame::above_modal(ui, bar, self.language, dialog.response.layer_id);
+        if let Some(updates) = &mut self.updates {
+            let temporary = self.account.session().is_some_and(|s| !s.is_saved());
+            updates.overlay(ui, self.language, motion, temporary);
         } else {
             window_frame::resize_edges(ui);
-        }
-        if let Some(dialog) = dialog
-            && (dialog.inner.is_some() || dialog.should_close())
-        {
-            self.update_offer = None;
         }
     }
 
@@ -128,6 +140,22 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         self.account.update();
+        if let Some(updates) = &mut self.updates {
+            let ready =
+                !self.settings.preferences().voice_pending && !matches!(self.onboarding, Some(Stage::Waiting(_)));
+            if updates.coordinate(
+                ui.ctx(),
+                self.account.session(),
+                ready,
+                self.settings.save_state(),
+                self.launch,
+            ) {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.centered_and_justified(|ui| ui.label(self.language.text(app_i18n::Text::UpdateRestarting)));
+                });
+                return;
+            }
+        }
 
         let signed_in = self.account.session().is_some();
         let motion = self.system.motion_preference();
@@ -154,12 +182,21 @@ impl eframe::App for App {
         } else if signed_in {
             self.show_main(ui);
         } else if self.account.needs_onboarding() {
-            self.update_offer = None;
+            if cfg!(debug_assertions) {
+                self.updates = None;
+            } else if let Some(updates) = &mut self.updates {
+                updates.dismiss();
+            }
             self.show_onboarding(ui, motion);
         } else {
-            window_frame::editor_bar(ui, self.language, false);
+            window_frame::editor_bar(ui, self.language, |_| {});
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             window_frame::resize_edges(ui);
+        }
+        if (signed_in || self.account.needs_onboarding())
+            && let Some(updates) = &mut self.updates
+        {
+            updates.usable_frame(ui.ctx(), self.language);
         }
     }
 }

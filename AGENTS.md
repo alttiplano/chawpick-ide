@@ -82,8 +82,8 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 git diff --check
 ```
 
