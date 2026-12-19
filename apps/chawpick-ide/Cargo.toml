@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 eframe.workspace = true
 app-brand.workspace = true
+app-update.workspace = true
 app-ui.workspace = true
 
 [lints]

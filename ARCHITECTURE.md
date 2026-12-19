@@ -15,10 +15,11 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
+| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification, Linux installation and startup confirmation |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
-depends on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
+The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
+voice, i18n and brand. Account and update depend on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -33,7 +34,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account, settings, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L1 · Features | account, settings, update, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
 | L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
@@ -87,6 +88,74 @@ the window and the browser handoff freezes it. When the window is too small for 
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 Editor panels and the status bar belong to the editor.
+
+In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs).
+The [state machine](crates/ui/src/update/state.rs) takes timestamps and user actions.
+The title bar and manual check share a single nonmodal panel. Hover opens it below the
+title action. The button and panel share a hover region with a short grace period for
+pointer travel. Keyboard and manual checks also work without hovering. Dismissing the panel preserves the
+offer or active transfer. Signing out discards the preview. The preview uses no network,
+installer or process control. Release builds omit the simulated controls.
+
+The desktop passes its compile-time package marker to the [live panel](crates/ui/src/update/live.rs).
+A single app-scoped client polls after the first frame, independent of sign-in. The editor
+owns the controls. Only an eligible build with a provisioned trust anchor can perform
+network checks. Unmarked builds and builds without trusted keys explain their status on
+manual checks. The production key list is currently empty. The verifier accepts no
+environment overrides, user-supplied key or custom endpoint.
+
+The client uses a wall-clock deadline and requests one delayed repaint while idle.
+After a missed deadline the next frame schedules one check. Each active operation owns
+a cancellation flag and a channel. Workers wake egui on results and whole percentage
+changes. Closing the panel keeps a transfer alive. Dropping the task stops further
+progress and discards late results. Requests have bounded timeouts.
+
+[Discovery](crates/update/src/transfer.rs) reads only the manifest and detached signature
+from the branded GitHub repository. A mismatched pair or interrupted request gets one
+complete retry. [Validation](crates/update/src/manifest.rs) checks Ed25519 with aws-lc-rs,
+already used by rustls, before deserializing the exact schema. Only the selected signed
+package can be fetched after consent. The client checks byte count and SHA-256 while
+streaming.
+
+For DEB, the [client](crates/update/src/deb/mod.rs) keeps the signed manifest,
+signature and verified package in one anonymous file. Separate consent starts
+the installed helper through pkexec with that file on standard input. The desktop
+agent handles credentials. Only the [helper](crates/update/src/deb/helper.rs)
+runs as root. It accepts no arguments, checks installed ownership and version,
+authenticates the manifest with embedded keys, then hashes a private copy and
+checks its Debian identity before invoking APT with external sources disabled.
+Both processes inspect dpkg state. An uncertain transaction blocks retries
+until the user checks the installation. Neither process relaunches the editor.
+
+On Linux the [AppImage installer](crates/update/src/appimage/mod.rs) requires a
+matching read-only FUSE mount and a user-owned image and directory. It locks the
+original and stages the full download beside it. The worker checks the staged bytes
+again, preserves the executable mode and syncs the file before using Linux
+`RENAME_EXCHANGE` relative to the open directory. The old image survives at the
+staging name. Filesystems without atomic exchange support cannot self-update.
+
+The [restart coordinator](crates/ui/src/update/live.rs) waits for settings writes,
+voice installation and session renewal before permitting installation or restart.
+Failed writes keep restart disabled. Restart requires a separate click and a
+reservation that prevents the old session from starting another renewal. Only
+the initiating window closes. Existing settings, voice storage and keychain
+restoration handle the next session. Temporary sign-in requires another login.
+
+The [Linux handoff](crates/update/src/restart.rs) serializes installations with
+a per-user file lock. A private receipt under the XDG state directory identifies
+the installed format, device, inode and target version. For AppImage it also
+records the adjacent backup name, inode and digest. It contains no credentials
+or executable command. The desktop launches the validated package as the same
+user. The new process checks its own installation after a usable frame and
+claims the matching receipt once, even after a deferred manual startup.
+Acknowledgement uses the original open file descriptor. The old window waits
+up to 60 seconds and stays open if confirmation is uncertain.
+
+A failed AppImage launch can restore the previous file once while the original
+process still holds both identities and the previous hash. Confirmation retires
+only a matching backup. A failed DEB launch directs the user to the package
+manager. Startup never triggers another relaunch.
+
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
 without focus, so a held key never reaches the next one. A second Continue within 0.3 s belongs to

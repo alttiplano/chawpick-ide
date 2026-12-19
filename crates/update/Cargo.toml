@@ -1,0 +1,30 @@
+[package]
+name = "app-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+app-brand.workspace = true
+aws-lc-rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+deb-helper = []
+
+[[bin]]
+name = "chawpick-deb"
+path = "src/bin/chawpick-deb.rs"
+required-features = ["deb-helper"]

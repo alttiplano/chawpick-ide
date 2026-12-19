@@ -62,9 +62,54 @@ pub fn text(text: Text) -> &'static str {
         Text::OfflineDetail => {
             "No se pudo conectar con el sitio web. Tu sesión se conserva y se reintenta en segundo plano."
         }
-        Text::UpdateTitle => "Actualizar {app}",
         Text::WhatsNew => "Novedades",
         Text::UpdateAndRestart => "Actualizar y reiniciar",
+        Text::Update => "Actualizar",
+        Text::Updating => "Actualizando…",
+        Text::UpdateUnconfigured => "Las actualizaciones oficiales aún no están habilitadas.",
+        Text::UpdateUnsupported => "Esta instalación no admite actualizaciones automáticas.",
+        Text::UpdateInvalid => "No se pudo verificar la actualización. Inténtalo más tarde.",
+        Text::UpdateStorage => "No se pudo guardar la actualización. Revisa el espacio disponible.",
+        Text::UpdateFetchInstall => "Descargar e instalar",
+        Text::UpdateConfirmed => "Actualizado a la versión {version}",
+        Text::UpdateRestored => "Se restauró el AppImage anterior.",
+        Text::UpdateLocked => "Otra ventana está actualizando el IDE. Inténtalo más tarde.",
+        Text::UpdateRecovery => {
+            "No se pudo confirmar la instalación. Conserva el AppImage anterior y revisa los archivos antes de reiniciar."
+        }
+        Text::UpdateFetch => "Descargar y verificar",
+        Text::UpdateUnconfirmed => {
+            "No se pudo confirmar el reinicio. Comprueba si se abrió otra ventana antes de cerrar esta."
+        }
+        Text::UpdatePreview => "Simulación · Sin cambios en tu equipo",
+        Text::UpdateChecking => "Buscando actualizaciones…",
+        Text::UpdateCurrent => "Ya tienes la última versión.",
+        Text::UpdateOffline => "No se pudo buscar la actualización. Revisa tu conexión.",
+        Text::UpdateNotes => {
+            "Prueba el nuevo botón de actualización, el progreso de descarga y las opciones de reinicio."
+        }
+        Text::UpdateDownload => "Descargando · {percent}%",
+        Text::UpdateFailed => "Se interrumpió la descarga. Inténtalo de nuevo.",
+        Text::UpdateVerify => "Verificando actualización…",
+        Text::UpdateAuthorize => "Linux pedirá permiso para instalar el paquete .deb.",
+        Text::DebAuthorize => "Autorizar instalación",
+        Text::DebDenied => "Autorización no disponible o denegada. Revisa el agente de autenticación de Linux.",
+        Text::DebLocked => "El gestor de paquetes está ocupado. Espera a que termine y vuelve a intentarlo.",
+        Text::DebDependencies => "Revisa las dependencias en el gestor de paquetes antes de reintentar.",
+        Text::DebRepair => {
+            "No se pudo confirmar la instalación. Revisa Chawpick IDE en el gestor de paquetes antes de reiniciar."
+        }
+        Text::UpdateAllow => "Simular autorización",
+        Text::UpdateInstall => "Instalando actualización…",
+        Text::UpdateUnsaved => {
+            "No se pudieron guardar las preferencias. El reinicio se pausó para conservar tus cambios."
+        }
+        Text::UpdateBusy => "Hay una tarea en curso. Reinicia cuando termine.",
+        Text::UpdateReady => "Actualización lista. Reinicia cuando quieras.",
+        Text::RestartLater => "Reiniciar más tarde",
+        Text::Restart => "Reiniciar",
+        Text::UpdateRestarting => "Reiniciando…",
+        Text::UpdateSuccess => "Simulación completada · {version}",
         Text::Later => "Más tarde",
     }
 }

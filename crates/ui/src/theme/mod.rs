@@ -41,6 +41,7 @@ pub struct Palette {
     pub faded: Color32,
     pub hover: Color32,
     pub accent: Color32,
+    pub update: Color32,
     pub success: Color32,
 
     pub dash: Color32,
@@ -76,6 +77,7 @@ const DARK: Palette = Palette {
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
+    update:               Color32::from_rgb(0xff, 0x93, 0x54),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
@@ -109,6 +111,7 @@ const LIGHT: Palette = Palette {
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
+    update:               Color32::from_rgb(0xac, 0x42, 0x08),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
 
     dash:                 Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 41),
@@ -389,6 +392,25 @@ pub const WINDOW_BUTTON_ROUNDING: f32 = 5.0;
 pub const WINDOW_ICON: f32 = 10.0;
 // The speaker beside the window buttons, scaled down to their icons' size.
 pub const TITLE_BAR_GLYPH_SCALE: f32 = 0.8;
+pub const INSTALL_TEXT: Color32 = Color32::from_rgb(0x14, 0x14, 0x13);
+pub const INSTALL_FILL: Color32 = Color32::WHITE;
+pub const INSTALL_HOVER: Color32 = Color32::from_rgb(0xea, 0xe8, 0xe5);
+pub const INSTALL_ACTIVE: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xd2);
+pub const NOTICE_RADIUS: u8 = 11;
+pub const NOTICE_INSET: egui::Margin = egui::Margin::symmetric(16, 14);
+pub const NOTICE_ICON_SIZE: f32 = 18.0;
+pub const NOTICE_TINT: f32 = 0.16;
+pub const UPDATE_PROGRESS_GAP: f32 = 7.0;
+pub const UPDATE_PROGRESS_HEIGHT: f32 = 5.0;
+pub const UPDATE_SHINE_PERIOD: f64 = 1.8;
+pub const UPDATE_SHINE_WIDTH: f32 = 28.0;
+pub const UPDATE_SHINE_ALPHA: [f32; 7] = [0.08, 0.25, 0.55, 0.95, 0.55, 0.25, 0.08];
+pub const UPDATE_WIDTH: f32 = 306.0;
+pub const UPDATE_CLICK_DELAY: f64 = 2.0;
+pub const UPDATE_LEAVE_DELAY: f64 = 0.18;
+pub const UPDATE_GAP: f32 = 5.0;
+pub const UPDATE_INSET: i8 = 14;
+pub const UPDATE_RADIUS: u8 = 7;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
 pub const RESIZE_EDGE: f32 = 5.0;
@@ -407,6 +429,16 @@ mod tests {
         };
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn update_button_text_stays_readable_in_both_themes() {
+        for palette in [&DARK, &LIGHT] {
+            assert!(contrast(palette.update, palette.background) >= 4.5);
+        }
+        for fill in [INSTALL_FILL, INSTALL_HOVER, INSTALL_ACTIVE] {
+            assert!(contrast(fill, INSTALL_TEXT) >= 4.5, "{fill:?}");
+        }
     }
 
     #[test]
