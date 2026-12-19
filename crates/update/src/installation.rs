@@ -25,22 +25,9 @@ pub(super) fn matches(format: Format) -> bool {
                     format!("install ok installed {} amd64", app_brand::VERSION),
                 )
         }
-        Format::AppImage => {
-            let Some(dir) = std::env::var_os("APPDIR").map(std::path::PathBuf::from) else {
-                return false;
-            };
-            let Some(image) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) else {
-                return false;
-            };
-            if !image.is_absolute() || !image.is_file() || exe != dir.join("usr/bin").join(id) {
-                return false;
-            }
-            // Extraction mode has no live image mount and cannot self-update.
-            std::fs::read_to_string("/proc/self/mountinfo").is_ok_and(|mounts| {
-                mounts
-                    .lines()
-                    .any(|line| line.split_whitespace().nth(4) == dir.to_str() && line.contains(" - fuse."))
-            })
-        }
+        #[cfg(target_os = "linux")]
+        Format::AppImage => super::appimage::Target::current().is_ok(),
+        #[cfg(not(target_os = "linux"))]
+        Format::AppImage => false,
     }
 }

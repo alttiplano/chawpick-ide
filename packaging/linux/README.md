@@ -48,12 +48,30 @@ On X11 the window backend loads `libxkbcommon-x11.so.0` at runtime
 Neither `ldd` on the IDE nor `--version` exercises that dependency, so CI
 also opens the graphical window.
 
+### Updating an AppImage
+
+Full-image replacement requires a signed release, a trusted key in the client
+and a live read-only FUSE mount. Extraction mode is for smoke tests. Keep the
+AppImage in a directory you own, with write access limited to you. The file
+must be a regular executable you own and can write, with no additional hard
+links or special permission bits. The installer needs room for the entire new
+image on the same filesystem. It never requests system privileges.
+
+The old version remains beside the launcher as a hidden
+`.chawpick-swap-*.AppImage` after an exchange. Keep that copy until the new
+version has launched successfully. An interrupted transfer may leave an
+incomplete staging file. The client only restores the exact backup it recorded.
+
 ### Verification
 
 The script validates the desktop entry, checks linked libraries and runs the
 extracted launcher in a temporary path containing spaces. The full build also
 runs the assembled image with `APPIMAGE_EXTRACT_AND_RUN=1`. CI uses the same
-mode to check for a visible window under Xvfb on Ubuntu 24.04.
+mode to check for a visible window under Xvfb on Ubuntu 24.04. CI also builds a
+second patch version in a disposable workspace. It checks the version at the
+original path before replacement, after replacement and after one rollback.
+The test uses a temporary directory and bypasses live mount discovery. Verify
+FUSE detection separately on the supported desktops.
 
 On clean Arch Linux and Fedora desktops, copy the image to a writable folder
 with spaces outside the checkout. Record the OS version, X11 or Wayland session,

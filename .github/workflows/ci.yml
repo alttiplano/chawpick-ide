@@ -93,6 +93,26 @@ jobs:
             timeout 45 xdotool search --sync --onlyvisible --name "Chawpick IDE"
             kill -0 "$app"
           '
+      - name: Rehearse AppImage replacement and one-time recovery
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: |
+          source scripts/linux-package.sh
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts "$next/"
+          export CARGO_TARGET_DIR="$target"
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          (
+            cd "$next"
+            sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+            cargo update --offline -p chawpick-ide
+            scripts/build-appimage.sh
+          )
+          unset APPIMAGE_API_TOKEN
+          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
+          export TEST_REPLACEMENT_IMAGE="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
+          export TEST_REPLACEMENT_VERSION="$next_version"
+          cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
 
   deb:
     name: linux / deb

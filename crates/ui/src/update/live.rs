@@ -62,7 +62,8 @@ impl Updates {
             Status::Available => Step::Available,
             Status::Downloading(_) => Step::Downloading,
             Status::Verifying => Step::Verifying,
-            Status::Verified => Step::Verified,
+            Status::Installing => Step::Installing,
+            Status::Verified | Status::Installed | Status::Restored => Step::Verified,
             Status::Failed(_) if client.version().is_some() => Step::Failed,
             Status::Failed(_) => Step::Offline,
         };
@@ -73,6 +74,8 @@ impl Updates {
             Some(Status::Failed(Error::Unsupported)) => Text::UpdateUnsupported,
             Some(Status::Failed(Error::Unconfigured)) => Text::UpdateUnconfigured,
             Some(Status::Failed(Error::Invalid | Error::Signature)) => Text::UpdateInvalid,
+            Some(Status::Failed(Error::Busy)) => Text::UpdateLocked,
+            Some(Status::Failed(Error::Recovery)) => Text::UpdateRecovery,
             Some(Status::Failed(Error::Storage)) => Text::UpdateStorage,
             _ => fallback,
         }

@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod appimage;
 mod installation;
 mod manifest;
 mod transfer;
@@ -30,6 +32,8 @@ pub enum Error {
     Invalid,
     Signature,
     Storage,
+    Busy,
+    Recovery,
     Canceled,
 }
 
@@ -44,6 +48,9 @@ pub enum Status {
     Downloading(u8),
     Verifying,
     Verified,
+    Installing,
+    Installed,
+    Restored,
     Failed(Error),
 }
 
@@ -51,6 +58,12 @@ enum Event {
     Checked(Result<Option<Offer>>),
     Progress(u8),
     Finished(Result<std::fs::File>),
+    #[cfg(target_os = "linux")]
+    Staged(Box<appimage::Staged>),
+    #[cfg(target_os = "linux")]
+    Installed(Result<Box<appimage::Recovery>>),
+    #[cfg(target_os = "linux")]
+    Restored(Result<()>),
 }
 
 struct Task {
@@ -80,6 +93,8 @@ pub struct Client {
     offer: Option<Offer>,
     task: Option<Task>,
     verified: Option<std::fs::File>,
+    #[cfg(target_os = "linux")]
+    recovery: Option<Box<appimage::Recovery>>,
 }
 
 impl Client {
@@ -98,6 +113,8 @@ impl Client {
             offer: None,
             task: None,
             verified: None,
+            #[cfg(target_os = "linux")]
+            recovery: None,
         }
     }
 
@@ -113,9 +130,31 @@ impl Client {
         self.offer.as_ref().map(|o| o.notes.as_str())
     }
 
+    pub fn installs_appimage(&self) -> bool {
+        self.format == Some(Format::AppImage)
+    }
+
+    fn blocked(&self) -> bool {
+        self.task.is_some()
+            || self.verified.is_some()
+            || matches!(
+                self.status,
+                Status::Installed | Status::Restored | Status::Failed(Error::Recovery)
+            )
+    }
+
+    /// Called by the desktop after a failed relaunch. No caller-supplied paths.
+    #[cfg(target_os = "linux")]
+    pub fn restore_after_failed_launch(&mut self) {
+        if let Some(receipt) = self.recovery.take() {
+            self.status = Status::Installing;
+            self.spawn(move |_, _| Event::Restored(receipt.restore()));
+        }
+    }
+
     /// Only the owner of a validated offer can start its transfer.
     pub fn accept(&mut self) {
-        if self.task.is_some() || self.verified.is_some() {
+        if self.blocked() {
             return;
         }
         if let (Some(format), Some(offer)) = (self.format, self.offer.clone()) {
@@ -125,9 +164,19 @@ impl Client {
                 if !(backend.eligible)(format) {
                     return Event::Checked(Err(Error::Unsupported));
                 }
-                Event::Finished(transfer::download(backend.source.as_ref(), &offer, stop, |p| {
-                    send(Event::Progress(p))
-                }))
+                let progress = |p| send(Event::Progress(p));
+                match format {
+                    Format::Deb => Event::Finished(transfer::download(backend.source.as_ref(), &offer, stop, progress)),
+                    #[cfg(target_os = "linux")]
+                    Format::AppImage => match appimage::Target::current()
+                        .and_then(|target| target.stage(backend.source.as_ref(), &offer, stop, progress))
+                    {
+                        Ok(stage) => Event::Staged(Box::new(stage)),
+                        Err(error) => Event::Finished(Err(error)),
+                    },
+                    #[cfg(not(target_os = "linux"))]
+                    Format::AppImage => Event::Checked(Err(Error::Unsupported)),
+                }
             });
         }
     }
@@ -140,7 +189,7 @@ impl Client {
     }
 
     pub fn check(&mut self, now: SystemTime) {
-        if self.task.is_some() || self.verified.is_some() {
+        if self.blocked() {
             return;
         }
         let Some(format) = self.format else {
@@ -171,7 +220,7 @@ impl Client {
     /// A wall-clock deadline includes suspend time. Schedule from the wake, never replay missed checks.
     pub fn poll(&mut self, now: SystemTime) -> Option<Duration> {
         self.drain();
-        if self.task.is_some() || self.verified.is_some() || self.format.is_none() || self.backend.keys.is_empty() {
+        if self.blocked() || self.format.is_none() || self.backend.keys.is_empty() {
             return None;
         }
         if let Some(next) = self.next
@@ -235,6 +284,27 @@ impl Client {
                         }
                         Ok(None) => Status::Current,
                         Err(error) => Status::Failed(error),
+                    };
+                }
+                #[cfg(target_os = "linux")]
+                Event::Staged(stage) => {
+                    self.status = Status::Installing;
+                    self.spawn(move |stop, _| Event::Installed(stage.install(stop).map(Box::new)));
+                    return;
+                }
+                #[cfg(target_os = "linux")]
+                Event::Installed(Ok(receipt)) => {
+                    self.recovery = Some(receipt);
+                    self.status = Status::Installed;
+                }
+                #[cfg(target_os = "linux")]
+                Event::Installed(Err(error)) => self.status = Status::Failed(error),
+                #[cfg(target_os = "linux")]
+                Event::Restored(result) => {
+                    self.status = if result.is_ok() {
+                        Status::Restored
+                    } else {
+                        Status::Failed(Error::Recovery)
                     };
                 }
                 Event::Finished(Ok(file)) => {

@@ -70,6 +70,13 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateUnsupported => "Esta instalación no admite actualizaciones automáticas.",
         Text::UpdateInvalid => "No se pudo verificar la actualización. Inténtalo más tarde.",
         Text::UpdateStorage => "No se pudo guardar la actualización. Revisa el espacio disponible.",
+        Text::UpdateFetchInstall => "Descargar e instalar",
+        Text::UpdateReopen => "AppImage actualizado. Cierra y vuelve a abrir Chawpick IDE para usar la nueva versión.",
+        Text::UpdateRestored => "Se restauró el AppImage anterior.",
+        Text::UpdateLocked => "Otro proceso está actualizando este AppImage. Inténtalo más tarde.",
+        Text::UpdateRecovery => {
+            "No se pudo confirmar la instalación. Conserva el AppImage anterior y revisa los archivos antes de reiniciar."
+        }
         Text::UpdateFetch => "Descargar y verificar",
         Text::UpdateVerified => "Descarga verificada. La instalación aún no está habilitada.",
         Text::UpdatePreview => "Simulación · Sin cambios en tu equipo",

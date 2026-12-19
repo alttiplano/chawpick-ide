@@ -1,0 +1,236 @@
+mod mount;
+
+use std::fs::{self, File, Metadata, Permissions};
+use std::io::{Read, Seek};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rustix::fs::{OFlags, RenameFlags, StatVfsMountFlags, fstatvfs, renameat_with};
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
+
+use super::{
+    Error, Result,
+    manifest::Offer,
+    transfer::{self, Source},
+};
+
+pub(super) struct Target {
+    path: PathBuf,
+    dir: File,
+    original: File,
+}
+
+pub(super) struct Staged {
+    // Drop the temporary path before closing the directory descriptor.
+    file: NamedTempFile,
+    target: Target,
+    hash: [u8; 32],
+    size: u64,
+}
+
+pub(super) struct Recovery {
+    path: PathBuf,
+    backup: PathBuf,
+    old: Metadata,
+    new: Metadata,
+    previous_hash: [u8; 32],
+}
+
+fn same(a: &Metadata, b: &Metadata) -> bool {
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+fn metadata(file: &File) -> Result<Metadata> {
+    file.metadata().map_err(|_| Error::Storage)
+}
+
+fn image(file: &File) -> Result<()> {
+    let mut header = [0; 20];
+    file.read_exact_at(&mut header, 0).map_err(|_| Error::Invalid)?;
+    // ELF64 little-endian, Type 2 AppImage, x86_64.
+    if &header[..6] != b"\x7fELF\x02\x01" || &header[8..11] != b"AI\x02" || header[18..20] != [62, 0] {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+fn digest(mut file: &File) -> Result<[u8; 32]> {
+    file.rewind().map_err(|_| Error::Storage)?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 65536];
+    loop {
+        let n = file.read(&mut buffer).map_err(|_| Error::Storage)?;
+        if n == 0 {
+            return Ok(hash.finalize().into());
+        }
+        hash.update(&buffer[..n]);
+    }
+}
+
+fn available(dir: &File, size: u64) -> Result<()> {
+    let stats = fstatvfs(dir).map_err(|_| Error::Storage)?;
+    if stats
+        .f_flag
+        .intersects(StatVfsMountFlags::RDONLY | StatVfsMountFlags::NOEXEC)
+    {
+        return Err(Error::Unsupported);
+    }
+    if stats.f_bavail.saturating_mul(stats.f_frsize) < size {
+        return Err(Error::Storage);
+    }
+    Ok(())
+}
+
+impl Target {
+    pub(super) fn current() -> Result<Self> {
+        let path = std::env::var_os("APPIMAGE").ok_or(Error::Unsupported)?;
+        let target = Self::open(Path::new(&path))?;
+        mount::validate(&target.path, &metadata(&target.original)?)?;
+        Ok(target)
+    }
+
+    fn open(path: &Path) -> Result<Self> {
+        let parent = path.parent().ok_or(Error::Unsupported)?;
+        if !path.is_absolute() || path.canonicalize().as_deref().ok() != Some(path) {
+            return Err(Error::Unsupported);
+        }
+        let dir = File::open(parent).map_err(|_| Error::Unsupported)?;
+        let owner = rustix::process::geteuid();
+        let folder = metadata(&dir)?;
+        if owner.is_root() || folder.uid() != owner.as_raw() || folder.mode() & 0o322 != 0o300 {
+            return Err(Error::Unsupported);
+        }
+        let original = File::options()
+            .read(true)
+            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
+            .open(path)
+            .map_err(|_| Error::Unsupported)?;
+        let info = metadata(&original)?;
+        if !info.is_file()
+            || info.uid() != owner.as_raw()
+            || info.nlink() != 1
+            || info.mode() & 0o7322 != 0o300
+            || info.dev() != folder.dev()
+        {
+            return Err(Error::Unsupported);
+        }
+        image(&original)?;
+        available(&dir, 0)?;
+        Ok(Self {
+            path: path.to_owned(),
+            dir,
+            original,
+        })
+    }
+
+    fn revalidate(&self) -> Result<()> {
+        let current = Self::open(&self.path)?;
+        if !same(&metadata(&self.dir)?, &metadata(&current.dir)?)
+            || !same(&metadata(&self.original)?, &metadata(&current.original)?)
+        {
+            return Err(Error::Unsupported);
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage(
+        self,
+        source: &dyn Source,
+        offer: &Offer,
+        stop: &AtomicBool,
+        progress: impl Fn(u8),
+    ) -> Result<Staged> {
+        self.original.try_lock().map_err(|_| Error::Busy)?;
+        self.revalidate()?;
+        available(&self.dir, offer.size)?;
+        let parent = format!("/proc/self/fd/{}", self.dir.as_raw_fd());
+        let mut file = tempfile::Builder::new()
+            .prefix(".chawpick-swap-")
+            .suffix(".AppImage")
+            .tempfile_in(parent)
+            .map_err(|_| Error::Storage)?;
+        transfer::download_into(source, offer, stop, progress, &mut file)?;
+        if stop.load(Ordering::Acquire) {
+            return Err(Error::Canceled);
+        }
+        Ok(Staged {
+            file,
+            target: self,
+            hash: offer.hash,
+            size: offer.size,
+        })
+    }
+}
+
+impl Staged {
+    pub(super) fn install(mut self, stop: &AtomicBool) -> Result<Recovery> {
+        let target = &self.target;
+        let old = metadata(&target.original)?;
+        let previous_hash = digest(&target.original)?;
+        let staged = self.file.as_file();
+        image(staged)?;
+        staged
+            .set_permissions(Permissions::from_mode(old.mode() & 0o777))
+            .map_err(|_| Error::Storage)?;
+        staged.sync_all().map_err(|_| Error::Storage)?;
+        let new = metadata(staged)?;
+        if new.len() != self.size || new.nlink() != 1 || digest(staged)? != self.hash {
+            return Err(Error::Invalid);
+        }
+        let name = self.file.path().file_name().ok_or(Error::Storage)?.to_owned();
+        let backup = target.path.with_file_name(&name);
+        target.dir.sync_all().map_err(|_| Error::Storage)?;
+        target.revalidate()?;
+        if !same(&new, &fs::symlink_metadata(&backup).map_err(|_| Error::Storage)?) {
+            self.file.disable_cleanup(true);
+            return Err(Error::Invalid);
+        }
+        if stop.load(Ordering::Acquire) {
+            return Err(Error::Canceled);
+        }
+        // One filesystem transaction leaves A as the backup and B at the launcher path.
+        let dest = target.path.file_name().ok_or(Error::Unsupported)?;
+        renameat_with(&target.dir, &name, &target.dir, dest, RenameFlags::EXCHANGE).map_err(|_| Error::Storage)?;
+        self.file.disable_cleanup(true);
+        target.dir.sync_all().map_err(|_| Error::Recovery)?;
+        Ok(Recovery {
+            path: target.path.clone(),
+            backup,
+            old,
+            new,
+            previous_hash,
+        })
+    }
+}
+
+impl Recovery {
+    /// Consumes the only recovery receipt. Never restore over another replacement.
+    pub(super) fn restore(self) -> Result<()> {
+        let current = Target::open(&self.path)?;
+        current.original.try_lock().map_err(|_| Error::Busy)?;
+        let previous = Target::open(&self.backup)?;
+        previous.original.try_lock().map_err(|_| Error::Busy)?;
+        if !same(&self.new, &metadata(&current.original)?)
+            || !same(&self.old, &metadata(&previous.original)?)
+            || digest(&previous.original)? != self.previous_hash
+        {
+            return Err(Error::Recovery);
+        }
+        current.revalidate()?;
+        previous.revalidate()?;
+        rustix::fs::renameat(
+            &current.dir,
+            self.backup.file_name().ok_or(Error::Recovery)?,
+            &current.dir,
+            self.path.file_name().ok_or(Error::Recovery)?,
+        )
+        .map_err(|_| Error::Recovery)?;
+        current.dir.sync_all().map_err(|_| Error::Recovery)
+    }
+}
+
+#[cfg(test)]
+mod tests;

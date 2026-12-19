@@ -87,8 +87,20 @@ pub(super) fn download(
     progress: impl Fn(u8),
 ) -> Result<std::fs::File> {
     active(stop)?;
-    let mut input = source.get(&offer.url, offer.size)?;
     let mut file = tempfile::tempfile().map_err(|_| Error::Storage)?;
+    download_into(source, offer, stop, progress, &mut file)?;
+    Ok(file)
+}
+
+pub(super) fn download_into(
+    source: &dyn Source,
+    offer: &Offer,
+    stop: &AtomicBool,
+    progress: impl Fn(u8),
+    file: &mut impl Write,
+) -> Result<()> {
+    active(stop)?;
+    let mut input = source.get(&offer.url, offer.size)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 65536];
     let mut total = 0;
@@ -116,5 +128,5 @@ pub(super) fn download(
     if total != offer.size || hasher.finalize().as_slice() != offer.hash {
         return Err(Error::Invalid);
     }
-    Ok(file)
+    Ok(())
 }

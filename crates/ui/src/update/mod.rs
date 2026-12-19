@@ -397,7 +397,11 @@ impl Updates {
             Step::Offline => self.failure_text(Text::UpdateOffline),
             Step::Current => Text::UpdateCurrent,
             Step::Failed => self.failure_text(Text::UpdateFailed),
-            Step::Verified => Text::UpdateVerified,
+            Step::Verified => match self.client.as_ref().map(app_update::Client::status) {
+                Some(app_update::Status::Installed) => Text::UpdateReopen,
+                Some(app_update::Status::Restored) => Text::UpdateRestored,
+                _ => Text::UpdateVerified,
+            },
             Step::Verifying => Text::UpdateVerify,
             Step::Authorization => Text::UpdateAuthorize,
             Step::Installing => Text::UpdateInstall,
@@ -429,15 +433,23 @@ impl Updates {
         let (primary, secondary) = match self.preview.step {
             Step::Available => (
                 Some((
-                    if self.client.is_some() {
-                        Text::UpdateFetch
-                    } else {
-                        Text::UpdateAndRestart
+                    match &self.client {
+                        Some(client) if client.installs_appimage() => Text::UpdateFetchInstall,
+                        Some(_) => Text::UpdateFetch,
+                        None => Text::UpdateAndRestart,
                     },
                     Start,
                 )),
                 (Text::Later, Hide),
             ),
+            Step::Failed
+                if matches!(
+                    self.failure_text(Text::UpdateFailed),
+                    Text::UpdateRecovery | Text::UpdateUnsupported
+                ) =>
+            {
+                (None, (Text::Close, Hide))
+            }
             Step::Failed => (Some((Text::TryAgain, Start)), (Text::Later, Hide)),
             Step::Offline
                 if matches!(

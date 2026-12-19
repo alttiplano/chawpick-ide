@@ -15,7 +15,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
-| [app-update](crates/update/src/lib.rs) | Signed release discovery, installation eligibility and consent-based package verification |
+| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification and AppImage replacement |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
 The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
@@ -114,9 +114,20 @@ progress and discards late results. Requests have bounded timeouts.
 from the branded GitHub repository. A mismatched pair or interrupted request gets one
 complete retry. [Validation](crates/update/src/manifest.rs) checks Ed25519 with aws-lc-rs,
 already used by rustls, before deserializing the exact schema. Only the selected signed
-package can be fetched after consent. The client streams it to an anonymous temporary
-file and checks length and SHA-256. The file is released on shutdown. This client has
-no installer or restart operation.
+package can be fetched after consent. The client checks byte count and SHA-256 while
+streaming. DEB downloads stay in an anonymous temporary file until shutdown.
+
+On Linux the [AppImage installer](crates/update/src/appimage/mod.rs) requires a
+matching read-only FUSE mount and a user-owned image and directory. It locks the
+original and stages the full download beside it. The worker checks the staged bytes
+again, preserves the executable mode and syncs the file before using Linux
+`RENAME_EXCHANGE` relative to the open directory. The old image survives at the
+staging name. Filesystems without atomic exchange support cannot self-update.
+
+The client retains one in-memory recovery receipt. A failed-launch report can
+restore the previous file once after both identities and the previous hash match.
+The receipt expires with the process. Relaunch, cross-process confirmation and
+backup retirement are separate responsibilities. The UI never chooses file paths.
 
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens
