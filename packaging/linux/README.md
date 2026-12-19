@@ -14,6 +14,13 @@ For offline checks with cached Cargo dependencies, run
 `scripts/build-appimage.sh --payload-only`. This produces a SquashFS filesystem
 without the executable runtime.
 
+## Desktop requirements
+
+On X11 the window backend loads `libxkbcommon-x11.so.0` at runtime
+(`libxkbcommon-x11-0` on Ubuntu 24.04). The host provides this library.
+Neither `ldd` on the IDE nor `--version` exercises that dependency, so CI
+also opens the graphical window.
+
 ## Verification
 
 The script validates the desktop entry, checks linked libraries and runs the

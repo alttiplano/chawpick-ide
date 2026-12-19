@@ -59,11 +59,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - *checkout
-      - name: Install packaging tools on the runner
+      - name: Install packaging tools and X11 test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            squashfs-tools desktop-file-utils xvfb xauth xdotool libgl1-mesa-dri mesa-vulkan-drivers
+            squashfs-tools desktop-file-utils xvfb xauth xdotool \
+            libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
       - name: Build and smoke-test the portable package
         run: scripts/build-appimage.sh
       - name: Open the packaged window outside the checkout
