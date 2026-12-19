@@ -159,16 +159,23 @@ fn round_trip(path: &Path, data: Vec<u8>, check: impl Fn(bool)) {
         .unwrap()
         .stage(&Payload(data), &offered, &AtomicBool::new(false), |_| {})
         .unwrap();
+    client.state_dir = Some(path.parent().unwrap().join("state"));
+    client.offer = Some(offered);
     client.spawn(move |_, _| Event::Staged(Box::new(pending)));
+    client.set_can_install(false);
+    settle(&mut client);
+    assert_eq!(client.status(), Status::Verifying);
+    check(false);
+    client.set_can_install(true);
     settle(&mut client);
     assert_eq!(client.status(), Status::Installed);
     check(true);
-    client.restore_after_failed_launch();
-    client.restore_after_failed_launch();
+    client.restart(|_| Err(std::io::Error::other("launch failed")));
+    client.restart(|_| Err(std::io::Error::other("launch failed")));
     settle(&mut client);
     assert_eq!(client.status(), Status::Restored);
     check(false);
-    client.restore_after_failed_launch();
+    client.restart(|_| Err(std::io::Error::other("launch failed")));
     assert!(client.task.is_none());
 }
 
@@ -202,4 +209,55 @@ fn packaged_appimages() {
             format!("{} {version} (appimage)", app_brand::DISPLAY_NAME)
         );
     });
+}
+
+#[test]
+fn only_the_target_can_confirm_once_and_retire_its_backup() {
+    use crate::restart;
+    let (dir, path) = fixture();
+    let receipt = stage(&path).install(&AtomicBool::new(false)).unwrap();
+    let backup = receipt.backup.clone();
+    let state = dir.path().join("state");
+    let pending = restart::Install::begin(Some(state.clone()))
+        .unwrap()
+        .finish("0.0.2".into(), Some(receipt))
+        .unwrap();
+    let marker = fs::read_dir(state)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "pending"))
+        .unwrap();
+    assert!(!pending.confirmed());
+    assert!(matches!(
+        stage(&path).install(&AtomicBool::new(false)),
+        Err(Error::Busy)
+    ));
+    assert!(restart::consume(&marker, "0.0.1", &path).is_none());
+    assert!(backup.exists());
+    assert!(restart::consume(&marker, "0.0.2", &path).is_some());
+    assert!(pending.confirmed());
+    assert_eq!(
+        pending.restart(|_| panic!("duplicate launch"), &AtomicBool::new(false)),
+        Err(Error::Unconfirmed)
+    );
+    assert!(!backup.exists());
+    assert!(restart::consume(&marker, "0.0.2", &path).is_none());
+    assert_eq!(fs::read(path).unwrap(), bytes(2));
+}
+
+#[test]
+fn a_replaced_launcher_is_never_executed() {
+    let (dir, path) = fixture();
+    let receipt = stage(&path).install(&AtomicBool::new(false)).unwrap();
+    let pending = crate::restart::Install::begin(Some(dir.path().join("state")))
+        .unwrap()
+        .finish("0.0.2".into(), Some(receipt))
+        .unwrap();
+    fs::write(&path, bytes(3)).unwrap();
+    assert_eq!(
+        pending.restart(|_| panic!("unexpected launch"), &AtomicBool::new(false)),
+        Err(Error::Recovery)
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes(3));
 }

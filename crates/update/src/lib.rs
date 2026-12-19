@@ -6,7 +6,11 @@ mod deb;
 pub use deb::helper::run_deb_helper;
 mod installation;
 mod manifest;
+#[cfg(target_os = "linux")]
+mod restart;
 mod transfer;
+
+pub type Launcher = fn(&std::path::Path) -> std::io::Result<std::process::Child>;
 
 use std::sync::{
     Arc,
@@ -43,6 +47,7 @@ pub enum Error {
     PackageBusy,
     Dependencies,
     Repair,
+    Unconfirmed,
 }
 
 type Result<T> = std::result::Result<T, Error>;
@@ -58,6 +63,8 @@ pub enum Status {
     Verified,
     Installing,
     Installed,
+    Restarting,
+    Reopened,
     Restored,
     Failed(Error),
 }
@@ -67,13 +74,11 @@ enum Event {
     Progress(u8),
     Finished(Result<std::fs::File>),
     #[cfg(target_os = "linux")]
-    DebInstalled(Result<()>),
+    Relaunched(Result<Status>),
     #[cfg(target_os = "linux")]
     Staged(Box<appimage::Staged>),
     #[cfg(target_os = "linux")]
-    Installed(Result<Box<appimage::Recovery>>),
-    #[cfg(target_os = "linux")]
-    Restored(Result<()>),
+    Installed(Result<Box<restart::Pending>>),
 }
 
 struct Task {
@@ -104,7 +109,12 @@ pub struct Client {
     task: Option<Task>,
     verified: Option<std::fs::File>,
     #[cfg(target_os = "linux")]
-    recovery: Option<Box<appimage::Recovery>>,
+    pending: Option<Box<restart::Pending>>,
+    #[cfg(target_os = "linux")]
+    state_dir: Option<std::path::PathBuf>,
+    #[cfg(target_os = "linux")]
+    staged: Option<Box<appimage::Staged>>,
+    can_install: bool,
 }
 
 impl Client {
@@ -124,7 +134,12 @@ impl Client {
             task: None,
             verified: None,
             #[cfg(target_os = "linux")]
-            recovery: None,
+            pending: None,
+            #[cfg(target_os = "linux")]
+            state_dir: restart::directory(),
+            #[cfg(target_os = "linux")]
+            staged: None,
+            can_install: true,
         }
     }
 
@@ -146,25 +161,57 @@ impl Client {
 
     fn blocked(&self) -> bool {
         self.task.is_some()
+            || matches!(self.status, Status::Verifying)
             || self.verified.is_some()
             || matches!(
                 self.status,
-                Status::Installed | Status::Restored | Status::Failed(Error::Recovery | Error::Repair)
+                Status::Installed
+                    | Status::Restored
+                    | Status::Reopened
+                    | Status::Restarting
+                    | Status::Failed(Error::Recovery | Error::Repair | Error::Unconfirmed)
             )
     }
 
-    /// Called by the desktop after a failed relaunch. No caller-supplied paths.
-    #[cfg(target_os = "linux")]
-    pub fn restore_after_failed_launch(&mut self) {
-        if let Some(receipt) = self.recovery.take() {
-            self.status = Status::Installing;
-            self.spawn(move |_, _| Event::Restored(receipt.restore()));
+    pub fn set_can_install(&mut self, ready: bool) {
+        self.can_install = ready;
+        #[cfg(target_os = "linux")]
+        if ready && let Some(stage) = self.staged.take() {
+            self.install_image(stage);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn install_image(&mut self, stage: Box<appimage::Staged>) {
+        let dir = self.state_dir.clone();
+        let Some(version) = self.version().map(str::to_owned) else {
+            self.status = Status::Failed(Error::Invalid);
+            return;
+        };
+        self.status = Status::Installing;
+        self.spawn(move |stop, _| {
+            Event::Installed(
+                restart::Install::begin(dir).and_then(|lock| lock.finish(version, Some(stage.install(stop)?))),
+            )
+        });
+    }
+
+    pub fn restart(&mut self, launch: Launcher) {
+        #[cfg(target_os = "linux")]
+        if self.can_install
+            && self.status == Status::Installed
+            && let Some(pending) = self.pending.take()
+        {
+            self.status = Status::Restarting;
+            self.spawn(move |stop, _| Event::Relaunched(pending.restart(launch, stop)));
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = launch;
     }
 
     /// Only the owner of a validated offer can start its transfer.
     pub fn accept(&mut self) {
-        if self.blocked() {
+        if !self.can_install || self.blocked() {
             return;
         }
         if let (Some(format), Some(offer)) = (self.format, self.offer.clone()) {
@@ -196,13 +243,20 @@ impl Client {
     /// A verified download still needs explicit consent for the system dialog.
     pub fn authorize(&mut self) {
         #[cfg(target_os = "linux")]
-        if self.format == Some(Format::Deb)
+        if self.can_install
+            && self.format == Some(Format::Deb)
             && self.status == Status::Verified
             && let Some(offer) = self.offer.clone()
             && let Some(file) = self.verified.take()
         {
             self.status = Status::Installing;
-            self.spawn(move |stop, _| Event::DebInstalled(deb::authorize(file, &offer, stop)));
+            let dir = self.state_dir.clone();
+            self.spawn(move |stop, _| {
+                Event::Installed(restart::Install::begin(dir).and_then(|lock| {
+                    deb::authorize(file, &offer, stop)?;
+                    lock.finish(offer.version, None)
+                }))
+            });
         }
     }
 
@@ -212,6 +266,10 @@ impl Client {
             self.status = Status::Available;
         }
         if matches!(self.status, Status::Downloading(_) | Status::Verifying) {
+            #[cfg(target_os = "linux")]
+            {
+                self.staged = None;
+            }
             self.task = None;
             self.status = Status::Available;
         }
@@ -284,7 +342,11 @@ impl Client {
             .is_err()
         {
             self.task = None;
-            self.status = Status::Failed(Error::Storage);
+            self.status = if self.status == Status::Restarting {
+                Status::Failed(Error::Unconfirmed)
+            } else {
+                Status::Failed(Error::Storage)
+            };
         }
     }
 
@@ -297,7 +359,15 @@ impl Client {
                 Err(TryRecvError::Disconnected)
                     if self.format == Some(Format::Deb) && self.status == Status::Installing =>
                 {
-                    Event::DebInstalled(Err(Error::Repair))
+                    Event::Installed(Err(Error::Repair))
+                }
+                #[cfg(target_os = "linux")]
+                Err(TryRecvError::Disconnected) if self.status == Status::Restarting => {
+                    Event::Relaunched(Err(Error::Unconfirmed))
+                }
+                #[cfg(target_os = "linux")]
+                Err(TryRecvError::Disconnected) if self.status == Status::Installing => {
+                    Event::Installed(Err(Error::Recovery))
                 }
                 Err(TryRecvError::Disconnected) => Event::Checked(Err(Error::Network)),
             };
@@ -323,33 +393,24 @@ impl Client {
                 }
                 #[cfg(target_os = "linux")]
                 Event::Staged(stage) => {
-                    self.status = Status::Installing;
-                    self.spawn(move |stop, _| Event::Installed(stage.install(stop).map(Box::new)));
-                    return;
+                    if self.can_install {
+                        self.install_image(stage);
+                        return;
+                    }
+                    self.staged = Some(stage);
+                    self.status = Status::Verifying;
                 }
                 #[cfg(target_os = "linux")]
                 Event::Installed(Ok(receipt)) => {
-                    self.recovery = Some(receipt);
+                    self.pending = Some(receipt);
                     self.status = Status::Installed;
                 }
                 #[cfg(target_os = "linux")]
+                Event::Installed(Err(Error::Canceled)) => self.status = Status::Available,
+                #[cfg(target_os = "linux")]
                 Event::Installed(Err(error)) => self.status = Status::Failed(error),
                 #[cfg(target_os = "linux")]
-                Event::Restored(result) => {
-                    self.status = if result.is_ok() {
-                        Status::Restored
-                    } else {
-                        Status::Failed(Error::Recovery)
-                    };
-                }
-                #[cfg(target_os = "linux")]
-                Event::DebInstalled(result) => {
-                    self.status = match result {
-                        Ok(()) => Status::Installed,
-                        Err(Error::Canceled) => Status::Available,
-                        Err(error) => Status::Failed(error),
-                    };
-                }
+                Event::Relaunched(result) => self.status = result.unwrap_or_else(Status::Failed),
                 Event::Finished(Ok(file)) => {
                     self.verified = Some(file);
                     self.status = Status::Verified;
@@ -359,6 +420,20 @@ impl Client {
             self.task = None;
         }
     }
+}
+
+/// Call once after the first usable frame, independently of release discovery.
+pub fn confirm_startup(format: Format, notify: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "linux")]
+    let _ = std::thread::Builder::new()
+        .name("update-confirm".into())
+        .spawn(move || {
+            if restart::confirm(format).is_some() {
+                notify();
+            }
+        });
+    #[cfg(not(target_os = "linux"))]
+    let _ = (format, notify);
 }
 
 #[cfg(test)]

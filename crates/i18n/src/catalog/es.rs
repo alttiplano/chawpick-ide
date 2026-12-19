@@ -71,14 +71,16 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateInvalid => "No se pudo verificar la actualización. Inténtalo más tarde.",
         Text::UpdateStorage => "No se pudo guardar la actualización. Revisa el espacio disponible.",
         Text::UpdateFetchInstall => "Descargar e instalar",
-        Text::UpdateReopen => "AppImage actualizado. Cierra y vuelve a abrir Chawpick IDE para usar la nueva versión.",
+        Text::UpdateConfirmed => "Actualizado a la versión {version}",
         Text::UpdateRestored => "Se restauró el AppImage anterior.",
-        Text::UpdateLocked => "Otro proceso está actualizando este AppImage. Inténtalo más tarde.",
+        Text::UpdateLocked => "Otra ventana está actualizando el IDE. Inténtalo más tarde.",
         Text::UpdateRecovery => {
             "No se pudo confirmar la instalación. Conserva el AppImage anterior y revisa los archivos antes de reiniciar."
         }
         Text::UpdateFetch => "Descargar y verificar",
-        Text::UpdateVerified => "Descarga verificada. La instalación aún no está habilitada.",
+        Text::UpdateUnconfirmed => {
+            "No se pudo confirmar el reinicio. Comprueba si se abrió otra ventana antes de cerrar esta."
+        }
         Text::UpdatePreview => "Simulación · Sin cambios en tu equipo",
         Text::UpdateChecking => "Buscando actualizaciones…",
         Text::UpdateCurrent => "Ya tienes la última versión.",
@@ -91,7 +93,6 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateVerify => "Verificando actualización…",
         Text::UpdateAuthorize => "Linux pedirá permiso para instalar el paquete .deb.",
         Text::DebAuthorize => "Autorizar instalación",
-        Text::DebReopen => "Actualización instalada. Cierra y vuelve a abrir Chawpick IDE para usar la nueva versión.",
         Text::DebDenied => "Autorización no disponible o denegada. Revisa el agente de autenticación de Linux.",
         Text::DebLocked => "El gestor de paquetes está ocupado. Espera a que termine y vuelve a intentarlo.",
         Text::DebDependencies => "Revisa las dependencias en el gestor de paquetes antes de reintentar.",
@@ -100,6 +101,9 @@ pub fn text(text: Text) -> &'static str {
         }
         Text::UpdateAllow => "Simular autorización",
         Text::UpdateInstall => "Instalando actualización…",
+        Text::UpdateUnsaved => {
+            "No se pudieron guardar las preferencias. El reinicio se pausó para conservar tus cambios."
+        }
         Text::UpdateBusy => "Hay una tarea en curso. Reinicia cuando termine.",
         Text::UpdateReady => "Actualización lista. Reinicia cuando quieras.",
         Text::RestartLater => "Reiniciar más tarde",

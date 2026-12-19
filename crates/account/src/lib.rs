@@ -9,7 +9,7 @@ mod test_support;
 
 use std::sync::Arc;
 
-pub use session::{Restore, Session};
+pub use session::{RenewalGuard, Restore, Session};
 pub use sign_in::SignIn;
 
 type Notify = Arc<dyn Fn() + Send + Sync>;

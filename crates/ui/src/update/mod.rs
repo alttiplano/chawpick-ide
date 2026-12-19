@@ -19,6 +19,7 @@ pub struct Updates {
     preview: Preview,
     client: Option<app_update::Client>,
     first_frame: bool,
+    restart: live::Restart,
     icon: Option<TextureHandle>,
     notice_fade: Option<TextureHandle>,
     notes: bool,
@@ -40,6 +41,7 @@ impl Updates {
             preview,
             client: None,
             first_frame: true,
+            restart: live::Restart::default(),
             icon: None,
             notice_fade: None,
             notes: false,
@@ -177,7 +179,7 @@ impl Updates {
             } else if self.should_hide(ctx, panel.response.rect) {
                 self.dispatch(ctx, Action::Hide);
             }
-        } else if self.preview.notice_until.is_some() {
+        } else if self.client.is_none() && self.preview.notice_until.is_some() {
             self.notice(ctx, language);
         }
         window_frame::resize_edges(ui);
@@ -253,8 +255,12 @@ impl Updates {
                             stroke,
                         ));
                         ui.label(
-                            RichText::new(language.text_with(Text::UpdateSuccess, &[("version", TARGET)]))
-                                .color(palette.foreground),
+                            RichText::new(if self.client.is_some() {
+                                language.text_with(Text::UpdateConfirmed, &[("version", app_brand::VERSION)])
+                            } else {
+                                language.text_with(Text::UpdateSuccess, &[("version", TARGET)])
+                            })
+                            .color(palette.foreground),
                         );
                         if !ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.hovered()) {
                             ui.visuals_mut().hyperlink_color = palette.muted;
@@ -280,8 +286,16 @@ impl Updates {
             });
         if notice.inner {
             self.preview.notice_until = None;
-            self.dispatch(ctx, Action::Open);
-            self.notes = true;
+            if self.client.is_some() {
+                ctx.open_url(egui::OpenUrl::new_tab(format!(
+                    "https://github.com/{}/releases/tag/v{}",
+                    app_brand::GITHUB_REPO,
+                    app_brand::VERSION
+                )));
+            } else {
+                self.dispatch(ctx, Action::Open);
+                self.notes = true;
+            }
         }
     }
 
@@ -388,7 +402,7 @@ impl Updates {
         if self.notes {
             ui.label(language.text(Text::UpdateNotes));
         }
-        if self.client.is_none() && step == Step::Available && temporary {
+        if matches!(step, Step::Available | Step::Ready) && temporary {
             ui.label(language.text(Text::SessionNotSaved));
         }
         let message = match step {
@@ -397,17 +411,11 @@ impl Updates {
             Step::Offline => self.failure_text(Text::UpdateOffline),
             Step::Current => Text::UpdateCurrent,
             Step::Failed => self.failure_text(Text::UpdateFailed),
-            Step::Verified => match self.client.as_ref().map(app_update::Client::status) {
-                Some(app_update::Status::Installed) if self.client.as_ref().is_some_and(|c| !c.installs_appimage()) => {
-                    Text::DebReopen
-                }
-                Some(app_update::Status::Installed) => Text::UpdateReopen,
-                Some(app_update::Status::Restored) => Text::UpdateRestored,
-                _ => Text::UpdateVerified,
-            },
+            Step::Verified => Text::UpdateRestored,
             Step::Verifying => Text::UpdateVerify,
             Step::Authorization => Text::UpdateAuthorize,
             Step::Installing => Text::UpdateInstall,
+            Step::Busy if self.restart.unsaved => Text::UpdateUnsaved,
             Step::Busy => Text::UpdateBusy,
             Step::Ready => Text::UpdateReady,
             Step::Restarting => Text::UpdateRestarting,
@@ -448,7 +456,7 @@ impl Updates {
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),
-                    Text::DebRepair | Text::UpdateRecovery | Text::UpdateUnsupported
+                    Text::DebRepair | Text::UpdateRecovery | Text::UpdateUnsupported | Text::UpdateUnconfirmed
                 ) =>
             {
                 (None, (Text::Close, Hide))

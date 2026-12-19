@@ -66,14 +66,14 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateInvalid => "Could not verify the update. Try again later.",
         Text::UpdateStorage => "Could not save the update. Check available space.",
         Text::UpdateFetchInstall => "Download and install",
-        Text::UpdateReopen => "AppImage updated. Close and reopen Chawpick IDE to use the new version.",
+        Text::UpdateConfirmed => "Updated to version {version}",
         Text::UpdateRestored => "The previous AppImage has been restored.",
-        Text::UpdateLocked => "Another process is updating this AppImage. Try again later.",
+        Text::UpdateLocked => "Another window is updating the IDE. Try again later.",
         Text::UpdateRecovery => {
             "Could not confirm the installation. Keep the previous AppImage and check the files before restarting."
         }
         Text::UpdateFetch => "Download and verify",
-        Text::UpdateVerified => "Download verified. Installation is not enabled yet.",
+        Text::UpdateUnconfirmed => "Restart could not be confirmed. Check for another window before closing this one.",
         Text::UpdatePreview => "Simulation · No changes to your device",
         Text::UpdateChecking => "Checking for updates…",
         Text::UpdateCurrent => "You’re up to date.",
@@ -84,7 +84,6 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateVerify => "Verifying update…",
         Text::UpdateAuthorize => "Linux will request permission to install the .deb package.",
         Text::DebAuthorize => "Authorize installation",
-        Text::DebReopen => "Update installed. Close and reopen Chawpick IDE to use the new version.",
         Text::DebDenied => "Authorization unavailable or denied. Check your Linux authentication agent.",
         Text::DebLocked => "The package manager is busy. Wait for it to finish and retry.",
         Text::DebDependencies => "Check dependencies in your package manager before retrying.",
@@ -93,6 +92,7 @@ pub fn text(text: Text) -> &'static str {
         }
         Text::UpdateAllow => "Simulate approval",
         Text::UpdateInstall => "Installing update…",
+        Text::UpdateUnsaved => "Preferences could not be saved. Restart is paused to keep your changes.",
         Text::UpdateBusy => "A task is still running. Restart once it finishes.",
         Text::UpdateReady => "The update is ready. Restart when you’re ready.",
         Text::RestartLater => "Restart later",

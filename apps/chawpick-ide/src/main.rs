@@ -35,6 +35,7 @@ fn main() -> eframe::Result {
                 app_brand::web_origin(),
                 &cc.egui_ctx,
                 package(),
+                relaunch,
             )))
         }),
     )
@@ -57,4 +58,13 @@ fn package_format() -> &'static str {
         Some(app_update::Format::Deb) => "deb",
         None => "unpackaged",
     }
+}
+
+// A fresh launcher must resolve its own AppImage mount. Never re-enter pkexec.
+fn relaunch(path: &std::path::Path) -> std::io::Result<std::process::Child> {
+    let mut command = std::process::Command::new(path);
+    for name in ["APPIMAGE", "APPDIR", "ARGV0", "OWD", "APPIMAGE_EXTRACT_AND_RUN"] {
+        command.env_remove(name);
+    }
+    command.spawn()
 }

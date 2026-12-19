@@ -5,7 +5,7 @@ const CHECK: f64 = 0.8;
 const VERIFY: f64 = 1.2;
 const INSTALL: f64 = 1.6;
 const RESTART: f64 = 1.0;
-const NOTICE: f64 = 5.0;
+pub(super) const NOTICE: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Scenario {

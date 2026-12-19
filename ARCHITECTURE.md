@@ -15,7 +15,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
-| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification and AppImage replacement |
+| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification, Linux installation and startup confirmation |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
 The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
@@ -134,10 +134,27 @@ again, preserves the executable mode and syncs the file before using Linux
 `RENAME_EXCHANGE` relative to the open directory. The old image survives at the
 staging name. Filesystems without atomic exchange support cannot self-update.
 
-The client retains one in-memory recovery receipt. A failed-launch report can
-restore the previous file once after both identities and the previous hash match.
-The receipt expires with the process. Relaunch, cross-process confirmation and
-backup retirement are separate responsibilities. The UI never chooses file paths.
+The [restart coordinator](crates/ui/src/update/live.rs) waits for settings writes,
+voice installation and session renewal before permitting installation or restart.
+Failed writes keep restart disabled. Restart requires a separate click and a
+reservation that prevents the old session from starting another renewal. Only
+the initiating window closes. Existing settings, voice storage and keychain
+restoration handle the next session. Temporary sign-in requires another login.
+
+The [Linux handoff](crates/update/src/restart.rs) serializes installations with
+a per-user file lock. A private receipt under the XDG state directory identifies
+the installed format, device, inode and target version. For AppImage it also
+records the adjacent backup name, inode and digest. It contains no credentials
+or executable command. The desktop launches the validated package as the same
+user. The new process checks its own installation after a usable frame and
+claims the matching receipt once, even after a deferred manual startup.
+Acknowledgement uses the original open file descriptor. The old window waits
+up to 60 seconds and stays open if confirmation is uncertain.
+
+A failed AppImage launch can restore the previous file once while the original
+process still holds both identities and the previous hash. Confirmation retires
+only a matching backup. A failed DEB launch directs the user to the package
+manager. Startup never triggers another relaunch.
 
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens

@@ -39,7 +39,8 @@ pub(super) struct Staged {
 }
 
 pub(super) struct Recovery {
-    path: PathBuf,
+    hash: [u8; 32],
+    pub(super) path: PathBuf,
     backup: PathBuf,
     old: Metadata,
     new: Metadata,
@@ -177,6 +178,10 @@ impl Staged {
         let target = &self.target;
         let old = metadata(&target.original)?;
         let previous_hash = digest(&target.original)?;
+        // Another window may already have installed this exact release.
+        if previous_hash == self.hash {
+            return Err(Error::Busy);
+        }
         let staged = self.file.as_file();
         image(staged)?;
         staged
@@ -204,6 +209,7 @@ impl Staged {
         self.file.disable_cleanup(true);
         target.dir.sync_all().map_err(|_| Error::Recovery)?;
         Ok(Recovery {
+            hash: self.hash,
             path: target.path.clone(),
             backup,
             old,
@@ -213,7 +219,52 @@ impl Staged {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Backup {
+    name: String,
+    inode: u64,
+    hash: [u8; 32],
+}
+
+impl Backup {
+    pub(super) fn retire(self, launcher: &Path) {
+        if !self.name.starts_with(".chawpick-swap-") || !self.name.ends_with(".AppImage") || self.name.contains('/') {
+            return;
+        }
+        let path = launcher.with_file_name(self.name);
+        if path != launcher
+            && let Ok(target) = Target::open(&path)
+            && metadata(&target.original).is_ok_and(|m| m.ino() == self.inode)
+            && digest(&target.original).is_ok_and(|hash| hash == self.hash)
+            && target.revalidate().is_ok()
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 impl Recovery {
+    pub(super) fn backup_record(&self) -> Backup {
+        Backup {
+            name: self
+                .backup
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            inode: self.old.ino(),
+            hash: self.previous_hash,
+        }
+    }
+
+    pub(super) fn validate_launch(&self) -> Result<()> {
+        let current = Target::open(&self.path).map_err(|_| Error::Recovery)?;
+        if !same(&self.new, &metadata(&current.original)?) || digest(&current.original)? != self.hash {
+            return Err(Error::Recovery);
+        }
+        current.revalidate().map_err(|_| Error::Recovery)
+    }
+
     /// Consumes the only recovery receipt. Never restore over another replacement.
     pub(super) fn restore(self) -> Result<()> {
         let current = Target::open(&self.path)?;

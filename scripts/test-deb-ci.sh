@@ -59,6 +59,7 @@ check_install() {
     test -s "/usr/share/icons/hicolor/256x256/apps/$id.png"
 }
 
+repo=$PWD
 cd "$RUNNER_TEMP"
 sudo apt-get install -y --no-install-recommends "$first"
 check_install "$version"
@@ -88,6 +89,10 @@ head -c -1 "$fixture/request" > "$fixture/truncated"
 expect_rejection "$rehearsal" "$fixture/truncated"
 sudo -n "$rehearsal" < "$fixture/request"
 check_install "$second_version"
+# Run the old client against the newly installed desktop build under Xvfb.
+TEST_DEB_HOME="$home" TEST_DEB_VERSION="$second_version" XDG_STATE_HOME="$home/.local/state" \
+    xvfb-run -a cargo test --locked --offline --manifest-path "$repo/Cargo.toml" -p app-update \
+        restart::tests::installed_deb_confirms_startup -- --ignored --exact
 sha256sum -c "$home/checksums"
 sudo apt-get remove -y "$id"
 test ! -e "$bin"

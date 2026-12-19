@@ -1,4 +1,8 @@
-use std::time::SystemTime;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, SystemTime};
 
 use app_i18n::Text;
 use app_update::{Client, Error, Format, Status};
@@ -6,10 +10,101 @@ use eframe::egui::Context;
 
 use super::{Action, Preview, Step, Updates};
 
+#[derive(Default)]
+pub(super) struct Restart {
+    format: Option<Format>,
+    frame: Option<u64>,
+    confirmed: Arc<AtomicBool>,
+    requested: bool,
+    busy: bool,
+    pub(super) unsaved: bool,
+    guard: Option<app_account::RenewalGuard>,
+}
+
 impl Updates {
+    /// The first pass may be discarded by egui. Wait for a later frame.
+    pub(crate) fn usable_frame(&mut self, ctx: &Context, language: app_i18n::Language) {
+        if let Some(format) = self.restart.format {
+            let frame = ctx.cumulative_frame_nr();
+            if *self.restart.frame.get_or_insert(frame) == frame {
+                ctx.request_repaint();
+                return;
+            }
+            self.restart.format = None;
+            let confirmed = self.restart.confirmed.clone();
+            let wake = ctx.clone();
+            app_update::confirm_startup(format, move || {
+                confirmed.store(true, Ordering::Release);
+                wake.request_repaint();
+            });
+        }
+        if self.client.is_none() {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if !self.is_open() && self.restart.confirmed.swap(false, Ordering::AcqRel) {
+            self.preview.notice_until = Some(now + super::state::NOTICE);
+        }
+        if let Some(end) = self.preview.notice_until {
+            if now >= end {
+                self.preview.notice_until = None;
+            } else if !self.is_open() {
+                self.notice(ctx, language);
+                ctx.request_repaint_after(Duration::from_secs_f64(end - now));
+            }
+        }
+    }
+
+    pub(crate) fn coordinate(
+        &mut self,
+        ctx: &Context,
+        session: Option<&app_account::Session>,
+        ready: bool,
+        saves: app_settings::SaveState,
+        launch: app_update::Launcher,
+    ) -> bool {
+        let Some(client) = &mut self.client else { return false };
+        self.restart.unsaved = saves == app_settings::SaveState::Failed;
+        let ready = ready && saves == app_settings::SaveState::Saved;
+        self.restart.busy = !ready || session.is_none_or(|s| s.renewal_in_progress());
+        client.set_can_install(!self.restart.busy);
+        if std::mem::take(&mut self.restart.requested)
+            && ready
+            && let Some(guard) = session.and_then(|s| s.pause_renewal())
+        {
+            self.restart.guard = Some(guard);
+            client.set_can_install(true);
+            client.restart(launch);
+        }
+        self.poll_live(ctx);
+        match self.client.as_ref().map(Client::status) {
+            Some(Status::Restarting) => {
+                if ctx.input(|i| i.viewport().close_requested()) {
+                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
+                }
+                true
+            }
+            Some(Status::Reopened) => {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                true
+            }
+            _ => {
+                self.restart.guard = None;
+                if self.restart.busy && !self.restart.unsaved && self.preview.step == Step::Busy && session.is_some() {
+                    ctx.request_repaint_after(Duration::from_millis(500));
+                }
+                false
+            }
+        }
+    }
+
     pub(crate) fn live(format: Option<Format>, ctx: &Context) -> Self {
         let wake = ctx.clone();
         Self {
+            restart: Restart {
+                format,
+                ..Default::default()
+            },
             client: Some(Client::new(format, move || wake.request_repaint())),
             ..Self::with_panel(Preview::default())
         }
@@ -48,7 +143,8 @@ impl Updates {
             Action::Start => client.accept(),
             Action::Cancel => client.cancel(),
             Action::Allow => client.authorize(),
-            Action::Defer | Action::Restart => return,
+            Action::Defer => self.preview.open = false,
+            Action::Restart => self.restart.requested = self.preview.step == Step::Ready,
         }
         self.sync_status();
     }
@@ -60,12 +156,17 @@ impl Updates {
             Status::Idle => Step::Idle,
             Status::Checking => Step::Checking,
             Status::Current => Step::Current,
+            Status::Available | Status::Installed | Status::Verified | Status::Verifying if self.restart.busy => {
+                Step::Busy
+            }
             Status::Available => Step::Available,
             Status::Downloading(_) => Step::Downloading,
             Status::Verifying => Step::Verifying,
             Status::Installing => Step::Installing,
             Status::Verified => Step::Authorization,
-            Status::Installed | Status::Restored => Step::Verified,
+            Status::Installed => Step::Ready,
+            Status::Restarting | Status::Reopened => Step::Restarting,
+            Status::Restored => Step::Verified,
             Status::Failed(_) if client.version().is_some() => Step::Failed,
             Status::Failed(_) => Step::Offline,
         };
@@ -79,11 +180,39 @@ impl Updates {
             Some(Status::Failed(Error::Authorization)) => Text::DebDenied,
             Some(Status::Failed(Error::PackageBusy)) => Text::DebLocked,
             Some(Status::Failed(Error::Dependencies)) => Text::DebDependencies,
+            Some(Status::Failed(Error::Unconfirmed)) => Text::UpdateUnconfirmed,
             Some(Status::Failed(Error::Repair)) => Text::DebRepair,
             Some(Status::Failed(Error::Busy)) => Text::UpdateLocked,
             Some(Status::Failed(Error::Recovery)) => Text::UpdateRecovery,
             Some(Status::Failed(Error::Storage)) => Text::UpdateStorage,
             _ => fallback,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Window;
+    use eframe::egui::{Theme, vec2};
+
+    #[test]
+    fn live_confirmation_uses_running_version_and_expires_once() {
+        for language in app_i18n::Language::ALL {
+            for theme in [Theme::Light, Theme::Dark] {
+                let window = Window::new(vec2(640., 400.), 1., 1.);
+                window.set_theme(theme);
+                let mut updates = Updates::live(None, &Context::default());
+                updates.restart.confirmed.store(true, Ordering::Release);
+                let mut render = |now| window.run_at(now, vec![], |ui| updates.usable_frame(ui.ctx(), language));
+                render(1.);
+                let text = language.text_with(Text::UpdateConfirmed, &[("version", app_brand::VERSION)]);
+                let out = render(2.);
+                let message = crate::test_support::find(&out.widgets, &text);
+                assert!(window.screen().contains_rect(message.rect));
+                assert!(render(7.).widgets.iter().all(|w| w.text != text));
+                assert!(render(8.).widgets.iter().all(|w| w.text != text));
+            }
         }
     }
 }

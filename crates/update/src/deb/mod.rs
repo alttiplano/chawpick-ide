@@ -27,7 +27,11 @@ fn command(program: &str) -> Command {
     cmd
 }
 
-fn owned_files() -> bool {
+pub(super) fn binary() -> std::path::PathBuf {
+    std::path::Path::new("/usr/bin").join(app_brand::MACHINE_NAME)
+}
+
+pub(super) fn owned_files() -> bool {
     use std::os::unix::fs::MetadataExt;
     let id = app_brand::MACHINE_NAME;
     [format!("/usr/bin/{id}"), HELPER.to_owned()].iter().all(|path| {
@@ -39,7 +43,7 @@ fn owned_files() -> bool {
     })
 }
 
-fn installed(version: &str) -> bool {
+pub(super) fn installed(version: &str) -> bool {
     command("/usr/bin/dpkg-query")
         .args(["-W", "-f=${Status} ${Version} ${Architecture}", app_brand::MACHINE_NAME])
         .output()

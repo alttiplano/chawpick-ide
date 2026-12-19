@@ -23,6 +23,7 @@ use update::Updates;
 pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 
 pub struct App {
+    launch: app_update::Launcher,
     left: LeftPanel,
     updates: Option<Updates>,
     account: Account,
@@ -34,7 +35,12 @@ pub struct App {
 
 impl App {
     /// Starts session restoration in the background before the first onboarding frame.
-    pub fn new(web: String, ctx: &egui::Context, format: Option<app_update::Format>) -> Self {
+    pub fn new(
+        web: String,
+        ctx: &egui::Context,
+        format: Option<app_update::Format>,
+        launch: app_update::Launcher,
+    ) -> Self {
         let account = Account::new(web, ctx);
         let settings = Settings::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -42,6 +48,7 @@ impl App {
         let preferences = settings.preferences();
         ctx.set_theme(theme::preference(preferences.theme));
         Self {
+            launch,
             left: LeftPanel::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
@@ -134,7 +141,20 @@ impl eframe::App for App {
         self.system.update(ui.ctx());
         self.account.update();
         if let Some(updates) = &mut self.updates {
-            updates.poll_live(ui.ctx());
+            let ready =
+                !self.settings.preferences().voice_pending && !matches!(self.onboarding, Some(Stage::Waiting(_)));
+            if updates.coordinate(
+                ui.ctx(),
+                self.account.session(),
+                ready,
+                self.settings.save_state(),
+                self.launch,
+            ) {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.centered_and_justified(|ui| ui.label(self.language.text(app_i18n::Text::UpdateRestarting)));
+                });
+                return;
+            }
         }
 
         let signed_in = self.account.session().is_some();
@@ -172,6 +192,11 @@ impl eframe::App for App {
             window_frame::editor_bar(ui, self.language, |_| {});
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             window_frame::resize_edges(ui);
+        }
+        if (signed_in || self.account.needs_onboarding())
+            && let Some(updates) = &mut self.updates
+        {
+            updates.usable_frame(ui.ctx(), self.language);
         }
     }
 }
