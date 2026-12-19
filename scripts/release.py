@@ -19,6 +19,11 @@ def validate_version(root, tag):
     locked = tomllib.loads((root / "Cargo.lock").read_text())["package"]
     versions = [p["version"] for p in locked if p["name"] == "chawpick-ide" and "source" not in p]
     require(versions == [version], "Cargo.lock does not match the desktop version")
+    release_notes(root, version)
+    return version
+
+
+def release_notes(root, version):
     changelog = (root / "CHANGELOG.md").read_text()
     heading = rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}[ \t]*$"
     parts = re.split(heading, changelog, flags=re.M)
@@ -26,7 +31,7 @@ def validate_version(root, tag):
     notes = re.split(r"^## |^---$", parts[1], maxsplit=1, flags=re.M)[0]
     require(any(line.strip() and not line.startswith("#") for line in notes.splitlines()),
             f"Missing release notes for {version}")
-    return version
+    return notes.strip() + "\n"
 
 
 def validate_ci(sha, head, runs):

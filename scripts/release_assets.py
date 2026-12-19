@@ -1,0 +1,158 @@
+"""Assemble and verify a local release rehearsal using a disposable signing key."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from release import release_notes, require, validate_version
+
+SUMS = "SHA256SUMS.txt"
+MANIFEST = "update.json"
+SIGNATURE = "update.json.sig"
+MAX_PACKAGE = 512 * 1024 * 1024
+MAX_METADATA = 64 * 1024
+
+
+def stable(version):
+    require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version),
+            "Expected a stable version")
+    return tuple(map(int, version.split(".")))
+
+
+def brand(name):
+    source = Path("crates/brand/src/lib.rs").read_text()
+    matches = re.findall(rf'^pub const {name}: &str = "([^"]+)";', source, re.M)
+    require(len(matches) == 1, f"Missing brand value: {name}")
+    return matches[0]
+
+
+def bounded(path, limit):
+    require(path.is_file() and not path.is_symlink(), f"Missing or invalid {path.name}")
+    size = path.stat().st_size
+    require(0 < size <= limit, f"Invalid size for {path.name}")
+    return size
+
+
+def metadata(path, limit=MAX_METADATA):
+    size = bounded(path, limit)
+    with path.open("rb") as source:
+        data = source.read(limit + 1)
+    require(len(data) == size, f"Changed while reading {path.name}")
+    return data
+
+
+def package(path, fmt):
+    size = bounded(path, MAX_PACKAGE)
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        remaining = size
+        while remaining:
+            chunk = source.read(min(remaining, 1024 * 1024))
+            require(chunk, f"Truncated {path.name}")
+            digest.update(chunk)
+            remaining -= len(chunk)
+        require(not source.read(1), f"Unexpected data in {path.name}")
+    return dict(os="linux", arch="x86_64", format=fmt, filename=path.name,
+                size=size, sha256=digest.hexdigest())
+
+
+def expected(folder, version):
+    stable(version)
+    product = brand("MACHINE_NAME")
+    packages = []
+    for fmt, extension in (("appimage", "AppImage"), ("deb", "deb")):
+        path = folder / f"{product}-{version}-linux-x86_64.{extension}"
+        packages.append(package(path, fmt))
+    sums = "".join(f"{p['sha256']}  {p['filename']}\n" for p in packages)
+    manifest = dict(schema=1, product=product, channel="stable", version=version,
+                    tag=f"v{version}", packages=packages)
+    return sums.encode(), (json.dumps(manifest, indent=2) + "\n").encode()
+
+
+def check_files(folder, version):
+    # Regenerate from the two expected files, never from paths supplied by the manifest.
+    sums, data = expected(folder, version)
+    require(metadata(folder / SUMS) == sums, "Package checksum mismatch")
+    require(metadata(folder / MANIFEST) == data, "Manifest does not match release assets")
+    return data
+
+
+def openssl(*args):
+    return subprocess.run(["openssl", *args], check=True, stdout=subprocess.PIPE).stdout
+
+
+def sign_test(folder, version):
+    data = check_files(folder, version)
+    with tempfile.TemporaryDirectory() as directory:
+        key = Path(directory) / "temporary.pem"
+        openssl("genpkey", "-algorithm", "ED25519", "-out", key)
+        public = openssl("pkey", "-in", key, "-pubout", "-outform", "DER")
+        message = Path(directory) / MANIFEST
+        message.write_bytes(data)
+        signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
+    (folder / SIGNATURE).write_bytes(signature)
+    return public
+
+
+def verify(folder, version, public, installed=None):
+    if installed is not None:
+        require(stable(version) > stable(installed), "Update must be newer")
+    signature = metadata(folder / SIGNATURE, 64)
+    require(len(signature) == 64, "Invalid signature length")
+    data = metadata(folder / MANIFEST)
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "public.der").write_bytes(public)
+        (root / MANIFEST).write_bytes(data)
+        (root / SIGNATURE).write_bytes(signature)
+        openssl("pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                "-inkey", root / "public.der", "-in", root / MANIFEST, "-sigfile", root / SIGNATURE)
+    require(check_files(folder, version) == data, "Manifest changed during verification")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("stage", choices=["checksums", "manifest", "sign", "draft"])
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("version")
+    args = parser.parse_args()
+    folder, version = args.folder, args.version
+    validate_version(Path.cwd(), f"v{version}")
+    if args.stage == "checksums":
+        sums, _ = expected(folder, version)
+        (folder / SUMS).write_bytes(sums)
+    elif args.stage == "manifest":
+        sums, data = expected(folder, version)
+        require(metadata(folder / SUMS) == sums, "Package changed after checksums")
+        (folder / MANIFEST).write_bytes(data)
+    elif args.stage == "sign":
+        print(base64.b64encode(sign_test(folder, version)).decode("ascii"))
+    else:
+        public = base64.b64decode(os.environ["REHEARSAL_PUBLIC_KEY"], validate=True)
+        verify(folder, version, public)
+        manifest = json.loads(metadata(folder / MANIFEST))
+        names = {p["filename"] for p in manifest["packages"]}
+        require({p.name for p in folder.iterdir()} == names | {SUMS, MANIFEST, SIGNATURE},
+                "Unexpected files in draft")
+        repo = brand("GITHUB_REPO")
+        notes = release_notes(Path.cwd(), version)
+        review = folder.parent / "REVIEW.md"
+        urls = [f"https://github.com/{repo}/releases/download/v{version}/{name}" for name in sorted(names)]
+        review.write_text(f"# Test draft v{version} — do not publish\n\n{notes}\n"
+                          "## Expected download URLs after publication\n\n" + "\n".join(urls) + "\n")
+        (folder.parent / "test-public.der").write_bytes(public)
+        print(f"Verified test draft v{version} for {repo}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Release rehearsal failed: {error}")

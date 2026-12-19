@@ -94,3 +94,83 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
+
+  checksums:
+    needs: [validate, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - &collect
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: dry-run-*-${{ github.sha }}
+          merge-multiple: true
+          path: rehearsal/assets
+      - run: python3 -B scripts/release_assets.py checksums rehearsal/assets "$VERSION"
+        env: &version
+          VERSION: ${{ needs.validate.outputs.version }}
+      - uses: &upload actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dry-run-checksums-${{ github.sha }}
+          path: rehearsal/assets/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 3
+
+  manifest:
+    needs: [validate, checksums]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *collect
+      - run: python3 -B scripts/release_assets.py manifest rehearsal/assets "$VERSION"
+        env: *version
+      - uses: *upload
+        with:
+          name: dry-run-manifest-${{ github.sha }}
+          path: rehearsal/assets/update.json
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: [validate, manifest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      public: ${{ steps.sign.outputs.public }}
+    steps:
+      - *checkout
+      - *collect
+      - name: Sign with a disposable test key
+        id: sign
+        env: *version
+        run: |
+          public=$(python3 -B scripts/release_assets.py sign rehearsal/assets "$VERSION")
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+      - uses: *upload
+        with:
+          name: dry-run-signature-${{ github.sha }}
+          path: rehearsal/assets/update.json.sig
+          if-no-files-found: error
+          retention-days: 3
+
+  draft:
+    needs: [validate, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *collect
+      - name: Verify the five assets against the signing job's public key
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          REHEARSAL_PUBLIC_KEY: ${{ needs.sign.outputs.public }}
+        run: python3 -B scripts/release_assets.py draft rehearsal/assets "$VERSION"
+      - uses: *upload
+        with:
+          name: TEST-ONLY-draft-${{ github.sha }}
+          path: rehearsal/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

@@ -72,11 +72,13 @@ for example `v0.0.1` for workspace version `0.0.1`. Check the commit SHA in the
 run summary. A new commit requires its own successful CI run.
 
 The workflow checks the version, lockfile and dated changelog entry, then
-builds the unmarked binary and both marked packages from that SHA. Inspect
-the two temporary artifacts within three days. After extracting the AppImage
-from the archive, restore its executable bit if necessary. The workflow has
-read-only repository permissions and creates no Git tag, draft or publication.
+builds the unmarked binary and both marked packages from that SHA. It uses
+read-only repository permissions and creates no Git tag or GitHub release.
+The final `TEST-ONLY-draft-<sha>` artifact expires after three days. It contains
+review notes, the disposable public key and exactly five files under `assets/`.
+Do not publish this rehearsal. After extracting the AppImage from the archive,
+restore its executable bit if necessary.
 
-Run `python3 -B scripts/test_release.py` with Python 3.11 or newer for the
-offline validation tests. The PR checks also verify each package's expected
-filename before installation or graphical testing.
+Run `python3 -B -m unittest discover -s scripts -p 'test_*.py'` from the workspace
+root with Python 3.11+, OpenSSL 3 and GNU coreutils. Tests use synthetic packages
+and generate fresh keys. See [release signing](RELEASE.md) for the trust boundary.

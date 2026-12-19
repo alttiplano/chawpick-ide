@@ -1,0 +1,109 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+from release_assets import MANIFEST, MAX_PACKAGE, SIGNATURE, SUMS, expected, sign_test, verify
+
+
+class AssetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name) / "assets"
+        self.folder.mkdir()
+        self.version = "0.0.2"
+        for ext in ("AppImage", "deb"):
+            (self.folder / f"chawpick-ide-{self.version}-linux-x86_64.{ext}").write_bytes(ext.encode())
+        sums, data = expected(self.folder, self.version)
+        (self.folder / SUMS).write_bytes(sums)
+        self.manifest = self.folder / MANIFEST
+        self.manifest.write_bytes(data)
+        self.public = sign_test(self.folder, self.version)
+
+    def check(self):
+        verify(self.folder, self.version, self.public, "0.0.1")
+
+    def test_upgrade_and_downgrade(self):
+        self.check()
+        manifest = json.loads(self.manifest.read_bytes())
+        self.assertEqual(manifest["schema"], 1)
+        self.assertEqual(manifest["tag"], "v0.0.2")
+        self.assertEqual([p["format"] for p in manifest["packages"]], ["appimage", "deb"])
+        self.assertEqual([p["size"] for p in manifest["packages"]], [8, 3])
+        subprocess.run(["sha256sum", "--check", "--strict", SUMS], cwd=self.folder,
+                       check=True, stdout=subprocess.PIPE)
+        for installed in ("0.0.2", "0.0.10", "1.0.0"):
+            with self.assertRaisesRegex(ValueError, "newer"):
+                verify(self.folder, self.version, self.public, installed)
+
+    def test_modified_bytes(self):
+        for path in self.folder.iterdir():
+            with self.subTest(path=path.name):
+                data = path.read_bytes()
+                path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    self.check()
+                path.write_bytes(data)
+
+    def test_missing_files(self):
+        for path in list(self.folder.iterdir()):
+            data = path.read_bytes()
+            path.unlink()
+            with self.assertRaises(ValueError):
+                self.check()
+            path.write_bytes(data)
+
+    def test_other_key_and_truncated_signature(self):
+        sign_test(self.folder, self.version)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check()
+        (self.folder / SIGNATURE).write_bytes(b"short")
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_signing_refuses_unexpected_metadata(self):
+        original = json.loads(self.manifest.read_bytes())
+        entries = original["packages"]
+        changes = [dict(schema=2), dict(product="other"), dict(channel="beta"),
+                   dict(tag="v0.0.1"), dict(version="0.0.2-rc.1"), dict(packages=entries * 2),
+                   dict(packages=[dict(entries[0], arch="arm64"), entries[1]])]
+        for change in changes:
+            with self.subTest(change=change):
+                self.manifest.write_text(json.dumps(original | change, indent=2) + "\n")
+                with self.assertRaisesRegex(ValueError, "Manifest"):
+                    sign_test(self.folder, self.version)
+
+    def test_file_limits_and_stable_versions(self):
+        for version in ("0.0.2-beta", "0.0.2+test", "00.0.2"):
+            with self.assertRaisesRegex(ValueError, "stable"):
+                expected(self.folder, version)
+        with next(self.folder.glob("*.deb")).open("wb") as stream:
+            stream.truncate(MAX_PACKAGE + 1)
+        with self.assertRaisesRegex(ValueError, "size"):
+            self.check()
+
+    def test_complete_rehearsal(self):
+        version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "assets"
+            folder.mkdir()
+            for ext in ("AppImage", "deb"):
+                (folder / f"chawpick-ide-{version}-linux-x86_64.{ext}").write_bytes(ext.encode())
+            env = os.environ.copy()
+            for stage in ("checksums", "manifest", "sign", "draft"):
+                result = subprocess.run([sys.executable, "-B", "scripts/release_assets.py", stage, folder, version],
+                                        env=env, check=True, text=True, stdout=subprocess.PIPE)
+                if stage == "sign":
+                    env["REHEARSAL_PUBLIC_KEY"] = result.stdout.strip()
+            self.assertEqual(len(list(folder.iterdir())), 5)
+            self.assertTrue((folder.parent / "REVIEW.md").is_file())
+            self.assertTrue((folder.parent / "test-public.der").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

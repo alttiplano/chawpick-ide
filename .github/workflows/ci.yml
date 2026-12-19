@@ -46,6 +46,7 @@ jobs:
       - name: Test release validation
         run: |
           python3 -B scripts/test_release.py
+          python3 -B scripts/test_release_assets.py
           python3 -B scripts/test_appimage_runtime.py
       - name: Check loopback for account and voice tests
         run: |
