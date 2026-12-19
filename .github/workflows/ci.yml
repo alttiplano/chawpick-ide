@@ -1,0 +1,167 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  build:
+    name: linux / build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - run: cargo build --locked --workspace
+      - run: cargo run --locked -- --version
+
+  test:
+    name: linux / test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Test release validation
+        run: |
+          python3 -B scripts/test_release.py
+          python3 -B scripts/test_release_assets.py
+          python3 -B scripts/test_appimage_runtime.py
+      - name: Check loopback for account and voice tests
+        run: |
+          python3 - <<'PY'
+          import socket
+
+          with socket.create_server(("127.0.0.1", 0)) as listener:
+              print("Listening on", listener.getsockname())
+          PY
+      - run: cargo test --locked --workspace
+      - name: Verify OpenSSL release signatures with the Rust client
+        run: cargo test --locked -p app-update tests::openssl_rehearsal_matches_rust_client -- --ignored --exact
+
+  appimage:
+    name: linux / appimage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Install packaging tools and X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            squashfs-tools desktop-file-utils xvfb xauth xdotool \
+            libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Build and smoke-test the portable package
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: |
+          scripts/build-appimage.sh
+          source scripts/linux-package.sh
+          python3 scripts/release.py artifact appimage "$version"
+      - name: Open the packaged window outside the checkout
+        run: |
+          home=$(mktemp -d)
+          cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
+          bash scripts/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
+      - name: Rehearse signed AppImage upgrade, window launch and recovery
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: |
+          source scripts/linux-package.sh
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts "$next/"
+          export CARGO_TARGET_DIR="$target"
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          (
+            cd "$next"
+            sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+            cargo update --offline -p chawpick-ide
+            scripts/build-appimage.sh
+          )
+          unset APPIMAGE_API_TOKEN
+          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
+          replacement="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
+          export TEST_REPLACEMENT_VERSION="$next_version"
+          export TEST_RELEASE_DIR="$next/isolated-release"
+          python3 -B scripts/rehearse_linux.py "$TEST_RELEASE_DIR" "$replacement" "$next_version"
+          cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
+          source /etc/os-release
+          {
+            echo "### AppImage rehearsal on $PRETTY_NAME ($(uname -m))"
+            echo "$version → $next_version → $version checked at the original path using a signed local release."
+            echo "Both versions opened under Xvfb in extraction mode. Recovery used a simulated launch failure."
+            echo "Live FUSE confirmation still needs a desktop check."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deb:
+    name: linux / deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Prepare Debian packaging and graphical tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev gettext-base desktop-file-utils libglib2.0-bin xvfb xauth xdotool \
+            libgl1-mesa-dri mesa-vulkan-drivers
+          mkdir -p "$RUNNER_TEMP/bin"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and inspect the DEB
+        run: |
+          cargo test --locked -p app-update --features deb-helper deb::
+          scripts/build-deb.sh
+          source scripts/linux-package.sh
+          python3 scripts/release.py artifact deb "$version"
+      - name: Build a second version in a disposable workspace
+        run: |
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts LICENSE LICENSE-GPL "$next/"
+          export CARGO_TARGET_DIR="$PWD/target"
+          cd "$next"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+          cargo update --offline -p chawpick-ide
+          scripts/build-deb.sh
+      - name: Install, launch, upgrade and remove on the disposable runner
+        env:
+          DEB_RUNNER: ${{ runner.environment }}
+        run: bash scripts/test-deb-ci.sh
+
+  gate:
+    needs: [format, lint, build, test, appimage, deb]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every check to succeed
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key) = \(.value.result)"' <<< "$CHECKS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$CHECKS" > /dev/null

@@ -2,6 +2,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 
@@ -159,7 +161,7 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
     // A read error must never cause existing preferences to be overwritten.
     let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
-        return Ok(());
+        return Err(io::Error::other("Unsupported settings format"));
     };
     for change in changes {
         let (name, value) = change.field();
@@ -191,12 +193,18 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 // ----------------------------- MARK: Background writer
 
 pub struct Writer {
+    failed: Arc<AtomicBool>,
+    outstanding: Arc<AtomicUsize>,
     changes: Option<Sender<Change>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Writer {
     pub fn start(path: PathBuf) -> Self {
+        let outstanding = Arc::new(AtomicUsize::new(0));
+        let worker = outstanding.clone();
+        let failed = Arc::new(AtomicBool::new(false));
+        let failure = failed.clone();
         let (changes, inbox) = mpsc::channel::<Change>();
         // If the worker cannot start, preferences remain in memory.
         let thread = thread::Builder::new()
@@ -205,19 +213,38 @@ impl Writer {
                 while let Ok(first) = inbox.recv() {
                     let changes: Vec<Change> = std::iter::once(first).chain(inbox.try_iter()).collect();
                     // A failed write leaves the UI unchanged. Later saves only include new changes.
-                    let _ = save(&path, &changes);
+                    if save(&path, &changes).is_err() {
+                        failure.store(true, Ordering::Release);
+                    }
+                    worker.fetch_sub(changes.len(), Ordering::Release);
                 }
             })
             .ok();
         Self {
+            failed,
+            outstanding,
             changes: Some(changes),
             thread,
         }
     }
 
+    pub fn state(&self) -> crate::SaveState {
+        let pending = self.outstanding.load(Ordering::Acquire);
+        if self.failed.load(Ordering::Acquire) {
+            crate::SaveState::Failed
+        } else if pending > 0 {
+            crate::SaveState::Pending
+        } else {
+            crate::SaveState::Saved
+        }
+    }
+
     pub fn save(&self, change: Change) {
-        if let Some(changes) = &self.changes {
-            let _ = changes.send(change);
+        self.outstanding.fetch_add(1, Ordering::Relaxed);
+        if let Some(changes) = &self.changes
+            && changes.send(change).is_err()
+        {
+            self.failed.store(true, Ordering::Release);
         }
     }
 }

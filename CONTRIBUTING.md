@@ -75,8 +75,8 @@ These three commands must pass:
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 - **One topic per PR.** If you touch several things, split them: a small PR gets reviewed and merged

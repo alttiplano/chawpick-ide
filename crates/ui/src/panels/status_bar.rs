@@ -13,22 +13,22 @@ struct Account<'a> {
     offline: bool,
 }
 
-pub fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language) -> Option<Clicked> {
+pub fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language, updates: bool) -> Option<Clicked> {
     let account = session.map(|session| Account {
         username: session.username(),
         profile_url: session.profile_url(),
         offline: session.is_offline(),
     });
-    draw(ui, account, language)
+    draw(ui, account, language, updates)
 }
 
-fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language) -> Option<Clicked> {
+fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
     ui.horizontal_centered(|ui| {
         ui.label(format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut clicked = None;
-            if ui.small_button(language.text(Text::CheckForUpdates)).clicked() {
+            if updates && ui.small_button(language.text(Text::CheckForUpdates)).clicked() {
                 clicked = Some(Clicked::CheckForUpdates);
             }
             if let Some(account) = account {
@@ -89,7 +89,7 @@ mod tests {
                     profile_url: String::new(),
                     offline: true,
                 };
-                draw(ui, Some(account), language);
+                draw(ui, Some(account), language, true);
             });
         })
     }
