@@ -44,7 +44,9 @@ jobs:
     steps:
       - *checkout
       - name: Test release validation
-        run: python3 -B scripts/test_release.py
+        run: |
+          python3 -B scripts/test_release.py
+          python3 -B scripts/test_appimage_runtime.py
       - name: Check loopback for account and voice tests
         run: |
           python3 - <<'PY'
@@ -68,6 +70,8 @@ jobs:
             squashfs-tools desktop-file-utils xvfb xauth xdotool \
             libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
       - name: Build and smoke-test the portable package
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
         run: |
           scripts/build-appimage.sh
           source scripts/linux-package.sh

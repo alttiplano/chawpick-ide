@@ -79,6 +79,7 @@ jobs:
       - name: Build and check the exact versioned file
         id: package
         env:
+          APPIMAGE_API_TOKEN: ${{ matrix.format == 'appimage' && github.token || '' }}
           FORMAT: ${{ matrix.format }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |

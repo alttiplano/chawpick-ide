@@ -21,11 +21,18 @@ preferences and installed voices on disposable desktops before release.
 ## AppImage
 
 From the workspace root on Linux x86_64, run `scripts/build-appimage.sh`.
-Use the workspace Rust toolchain, jq, curl, binutils, desktop-file-utils and squashfs-tools.
+Use the workspace Rust toolchain, jq, Python 3.11+, binutils, desktop-file-utils and squashfs-tools.
 The build reads the workspace version and brand, then downloads the static x86_64
 [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous).
 The script checks GitHub's asset digest and reports it with the output path.
 The continuous release can change between builds.
+
+CI and Release use the automatic read-only GitHub token for the initial metadata
+request. Local builds work without a token. The download log distinguishes
+metadata from the runtime file. Each request has up to three attempts, with
+a maximum wait of 120 seconds per retry. A 403 without rate-limit evidence
+stops immediately. Run `python3 -B scripts/test_appimage_runtime.py` offline
+to check retry behavior and rejection of corrupted downloads.
 
 The executable appears in `target/appimage/`. Only this build sets the
 `CHAWPICK_PACKAGE=appimage` marker. Use `--version` on the executable to inspect it.
