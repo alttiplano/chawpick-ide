@@ -1,4 +1,24 @@
-# Linux AppImage
+# Linux packages
+
+## Debian package
+
+On Linux x86_64 with an amd64 Debian toolchain, run `scripts/build-deb.sh`
+from the workspace root. Build tools include Rust, jq, dpkg-dev, gettext-base,
+desktop-file-utils and nFPM (CI uses v2.48.0). Building requires no root access.
+The script checks the metadata and extracted files before placing the package in
+`target/deb/`. The desktop entry starts the installed binary in `/usr/bin`.
+
+`dpkg-shlibdeps` derives minimum library versions from the release binary.
+The Debian overrides in [nfpm.yaml](nfpm.yaml) also list dynamically loaded
+desktop libraries. Building on a newer system can raise the minimum glibc version.
+
+The disposable Ubuntu 24.04 CI runner installs the package, launches the desktop
+entry under Xvfb and checks the running executable. It upgrades to a temporary
+build with the next patch version, then removes the package. Checksums verify
+that sample settings and voice files survive both operations. Test actual saved
+preferences and installed voices on disposable desktops before release.
+
+## AppImage
 
 From the workspace root on Linux x86_64, run `scripts/build-appimage.sh`.
 Use the workspace Rust toolchain, jq, curl, binutils, desktop-file-utils and squashfs-tools.
@@ -14,14 +34,14 @@ For offline checks with cached Cargo dependencies, run
 `scripts/build-appimage.sh --payload-only`. This produces a SquashFS filesystem
 without the executable runtime.
 
-## Desktop requirements
+### Desktop requirements
 
 On X11 the window backend loads `libxkbcommon-x11.so.0` at runtime
 (`libxkbcommon-x11-0` on Ubuntu 24.04). The host provides this library.
 Neither `ldd` on the IDE nor `--version` exercises that dependency, so CI
 also opens the graphical window.
 
-## Verification
+### Verification
 
 The script validates the desktop entry, checks linked libraries and runs the
 extracted launcher in a temporary path containing spaces. The full build also

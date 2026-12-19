@@ -82,8 +82,41 @@ jobs:
             kill -0 "$app"
           '
 
+  deb:
+    name: linux / deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Prepare Debian packaging and graphical tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev gettext-base desktop-file-utils libglib2.0-bin xvfb xauth xdotool \
+            libgl1-mesa-dri mesa-vulkan-drivers
+          mkdir -p "$RUNNER_TEMP/bin"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and inspect the DEB
+        run: scripts/build-deb.sh
+      - name: Build a second version in a disposable workspace
+        run: |
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts LICENSE LICENSE-GPL "$next/"
+          export CARGO_TARGET_DIR="$PWD/target"
+          cd "$next"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+          cargo update --offline -p chawpick-ide
+          scripts/build-deb.sh
+      - name: Install, launch, upgrade and remove on the disposable runner
+        env:
+          DEB_RUNNER: ${{ runner.environment }}
+        run: bash scripts/test-deb-ci.sh
+
   gate:
-    needs: [format, lint, build, test, appimage]
+    needs: [format, lint, build, test, appimage, deb]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

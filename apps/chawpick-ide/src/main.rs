@@ -35,11 +35,12 @@ fn main() -> eframe::Result {
 }
 
 fn package_format() -> &'static str {
-    if cfg!(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions)))
-        && option_env!("CHAWPICK_PACKAGE") == Some("appimage")
-    {
-        "appimage"
-    } else {
-        "unpackaged"
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions))) {
+        return "unpackaged";
+    }
+    match option_env!("CHAWPICK_PACKAGE") {
+        Some("appimage") => "appimage",
+        Some("deb") => "deb",
+        _ => "unpackaged",
     }
 }

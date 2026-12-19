@@ -8,12 +8,7 @@ case ${1:-} in
     *) echo "Usage: $0 [--payload-only]" >&2; exit 2 ;;
 esac
 
-brand() { sed -n "s/^pub const $1: &str = \"\(.*\)\";/\1/p" crates/brand/src/lib.rs; }
-id=$(brand MACHINE_NAME)
-name=$(brand DISPLAY_NAME)
-metadata=$(cargo metadata --locked --no-deps --format-version 1)
-version=$(jq -er --arg id "$id" '.packages[] | select(.name == $id) | .version' <<< "$metadata")
-target=$(jq -er .target_directory <<< "$metadata")
+source scripts/linux-package.sh
 out="$target/appimage"
 mkdir -p "$out"
 work=$(mktemp -d "$out/build.XXXXXXXX")
@@ -25,16 +20,11 @@ base="$id-$version-linux-x86_64"
 expected="$name $version (appimage)"
 
 CHAWPICK_PACKAGE=appimage cargo build --locked --release -p "$id"
-install -Dm755 "$target/release/$id" "$app/usr/bin/$id"
+stage_linux_app "$app"
 ln -s "usr/bin/$id" "$app/AppRun"
-mkdir -p "$app/usr/share/applications" "$app/usr/share/icons"
-cp -r assets/app-icon/hicolor "$app/usr/share/icons/"
 ln -s "usr/share/icons/hicolor/256x256/apps/$id.png" "$app/$id.png"
 ln -s "$id.png" "$app/.DirIcon"
-sed -e '/^#/d' -e "s/@APP_ID@/$id/g" -e "s/@DISPLAY_NAME@/$name/g" \
-    packaging/linux/app.desktop.in > "$app/usr/share/applications/$id.desktop"
 ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"
-desktop-file-validate "$app/$id.desktop"
 ldd "$app/AppRun" | tee "$work/libs"
 if grep -q 'not found' "$work/libs"; then exit 1; fi
 
