@@ -81,20 +81,11 @@ jobs:
           source scripts/linux-package.sh
           python3 scripts/release.py artifact appimage "$version"
       - name: Open the packaged window outside the checkout
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           home=$(mktemp -d)
           cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
-          cd "$home"
-          HOME="$home" xvfb-run -a bash -eu -c '
-            "./Chawpick IDE.AppImage" &
-            app=$!
-            trap "kill $app 2>/dev/null || true" EXIT
-            timeout 45 xdotool search --sync --onlyvisible --name "Chawpick IDE"
-            kill -0 "$app"
-          '
-      - name: Rehearse AppImage replacement and one-time recovery
+          bash scripts/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
+      - name: Rehearse signed AppImage upgrade, window launch and recovery
         env:
           APPIMAGE_API_TOKEN: ${{ github.token }}
         run: |
@@ -111,9 +102,18 @@ jobs:
           )
           unset APPIMAGE_API_TOKEN
           export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
-          export TEST_REPLACEMENT_IMAGE="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
+          replacement="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
           export TEST_REPLACEMENT_VERSION="$next_version"
+          export TEST_RELEASE_DIR="$next/isolated-release"
+          python3 -B scripts/rehearse_linux.py "$TEST_RELEASE_DIR" "$replacement" "$next_version"
           cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
+          source /etc/os-release
+          {
+            echo "### AppImage rehearsal on $PRETTY_NAME ($(uname -m))"
+            echo "$version → $next_version → $version checked at the original path using a signed local release."
+            echo "Both versions opened under Xvfb in extraction mode. Recovery used a simulated launch failure."
+            echo "Live FUSE confirmation still needs a desktop check."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deb:
     name: linux / deb

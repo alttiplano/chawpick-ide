@@ -21,11 +21,12 @@ already be satisfied. Production updates remain disabled without trusted keys.
 The disposable Ubuntu 24.04 CI runner installs the package, launches the desktop
 entry under Xvfb and checks the running executable. The packaged installer must
 reject the rehearsal key. A separately compiled test installer trusts only that
-temporary public key, rejects a truncated request, then upgrades to the next patch
-version using APT. The runner uses sudo in place of interactive Polkit. It then
-removes the package. Checksums verify
-that sample settings and voice files survive both operations. Test actual saved
-preferences and installed voices on disposable desktops before release.
+temporary public key. It rejects truncated and altered requests, reports a busy
+package manager while the runner holds the APT frontend lock, then upgrades to
+the next patch version after the lock is released. The runner uses sudo in place
+of interactive Polkit. The previous client waits for the installed replacement
+to confirm a usable frame. Checksums verify that sample preferences and voice
+files survive rejection, upgrade and package removal.
 
 ## AppImage
 
@@ -77,10 +78,11 @@ The script validates the desktop entry, checks linked libraries and runs the
 extracted launcher in a temporary path containing spaces. The full build also
 runs the assembled image with `APPIMAGE_EXTRACT_AND_RUN=1`. CI uses the same
 mode to check for a visible window under Xvfb on Ubuntu 24.04. CI also builds a
-second patch version in a disposable workspace. It checks the version at the
-original path before replacement, after replacement and after one rollback.
-The test uses a temporary directory and bypasses live mount discovery. Verify
-FUSE detection separately on the supported desktops.
+second patch version in a disposable workspace. It verifies the signed offer,
+checks the original path before and after replacement, opens the second window
+and injects a failed launch to exercise one rollback. The test uses a temporary
+directory and bypasses live mount discovery. Extraction cannot confirm a native
+FUSE restart.
 
 On clean Arch Linux and Fedora desktops, copy the image to a writable folder
 with spaces outside the checkout. Record the OS version, X11 or Wayland session,
@@ -89,6 +91,31 @@ Check the initial permissions before using `chmod +x` if the download lost them.
 Run the image normally, inspect its version, then verify the window and dock
 icon. Check that a desktop launcher points to the image and works with the
 checkout unavailable. Record extraction-mode results separately from FUSE runs.
+
+## Isolated upgrade rehearsal
+
+The two package jobs each call [rehearse_linux.py](../../scripts/rehearse_linux.py)
+with their own real second build. The other manifest entry contains inert bytes.
+The test-only Rust source serves exactly the metadata URLs and the expected
+versioned package URL from local files. It rejects cross-format requests and
+counts package reads. Each job checks for zero reads before acceptance and one
+afterward. The DEB request comes from the client’s verified file. The packages
+retain their normal trust configuration. No repository release or tag is needed.
+
+Review the two job summaries separately. Each records the OS, architecture and
+versions tested. Before distribution, use disposable Arch Linux and Fedora
+desktops for AppImage and Debian, Ubuntu and Zorin OS desktops for DEB. Record
+the exact OS version, session type, package versions and result for each run.
+
+- Use an isolated test release and accounts. Check that deferral keeps the offer,
+  two windows cannot install twice and an interrupted transfer can be retried.
+- Check the native FUSE launcher or the graphical Polkit prompt. Cancel the
+  prompt once and verify that the original window remains usable.
+- Confirm one launch of the new version and one success notice. Reopen again
+  and check that the notice does not repeat. Verify saved and temporary sign-in,
+  onboarding, preferences and installed voices with real profiles.
+- Test a failed launch separately. Check AppImage recovery or inspect the
+  installed DEB state before retrying. Keep unverified packages off the website.
 
 ## Release dry run
 

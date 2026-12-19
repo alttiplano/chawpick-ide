@@ -15,28 +15,21 @@ test -f "$first" && test -f "$second" || exit 1
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 cp -r Cargo.toml Cargo.lock apps crates assets "$fixture/"
-python3 -B - "$fixture" "$second" "$second_version" <<'PYTHON'
-import shutil
+python3 -B scripts/rehearse_linux.py "$fixture/release" "$second" "$second_version"
+TEST_RELEASE_DIR="$fixture/release" TEST_REPLACEMENT_VERSION="$second_version" \
+    cargo test --locked --offline -p app-update --features deb-helper \
+        deb::helper::tests::packaged_deb -- --ignored --exact
+request="$fixture/release/request"
+test -s "$request"
+python3 -B - "$fixture" <<'PYTHON'
 import sys
 from pathlib import Path
 
 sys.path.insert(0, "scripts")
 import release_assets as release
 
-root, package = map(Path, sys.argv[1:3])
-version = sys.argv[3]
-folder = root / "release"
-folder.mkdir()
-shutil.copyfile(package, folder / package.name)
-(folder / package.with_suffix(".AppImage").name).write_bytes(b"fixture")
-sums, data = release.expected(folder, version)
-(folder / release.SUMS).write_bytes(sums)
-(folder / release.MANIFEST).write_bytes(data)
-public = release.sign_test(folder, version)
-release.require(len(public) == 44, "Expected Ed25519 public key")
-with (root / "request").open("wb") as out, package.open("rb") as source:
-    out.write(len(data).to_bytes(4, "big") + data + (folder / release.SIGNATURE).read_bytes())
-    shutil.copyfileobj(source, out)
+root = Path(sys.argv[1])
+public = (root / "release/public.der").read_bytes()
 lib = root / "crates/update/src/lib.rs"
 source = lib.read_text()
 marker = "static TRUSTED_KEYS: &[[u8; 32]] = &[];"
@@ -75,7 +68,7 @@ HOME="$home" xvfb-run -a bash -eu -c '
 settings="$home/.config/$id/settings.json"
 voice="$home/.local/share/$id/voices/fixture"
 mkdir -p "$(dirname "$settings")" "$(dirname "$voice")"
-echo '{}' > "$settings"
+echo '{"format":1,"language":"es","theme":"dark","animation_paused":true}' > "$settings"
 echo 'voice fixture' > "$voice"
 sha256sum "$settings" "$voice" > "$home/checksums"
 expect_rejection() {
@@ -84,10 +77,34 @@ expect_rejection() {
     test "$status" = 10
     check_install "$version"
 }
-expect_rejection "$helper" "$fixture/request"
-head -c -1 "$fixture/request" > "$fixture/truncated"
+expect_rejection "$helper" "$request"
+head -c -1 "$request" > "$fixture/truncated"
 expect_rejection "$rehearsal" "$fixture/truncated"
-sudo -n "$rehearsal" < "$fixture/request"
+# Change a byte without changing the signed length.
+python3 - "$request" "$fixture/changed" <<'PYTHON'
+import sys
+from pathlib import Path
+
+data = bytearray(Path(sys.argv[1]).read_bytes())
+data[-1] ^= 1
+Path(sys.argv[2]).write_bytes(data)
+PYTHON
+expect_rejection "$rehearsal" "$fixture/changed"
+# Hold the same advisory lock as a competing package manager only on this runner.
+sudo -n python3 -I - "$rehearsal" "$request" <<'PYTHON'
+import fcntl
+import subprocess
+import sys
+
+with open("/var/lib/dpkg/lock-frontend", "r+b") as lock, open(sys.argv[2], "rb") as request:
+    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    result = subprocess.run([sys.argv[1]], stdin=request, timeout=30)
+    if result.returncode != 11:
+        raise SystemExit(f"Expected the package-busy result, got {result.returncode}")
+PYTHON
+check_install "$version"
+sha256sum -c "$home/checksums"
+sudo -n "$rehearsal" < "$request"
 check_install "$second_version"
 # Run the old client against the newly installed desktop build under Xvfb.
 TEST_DEB_HOME="$home" TEST_DEB_VERSION="$second_version" XDG_STATE_HOME="$home/.local/state" \
@@ -100,3 +117,11 @@ test ! -e "$helper"
 test ! -e "$desktop"
 test ! -e "/usr/share/icons/hicolor/256x256/apps/$id.png"
 sha256sum -c "$home/checksums"
+
+source /etc/os-release
+{
+    echo "### DEB rehearsal on $PRETTY_NAME ($(uname -m))"
+    echo "$version → $second_version verified with the Rust client, APT and a second launch under Xvfb."
+    echo "Untrusted, truncated and altered requests were rejected. The lock test kept the original installation."
+    echo "The settings and voice fixtures survived. Interactive Polkit and live sessions still need desktop checks."
+} >> "$GITHUB_STEP_SUMMARY"

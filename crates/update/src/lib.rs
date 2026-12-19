@@ -6,6 +6,8 @@ mod deb;
 pub use deb::helper::run_deb_helper;
 mod installation;
 mod manifest;
+#[cfg(all(test, target_os = "linux"))]
+mod rehearsal;
 #[cfg(target_os = "linux")]
 mod restart;
 mod transfer;

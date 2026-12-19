@@ -195,4 +195,53 @@ mod tests {
             assert_eq!(verify(&bytes, key, "0.0.1"), Err(INVALID));
         }
     }
+
+    #[test]
+    #[ignore = "requires an isolated signed DEB release"]
+    fn packaged_deb() {
+        use crate::{Backend, Client, Status, rehearsal::Release};
+        use std::sync::{Arc, atomic::Ordering, mpsc};
+        use std::time::{Duration, SystemTime};
+        let release = Arc::new(Release::load(Format::Deb));
+        let (tx, rx) = mpsc::channel();
+        let mut client = Client::new(Some(Format::Deb), move || {
+            let _ = tx.send(());
+        });
+        client.backend = Arc::new(Backend {
+            source: Box::new(release.clone()),
+            keys: vec![release.key],
+            eligible: |format| format == Format::Deb,
+            installed: app_brand::VERSION,
+        });
+        let settle = |client: &mut Client| {
+            while client.task.is_some() {
+                rx.recv_timeout(Duration::from_secs(30)).unwrap();
+                client.poll(SystemTime::now());
+            }
+        };
+        client.check(SystemTime::now());
+        settle(&mut client);
+        assert_eq!(client.status(), Status::Available);
+        assert_eq!(client.version(), Some(release.version.as_str()));
+        assert_eq!(release.requests.load(Ordering::Relaxed), 0);
+        client.accept();
+        client.accept();
+        settle(&mut client);
+        assert_eq!(client.status(), Status::Verified);
+        assert_eq!(release.requests.load(Ordering::Relaxed), 1);
+        let mut input = client.verified.take().unwrap();
+        input.rewind().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let version = protected_copy(
+            &mut input,
+            &dir.path().join("verified.deb"),
+            &[release.key],
+            app_brand::VERSION,
+        )
+        .unwrap();
+        assert_eq!(version, release.version);
+        input.rewind().unwrap();
+        let mut output = File::create_new(release.folder.join("request")).unwrap();
+        std::io::copy(&mut input, &mut output).unwrap();
+    }
 }

@@ -311,3 +311,74 @@ fn interrupted_metadata_never_reports_current_or_retries_forever() {
     ));
     assert_eq!(source.0.get(), 2);
 }
+
+#[test]
+fn neither_format_falls_back_or_fetches_a_rejected_release() {
+    let stop = AtomicBool::new(false);
+    for (format, index) in [(Format::Deb, 0), (Format::AppImage, 1)] {
+        let mut other = metadata("0.0.11");
+        other["packages"].as_array_mut().unwrap().remove(index);
+        let mut wrong_arch = metadata("0.0.11");
+        wrong_arch["packages"][index]["arch"] = json!("arm64");
+        for data in [
+            other,
+            wrong_arch,
+            metadata("0.0.11-rc.1"),
+            metadata("0.0.9"),
+            metadata("0.0.10"),
+        ] {
+            let source = Arc::new(Fixture {
+                data: data.to_string().into_bytes(),
+                ..Fixture::new()
+            });
+            let result = transfer::discover(&source, &[source.public()], "0.0.10", format, &stop);
+            assert!(!matches!(result, Ok(Some(_))));
+            assert_eq!(source.requests.lock().unwrap().len(), 2);
+        }
+    }
+}
+
+#[test]
+fn transfer_interruptions_and_full_storage_allow_a_clean_retry() {
+    use std::io::{self, Write};
+
+    struct Interrupted;
+    impl Read for Interrupted {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
+    }
+    impl Source for Interrupted {
+        fn get(&self, _: &str, _: u64) -> Result<Box<dyn Read>> {
+            Ok(Box::new(Cursor::new(b"a").chain(Interrupted)))
+        }
+    }
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let stop = AtomicBool::new(false);
+    let source = Arc::new(Fixture::new());
+    for format in [Format::AppImage, Format::Deb] {
+        let offer = source.offer(format, "0.0.1").unwrap().unwrap();
+        let mut partial = Vec::new();
+        assert_eq!(
+            transfer::download_into(&Interrupted, &offer, &stop, |_| {}, &mut partial),
+            Err(Error::Network)
+        );
+        assert_eq!(partial, b"a");
+        assert_eq!(
+            transfer::download_into(&source, &offer, &stop, |_| {}, &mut Full),
+            Err(Error::Storage)
+        );
+        let mut fresh = Vec::new();
+        transfer::download_into(&source, &offer, &stop, |_| {}, &mut fresh).unwrap();
+        assert_eq!(fresh, b"abc");
+    }
+}

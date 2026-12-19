@@ -138,7 +138,7 @@ fn swapped_target_damaged_stage_and_modified_backup_stop_safely() {
     assert_eq!(fs::read(&path).unwrap(), bytes(2));
 }
 
-fn round_trip(path: &Path, data: Vec<u8>, check: impl Fn(bool)) {
+fn round_trip(path: &Path, source: &dyn Source, offered: Offer, check: impl Fn(bool)) {
     use crate::{Client, Event, Status};
     use std::sync::mpsc;
     use std::time::{Duration, SystemTime};
@@ -154,10 +154,9 @@ fn round_trip(path: &Path, data: Vec<u8>, check: impl Fn(bool)) {
         }
     };
     check(false);
-    let offered = offer(&data);
     let pending = Target::open(path)
         .unwrap()
-        .stage(&Payload(data), &offered, &AtomicBool::new(false), |_| {})
+        .stage(source, &offered, &AtomicBool::new(false), |_| {})
         .unwrap();
     client.state_dir = Some(path.parent().unwrap().join("state"));
     client.offer = Some(offered);
@@ -182,7 +181,7 @@ fn round_trip(path: &Path, data: Vec<u8>, check: impl Fn(bool)) {
 #[test]
 fn client_restores_a_failed_launch_only_once() {
     let (_dir, path) = fixture();
-    round_trip(&path, bytes(2), |installed| {
+    round_trip(&path, &Payload(bytes(2)), offer(&bytes(2)), |installed| {
         assert_eq!(fs::read(&path).unwrap(), bytes(if installed { 2 } else { 1 }))
     });
 }
@@ -192,12 +191,26 @@ fn client_restores_a_failed_launch_only_once() {
 fn packaged_appimages() {
     let (_dir, path) = fixture();
     let original = std::env::var_os("TEST_ORIGINAL_IMAGE").unwrap();
-    let replacement = std::env::var_os("TEST_REPLACEMENT_IMAGE").unwrap();
-    let next = std::env::var("TEST_REPLACEMENT_VERSION").unwrap();
+    let release = std::sync::Arc::new(crate::rehearsal::Release::load(crate::Format::AppImage));
+    let offered = transfer::discover(
+        &release,
+        &[release.key],
+        app_brand::VERSION,
+        crate::Format::AppImage,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(offered.version, release.version);
+    assert_eq!(release.requests.load(Ordering::Relaxed), 0);
     fs::copy(original, &path).unwrap();
     fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
-    round_trip(&path, fs::read(replacement).unwrap(), |installed| {
-        let version = if installed { next.as_str() } else { app_brand::VERSION };
+    round_trip(&path, &release, offered, |installed| {
+        let version = if installed {
+            release.version.as_str()
+        } else {
+            app_brand::VERSION
+        };
         let output = std::process::Command::new(&path)
             .env("APPIMAGE_EXTRACT_AND_RUN", "1")
             .arg("--version")
@@ -208,7 +221,19 @@ fn packaged_appimages() {
             String::from_utf8(output.stdout).unwrap().trim(),
             format!("{} {version} (appimage)", app_brand::DISPLAY_NAME)
         );
+        if installed {
+            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-appimage-window.sh");
+            assert!(
+                std::process::Command::new("bash")
+                    .arg(script)
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
     });
+    assert_eq!(release.requests.load(Ordering::Relaxed), 1);
 }
 
 #[test]
