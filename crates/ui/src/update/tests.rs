@@ -396,15 +396,15 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
 }
 
 #[test]
-fn live_panel_never_simulates_an_update_without_a_trusted_key() {
+fn live_panel_never_simulates_an_update_for_an_unsupported_installation() {
     let ctx = egui::Context::default();
-    let mut updates = Updates::live(Some(app_update::Format::Deb), &ctx);
+    let mut updates = Updates::live(None, &ctx);
     updates.poll_live(&ctx);
     updates.poll_live(&ctx);
     assert!(!updates.is_open());
     updates.check(&ctx);
     assert!(updates.is_open());
-    assert_eq!(updates.failure_text(Text::UpdateOffline), Text::UpdateUnconfigured);
+    assert_eq!(updates.failure_text(Text::UpdateOffline), Text::UpdateUnsupported);
     assert_eq!(updates.preview.title_action(), None);
     updates.dispatch(&ctx, Action::Start);
     assert_eq!(updates.preview.step, Step::Offline);
