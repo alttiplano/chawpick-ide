@@ -53,8 +53,36 @@ jobs:
           PY
       - run: cargo test --locked --workspace
 
+  appimage:
+    name: linux / appimage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Install packaging tools on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            squashfs-tools desktop-file-utils xvfb xauth xdotool libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Build and smoke-test the portable package
+        run: scripts/build-appimage.sh
+      - name: Open the packaged window outside the checkout
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          home=$(mktemp -d)
+          cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
+          cd "$home"
+          HOME="$home" xvfb-run -a bash -eu -c '
+            "./Chawpick IDE.AppImage" &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            timeout 45 xdotool search --sync --onlyvisible --name "Chawpick IDE"
+            kill -0 "$app"
+          '
+
   gate:
-    needs: [format, lint, build, test]
+    needs: [format, lint, build, test, appimage]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

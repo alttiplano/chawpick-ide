@@ -1,0 +1,30 @@
+# Linux AppImage
+
+From the workspace root on Linux x86_64, run `scripts/build-appimage.sh`.
+Use the workspace Rust toolchain, jq, curl, binutils, desktop-file-utils and squashfs-tools.
+The build reads the workspace version and brand, then downloads the static x86_64
+[Type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous).
+The script checks GitHub's asset digest and reports it with the output path.
+The continuous release can change between builds.
+
+The executable appears in `target/appimage/`. Only this build sets the
+`CHAWPICK_PACKAGE=appimage` marker. Use `--version` on the executable to inspect it.
+The marker alone cannot establish how the application was launched.
+For offline checks with cached Cargo dependencies, run
+`scripts/build-appimage.sh --payload-only`. This produces a SquashFS filesystem
+without the executable runtime.
+
+## Verification
+
+The script validates the desktop entry, checks linked libraries and runs the
+extracted launcher in a temporary path containing spaces. The full build also
+runs the assembled image with `APPIMAGE_EXTRACT_AND_RUN=1`. CI uses the same
+mode to check for a visible window under Xvfb on Ubuntu 24.04.
+
+On clean Arch Linux and Fedora desktops, copy the image to a writable folder
+with spaces outside the checkout. Record the OS version, X11 or Wayland session,
+availability of /dev/fuse, executable permissions and any extra libraries needed.
+Check the initial permissions before using `chmod +x` if the download lost them.
+Run the image normally, inspect its version, then verify the window and dock
+icon. Check that a desktop launcher points to the image and works with the
+checkout unavailable. Record extraction-mode results separately from FUSE runs.
