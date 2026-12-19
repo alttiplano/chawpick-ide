@@ -5,3 +5,4 @@
 *.png binary
 *.ico binary
 *.webp binary
+crates/update/src/trusted-keys.bin binary

@@ -6,13 +6,19 @@
 <!-- --- -->
 
 ---
-## [0.0.1] - 2026-11-26
+## [0.0.1] - 2026-12-19
 
-### 🎉 Initial Release
+### 🎉 First public preview for Linux
 
-- First public preview of Chawpick IDE.
-- Desktop app built with Rust and egui.
-- Project foundation: a window with three panels and a status bar.
+Chawpick IDE is available for Linux x64 as a `.deb` package or an AppImage.
+This early preview focuses on setup, sign-in, and updates.
+
+- **Personalize your workspace.** Choose English, Spanish, or Simplified Chinese. Use a light or dark theme, or follow your system settings.
+- **Choose a voice.** Listen to samples during setup and select a voice for offline use.
+- **Sign in through your browser.** Return to the desktop app to explore the three-panel workspace and status bar.
+- **Get notified about updates.** Review what's new, then choose **Update and restart** or **Later**.
+
+Before installing an update, Chawpick IDE verifies the Ed25519 signature on the update manifest and checks the downloaded package against its SHA-256 checksum.
 
 ---
 

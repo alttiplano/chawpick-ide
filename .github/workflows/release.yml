@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
@@ -14,15 +16,15 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 55
     permissions:
       contents: read
       actions: read
     outputs:
       version: ${{ steps.check.outputs.version }}
+      production: ${{ steps.check.outputs.production }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -31,20 +33,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          PRODUCTION: ${{ github.event_name == 'push' }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA" > "$RUNNER_TEMP/ci.json"
-          version=$(python3 scripts/release.py validate "$TAG" "$GITHUB_SHA" < "$RUNNER_TEMP/ci.json")
+          if [[ "$PRODUCTION" == true ]]; then
+            if [[ "$AUTO_RELEASE_ENABLED" != true ]]; then
+              echo "Automatic releases disabled. No release." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            version=$(python3 -B scripts/publish.py select)
+            if [[ -z "$version" ]]; then
+              echo "Version already published. No release." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Production v$version at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA" > "$RUNNER_TEMP/ci.json"
+            version=$(python3 -B scripts/release.py validate "$TAG" "$GITHUB_SHA" < "$RUNNER_TEMP/ci.json")
+            echo "Dry run for $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cargo metadata --locked --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
+          echo "production=$PRODUCTION" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Dry run for $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-      - run: cargo metadata --locked --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
 
   build:
     name: linux / build
     needs: validate
+    if: needs.validate.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Check the unmarked release build
         env:
           VERSION: ${{ needs.validate.outputs.version }}
@@ -86,10 +109,10 @@ jobs:
           "scripts/build-$FORMAT.sh"
           path=$(python3 scripts/release.py artifact "$FORMAT" "$VERSION")
           echo "path=$path" >> "$GITHUB_OUTPUT"
-      - name: Keep the dry-run package for inspection
+      - name: Keep the validated package
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: dry-run-${{ matrix.format }}-${{ github.sha }}
+          name: candidate-${{ matrix.format }}-${{ github.sha }}
           path: ${{ steps.package.outputs.path }}
           if-no-files-found: error
           retention-days: 3
@@ -104,16 +127,16 @@ jobs:
       - &collect
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: dry-run-*-${{ github.sha }}
+          pattern: candidate-*-${{ github.sha }}
           merge-multiple: true
-          path: rehearsal/assets
-      - run: python3 -B scripts/release_assets.py checksums rehearsal/assets "$VERSION"
+          path: staging/assets
+      - run: python3 -B scripts/release_assets.py checksums staging/assets "$VERSION"
         env: &version
           VERSION: ${{ needs.validate.outputs.version }}
       - uses: &upload actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: dry-run-checksums-${{ github.sha }}
-          path: rehearsal/assets/SHA256SUMS.txt
+          name: candidate-checksums-${{ github.sha }}
+          path: staging/assets/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 3
 
@@ -124,16 +147,17 @@ jobs:
     steps:
       - *checkout
       - *collect
-      - run: python3 -B scripts/release_assets.py manifest rehearsal/assets "$VERSION"
+      - run: python3 -B scripts/release_assets.py manifest staging/assets "$VERSION"
         env: *version
       - uses: *upload
         with:
-          name: dry-run-manifest-${{ github.sha }}
-          path: rehearsal/assets/update.json
+          name: candidate-manifest-${{ github.sha }}
+          path: staging/assets/update.json
           if-no-files-found: error
           retention-days: 3
 
   sign:
+    if: needs.validate.outputs.production == 'false'
     needs: [validate, manifest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -146,12 +170,12 @@ jobs:
         id: sign
         env: *version
         run: |
-          public=$(python3 -B scripts/release_assets.py sign rehearsal/assets "$VERSION")
+          public=$(python3 -B scripts/release_assets.py sign staging/assets "$VERSION")
           echo "public=$public" >> "$GITHUB_OUTPUT"
       - uses: *upload
         with:
-          name: dry-run-signature-${{ github.sha }}
-          path: rehearsal/assets/update.json.sig
+          name: candidate-signature-${{ github.sha }}
+          path: staging/assets/update.json.sig
           if-no-files-found: error
           retention-days: 3
 
@@ -166,11 +190,56 @@ jobs:
         env:
           VERSION: ${{ needs.validate.outputs.version }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.sign.outputs.public }}
-        run: python3 -B scripts/release_assets.py draft rehearsal/assets "$VERSION"
+        run: python3 -B scripts/release_assets.py draft staging/assets "$VERSION"
       - uses: *upload
         with:
           name: TEST-ONLY-draft-${{ github.sha }}
-          path: rehearsal/
+          path: staging/
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+
+  production-sign:
+    needs: [validate, manifest]
+    if: needs.validate.outputs.production == 'true' && github.ref == 'refs/heads/main' && vars.AUTO_RELEASE_ENABLED == 'true'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      public: ${{ steps.sign.outputs.public }}
+    steps:
+      - *checkout
+      - *collect
+      - name: Verify packages and sign with the protected release key
+        id: sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          public=$(python3 -B scripts/publish.py sign staging/assets)
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+      - uses: *upload
+        with:
+          name: candidate-signature-${{ github.sha }}
+          path: staging/assets/update.json.sig
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [validate, production-sign]
+    if: needs.validate.outputs.production == 'true' && github.ref == 'refs/heads/main' && vars.AUTO_RELEASE_ENABLED == 'true'
+    concurrency: stable-publication
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *collect
+      - name: Verify uploaded draft before making it public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER_PUBLIC: ${{ needs.production-sign.outputs.public }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: python3 -B scripts/publish.py publish staging/assets

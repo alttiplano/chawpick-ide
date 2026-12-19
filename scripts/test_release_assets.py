@@ -101,7 +101,12 @@ class AssetTests(unittest.TestCase):
                 if stage == "sign":
                     env["REHEARSAL_PUBLIC_KEY"] = result.stdout.strip()
             self.assertEqual(len(list(folder.iterdir())), 5)
-            self.assertTrue((folder.parent / "REVIEW.md").is_file())
+            preview = (folder.parent / "REVIEW.md").read_text()
+            self.assertIn("do not publish", preview)
+            self.assertIn("| Linux | x64 | [.deb]", preview)
+            self.assertIn("| Linux | x64 | [.AppImage]", preview)
+            for asset in folder.iterdir():
+                self.assertIn(f"/releases/download/v{version}/{asset.name})", preview)
             self.assertTrue((folder.parent / "test-public.der").is_file())
 
 
