@@ -15,6 +15,8 @@ trap 'rm -rf "$work"' EXIT
 file="$id-$version-linux-x86_64.deb"
 
 CHAWPICK_PACKAGE=deb cargo build --locked --release -p "$id"
+cargo build --locked --release -p app-update --features deb-helper --bin chawpick-deb
+install -Dm755 "$target/release/chawpick-deb" "$work/root/usr/lib/$id/chawpick-deb"
 stage_linux_app "$work/root"
 chmod -R go-w "$work/root"
 desktop="usr/share/applications/$id.desktop"
@@ -33,7 +35,7 @@ cd "$work"
 # dpkg-shlibdeps reads the minimum versions from the linked symbols.
 mkdir debian
 printf 'Source: %s\n\nPackage: %s\nArchitecture: amd64\n' "$id" "$id" > debian/control
-deps=$(dpkg-shlibdeps -O "root/usr/bin/$id")
+deps=$(dpkg-shlibdeps -O "root/usr/bin/$id" "root/usr/lib/$id/chawpick-deb")
 SHLIBS=${deps#shlibs:Depends=}
 export SHLIBS
 [[ "$SHLIBS" == *libc6* ]]

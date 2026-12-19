@@ -29,6 +29,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
 
 fn offer(data: &[u8]) -> Offer {
     Offer {
+        proof: vec![],
         version: "0.0.2".into(),
         url: String::new(),
         notes: String::new(),

@@ -83,6 +83,14 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateFailed => "Download interrupted. Try again.",
         Text::UpdateVerify => "Verifying update…",
         Text::UpdateAuthorize => "Linux will request permission to install the .deb package.",
+        Text::DebAuthorize => "Authorize installation",
+        Text::DebReopen => "Update installed. Close and reopen Chawpick IDE to use the new version.",
+        Text::DebDenied => "Authorization unavailable or denied. Check your Linux authentication agent.",
+        Text::DebLocked => "The package manager is busy. Wait for it to finish and retry.",
+        Text::DebDependencies => "Check dependencies in your package manager before retrying.",
+        Text::DebRepair => {
+            "Installation status is uncertain. Check Chawpick IDE in your package manager before restarting."
+        }
         Text::UpdateAllow => "Simulate approval",
         Text::UpdateInstall => "Installing update…",
         Text::UpdateBusy => "A task is still running. Restart once it finishes.",

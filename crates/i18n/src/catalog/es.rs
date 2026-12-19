@@ -90,6 +90,14 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateFailed => "Se interrumpió la descarga. Inténtalo de nuevo.",
         Text::UpdateVerify => "Verificando actualización…",
         Text::UpdateAuthorize => "Linux pedirá permiso para instalar el paquete .deb.",
+        Text::DebAuthorize => "Autorizar instalación",
+        Text::DebReopen => "Actualización instalada. Cierra y vuelve a abrir Chawpick IDE para usar la nueva versión.",
+        Text::DebDenied => "Autorización no disponible o denegada. Revisa el agente de autenticación de Linux.",
+        Text::DebLocked => "El gestor de paquetes está ocupado. Espera a que termine y vuelve a intentarlo.",
+        Text::DebDependencies => "Revisa las dependencias en el gestor de paquetes antes de reintentar.",
+        Text::DebRepair => {
+            "No se pudo confirmar la instalación. Revisa Chawpick IDE en el gestor de paquetes antes de reiniciar."
+        }
         Text::UpdateAllow => "Simular autorización",
         Text::UpdateInstall => "Instalando actualización…",
         Text::UpdateBusy => "Hay una tarea en curso. Reinicia cuando termine.",

@@ -131,6 +131,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build and inspect the DEB
         run: |
+          cargo test --locked -p app-update --features deb-helper deb::
           scripts/build-deb.sh
           source scripts/linux-package.sh
           python3 scripts/release.py artifact deb "$version"

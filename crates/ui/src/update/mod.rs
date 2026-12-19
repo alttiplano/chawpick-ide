@@ -398,6 +398,9 @@ impl Updates {
             Step::Current => Text::UpdateCurrent,
             Step::Failed => self.failure_text(Text::UpdateFailed),
             Step::Verified => match self.client.as_ref().map(app_update::Client::status) {
+                Some(app_update::Status::Installed) if self.client.as_ref().is_some_and(|c| !c.installs_appimage()) => {
+                    Text::DebReopen
+                }
                 Some(app_update::Status::Installed) => Text::UpdateReopen,
                 Some(app_update::Status::Restored) => Text::UpdateRestored,
                 _ => Text::UpdateVerified,
@@ -445,7 +448,7 @@ impl Updates {
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),
-                    Text::UpdateRecovery | Text::UpdateUnsupported
+                    Text::DebRepair | Text::UpdateRecovery | Text::UpdateUnsupported
                 ) =>
             {
                 (None, (Text::Close, Hide))
@@ -479,7 +482,17 @@ impl Updates {
                 );
                 return None;
             }
-            Step::Authorization => (Some((Text::UpdateAllow, Allow)), (Text::Cancel, Cancel)),
+            Step::Authorization => (
+                Some((
+                    if self.client.is_some() {
+                        Text::DebAuthorize
+                    } else {
+                        Text::UpdateAllow
+                    },
+                    Allow,
+                )),
+                (Text::Cancel, Cancel),
+            ),
             Step::Busy => (None, (Text::RestartLater, Defer)),
             Step::Ready => (Some((Text::Restart, Restart)), (Text::RestartLater, Defer)),
             Step::Verified | Step::Current | Step::Idle => (None, (Text::Close, Hide)),

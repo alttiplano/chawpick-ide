@@ -47,7 +47,8 @@ impl Updates {
             Action::Hide => self.preview.open = false,
             Action::Start => client.accept(),
             Action::Cancel => client.cancel(),
-            Action::Allow | Action::Defer | Action::Restart => return,
+            Action::Allow => client.authorize(),
+            Action::Defer | Action::Restart => return,
         }
         self.sync_status();
     }
@@ -63,7 +64,8 @@ impl Updates {
             Status::Downloading(_) => Step::Downloading,
             Status::Verifying => Step::Verifying,
             Status::Installing => Step::Installing,
-            Status::Verified | Status::Installed | Status::Restored => Step::Verified,
+            Status::Verified => Step::Authorization,
+            Status::Installed | Status::Restored => Step::Verified,
             Status::Failed(_) if client.version().is_some() => Step::Failed,
             Status::Failed(_) => Step::Offline,
         };
@@ -74,6 +76,10 @@ impl Updates {
             Some(Status::Failed(Error::Unsupported)) => Text::UpdateUnsupported,
             Some(Status::Failed(Error::Unconfigured)) => Text::UpdateUnconfigured,
             Some(Status::Failed(Error::Invalid | Error::Signature)) => Text::UpdateInvalid,
+            Some(Status::Failed(Error::Authorization)) => Text::DebDenied,
+            Some(Status::Failed(Error::PackageBusy)) => Text::DebLocked,
+            Some(Status::Failed(Error::Dependencies)) => Text::DebDependencies,
+            Some(Status::Failed(Error::Repair)) => Text::DebRepair,
             Some(Status::Failed(Error::Busy)) => Text::UpdateLocked,
             Some(Status::Failed(Error::Recovery)) => Text::UpdateRecovery,
             Some(Status::Failed(Error::Storage)) => Text::UpdateStorage,

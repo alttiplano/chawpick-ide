@@ -13,6 +13,8 @@ overrides:
   deb:
     depends:
       - "${SHLIBS}"
+      - pkexec
+      - apt
       - libxkbcommon-x11-0
       - libx11-6
       - libxrandr2

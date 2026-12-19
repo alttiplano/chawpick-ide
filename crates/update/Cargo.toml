@@ -20,3 +20,11 @@ rustix.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+deb-helper = []
+
+[[bin]]
+name = "chawpick-deb"
+path = "src/bin/chawpick-deb.rs"
+required-features = ["deb-helper"]

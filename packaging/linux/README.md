@@ -12,9 +12,18 @@ The script checks the metadata and extracted files before placing the package in
 The Debian overrides in [nfpm.yaml](nfpm.yaml) also list dynamically loaded
 desktop libraries. Building on a newer system can raise the minimum glibc version.
 
+The DEB includes a separate, non-setuid installer in
+`/usr/lib/chawpick-ide/chawpick-deb`. Updates need pkexec, a desktop Polkit
+authentication agent and APT. The IDE stays unprivileged. The installer only
+upgrades the installed package from a signed local copy. New dependencies must
+already be satisfied. Production updates remain disabled without trusted keys.
+
 The disposable Ubuntu 24.04 CI runner installs the package, launches the desktop
-entry under Xvfb and checks the running executable. It upgrades to a temporary
-build with the next patch version, then removes the package. Checksums verify
+entry under Xvfb and checks the running executable. The packaged installer must
+reject the rehearsal key. A separately compiled test installer trusts only that
+temporary public key, rejects a truncated request, then upgrades to the next patch
+version using APT. The runner uses sudo in place of interactive Polkit. It then
+removes the package. Checksums verify
 that sample settings and voice files survive both operations. Test actual saved
 preferences and installed voices on disposable desktops before release.
 

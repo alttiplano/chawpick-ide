@@ -80,7 +80,7 @@ fn active(stop: &AtomicBool) -> Result<()> {
     }
 }
 
-pub(super) fn download(
+pub(super) fn download_deb(
     source: &dyn Source,
     offer: &Offer,
     stop: &AtomicBool,
@@ -88,6 +88,7 @@ pub(super) fn download(
 ) -> Result<std::fs::File> {
     active(stop)?;
     let mut file = tempfile::tempfile().map_err(|_| Error::Storage)?;
+    file.write_all(&offer.proof).map_err(|_| Error::Storage)?;
     download_into(source, offer, stop, progress, &mut file)?;
     Ok(file)
 }

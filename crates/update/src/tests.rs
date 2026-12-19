@@ -8,7 +8,7 @@ use transfer::Source;
 
 const HASH: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
-fn metadata(version: &str) -> Value {
+pub(super) fn metadata(version: &str) -> Value {
     let entry = |format: &str, ext: &str| {
         json!({
             "os":"linux","arch":"x86_64","format":format,"size":3,"sha256":HASH,
@@ -139,6 +139,11 @@ fn schedule_wake_manual_coalescing_and_consent() {
     );
     assert_eq!(client.status(), Status::Verified);
     assert_eq!(client.poll(manual), None);
+    client.cancel();
+    assert_eq!(client.status(), Status::Available);
+    assert!(client.verified.is_none());
+    client.authorize();
+    assert!(client.task.is_none());
 }
 
 #[test]
@@ -207,20 +212,20 @@ fn canceled_short_long_or_modified_packages_do_not_survive() {
             ..Fixture::new()
         });
         assert!(matches!(
-            transfer::download(&fixture, &offer, &AtomicBool::new(false), |_| {}),
+            transfer::download_deb(&fixture, &offer, &AtomicBool::new(false), |_| {}),
             Err(Error::Invalid)
         ));
     }
     let fixture = Arc::new(Fixture::new());
     let stop = AtomicBool::new(true);
     assert!(matches!(
-        transfer::download(&fixture, &offer, &stop, |_| {}),
+        transfer::download_deb(&fixture, &offer, &stop, |_| {}),
         Err(Error::Canceled)
     ));
     assert!(fixture.requests.lock().unwrap().is_empty());
     stop.store(false, Ordering::Release);
     assert!(matches!(
-        transfer::download(&fixture, &offer, &stop, |p| {
+        transfer::download_deb(&fixture, &offer, &stop, |p| {
             assert_eq!(p, 100);
             stop.store(true, Ordering::Release)
         }),
@@ -280,8 +285,8 @@ release.verify(folder, "0.0.2", public, "0.0.1")
             .unwrap()
             .unwrap();
         let fixture = Arc::new(Fixture::new());
-        let file = transfer::download(&fixture, &offer, &AtomicBool::new(false), |_| {}).unwrap();
-        assert_eq!(file.metadata().unwrap().len(), 3);
+        let file = transfer::download_deb(&fixture, &offer, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), offer.proof.len() as u64 + 3);
     }
 }
 

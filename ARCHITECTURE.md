@@ -115,7 +115,17 @@ from the branded GitHub repository. A mismatched pair or interrupted request get
 complete retry. [Validation](crates/update/src/manifest.rs) checks Ed25519 with aws-lc-rs,
 already used by rustls, before deserializing the exact schema. Only the selected signed
 package can be fetched after consent. The client checks byte count and SHA-256 while
-streaming. DEB downloads stay in an anonymous temporary file until shutdown.
+streaming.
+
+For DEB, the [client](crates/update/src/deb/mod.rs) keeps the signed manifest,
+signature and verified package in one anonymous file. Separate consent starts
+the installed helper through pkexec with that file on standard input. The desktop
+agent handles credentials. Only the [helper](crates/update/src/deb/helper.rs)
+runs as root. It accepts no arguments, checks installed ownership and version,
+authenticates the manifest with embedded keys, then hashes a private copy and
+checks its Debian identity before invoking APT with external sources disabled.
+Both processes inspect dpkg state. An uncertain transaction blocks retries
+until the user checks the installation. Neither process relaunches the editor.
 
 On Linux the [AppImage installer](crates/update/src/appimage/mod.rs) requires a
 matching read-only FUSE mount and a user-owned image and directory. It locks the

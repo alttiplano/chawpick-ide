@@ -23,6 +23,13 @@ pub(super) struct Target {
     original: File,
 }
 
+impl Drop for Target {
+    fn drop(&mut self) {
+        // A concurrently spawned child may still hold a duplicate until exec.
+        let _ = self.original.unlock();
+    }
+}
+
 pub(super) struct Staged {
     // Drop the temporary path before closing the directory descriptor.
     file: NamedTempFile,

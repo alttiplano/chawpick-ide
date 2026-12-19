@@ -37,6 +37,7 @@ pub(super) struct Offer {
     pub url: String,
     pub size: u64,
     pub hash: [u8; 32],
+    pub proof: Vec<u8>,
 }
 
 // The stable channel accepts exactly three unsigned, canonical decimal components.
@@ -121,5 +122,6 @@ pub(super) fn verify(
         url: format!("{base}/download/{}/{}", manifest.tag, package.filename),
         size: package.size,
         hash,
+        proof: [(bytes.len() as u32).to_be_bytes().as_slice(), bytes, signature].concat(),
     }))
 }

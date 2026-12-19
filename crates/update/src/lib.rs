@@ -1,5 +1,9 @@
 #[cfg(target_os = "linux")]
 mod appimage;
+#[cfg(target_os = "linux")]
+mod deb;
+#[cfg(all(target_os = "linux", feature = "deb-helper"))]
+pub use deb::helper::run_deb_helper;
 mod installation;
 mod manifest;
 mod transfer;
@@ -35,6 +39,10 @@ pub enum Error {
     Busy,
     Recovery,
     Canceled,
+    Authorization,
+    PackageBusy,
+    Dependencies,
+    Repair,
 }
 
 type Result<T> = std::result::Result<T, Error>;
@@ -58,6 +66,8 @@ enum Event {
     Checked(Result<Option<Offer>>),
     Progress(u8),
     Finished(Result<std::fs::File>),
+    #[cfg(target_os = "linux")]
+    DebInstalled(Result<()>),
     #[cfg(target_os = "linux")]
     Staged(Box<appimage::Staged>),
     #[cfg(target_os = "linux")]
@@ -139,7 +149,7 @@ impl Client {
             || self.verified.is_some()
             || matches!(
                 self.status,
-                Status::Installed | Status::Restored | Status::Failed(Error::Recovery)
+                Status::Installed | Status::Restored | Status::Failed(Error::Recovery | Error::Repair)
             )
     }
 
@@ -166,7 +176,9 @@ impl Client {
                 }
                 let progress = |p| send(Event::Progress(p));
                 match format {
-                    Format::Deb => Event::Finished(transfer::download(backend.source.as_ref(), &offer, stop, progress)),
+                    Format::Deb => {
+                        Event::Finished(transfer::download_deb(backend.source.as_ref(), &offer, stop, progress))
+                    }
                     #[cfg(target_os = "linux")]
                     Format::AppImage => match appimage::Target::current()
                         .and_then(|target| target.stage(backend.source.as_ref(), &offer, stop, progress))
@@ -181,7 +193,24 @@ impl Client {
         }
     }
 
+    /// A verified download still needs explicit consent for the system dialog.
+    pub fn authorize(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.format == Some(Format::Deb)
+            && self.status == Status::Verified
+            && let Some(offer) = self.offer.clone()
+            && let Some(file) = self.verified.take()
+        {
+            self.status = Status::Installing;
+            self.spawn(move |stop, _| Event::DebInstalled(deb::authorize(file, &offer, stop)));
+        }
+    }
+
     pub fn cancel(&mut self) {
+        if self.status == Status::Verified {
+            self.verified = None;
+            self.status = Status::Available;
+        }
         if matches!(self.status, Status::Downloading(_) | Status::Verifying) {
             self.task = None;
             self.status = Status::Available;
@@ -264,6 +293,12 @@ impl Client {
             let event = match task.events.try_recv() {
                 Ok(event) => event,
                 Err(TryRecvError::Empty) => return,
+                #[cfg(target_os = "linux")]
+                Err(TryRecvError::Disconnected)
+                    if self.format == Some(Format::Deb) && self.status == Status::Installing =>
+                {
+                    Event::DebInstalled(Err(Error::Repair))
+                }
                 Err(TryRecvError::Disconnected) => Event::Checked(Err(Error::Network)),
             };
             match event {
@@ -305,6 +340,14 @@ impl Client {
                         Status::Restored
                     } else {
                         Status::Failed(Error::Recovery)
+                    };
+                }
+                #[cfg(target_os = "linux")]
+                Event::DebInstalled(result) => {
+                    self.status = match result {
+                        Ok(()) => Status::Installed,
+                        Err(Error::Canceled) => Status::Available,
+                        Err(error) => Status::Failed(error),
                     };
                 }
                 Event::Finished(Ok(file)) => {
