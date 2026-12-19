@@ -1,3 +1,4 @@
+mod live;
 mod state;
 
 use std::time::Duration;
@@ -16,6 +17,8 @@ const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/ap
 
 pub struct Updates {
     preview: Preview,
+    client: Option<app_update::Client>,
+    first_frame: bool,
     icon: Option<TextureHandle>,
     notice_fade: Option<TextureHandle>,
     notes: bool,
@@ -29,8 +32,14 @@ pub struct Updates {
 
 impl Updates {
     pub fn new() -> Self {
+        Self::with_panel(Preview::new())
+    }
+
+    fn with_panel(preview: Preview) -> Self {
         Self {
-            preview: Preview::new(),
+            preview,
+            client: None,
+            first_frame: true,
             icon: None,
             notice_fade: None,
             notes: false,
@@ -49,7 +58,11 @@ impl Updates {
 
     fn dispatch(&mut self, ctx: &Context, action: Action) {
         let now = ctx.input(|i| i.time);
-        self.preview.act(action, now);
+        if self.client.is_some() {
+            self.live_action(action);
+        } else {
+            self.preview.act(action, now);
+        }
         self.notes = false;
         if !self.is_open() || matches!(action, Action::Check | Action::Open | Action::Start) {
             self.pointer_open = false;
@@ -134,7 +147,11 @@ impl Updates {
         self.trigger = None;
         let ctx = ui.ctx();
         let now = ctx.input(|i| i.time);
-        let deadline = self.preview.tick(now);
+        let deadline = if self.client.is_none() {
+            self.preview.tick(now)
+        } else {
+            None
+        };
         if self.preview.title_action().is_none() {
             self.suppress_hover = false;
         }
@@ -324,9 +341,13 @@ impl Updates {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new(app_brand::DISPLAY_NAME).strong().size(17.0));
                 ui.label(
-                    RichText::new(language.text(Text::UpdatePreview))
-                        .small()
-                        .color(palette.muted),
+                    RichText::new(if self.client.is_some() {
+                        app_brand::VERSION
+                    } else {
+                        language.text(Text::UpdatePreview)
+                    })
+                    .small()
+                    .color(palette.muted),
                 );
             });
         });
@@ -344,13 +365,21 @@ impl Updates {
                 );
                 ui.label("→");
                 ui.label(
-                    RichText::new(format!("v{TARGET}"))
-                        .monospace()
-                        .strong()
-                        .color(palette.update),
+                    RichText::new(format!(
+                        "v{}",
+                        self.client
+                            .as_ref()
+                            .and_then(app_update::Client::version)
+                            .unwrap_or(TARGET)
+                    ))
+                    .monospace()
+                    .strong()
+                    .color(palette.update),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.link(language.text(Text::WhatsNew)).clicked() {
+                    if let Some(url) = self.client.as_ref().and_then(app_update::Client::notes) {
+                        ui.hyperlink_to(language.text(Text::WhatsNew), url);
+                    } else if ui.link(language.text(Text::WhatsNew)).clicked() {
                         self.notes = !self.notes;
                     }
                 });
@@ -359,15 +388,16 @@ impl Updates {
         if self.notes {
             ui.label(language.text(Text::UpdateNotes));
         }
-        if step == Step::Available && temporary {
+        if self.client.is_none() && step == Step::Available && temporary {
             ui.label(language.text(Text::SessionNotSaved));
         }
         let message = match step {
             Step::Idle | Step::Available | Step::Downloading => return,
             Step::Checking => Text::UpdateChecking,
-            Step::Offline => Text::UpdateOffline,
+            Step::Offline => self.failure_text(Text::UpdateOffline),
             Step::Current => Text::UpdateCurrent,
-            Step::Failed => Text::UpdateFailed,
+            Step::Failed => self.failure_text(Text::UpdateFailed),
+            Step::Verified => Text::UpdateVerified,
             Step::Verifying => Text::UpdateVerify,
             Step::Authorization => Text::UpdateAuthorize,
             Step::Installing => Text::UpdateInstall,
@@ -397,13 +427,37 @@ impl Updates {
     fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
-            Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
+            Step::Available => (
+                Some((
+                    if self.client.is_some() {
+                        Text::UpdateFetch
+                    } else {
+                        Text::UpdateAndRestart
+                    },
+                    Start,
+                )),
+                (Text::Later, Hide),
+            ),
             Step::Failed => (Some((Text::TryAgain, Start)), (Text::Later, Hide)),
+            Step::Offline
+                if matches!(
+                    self.failure_text(Text::UpdateOffline),
+                    Text::UpdateUnsupported | Text::UpdateUnconfigured
+                ) =>
+            {
+                (None, (Text::Close, Hide))
+            }
             Step::Offline => (Some((Text::TryAgain, Check)), (Text::Close, Hide)),
             Step::Downloading => {
                 ui.add_space(4.0);
-                let progress = self.preview.progress(ui.input(|i| i.time));
-                let percent = (progress * 100.0).floor() as u32;
+                let (progress, percent) = if let Some(app_update::Status::Downloading(p)) =
+                    self.client.as_ref().map(app_update::Client::status)
+                {
+                    (f32::from(p) / 100.0, u32::from(p))
+                } else {
+                    let progress = self.preview.progress(ui.input(|i| i.time));
+                    (progress, (progress * 100.0).floor() as u32)
+                };
                 ui.spacing_mut().item_spacing.y = theme::UPDATE_PROGRESS_GAP;
                 ui.label(language.text_with(Text::UpdateDownload, &[("percent", &percent.to_string())]));
                 ui.add(
@@ -416,7 +470,7 @@ impl Updates {
             Step::Authorization => (Some((Text::UpdateAllow, Allow)), (Text::Cancel, Cancel)),
             Step::Busy => (None, (Text::RestartLater, Defer)),
             Step::Ready => (Some((Text::Restart, Restart)), (Text::RestartLater, Defer)),
-            Step::Current | Step::Idle => (None, (Text::Close, Hide)),
+            Step::Verified | Step::Current | Step::Idle => (None, (Text::Close, Hide)),
             Step::Checking | Step::Verifying | Step::Installing | Step::Restarting => return None,
         };
         ui.add_space(4.0);

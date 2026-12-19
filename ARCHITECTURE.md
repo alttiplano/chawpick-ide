@@ -15,10 +15,11 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
+| [app-update](crates/update/src/lib.rs) | Signed release discovery, installation eligibility and consent-based package verification |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
-The binary depends on UI and brand. UI depends on account, audio, settings, voice, i18n and brand. Account
-depends on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
+The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
+voice, i18n and brand. Account and update depend on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) support development and icon generation.
@@ -33,7 +34,7 @@ The last column describes future responsibilities. Add a crate only with its fir
 | L4 · Application | apps/chawpick-ide | Compose dependencies, initialize the window and hand off control |
 | L3 · Presentation | ui | Draw screens and translate input into actions. Own egui state and repaint requests |
 | L2 · Coordination | — | onboarding combines account, settings and voice outcomes into navigation decisions |
-| L1 · Features | account, settings, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
+| L1 · Features | account, settings, update, voice | settings owns preferences and validation. voice selects, installs and uses voice models |
 | L0 · Foundations | audio, brand, i18n | storage resolves OS paths, downloads transfers files, i18n resolves messages |
 
 - L0 crates have no internal dependencies. Pass the application ID to storage, destination paths
@@ -95,6 +96,27 @@ title action. The button and panel share a hover region with a short grace perio
 pointer travel. Keyboard and manual checks also work without hovering. Dismissing the panel preserves the
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
+
+The desktop passes its compile-time package marker to the [live panel](crates/ui/src/update/live.rs).
+A single app-scoped client polls after the first frame, independent of sign-in. The editor
+owns the controls. Only an eligible build with a provisioned trust anchor can perform
+network checks. Unmarked builds and builds without trusted keys explain their status on
+manual checks. The production key list is currently empty. The verifier accepts no
+environment overrides, user-supplied key or custom endpoint.
+
+The client uses a wall-clock deadline and requests one delayed repaint while idle.
+After a missed deadline the next frame schedules one check. Each active operation owns
+a cancellation flag and a channel. Workers wake egui on results and whole percentage
+changes. Closing the panel keeps a transfer alive. Dropping the task stops further
+progress and discards late results. Requests have bounded timeouts.
+
+[Discovery](crates/update/src/transfer.rs) reads only the manifest and detached signature
+from the branded GitHub repository. A mismatched pair or interrupted request gets one
+complete retry. [Validation](crates/update/src/manifest.rs) checks Ed25519 with aws-lc-rs,
+already used by rustls, before deserializing the exact schema. Only the selected signed
+package can be fetched after consent. The client streams it to an anonymous temporary
+file and checks length and SHA-256. The file is released on shutdown. This client has
+no installer or restart operation.
 
 [Flow](crates/ui/src/onboarding/flow.rs) owns the current screen. A screen only reports Back or
 Continue, so transitions stay apart from drawing. Every screen has its own widget IDs and opens

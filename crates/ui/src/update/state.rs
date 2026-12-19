@@ -30,6 +30,7 @@ pub(super) enum Step {
     Downloading,
     Failed,
     Verifying,
+    Verified,
     Authorization,
     Installing,
     Busy,
@@ -54,7 +55,7 @@ pub(super) struct Preview {
     pub step: Step,
     pub open: bool,
     pub scenario: Scenario,
-    refreshing_offer: bool,
+    pub refreshing_offer: bool,
     started: f64,
     next_check: f64,
     pub notice_until: Option<f64>,
@@ -87,7 +88,7 @@ impl Preview {
             Step::Checking if self.refreshing_offer => Some(Text::Update),
             Step::Idle | Step::Checking | Step::Offline | Step::Current => None,
             Step::Ready | Step::Busy | Step::Restarting => Some(Text::Restart),
-            Step::Available | Step::Failed => Some(Text::Update),
+            Step::Available | Step::Failed | Step::Verified => Some(Text::Update),
             _ => Some(Text::Updating),
         }
     }

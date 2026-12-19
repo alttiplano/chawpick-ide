@@ -30,17 +30,31 @@ fn main() -> eframe::Result {
             viewport,
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(app_ui::App::new(app_brand::web_origin(), &cc.egui_ctx)))),
+        Box::new(|cc| {
+            Ok(Box::new(app_ui::App::new(
+                app_brand::web_origin(),
+                &cc.egui_ctx,
+                package(),
+            )))
+        }),
     )
 }
 
-fn package_format() -> &'static str {
+fn package() -> Option<app_update::Format> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions))) {
-        return "unpackaged";
+        return None;
     }
     match option_env!("CHAWPICK_PACKAGE") {
-        Some("appimage") => "appimage",
-        Some("deb") => "deb",
-        _ => "unpackaged",
+        Some("appimage") => Some(app_update::Format::AppImage),
+        Some("deb") => Some(app_update::Format::Deb),
+        _ => None,
+    }
+}
+
+fn package_format() -> &'static str {
+    match package() {
+        Some(app_update::Format::AppImage) => "appimage",
+        Some(app_update::Format::Deb) => "deb",
+        None => "unpackaged",
     }
 }

@@ -257,9 +257,23 @@ dependencies = [
  "app-brand",
  "app-i18n",
  "app-settings",
+ "app-update",
  "app-voice",
  "eframe",
  "zbus",
+]
+
+[[package]]
+name = "app-update"
+version = "0.0.1"
+dependencies = [
+ "app-brand",
+ "aws-lc-rs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]
@@ -788,6 +802,7 @@ version = "0.0.1"
 dependencies = [
  "app-brand",
  "app-ui",
+ "app-update",
  "eframe",
 ]
 

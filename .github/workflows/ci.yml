@@ -57,6 +57,8 @@ jobs:
               print("Listening on", listener.getsockname())
           PY
       - run: cargo test --locked --workspace
+      - name: Verify OpenSSL release signatures with the Rust client
+        run: cargo test --locked -p app-update tests::openssl_rehearsal_matches_rust_client -- --ignored --exact
 
   appimage:
     name: linux / appimage

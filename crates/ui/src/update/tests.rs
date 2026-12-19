@@ -394,3 +394,20 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
     }
     assert!(!updates.is_open());
 }
+
+#[test]
+fn live_panel_never_simulates_an_update_without_a_trusted_key() {
+    let ctx = egui::Context::default();
+    let mut updates = Updates::live(Some(app_update::Format::Deb), &ctx);
+    updates.poll_live(&ctx);
+    updates.poll_live(&ctx);
+    assert!(!updates.is_open());
+    updates.check(&ctx);
+    assert!(updates.is_open());
+    assert_eq!(updates.failure_text(Text::UpdateOffline), Text::UpdateUnconfigured);
+    assert_eq!(updates.preview.title_action(), None);
+    updates.dispatch(&ctx, Action::Start);
+    assert_eq!(updates.preview.step, Step::Offline);
+    updates.dismiss();
+    assert!(!updates.is_open());
+}

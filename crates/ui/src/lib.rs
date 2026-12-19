@@ -34,7 +34,7 @@ pub struct App {
 
 impl App {
     /// Starts session restoration in the background before the first onboarding frame.
-    pub fn new(web: String, ctx: &egui::Context) -> Self {
+    pub fn new(web: String, ctx: &egui::Context, format: Option<app_update::Format>) -> Self {
         let account = Account::new(web, ctx);
         let settings = Settings::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -43,7 +43,7 @@ impl App {
         ctx.set_theme(theme::preference(preferences.theme));
         Self {
             left: LeftPanel::default(),
-            updates: None,
+            updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
@@ -133,6 +133,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         self.account.update();
+        if let Some(updates) = &mut self.updates {
+            updates.poll_live(ui.ctx());
+        }
 
         let signed_in = self.account.session().is_some();
         let motion = self.system.motion_preference();
@@ -159,7 +162,11 @@ impl eframe::App for App {
         } else if signed_in {
             self.show_main(ui);
         } else if self.account.needs_onboarding() {
-            self.updates = None;
+            if cfg!(debug_assertions) {
+                self.updates = None;
+            } else if let Some(updates) = &mut self.updates {
+                updates.dismiss();
+            }
             self.show_onboarding(ui, motion);
         } else {
             window_frame::editor_bar(ui, self.language, |_| {});
