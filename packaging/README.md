@@ -51,16 +51,21 @@ Both schemas use the same fields and limits.
   `https://github.com/alttiplano/chawpick-ide/releases/download/{tag}/{filename}`.
   Check the downloaded size and SHA-256 before installation.
 
-## Offline schema 2 rehearsal
+## Offline compatibility rehearsal
 
 From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
 
 ```sh
-cargo test --locked -p app-update manifest::tests::openssl_v2_rehearsal -- --ignored --exact
+cargo test --locked -p app-update manifest::tests::openssl_joint_rehearsal -- --ignored --exact
 ```
 
 The test creates eight distinct placeholder files in a temporary directory.
-Python computes their sizes and digests and signs the manifest with a disposable
-key. Rust resolves both metadata URLs locally and checks all eight offers.
+Python checks that both manifests describe the same Linux x64 packages, then
+signs each manifest separately with one disposable key. The original v0.0.1
+reader verifies schema 1. The schema 2 reader checks all eight offers and
+downloads their contents from a local test source. Both readers must agree on
+the version, release notes URL, package URL, size and SHA-256 for each Linux
+x64 format when skipping directly from 0.0.1 to 0.1.0.
+
 Only test builds can request schema 2. The installed client and release workflow
 still use schema 1. This rehearsal does not install or publish anything.

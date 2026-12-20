@@ -249,6 +249,19 @@ fn no_network_or_idle_deadline_without_trust_or_package_identity() {
     }
 }
 
+pub(super) fn assert_published_offer(folder: &std::path::Path, key: [u8; 32], format: Format, expected: &Offer) {
+    let data = std::fs::read(folder.join("update.json")).unwrap();
+    let signature = std::fs::read(folder.join("update.json.sig")).unwrap();
+    let legacy = manifest_v001::verify(&data, &signature, &[key], "0.0.1", format)
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.version, expected.version);
+    assert_eq!(legacy.notes, expected.notes);
+    assert_eq!(legacy.url, expected.url);
+    assert_eq!(legacy.size, expected.size);
+    assert_eq!(legacy.hash, expected.hash);
+}
+
 #[test]
 fn published_reader_rejects_a_signed_third_package() {
     let fixture = Fixture::new();

@@ -47,7 +47,10 @@ fn schema_and_target_are_bound_to_the_request() {
     ));
 }
 
-struct LocalRelease<'a>(&'a Path);
+struct LocalRelease<'a> {
+    folder: &'a Path,
+    package: &'a str,
+}
 
 impl Source for LocalRelease<'_> {
     fn get(&self, url: &str, limit: u64) -> Result<Box<dyn Read>> {
@@ -56,9 +59,18 @@ impl Source for LocalRelease<'_> {
             "https://github.com/alttiplano/chawpick-ide/releases/latest/download/update-v2.json.sig" => {
                 "update-v2.json.sig"
             }
-            _ => panic!("unexpected metadata URL {url}"),
+            _ => {
+                assert_eq!(
+                    url,
+                    format!(
+                        "https://github.com/alttiplano/chawpick-ide/releases/download/v0.1.0/{}",
+                        self.package
+                    )
+                );
+                self.package
+            }
         };
-        let file = std::fs::File::open(self.0.join(name)).unwrap();
+        let file = std::fs::File::open(self.folder.join(name)).unwrap();
         assert!(file.metadata().unwrap().len() <= limit);
         Ok(Box::new(file))
     }
@@ -66,7 +78,7 @@ impl Source for LocalRelease<'_> {
 
 #[test]
 #[ignore = "requires Python and OpenSSL 3"]
-fn openssl_v2_rehearsal() {
+fn openssl_joint_rehearsal() {
     use sha2::{Digest, Sha256};
     let folder = tempfile::tempdir().unwrap();
     let targets = targets().unwrap();
@@ -85,7 +97,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, "scripts")
 import release_assets
-sys.stdout.buffer.write(release_assets.rehearse_v2(Path(sys.argv[1]), "0.1.0"))
+sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0"))
 "#,
         ])
         .arg(folder.path())
@@ -94,22 +106,36 @@ sys.stdout.buffer.write(release_assets.rehearse_v2(Path(sys.argv[1]), "0.1.0"))
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(output.stdout.len(), 44);
     let key = output.stdout[12..].try_into().unwrap();
-    let source = LocalRelease(folder.path());
+    let stop = AtomicBool::new(false);
+    let mut compared = 0;
     for target in &targets {
         let request = Request::V2 {
             os: target.os,
             arch: target.arch,
             format: target.format,
         };
-        let offer = transfer::discover(&source, &[key], "0.0.1", request, &AtomicBool::new(false))
+        let name = filename(target);
+        let source = LocalRelease {
+            folder: folder.path(),
+            package: &name,
+        };
+        let offer = transfer::discover(&source, &[key], "0.0.1", request, &stop)
             .unwrap()
             .unwrap();
-        let name = filename(target);
-        assert_eq!(
-            offer.url,
-            format!("https://github.com/alttiplano/chawpick-ide/releases/download/v0.1.0/{name}")
-        );
+        assert_eq!(offer.version, "0.1.0");
         assert_eq!(offer.size, name.len() as u64);
         assert_eq!(offer.hash.as_slice(), Sha256::digest(name.as_bytes()).as_slice());
+        let mut bytes = Vec::new();
+        transfer::download_into(&source, &offer, &stop, |_| {}, &mut bytes).unwrap();
+        assert_eq!(bytes, name.as_bytes());
+
+        let format = match target.identity() {
+            ("linux", "x86_64", "deb") => Format::Deb,
+            ("linux", "x86_64", "appimage") => Format::AppImage,
+            _ => continue,
+        };
+        crate::tests::assert_published_offer(folder.path(), key, format, &offer);
+        compared += 1;
     }
+    assert_eq!(compared, 2);
 }

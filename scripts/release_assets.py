@@ -132,24 +132,33 @@ def openssl(*args):
 
 
 def sign_test(folder, version):
-    return _sign_test(check_files(folder, version), folder / SIGNATURE)
+    return _sign_test((check_files(folder, version), folder / SIGNATURE))
 
 
-def rehearse_v2(folder, version):
+def rehearse_both(folder, version):
+    """Sign both views of the same local assets with one disposable key."""
     data = expected_v2(folder, version)
+    _, legacy = expected(folder, version)
+    packages = json.loads(data)["packages"]
+    linux = [p for p in packages if (p["os"], p["arch"]) == ("linux", "x86_64")]
+    original = json.loads(legacy)["packages"]
+    require(sorted(linux, key=lambda p: p["format"]) == sorted(original, key=lambda p: p["format"]),
+            "Linux x64 packages differ between manifests")
+    (folder / MANIFEST).write_bytes(legacy)
     (folder / MANIFEST_V2).write_bytes(data)
-    return _sign_test(data, folder / SIGNATURE_V2)
+    return _sign_test((legacy, folder / SIGNATURE), (data, folder / SIGNATURE_V2))
 
 
-def _sign_test(data, output):
+def _sign_test(*pairs):
     with tempfile.TemporaryDirectory() as directory:
         key = Path(directory) / "temporary.pem"
         openssl("genpkey", "-algorithm", "ED25519", "-out", key)
         public = openssl("pkey", "-in", key, "-pubout", "-outform", "DER")
         message = Path(directory) / MANIFEST
-        message.write_bytes(data)
-        signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
-    output.write_bytes(signature)
+        for data, output in pairs:
+            message.write_bytes(data)
+            signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
+            output.write_bytes(signature)
     return public
 
 
