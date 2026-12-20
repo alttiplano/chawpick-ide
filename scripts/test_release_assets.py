@@ -6,10 +6,11 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from release_assets import (
     MANIFEST, MANIFEST_V2, MAX_PACKAGE, SIGNATURE, SIGNATURE_V2, SUMS,
-    brand, expected, rehearse_both, sign_test, verify,
+    brand, expected, expected_v2, rehearse_both, release_targets, sign_test, verify,
 )
 
 
@@ -30,6 +31,36 @@ class TargetContractTests(unittest.TestCase):
                 name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
                 self.assertNotIn(name.casefold(), names)
                 names.add(name.casefold())
+
+    def test_explicit_profiles_require_exact_assets(self):
+        for profile, count in (("linux-x64", 2), ("linux-windows", 6), ("all", 8)):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                for t in release_targets(profile):
+                    name = f"chawpick-ide-0.0.2-{t['os']}-{t['arch']}.{t['extension']}"
+                    (folder / name).write_bytes(name.encode())
+                manifest = json.loads(expected_v2(folder, "0.0.2", profile))
+                self.assertEqual(len(manifest["packages"]), count)
+                extra = folder / ("chawpick-ide-0.0.2-macos-aarch64.dmg" if count < 8 else "extra.deb")
+                extra.write_bytes(b"unexpected")
+                with self.assertRaisesRegex(ValueError, "Unexpected"):
+                    rehearse_both(folder, "0.0.2", profile)
+                extra.unlink()
+                for path in list(folder.iterdir()):
+                    path.unlink()
+                    with self.assertRaisesRegex(ValueError, "Missing"):
+                        rehearse_both(folder, "0.0.2", profile)
+                    path.write_bytes(path.name.encode())
+                self.assertEqual(len(list(folder.iterdir())), count)
+
+    def test_invalid_profile_and_duplicate_target(self):
+        with self.assertRaisesRegex(ValueError, "Unknown"):
+            release_targets("auto")
+        targets = release_targets("all")
+        targets[-1] = targets[0]
+        with patch.object(Path, "read_text", return_value=json.dumps(targets)):
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                release_targets("all")
 
 
 class AssetTests(unittest.TestCase):
@@ -71,7 +102,7 @@ class AssetTests(unittest.TestCase):
 
     def test_joint_rehearsal_requires_all_packages_before_signing(self):
         with self.assertRaisesRegex(ValueError, "Missing"):
-            rehearse_both(self.folder, self.version)
+            rehearse_both(self.folder, self.version, "all")
         self.assertFalse((self.folder / MANIFEST_V2).exists())
         self.assertFalse((self.folder / SIGNATURE_V2).exists())
 

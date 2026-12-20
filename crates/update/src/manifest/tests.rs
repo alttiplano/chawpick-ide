@@ -148,11 +148,17 @@ fn v2_failed_downloads_return_no_installable_file_and_can_retry() {
 #[test]
 #[ignore = "requires Python and OpenSSL 3"]
 fn openssl_joint_rehearsal() {
+    rehearse("linux-x64", |t| t.os == "linux" && t.arch == "x86_64");
+    rehearse("linux-windows", |t| matches!(t.os, "linux" | "windows"));
+    rehearse("all", |_| true);
+}
+
+fn rehearse(profile: &str, enabled: fn(&Target) -> bool) {
     use sha2::{Digest, Sha256};
     let folder = tempfile::tempdir().unwrap();
     let targets = targets().unwrap();
     let filename = |t: &Target| format!("chawpick-ide-0.1.0-{}-{}.{}", t.os, t.arch, t.extension);
-    for target in &targets {
+    for target in targets.iter().filter(|t| enabled(t)) {
         let name = filename(target);
         std::fs::write(folder.path().join(&name), name.as_bytes()).unwrap();
     }
@@ -166,10 +172,11 @@ import sys
 from pathlib import Path
 sys.path.insert(0, "scripts")
 import release_assets
-sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0"))
+sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0", sys.argv[2]))
 "#,
         ])
         .arg(folder.path())
+        .arg(profile)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -188,9 +195,12 @@ sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0")
             folder: folder.path(),
             package: &name,
         };
-        let offer = transfer::discover(&source, &[key], "0.0.1", request, &stop)
-            .unwrap()
-            .unwrap();
+        let result = transfer::discover(&source, &[key], "0.0.1", request, &stop);
+        if !enabled(target) {
+            assert!(matches!(result, Err(Error::Unsupported)), "{profile}: {name}");
+            continue;
+        }
+        let offer = result.unwrap().unwrap();
         assert_eq!(offer.version, "0.1.0");
         assert_eq!(offer.size, name.len() as u64);
         assert_eq!(offer.hash.as_slice(), Sha256::digest(name.as_bytes()).as_slice());

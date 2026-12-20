@@ -78,21 +78,34 @@ def expected(folder, version):
     return sums.encode(), (json.dumps(manifest, indent=2) + "\n").encode()
 
 
-def expected_v2(folder, version):
-    """Build the full matrix from local artifacts, never from downloaded metadata."""
+def release_targets(profile):
+    """Select an explicit release set independently of the files on disk."""
+    counts = {"linux-x64": 2, "linux-windows": 6, "all": 8}
+    require(profile in counts, "Unknown release profile")
+    targets = json.loads(Path("packaging/targets.json").read_text())
+    identities = {(t["os"], t["arch"], t["format"]) for t in targets}
+    require(len(identities) == len(targets), "Duplicate package target")
+    if profile == "linux-x64":
+        targets = [t for t in targets if (t["os"], t["arch"]) == ("linux", "x86_64")]
+    elif profile == "linux-windows":
+        targets = [t for t in targets if t["os"] in ("linux", "windows")]
+    require(len(targets) == counts[profile], "Incomplete release profile")
+    return targets
+
+
+def expected_v2(folder, version, profile):
     require(max(stable(version)) < 2**64, "Version component exceeds u64")
     product = brand("MACHINE_NAME")
-    targets = json.loads(Path("packaging/targets.json").read_text())
-    packages = []
-    identities = set()
-    for target in targets:
-        system, arch, fmt = target["os"], target["arch"], target["format"]
-        identity = (system, arch, fmt)
-        require(identity not in identities, "Duplicate package target")
-        identities.add(identity)
-        name = f"{product}-{version}-{system}-{arch}.{target['extension']}"
-        packages.append(package(folder / name, fmt, system=system, arch=arch))
-    require(len(packages) == 8, "Incomplete target matrix")
+    selected = {}
+    for target in release_targets(profile):
+        name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
+        require(name not in selected, "Duplicate package filename")
+        selected[name] = target
+    actual = {path.name for path in folder.iterdir()}
+    require(not selected.keys() - actual, "Missing release files")
+    require(not actual - selected.keys(), "Unexpected release files")
+    packages = [package(folder / name, t["format"], system=t["os"], arch=t["arch"])
+                for name, t in selected.items()]
     manifest = dict(schema=2, product=product, channel="stable", version=version,
                     tag=f"v{version}", packages=packages)
     data = (json.dumps(manifest, indent=2) + "\n").encode()
@@ -135,9 +148,9 @@ def sign_test(folder, version):
     return _sign_test((check_files(folder, version), folder / SIGNATURE))
 
 
-def rehearse_both(folder, version):
+def rehearse_both(folder, version, profile):
     """Sign both views of the same local assets with one disposable key."""
-    data = expected_v2(folder, version)
+    data = expected_v2(folder, version, profile)
     _, legacy = expected(folder, version)
     packages = json.loads(data)["packages"]
     linux = [p for p in packages if (p["os"], p["arch"]) == ("linux", "x86_64")]

@@ -27,9 +27,19 @@ packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
 `update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
 
 The schema 2 rehearsal generates `update-v2.json` and `update-v2.json.sig`.
-It lists all available packages from the table, including both Linux x64
+It lists exactly the selected packages from the table, including both Linux x64
 entries with identical filenames, sizes and digests across the two manifests.
-The full release goal is eight packages. Never advertise a missing artifact.
+Choose one profile explicitly when calling `rehearse_both(folder, version, profile)`.
+
+| Profile | Packages | Contents |
+| --- | --- | --- |
+| `linux-x64` | 2 | Linux x64 DEB and AppImage |
+| `linux-windows` | 6 | Linux x64 and ARM64 in both formats, Windows x64 and ARM64 EXEs |
+| `all` | 8 | All six above plus Intel and Apple Silicon DMGs |
+
+Start with a fresh directory containing only the selected packages. The profile
+is independent of the version and is never inferred from the directory contents.
+Missing files, extra files and duplicate targets stop the rehearsal before signing.
 
 Both schemas use the same fields and limits.
 
@@ -59,11 +69,11 @@ From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
 cargo test --locked -p app-update manifest::tests::openssl_joint_rehearsal -- --ignored --exact
 ```
 
-The test creates eight distinct placeholder files in a temporary directory.
+The test stages each profile in its own temporary directory with distinct placeholder files.
 Python checks that both manifests describe the same Linux x64 packages, then
 signs each manifest separately with one disposable key. The original v0.0.1
-reader verifies schema 1. The schema 2 reader checks all eight offers and
-downloads their contents from a local test source. Both readers must agree on
+reader verifies schema 1. The schema 2 reader checks all eight requests,
+rejects disabled targets and downloads enabled files from a local test source. Both readers must agree on
 the version, release notes URL, package URL, size and SHA-256 for each Linux
 x64 format when skipping directly from 0.0.1 to 0.1.0.
 
