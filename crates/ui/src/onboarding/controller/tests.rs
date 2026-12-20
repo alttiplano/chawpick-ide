@@ -361,7 +361,7 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
     let mut settings = Settings::load_from(profile.file());
     settings.set_language(Language::English);
     drop(settings);
-    assert_eq!(visit(&[], true), names("Marlin", "Marlin"));
+    assert_eq!(visit(&[], true), names("Marlon", "Marlon"));
     let saved = Settings::load_from(profile.file());
     assert_eq!(saved.preferences().voice.as_deref(), Some("en-2"));
 }
