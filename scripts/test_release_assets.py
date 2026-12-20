@@ -7,7 +7,26 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from release_assets import MANIFEST, MAX_PACKAGE, SIGNATURE, SUMS, expected, sign_test, verify
+from release_assets import MANIFEST, MAX_PACKAGE, SIGNATURE, SUMS, brand, expected, sign_test, verify
+
+
+class TargetContractTests(unittest.TestCase):
+    def test_package_names(self):
+        targets = json.loads(Path("packaging/targets.json").read_text())
+        formats = {"linux": ("deb", "appimage"), "windows": ("exe",), "macos": ("dmg",)}
+        expected_targets = {(os_name, arch, fmt) for os_name, choices in formats.items()
+                            for arch in ("x86_64", "aarch64") for fmt in choices}
+        identities = [(t["os"], t["arch"], t["format"]) for t in targets]
+        self.assertCountEqual(identities, expected_targets)
+        product = brand('MACHINE_NAME')
+        names = set()
+        for target in targets:
+            fmt = target["format"]
+            self.assertEqual(target["extension"], "AppImage" if fmt == "appimage" else fmt)
+            for version in ("0.0.2", "0.1.0"):
+                name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
+                self.assertNotIn(name.casefold(), names)
+                names.add(name.casefold())
 
 
 class AssetTests(unittest.TestCase):
@@ -31,6 +50,12 @@ class AssetTests(unittest.TestCase):
     def test_upgrade_and_downgrade(self):
         self.check()
         manifest = json.loads(self.manifest.read_bytes())
+        targets = json.loads(Path("packaging/targets.json").read_text())
+        linux = {t["format"]: t["extension"] for t in targets
+                 if (t["os"], t["arch"]) == ("linux", "x86_64")}
+        for package in manifest["packages"]:
+            extension = linux[package["format"]]
+            self.assertEqual(package["filename"], f"chawpick-ide-{self.version}-linux-x86_64.{extension}")
         self.assertEqual(manifest["schema"], 1)
         self.assertEqual(manifest["tag"], "v0.0.2")
         self.assertEqual([p["format"] for p in manifest["packages"]], ["appimage", "deb"])
