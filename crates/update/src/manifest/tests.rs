@@ -2,8 +2,10 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
 use super::*;
-use crate::tests::metadata;
+use crate::tests::{metadata, metadata_v2};
 use crate::transfer::{self, Source};
 
 const DEB: Request = Request::V2 {
@@ -14,7 +16,6 @@ const DEB: Request = Request::V2 {
 
 #[test]
 fn schema_and_target_are_bound_to_the_request() {
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
     let key = Ed25519KeyPair::generate().unwrap();
     let public = key.public_key().as_ref().try_into().unwrap();
     let check = |data: &[u8], request| verify(data, key.sign(data).as_ref(), &[public], "0.0.1", request);
@@ -70,10 +71,78 @@ impl Source for LocalRelease<'_> {
                 self.package
             }
         };
-        let file = std::fs::File::open(self.folder.join(name)).unwrap();
+        let file = std::fs::File::open(self.folder.join(name)).map_err(|_| Error::Network)?;
         assert!(file.metadata().unwrap().len() <= limit);
         Ok(Box::new(file))
     }
+}
+
+#[test]
+fn signed_v2_requires_both_legacy_formats_and_a_newer_version() {
+    let key = Ed25519KeyPair::generate().unwrap();
+    let public = key.public_key().as_ref().try_into().unwrap();
+    let manifest = metadata_v2("0.0.10");
+    let check = |value: &serde_json::Value, installed: &str| {
+        let data = value.to_string().into_bytes();
+        verify(&data, key.sign(&data).as_ref(), &[public], installed, DEB)
+    };
+    assert_eq!(check(&manifest, "0.0.9").unwrap().unwrap().version, "0.0.10");
+    assert!(check(&manifest, "0.0.10").unwrap().is_none());
+    assert!(matches!(check(&manifest, "0.1.0"), Err(Error::Invalid)));
+    for index in 0..2 {
+        let mut incomplete = manifest.clone();
+        incomplete["packages"].as_array_mut().unwrap().remove(index);
+        assert!(matches!(check(&incomplete, "0.0.1"), Err(Error::Invalid)));
+    }
+}
+
+#[test]
+fn v2_never_falls_back_after_missing_or_invalid_signatures() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = LocalRelease {
+        folder: folder.path(),
+        package: "unexpected",
+    };
+    let key = Ed25519KeyPair::generate().unwrap();
+    let public = key.public_key().as_ref().try_into().unwrap();
+    let data = metadata_v2("0.1.0").to_string().into_bytes();
+    let signature = folder.path().join("update-v2.json.sig");
+    std::fs::write(folder.path().join("update-v2.json"), &data).unwrap();
+    let check = || transfer::discover(&source, &[public], "0.0.1", DEB, &AtomicBool::new(false));
+    assert!(matches!(check(), Err(Error::Network)));
+    let other = Ed25519KeyPair::generate().unwrap();
+    std::fs::write(&signature, other.sign(&data).as_ref()).unwrap();
+    assert!(matches!(check(), Err(Error::Signature)));
+    std::fs::write(&signature, key.sign(&data).as_ref()).unwrap();
+    assert!(matches!(check(), Ok(Some(_))));
+}
+
+#[test]
+fn v2_failed_downloads_return_no_installable_file_and_can_retry() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = LocalRelease {
+        folder: folder.path(),
+        package: "chawpick-ide-0.1.0-linux-x86_64.deb",
+    };
+    let key = Ed25519KeyPair::generate().unwrap();
+    let public = key.public_key().as_ref().try_into().unwrap();
+    let data = metadata_v2("0.1.0").to_string().into_bytes();
+    let offer = verify(&data, key.sign(&data).as_ref(), &[public], "0.0.1", DEB)
+        .unwrap()
+        .unwrap();
+    let stop = AtomicBool::new(false);
+    let download = || transfer::download_deb(&source, &offer, &stop, |_| {});
+    let path = folder.path().join(source.package);
+    assert_eq!(download().unwrap_err(), Error::Network);
+    for payload in ["ab", "abd"] {
+        std::fs::write(&path, payload).unwrap();
+        assert_eq!(download().unwrap_err(), Error::Invalid);
+    }
+    std::fs::write(&path, b"abc").unwrap();
+    assert_eq!(
+        download().unwrap().metadata().unwrap().len(),
+        offer.proof.len() as u64 + offer.size
+    );
 }
 
 #[test]

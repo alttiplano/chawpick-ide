@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import publish
-from release_assets import MANIFEST, SUMS, expected, openssl, verify
+from release_assets import MANIFEST, SIGNATURE, SUMS, expected, openssl, verify
 
 SHA = "a" * 40
 STABLE = {"tag_name": "v0.0.1", "draft": False, "prerelease": False}
@@ -155,13 +155,24 @@ class PublisherTests(unittest.TestCase):
             if action == "download":
                 dest = Path(args[args.index("--dir") + 1])
                 shutil.copytree(self.folder, dest)
-                if corrupt:
+                if missing:
+                    (dest / missing).unlink()
+                elif corrupt:
                     (dest / MANIFEST).write_bytes(b"{}")
             if action == "edit":
                 self.assertIn("--draft=false", args)
+                self.assertIn("--latest", args)
             return ""
 
         with patch.dict(os.environ, SIGNER_PUBLIC=public), patch("publish.gh", fake_gh):
+            corrupt = False
+            for missing in (MANIFEST, SIGNATURE, "chawpick-ide-0.0.1-linux-x86_64.deb",
+                            "chawpick-ide-0.0.1-linux-x86_64.AppImage"):
+                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "differ"):
+                    publish.publish(self.folder, self.version, SHA)
+                self.assertEqual(actions, ["create", "view", "download"])
+                actions.clear()
+            missing = None
             corrupt = True
             with self.assertRaisesRegex(ValueError, "differ"):
                 publish.publish(self.folder, self.version, SHA)

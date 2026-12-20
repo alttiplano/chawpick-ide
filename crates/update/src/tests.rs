@@ -23,6 +23,16 @@ pub(super) fn metadata(version: &str) -> Value {
         "tag":format!("v{version}"), "packages":[entry("deb","deb"),entry("appimage","AppImage")]})
 }
 
+pub(super) fn metadata_v2(version: &str) -> Value {
+    let mut data = metadata(version);
+    data["schema"] = 2.into();
+    data["packages"].as_array_mut().unwrap().push(json!({
+        "os": "windows", "arch": "aarch64", "format": "exe", "size": 3, "sha256": HASH,
+        "filename": format!("chawpick-ide-{version}-windows-aarch64.exe")
+    }));
+    data
+}
+
 struct Fixture {
     requests: Mutex<Vec<String>>,
     key: Ed25519KeyPair,
@@ -426,8 +436,26 @@ fn transfer_interruptions_and_full_storage_allow_a_clean_retry() {
 
     let stop = AtomicBool::new(false);
     let source = Arc::new(Fixture::new());
-    for format in [Format::AppImage, Format::Deb] {
-        let offer = source.offer(format, "0.0.1").unwrap().unwrap();
+    let data = metadata_v2("0.0.10").to_string().into_bytes();
+    let request = manifest::Request::V2 {
+        os: "windows",
+        arch: "aarch64",
+        format: "exe",
+    };
+    let windows = manifest::verify(
+        &data,
+        source.key.sign(&data).as_ref(),
+        &[source.public()],
+        "0.0.1",
+        request,
+    )
+    .unwrap()
+    .unwrap();
+    for offer in [
+        source.offer(Format::AppImage, "0.0.1").unwrap().unwrap(),
+        source.offer(Format::Deb, "0.0.1").unwrap().unwrap(),
+        windows,
+    ] {
         let mut partial = Vec::new();
         assert_eq!(
             transfer::download_into(&Interrupted, &offer, &stop, |_| {}, &mut partial),
