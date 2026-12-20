@@ -7,7 +7,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from release_assets import MANIFEST, MAX_PACKAGE, SIGNATURE, SUMS, brand, expected, sign_test, verify
+from release_assets import (
+    MANIFEST, MANIFEST_V2, MAX_PACKAGE, SIGNATURE, SIGNATURE_V2, SUMS,
+    brand, expected, rehearse_v2, sign_test, verify,
+)
 
 
 class TargetContractTests(unittest.TestCase):
@@ -65,6 +68,12 @@ class AssetTests(unittest.TestCase):
         for installed in ("0.0.2", "0.0.10", "1.0.0"):
             with self.assertRaisesRegex(ValueError, "newer"):
                 verify(self.folder, self.version, self.public, installed)
+
+    def test_v2_rehearsal_requires_all_packages_before_signing(self):
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            rehearse_v2(self.folder, self.version)
+        self.assertFalse((self.folder / MANIFEST_V2).exists())
+        self.assertFalse((self.folder / SIGNATURE_V2).exists())
 
     def test_modified_bytes(self):
         for path in self.folder.iterdir():

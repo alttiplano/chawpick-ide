@@ -5,7 +5,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use super::manifest::{self, MAX_METADATA, Offer};
-use super::{Error, Format, Result};
+use super::{Error, Result};
 
 pub(super) trait Source {
     fn get(&self, url: &str, limit: u64) -> Result<Box<dyn Read>>;
@@ -51,19 +51,21 @@ pub(super) fn discover(
     source: &dyn Source,
     keys: &[[u8; 32]],
     installed: &str,
-    format: Format,
+    request: impl Into<manifest::Request>,
     stop: &AtomicBool,
 ) -> Result<Option<Offer>> {
+    let request = request.into();
     let base = format!(
-        "https://github.com/{}/releases/latest/download/update.json",
-        app_brand::GITHUB_REPO
+        "https://github.com/{}/releases/latest/download/{}",
+        app_brand::GITHUB_REPO,
+        request.filename()
     );
     let attempt = || {
         active(stop)?;
         let data = read(source, &base, MAX_METADATA)?;
         active(stop)?;
         let signature = read(source, &format!("{base}.sig"), 64)?;
-        manifest::verify(&data, &signature, keys, installed, format)
+        manifest::verify(&data, &signature, keys, installed, request)
     };
     // A release can change between the two latest links. Never mix attempts.
     match attempt() {

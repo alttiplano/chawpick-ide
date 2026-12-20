@@ -16,6 +16,8 @@ from release import release_notes, require, validate_version
 SUMS = "SHA256SUMS.txt"
 MANIFEST = "update.json"
 SIGNATURE = "update.json.sig"
+MANIFEST_V2 = "update-v2.json"
+SIGNATURE_V2 = "update-v2.json.sig"
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_METADATA = 64 * 1024
 
@@ -48,7 +50,7 @@ def metadata(path, limit=MAX_METADATA):
     return data
 
 
-def package(path, fmt):
+def package(path, fmt, *, system="linux", arch="x86_64"):
     size = bounded(path, MAX_PACKAGE)
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -59,7 +61,7 @@ def package(path, fmt):
             digest.update(chunk)
             remaining -= len(chunk)
         require(not source.read(1), f"Unexpected data in {path.name}")
-    return dict(os="linux", arch="x86_64", format=fmt, filename=path.name,
+    return dict(os=system, arch=arch, format=fmt, filename=path.name,
                 size=size, sha256=digest.hexdigest())
 
 
@@ -74,6 +76,28 @@ def expected(folder, version):
     manifest = dict(schema=1, product=product, channel="stable", version=version,
                     tag=f"v{version}", packages=packages)
     return sums.encode(), (json.dumps(manifest, indent=2) + "\n").encode()
+
+
+def expected_v2(folder, version):
+    """Build the full matrix from local artifacts, never from downloaded metadata."""
+    require(max(stable(version)) < 2**64, "Version component exceeds u64")
+    product = brand("MACHINE_NAME")
+    targets = json.loads(Path("packaging/targets.json").read_text())
+    packages = []
+    identities = set()
+    for target in targets:
+        system, arch, fmt = target["os"], target["arch"], target["format"]
+        identity = (system, arch, fmt)
+        require(identity not in identities, "Duplicate package target")
+        identities.add(identity)
+        name = f"{product}-{version}-{system}-{arch}.{target['extension']}"
+        packages.append(package(folder / name, fmt, system=system, arch=arch))
+    require(len(packages) == 8, "Incomplete target matrix")
+    manifest = dict(schema=2, product=product, channel="stable", version=version,
+                    tag=f"v{version}", packages=packages)
+    data = (json.dumps(manifest, indent=2) + "\n").encode()
+    require(len(data) <= MAX_METADATA, "Oversized manifest")
+    return data
 
 
 def release_body(manifest):
@@ -108,7 +132,16 @@ def openssl(*args):
 
 
 def sign_test(folder, version):
-    data = check_files(folder, version)
+    return _sign_test(check_files(folder, version), folder / SIGNATURE)
+
+
+def rehearse_v2(folder, version):
+    data = expected_v2(folder, version)
+    (folder / MANIFEST_V2).write_bytes(data)
+    return _sign_test(data, folder / SIGNATURE_V2)
+
+
+def _sign_test(data, output):
     with tempfile.TemporaryDirectory() as directory:
         key = Path(directory) / "temporary.pem"
         openssl("genpkey", "-algorithm", "ED25519", "-out", key)
@@ -116,7 +149,7 @@ def sign_test(folder, version):
         message = Path(directory) / MANIFEST
         message.write_bytes(data)
         signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
-    (folder / SIGNATURE).write_bytes(signature)
+    output.write_bytes(signature)
     return public
 
 

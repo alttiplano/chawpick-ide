@@ -26,7 +26,7 @@ Every stable release promoted to GitHub Latest must keep both Linux x64
 packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
 `update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
 
-The planned schema 2 pair is `update-v2.json` and `update-v2.json.sig`.
+The schema 2 rehearsal generates `update-v2.json` and `update-v2.json.sig`.
 It lists all available packages from the table, including both Linux x64
 entries with identical filenames, sizes and digests across the two manifests.
 The full release goal is eight packages. Never advertise a missing artifact.
@@ -50,3 +50,17 @@ Both schemas use the same fields and limits.
 - Derive the asset URL from
   `https://github.com/alttiplano/chawpick-ide/releases/download/{tag}/{filename}`.
   Check the downloaded size and SHA-256 before installation.
+
+## Offline schema 2 rehearsal
+
+From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
+
+```sh
+cargo test --locked -p app-update manifest::tests::openssl_v2_rehearsal -- --ignored --exact
+```
+
+The test creates eight distinct placeholder files in a temporary directory.
+Python computes their sizes and digests and signs the manifest with a disposable
+key. Rust resolves both metadata URLs locally and checks all eight offers.
+Only test builds can request schema 2. The installed client and release workflow
+still use schema 1. This rehearsal does not install or publish anything.
