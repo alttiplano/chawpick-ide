@@ -1,0 +1,127 @@
+use std::cmp::Ordering;
+
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+use serde::Deserialize;
+
+use super::{Error, Format, Result};
+
+pub(super) const MAX_METADATA: u64 = 64 * 1024;
+const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    schema: u8,
+    product: String,
+    channel: String,
+    tag: String,
+    version: String,
+    packages: [Package; 2],
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Package {
+    os: String,
+    arch: String,
+    format: String,
+    filename: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Clone)]
+pub(super) struct Offer {
+    pub version: String,
+    pub notes: String,
+    pub url: String,
+    pub size: u64,
+    pub hash: [u8; 32],
+    pub proof: Vec<u8>,
+}
+
+// The stable channel accepts exactly three unsigned, canonical decimal components.
+fn version(value: &str) -> Result<[u64; 3]> {
+    let mut parts = value.split('.');
+    let mut numbers = [0; 3];
+    for number in &mut numbers {
+        let part = parts.next().ok_or(Error::Invalid)?;
+        *number = part.parse().map_err(|_| Error::Invalid)?;
+        if part != number.to_string() {
+            return Err(Error::Invalid);
+        }
+    }
+    if parts.next().is_some() {
+        return Err(Error::Invalid);
+    }
+    Ok(numbers)
+}
+
+pub(super) fn verify(
+    bytes: &[u8],
+    signature: &[u8],
+    keys: &[[u8; 32]],
+    installed: &str,
+    format: Format,
+) -> Result<Option<Offer>> {
+    if bytes.len() > MAX_METADATA as usize
+        || signature.len() != 64
+        || !keys
+            .iter()
+            .any(|key| UnparsedPublicKey::new(&ED25519, key).verify(bytes, signature).is_ok())
+    {
+        return Err(Error::Signature);
+    }
+    let manifest: Manifest = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+    if manifest.schema != 1
+        || manifest.product != app_brand::MACHINE_NAME
+        || manifest.channel != "stable"
+        || manifest.tag != format!("v{}", manifest.version)
+    {
+        return Err(Error::Invalid);
+    }
+    let order = version(&manifest.version)?.cmp(&version(installed)?);
+    let mut selected = None;
+    for package in manifest.packages {
+        let (kind, ext) = match package.format.as_str() {
+            "appimage" => (Format::AppImage, "AppImage"),
+            "deb" => (Format::Deb, "deb"),
+            _ => return Err(Error::Invalid),
+        };
+        let name = format!("{}-{}-linux-x86_64.{ext}", app_brand::MACHINE_NAME, manifest.version);
+        if package.os != "linux"
+            || package.arch != "x86_64"
+            || package.filename != name
+            || !(1..=MAX_PACKAGE).contains(&package.size)
+            || package.sha256.len() != 64
+            || !package
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(Error::Invalid);
+        }
+        if kind == format && selected.replace(package).is_some() {
+            return Err(Error::Invalid);
+        }
+    }
+    let package = selected.ok_or(Error::Invalid)?;
+    match order {
+        Ordering::Less => return Err(Error::Invalid),
+        Ordering::Equal => return Ok(None),
+        Ordering::Greater => {}
+    }
+    let base = format!("https://github.com/{}/releases", app_brand::GITHUB_REPO);
+    let mut hash = [0; 32];
+    for (i, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&package.sha256[2 * i..2 * i + 2], 16).map_err(|_| Error::Invalid)?;
+    }
+    Ok(Some(Offer {
+        version: manifest.version,
+        notes: format!("{base}/tag/{}", manifest.tag),
+        url: format!("{base}/download/{}/{}", manifest.tag, package.filename),
+        size: package.size,
+        hash,
+        proof: [(bytes.len() as u32).to_be_bytes().as_slice(), bytes, signature].concat(),
+    }))
+}
