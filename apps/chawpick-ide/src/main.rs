@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(target_os = "linux")]
 mod desktop;
 
@@ -8,7 +10,8 @@ const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/app-icon.png");
 fn main() -> eframe::Result {
     let package = package_format(
         option_env!("CHAWPICK_PACKAGE"),
-        cfg!(all(target_os = "linux", not(debug_assertions))),
+        std::env::consts::OS,
+        !cfg!(debug_assertions),
     );
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
         println!("{} {} ({})", app_brand::DISPLAY_NAME, app_brand::VERSION, package);
@@ -55,15 +58,16 @@ fn main() -> eframe::Result {
     )
 }
 
-fn package_format(marker: Option<&str>, linux_release: bool) -> &'static str {
-    match (linux_release, marker) {
-        (true, Some("appimage")) => "appimage",
-        (true, Some("deb")) => "deb",
+fn package_format(marker: Option<&str>, os: &str, release: bool) -> &'static str {
+    match (release, os, marker) {
+        (true, "linux", Some("appimage")) => "appimage",
+        (true, "linux", Some("deb")) => "deb",
+        (true, "windows", Some("exe")) => "exe",
         _ => "unpackaged",
     }
 }
 
-// ARM64 packages can identify themselves before native update support is enabled.
+// Only Linux x64 has a native updater so far.
 fn update_package(package: &str, arch: &str) -> Option<app_update::Format> {
     match (arch, package) {
         ("x86_64", "appimage") => Some(app_update::Format::AppImage),
@@ -87,16 +91,28 @@ mod tests {
     use app_update::Format;
 
     #[test]
+    fn windows_package_identifies_itself_without_enabling_updates() {
+        let package = package_format(Some("exe"), "windows", true);
+        assert_eq!(package, "exe");
+        for arch in ["x86_64", "aarch64"] {
+            assert_eq!(update_package(package, arch), None);
+        }
+        assert_eq!(package_format(Some("exe"), "windows", false), "unpackaged");
+        assert_eq!(package_format(Some("deb"), "windows", true), "unpackaged");
+        assert_eq!(package_format(Some("exe"), "linux", true), "unpackaged");
+    }
+
+    #[test]
     fn linux_package_identity_is_independent_of_update_support() {
         for (marker, format) in [("deb", Format::Deb), ("appimage", Format::AppImage)] {
-            let package = package_format(Some(marker), true);
+            let package = package_format(Some(marker), "linux", true);
             assert_eq!(package, marker);
             assert_eq!(update_package(package, "aarch64"), None);
             assert_eq!(update_package(package, "x86_64"), Some(format));
-            assert_eq!(package_format(Some(marker), false), "unpackaged");
+            assert_eq!(package_format(Some(marker), "linux", false), "unpackaged");
         }
         for marker in [None, Some("unknown")] {
-            let package = package_format(marker, true);
+            let package = package_format(marker, "linux", true);
             assert_eq!(package, "unpackaged");
             assert_eq!(update_package(package, "x86_64"), None);
         }
