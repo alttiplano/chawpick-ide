@@ -97,7 +97,9 @@ pointer travel. Keyboard and manual checks also work without hovering. Dismissin
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
 
-The desktop passes its compile-time package marker to the [live panel](crates/ui/src/update/live.rs).
+Linux release builds use the package marker for desktop integration and `--version`
+on both x64 and ARM64. Only the x64 build passes a package format to the
+[live panel](crates/ui/src/update/live.rs) while ARM64 updates are disabled.
 A single app-scoped client polls after the first frame, independent of sign-in. The editor
 owns the controls. Only an eligible build with a provisioned trust anchor can perform
 network checks. Unmarked builds and builds without trusted keys explain their status on

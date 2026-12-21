@@ -42,10 +42,10 @@ mksquashfs "$app" "$work/payload" -noappend -all-root -comp gzip -no-progress
 (
     cd "$testdir"
     unsquashfs -no-progress -d extracted "$work/payload"
-    test "$(stat -Lc %a extracted/AppRun)" = 755
+    check_linux_value "AppRun permissions" 755 stat -Lc %a extracted/AppRun
     test -s extracted/.DirIcon
     test -s "extracted/$desktop_id.desktop"
-    test "$(extracted/AppRun --version)" = "$expected"
+    check_linux_value "AppRun --version" "$expected" extracted/AppRun --version
 )
 if [[ ${1:-} == --payload-only ]]; then
     mv "$work/payload" "$out/$base.squashfs"
@@ -60,7 +60,7 @@ chmod 755 "$image"
     cd "$testdir"
     cp "$image" .
     test -x "./$base.AppImage"
-    test "$(APPIMAGE_EXTRACT_AND_RUN=1 "./$base.AppImage" --version)" = "$expected"
+    check_linux_value "AppImage --version" "$expected" env APPIMAGE_EXTRACT_AND_RUN=1 "./$base.AppImage" --version
 )
 mv "$image" "$out/"
 echo "Verified $out/$base.AppImage ($digest)"

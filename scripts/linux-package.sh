@@ -10,6 +10,17 @@ triple="$arch-unknown-linux-gnu"
     exit 1
 }
 
+check_linux_value() {
+    local label=$1 expected_value=$2 actual
+    shift 2
+    actual=$("$@") || { echo "$label: command failed: $*" >&2; return 1; }
+    if [[ "$actual" != "$expected_value" ]]; then
+        printf '%s: expected "%s", got "%s"\n' "$label" "$expected_value" "$actual" >&2
+        return 1
+    fi
+    echo "Verified $label: $actual"
+}
+
 check_linux_elf() {
     python3 -B scripts/check_native.py elf "$triple" "$1"
 }

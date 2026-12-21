@@ -44,16 +44,16 @@ envsubst < "$config" > nfpm.yaml
 nfpm pkg --config nfpm.yaml --packager deb --target "$file"
 
 dpkg-deb --info "$file"
-test "$(dpkg-deb -f "$file" Package)" = "$id"
-test "$(dpkg-deb -f "$file" Architecture)" = "$deb_arch"
-test "$(dpkg-deb -f "$file" Version)" = "$version"
+check_linux_value "DEB Package" "$id" dpkg-deb -f "$file" Package
+check_linux_value "DEB Architecture" "$deb_arch" dpkg-deb -f "$file" Architecture
+check_linux_value "DEB Version" "$version" dpkg-deb -f "$file" Version
 depends=$(dpkg-deb -f "$file" Depends)
 [[ "$depends" == *libxkbcommon-x11-0* && "$depends" == *libc6* ]]
 dpkg-deb -x "$file" extracted
 diff -qr root extracted
 for exe in "extracted/usr/bin/$id" "extracted/usr/lib/$id/chawpick-deb"; do
-    test "$(stat -c %a "$exe")" = 755
+    check_linux_value "$exe permissions" 755 stat -c %a "$exe"
 done
-test "$("extracted/usr/bin/$id" --version)" = "$name $version (deb)"
+check_linux_value "DEB --version" "$name $version (deb)" "extracted/usr/bin/$id" --version
 mv "$file" "$out/"
 echo "Verified $out/$file"
