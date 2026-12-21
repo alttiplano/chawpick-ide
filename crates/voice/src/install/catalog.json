@@ -29,7 +29,7 @@
         "key": "ide/voices/manifests/en-2/1.0.0/manifest.json",
         "sha256": "7a584d227dd1068944d58bc470d606ca33131c57cd6e6c98e5f580065a197034"
       },
-      "name": "Marlin",
+      "name": "Marlon",
       "platform": "linux-x86_64-gnu",
       "speaker": "otis",
       "version": "1.0.0"

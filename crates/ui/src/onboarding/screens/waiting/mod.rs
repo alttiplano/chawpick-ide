@@ -1,6 +1,6 @@
 mod checklist;
 
-use checklist::{Metrics, Status};
+use checklist::{Action, Metrics, Reopen, Status};
 use std::time::Duration;
 
 use crate::onboarding::preparation::Preparation;
@@ -29,17 +29,26 @@ impl Progress {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Stay,
+    ReopenBrowser,
+    Done,
+}
+
 struct Timing {
     elapsed: f32,
     exit: f32,
     spin: f32,
     notice: bool,
+    reopen: Option<Reopen>,
 }
 
 pub struct Waiting {
     scene: Scene,
     resume: Resume,
     started: f64,
+    reopen_clicked_at: Option<f64>,
     checklist_started: Option<f64>,
     completed: Option<f64>,
     copied_until: f64,
@@ -54,6 +63,7 @@ impl Waiting {
             scene,
             resume,
             started: now,
+            reopen_clicked_at: None,
             checklist_started: None,
             completed: None,
             copied_until: 0.0,
@@ -82,9 +92,9 @@ impl Waiting {
         self.resume.restore(self.scene)
     }
 
-    /// Returns true without painting when the editor can take over this frame.
+    /// Returns `Outcome::Done` without painting when the editor can take over this frame.
     /// Only an active voice transfer supplies a percentage.
-    pub fn show(&mut self, ui: &mut Ui, saved: &Preferences, motion: MotionPreference, progress: Progress) -> bool {
+    pub fn show(&mut self, ui: &mut Ui, saved: &Preferences, motion: MotionPreference, progress: Progress) -> Outcome {
         let now = ui.input(|i| i.time);
         let visible = window_frame::is_visible(ui);
         let animate = visible && motion == MotionPreference::Normal && !saved.animation_paused;
@@ -93,9 +103,10 @@ impl Waiting {
             exit,
             spin,
             notice,
+            reopen,
         }) = self.advance(ui, progress, now, visible, animate)
         else {
-            return true;
+            return Outcome::Done;
         };
         let signed_in = progress.signed_in();
         let language = self
@@ -112,8 +123,9 @@ impl Waiting {
             progress,
             voice_check: (exit / theme::WAITING_CONFIRM).min(1.0),
             notice,
+            reopen,
         };
-        let mut retry = false;
+        let mut action = Action::None;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| {
@@ -148,7 +160,7 @@ impl Waiting {
                         if let Some(logos) = &mut self.scene.artwork {
                             status.paint_departure(ui, frame, column, logos, &metrics, elapsed);
                         }
-                        retry = status.draw(ui, palette, &metrics, elapsed, spin);
+                        action = status.draw(ui, column, palette, &metrics, elapsed, spin);
                         if exit > 0.0 {
                             let fade = exit / theme::WAITING_EXIT;
                             painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(fade * fade * fade));
@@ -157,11 +169,23 @@ impl Waiting {
                     |_, _, _| (),
                 );
             });
-        if retry {
-            self.preparation.retry();
-            ui.ctx().request_repaint();
+        match action {
+            Action::None => Outcome::Stay,
+            Action::RetryVoice => {
+                self.preparation.retry();
+                ui.ctx().request_repaint();
+                Outcome::Stay
+            }
+            Action::ReopenBrowser => {
+                self.reopen_clicked_at = Some(now);
+                if visible {
+                    ui.ctx()
+                        .request_repaint_after(Duration::from_secs_f64(theme::WAITING_REOPEN_COOLDOWN));
+                }
+                ui.ctx().request_repaint();
+                Outcome::ReopenBrowser
+            }
         }
-        false
     }
 
     /// None lets the editor draw immediately, without an extra checklist frame.
@@ -199,6 +223,39 @@ impl Waiting {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(self.copied_until - now));
         }
+        let reopen = if progress.signed_in() {
+            None
+        } else {
+            let reveal_at = self.started + theme::WAITING_REOPEN_DELAY;
+            if now < reveal_at {
+                if visible {
+                    ui.ctx().request_repaint_after(Duration::from_secs_f64(reveal_at - now));
+                }
+                None
+            } else {
+                let progress = if animate {
+                    theme::ease_out_cubic(((now - reveal_at) as f32 / theme::WAITING_REOPEN_FADE).clamp(0.0, 1.0))
+                } else {
+                    1.0
+                };
+                let cooldown_age = self.reopen_clicked_at.and_then(|clicked| {
+                    let until = clicked + theme::WAITING_REOPEN_COOLDOWN;
+                    if now < until {
+                        if visible {
+                            ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+                        }
+                        Some((now - clicked).max(0.0) as f32)
+                    } else {
+                        None
+                    }
+                });
+                Some(Reopen {
+                    progress,
+                    cooldown_age,
+                    animate,
+                })
+            }
+        };
         if animate {
             let intro_end = if progress.signed_in() {
                 theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE
@@ -211,9 +268,11 @@ impl Waiting {
                     exit,
                     spin: 0.0,
                     notice,
+                    reopen: None,
                 });
             }
-            let interval = if elapsed < intro_end || self.completed.is_some() {
+            let smooth_reopen = reopen.is_some_and(|r| r.progress < 1.0 || r.cooldown_age.is_some());
+            let interval = if elapsed < intro_end || smooth_reopen || self.completed.is_some() {
                 theme::START_INTRO_INTERVAL
             } else {
                 theme::WAITING_SPINNER_INTERVAL
@@ -230,6 +289,7 @@ impl Waiting {
             exit,
             spin,
             notice,
+            reopen,
         })
     }
 }

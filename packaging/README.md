@@ -1,0 +1,81 @@
+# Stable release contract
+
+[targets.json](targets.json) defines the eight allowed package identities. Each
+`(os, arch, format)` tuple identifies one installer. The table describes the
+distribution plan. Only Linux x64 is packaged today.
+
+## Asset names
+
+Use `{product}-{version}-{os}-{arch}.{extension}` with the machine name from
+[app-brand](../crates/brand/src/lib.rs). Preserve case, including `.AppImage`.
+The extension comes from the table and is absent from the signed fields as a
+separate property. For example, tag `v0.1.0` uses version `0.1.0` and the
+Windows ARM64 asset `chawpick-ide-0.1.0-windows-aarch64.exe`.
+
+| Display | Manifest and filename | Debian | AppImage | Windows | macOS |
+| --- | --- | --- | --- | --- | --- |
+| x64 | `x86_64` | `amd64` | `x86_64` | x64 | Intel (`x86_64`) |
+| ARM64 | `aarch64` | `arm64` | `aarch64` | ARM64 | Apple Silicon (`arm64`) |
+
+Use the architecture of the installed application for updates. Preserve its
+format even when two formats are available for the same CPU.
+
+## Signed metadata
+
+Every stable release promoted to GitHub Latest must keep both Linux x64
+packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
+`update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
+
+The schema 2 rehearsal generates `update-v2.json` and `update-v2.json.sig`.
+It lists exactly the selected packages from the table, including both Linux x64
+entries with identical filenames, sizes and digests across the two manifests.
+Choose one profile explicitly when calling `rehearse_both(folder, version, profile)`.
+
+| Profile | Packages | Contents |
+| --- | --- | --- |
+| `linux-x64` | 2 | Linux x64 DEB and AppImage |
+| `linux-windows` | 6 | Linux x64 and ARM64 in both formats, Windows x64 and ARM64 EXEs |
+| `all` | 8 | All six above plus Intel and Apple Silicon DMGs |
+
+Start with a fresh directory containing only the selected packages. The profile
+is independent of the version and is never inferred from the directory contents.
+Missing files, extra files and duplicate targets stop the rehearsal before signing.
+
+Both schemas use the same fields and limits.
+
+- Require exactly `schema` (integer 1 or 2 matching the requested file),
+  `product` (`chawpick-ide`), `channel` (`stable`), `version`, `tag` and `packages`.
+  Use three canonical unsigned decimal u64 components separated by dots.
+  The tag is `v` followed by the version. Compare components numerically.
+  Equal means current, older is invalid and any newer version can be offered.
+- Each package has exactly `os`, `arch`, `format`, `filename`, `size` (integer
+  bytes from 1 through 536870912) and `sha256` (64 lowercase hex digits).
+  Reject unknown tuples, duplicates and filenames that differ from the
+  generated basename. Array order has no meaning. If the installed tuple is
+  missing, report unavailability and never substitute another package.
+- Fetch each pair under
+  `https://github.com/alttiplano/chawpick-ide/releases/latest/download/`.
+  Limit each manifest to 65536 bytes. Verify its own 64-byte detached Ed25519
+  signature over the exact bytes before parsing. Fail closed on invalid data.
+- Derive the asset URL from
+  `https://github.com/alttiplano/chawpick-ide/releases/download/{tag}/{filename}`.
+  Check the downloaded size and SHA-256 before installation.
+
+## Offline compatibility rehearsal
+
+From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
+
+```sh
+cargo test --locked -p app-update manifest::tests::openssl_joint_rehearsal -- --ignored --exact
+```
+
+The test stages each profile in its own temporary directory with distinct placeholder files.
+Python checks that both manifests describe the same Linux x64 packages, then
+signs each manifest separately with one disposable key. The original v0.0.1
+reader verifies schema 1. The schema 2 reader checks all eight requests,
+rejects disabled targets and downloads enabled files from a local test source. Both readers must agree on
+the version, release notes URL, package URL, size and SHA-256 for each Linux
+x64 format when skipping directly from 0.0.1 to 0.1.0.
+
+Only test builds can request schema 2. The installed client and release workflow
+still use schema 1. This rehearsal does not install or publish anything.

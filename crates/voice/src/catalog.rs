@@ -36,8 +36,8 @@ static ENGLISH: [Voice; 4] = [
     Voice {
         id: "en-2",
         language: Language::English,
-        name: "Marlin",
-        preview: include_bytes!("../../../assets/audio/previews/en/marlin.ogg"),
+        name: "Marlon",
+        preview: include_bytes!("../../../assets/audio/previews/en/marlon.ogg"),
     },
     Voice {
         id: "en-1",
@@ -135,7 +135,7 @@ mod tests {
             ("es-3", "Marina", "marina.ogg"),
         ]),
         (Language::English, [
-            ("en-2", "Marlin", "marlin.ogg"),
+            ("en-2", "Marlon", "marlon.ogg"),
             ("en-1", "Perla",  "perla.ogg"),
             ("en-4", "Kai",    "kai.ogg"),
             ("en-3", "Shelly", "shelly.ogg"),

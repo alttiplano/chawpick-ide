@@ -6,6 +6,10 @@ use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Value, json};
 use transfer::Source;
 
+// Unmodified crates/update/src/manifest.rs from v0.0.1 (f895b2aa).
+// Keep the published reader independent of future schema changes.
+mod manifest_v001;
+
 const HASH: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 pub(super) fn metadata(version: &str) -> Value {
@@ -17,6 +21,16 @@ pub(super) fn metadata(version: &str) -> Value {
     };
     json!({"schema":1,"product":"chawpick-ide","channel":"stable","version":version,
         "tag":format!("v{version}"), "packages":[entry("deb","deb"),entry("appimage","AppImage")]})
+}
+
+pub(super) fn metadata_v2(version: &str) -> Value {
+    let mut data = metadata(version);
+    data["schema"] = 2.into();
+    data["packages"].as_array_mut().unwrap().push(json!({
+        "os": "windows", "arch": "aarch64", "format": "exe", "size": 3, "sha256": HASH,
+        "filename": format!("chawpick-ide-{version}-windows-aarch64.exe")
+    }));
+    data
 }
 
 struct Fixture {
@@ -245,6 +259,43 @@ fn no_network_or_idle_deadline_without_trust_or_package_identity() {
     }
 }
 
+pub(super) fn assert_published_offer(folder: &std::path::Path, key: [u8; 32], format: Format, expected: &Offer) {
+    let data = std::fs::read(folder.join("update.json")).unwrap();
+    let signature = std::fs::read(folder.join("update.json.sig")).unwrap();
+    let legacy = manifest_v001::verify(&data, &signature, &[key], "0.0.1", format)
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.version, expected.version);
+    assert_eq!(legacy.notes, expected.notes);
+    assert_eq!(legacy.url, expected.url);
+    assert_eq!(legacy.size, expected.size);
+    assert_eq!(legacy.hash, expected.hash);
+}
+
+#[test]
+fn published_reader_rejects_a_signed_third_package() {
+    let fixture = Fixture::new();
+    let verify = |data: &[u8]| {
+        manifest_v001::verify(
+            data,
+            fixture.key.sign(data).as_ref(),
+            &[fixture.public()],
+            "0.0.1",
+            Format::Deb,
+        )
+    };
+    assert!(matches!(verify(&fixture.data), Ok(Some(_))));
+    let mut expanded = metadata("0.0.10");
+    let mut extra = expanded["packages"][0].clone();
+    extra["arch"] = json!("aarch64");
+    extra["filename"] = json!("chawpick-ide-0.0.10-linux-aarch64.deb");
+    expanded["packages"].as_array_mut().unwrap().push(extra);
+    assert!(matches!(
+        verify(&expanded.to_string().into_bytes()),
+        Err(Error::Invalid)
+    ));
+}
+
 #[test]
 #[ignore = "requires the Linux release toolchain; run explicitly in CI"]
 fn openssl_rehearsal_matches_rust_client() {
@@ -263,12 +314,12 @@ import release_assets as release
 
 folder = Path(sys.argv[1])
 for extension in ("AppImage", "deb"):
-    (folder / f"chawpick-ide-0.0.2-linux-x86_64.{extension}").write_bytes(b"abc")
-sums, data = release.expected(folder, "0.0.2")
+    (folder / f"chawpick-ide-0.0.10-linux-x86_64.{extension}").write_bytes(extension.encode())
+sums, data = release.expected(folder, "0.0.10")
 (folder / release.SUMS).write_bytes(sums)
 (folder / release.MANIFEST).write_bytes(data)
-public = release.sign_test(folder, "0.0.2")
-release.verify(folder, "0.0.2", public, "0.0.1")
+public = release.sign_test(folder, "0.0.10")
+release.verify(folder, "0.0.10", public, "0.0.1")
 (folder / "public.der").write_bytes(public)
 "#,
         ])
@@ -276,18 +327,37 @@ release.verify(folder, "0.0.2", public, "0.0.1")
         .status()
         .unwrap();
     assert!(status.success());
-    let read = |name| std::fs::read(folder.path().join(name)).unwrap();
+    let read = |name: &str| std::fs::read(folder.path().join(name)).unwrap();
     let der = read("public.der");
     // SubjectPublicKeyInfo for an Ed25519 key ends with the raw 32-byte key.
     assert_eq!(der.len(), 44);
     let key = der[12..].try_into().unwrap();
-    for format in [Format::Deb, Format::AppImage] {
-        let offer = manifest::verify(&read("update.json"), &read("update.json.sig"), &[key], "0.0.1", format)
+    let data = read("update.json");
+    let signature = read("update.json.sig");
+    let base = "https://github.com/alttiplano/chawpick-ide/releases";
+    for (format, extension) in [(Format::Deb, "deb"), (Format::AppImage, "AppImage")] {
+        let legacy = manifest_v001::verify(&data, &signature, &[key], "0.0.1", format)
             .unwrap()
             .unwrap();
-        let fixture = Arc::new(Fixture::new());
+        let filename = format!("chawpick-ide-0.0.10-linux-x86_64.{extension}");
+        let package = read(&filename);
+        assert_eq!(legacy.version, "0.0.10");
+        assert_eq!(legacy.notes, format!("{base}/tag/v0.0.10"));
+        assert_eq!(legacy.url, format!("{base}/download/v0.0.10/{filename}"));
+        assert_eq!(legacy.size, package.len() as u64);
+
+        let offer = manifest::verify(&data, &signature, &[key], "0.0.1", format)
+            .unwrap()
+            .unwrap();
+        assert_eq!(legacy.url, offer.url);
+        assert_eq!(legacy.hash, offer.hash);
+        assert_eq!(legacy.proof, offer.proof);
+        let fixture = Arc::new(Fixture {
+            package,
+            ..Fixture::new()
+        });
         let file = transfer::download_deb(&fixture, &offer, &AtomicBool::new(false), |_| {}).unwrap();
-        assert_eq!(file.metadata().unwrap().len(), offer.proof.len() as u64 + 3);
+        assert_eq!(file.metadata().unwrap().len(), offer.proof.len() as u64 + legacy.size);
     }
 }
 
@@ -366,8 +436,26 @@ fn transfer_interruptions_and_full_storage_allow_a_clean_retry() {
 
     let stop = AtomicBool::new(false);
     let source = Arc::new(Fixture::new());
-    for format in [Format::AppImage, Format::Deb] {
-        let offer = source.offer(format, "0.0.1").unwrap().unwrap();
+    let data = metadata_v2("0.0.10").to_string().into_bytes();
+    let request = manifest::Request::V2 {
+        os: "windows",
+        arch: "aarch64",
+        format: "exe",
+    };
+    let windows = manifest::verify(
+        &data,
+        source.key.sign(&data).as_ref(),
+        &[source.public()],
+        "0.0.1",
+        request,
+    )
+    .unwrap()
+    .unwrap();
+    for offer in [
+        source.offer(Format::AppImage, "0.0.1").unwrap().unwrap(),
+        source.offer(Format::Deb, "0.0.1").unwrap().unwrap(),
+        windows,
+    ] {
         let mut partial = Vec::new();
         assert_eq!(
             transfer::download_into(&Interrupted, &offer, &stop, |_| {}, &mut partial),

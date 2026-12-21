@@ -1,0 +1,10 @@
+[
+  { "os": "linux",   "arch": "x86_64",  "format": "deb",      "extension": "deb" },
+  { "os": "linux",   "arch": "x86_64",  "format": "appimage", "extension": "AppImage" },
+  { "os": "linux",   "arch": "aarch64", "format": "deb",      "extension": "deb" },
+  { "os": "linux",   "arch": "aarch64", "format": "appimage", "extension": "AppImage" },
+  { "os": "windows", "arch": "x86_64",  "format": "exe",      "extension": "exe" },
+  { "os": "windows", "arch": "aarch64", "format": "exe",      "extension": "exe" },
+  { "os": "macos",   "arch": "x86_64",  "format": "dmg",      "extension": "dmg" },
+  { "os": "macos",   "arch": "aarch64", "format": "dmg",      "extension": "dmg" }
+]

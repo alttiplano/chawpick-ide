@@ -249,7 +249,13 @@ fn window_buttons(widgets: &[Widget], language: Language) -> Vec<&Widget> {
     if crate::components::window_frame::NATIVE_TITLE_BAR {
         return Vec::new();
     }
-    [Text::Minimize, Text::Maximize, Text::Close]
+    assert!(
+        widgets
+            .iter()
+            .all(|w| w.text != language.text(Text::Maximize) && w.text != language.text(Text::Restore)),
+        "onboarding should not show maximize or restore: {widgets:#?}"
+    );
+    [Text::Minimize, Text::Close]
         .map(|text| find(widgets, language.text(text)))
         .into()
 }
@@ -326,11 +332,16 @@ fn tab_order_is_picker_then_continue_then_music_then_animation_then_window_butto
         return;
     }
 
-    // Next is Minimize.
+    // Next is Minimize, then Close.
     show(press(Key::Tab));
     let (outcome, commands) = show(press(Key::Enter));
     assert_eq!(outcome, Outcome::default());
     assert_eq!(commands, [egui::ViewportCommand::Minimized(true)]);
+
+    show(press(Key::Tab));
+    let (outcome, commands) = show(press(Key::Enter));
+    assert_eq!(outcome, Outcome::default());
+    assert_eq!(commands, [egui::ViewportCommand::Close]);
 }
 
 #[test]
@@ -715,7 +726,7 @@ fn language_leads_to_voice_and_back_with_the_choice_kept() {
     let controls = if crate::components::window_frame::NATIVE_TITLE_BAR {
         2
     } else {
-        5
+        4
     };
     assert_eq!(widgets.len(), 4 + controls, "{widgets:#?}");
 

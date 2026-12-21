@@ -8,7 +8,7 @@ use std::{
 };
 
 fn sentence(language: Language, text: &str) -> bool {
-    if text.len() > 1024 || text.contains(char::is_control) {
+    if text.len() >= 1024 || text.contains(char::is_control) {
         return false;
     }
     let mut spoken = false;
@@ -31,7 +31,7 @@ fn sentence(language: Language, text: &str) -> bool {
 }
 
 fn audible(bytes: &[u8]) -> bool {
-    if !bytes.len().is_multiple_of(4) || bytes.len() > 24_000 * 4 * 30 {
+    if !bytes.len().is_multiple_of(4) || !(2400 * 4..=24_000 * 4 * 30).contains(&bytes.len()) {
         return false;
     }
     let mut peak = 0.0_f32;
@@ -64,15 +64,30 @@ pub(super) fn probe(installed: &InstalledVoice, lang: Language) {
         Language::SimplifiedChinese => "我检查了你的项目，发现了两个错误。需要我帮你修复吗？",
     };
     assert!(sentence(lang, text));
-    let mut command = Command::new(installed.directory.join("reader"));
+    let mut command = Command::new(
+        installed
+            .directory
+            .join(if cfg!(windows) { "reader.exe" } else { "reader" }),
+    );
     command
         .current_dir(&installed.directory)
         .env_clear()
         .env("LANG", "C.UTF-8")
-        .env("PATH", "/nonexistent")
+        .env("ORT_DISABLE_TELEMETRY", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        command
+            .env("SystemRoot", &system)
+            .env("PATH", system.join("System32"))
+            .creation_flags(0x08000000);
+    }
+    #[cfg(not(windows))]
+    command.env("PATH", "/nonexistent");
     let mut canceled = command.spawn().unwrap();
     canceled.kill().unwrap();
     assert!(!canceled.wait().unwrap().success());

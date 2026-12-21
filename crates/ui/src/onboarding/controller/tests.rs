@@ -361,7 +361,7 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
     let mut settings = Settings::load_from(profile.file());
     settings.set_language(Language::English);
     drop(settings);
-    assert_eq!(visit(&[], true), names("Marlin", "Marlin"));
+    assert_eq!(visit(&[], true), names("Marlon", "Marlon"));
     let saved = Settings::load_from(profile.file());
     assert_eq!(saved.preferences().voice.as_deref(), Some("en-2"));
 }
@@ -474,12 +474,15 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
     };
     assert!(settings.preferences().voice_pending);
     window.run_at(1.25, Vec::new(), |ui| {
-        assert!(waiting.show(
-            ui,
-            settings.preferences(),
-            MotionPreference::Normal,
-            crate::onboarding::Progress::SignedIn { voice_percent: None }
-        ));
+        assert_eq!(
+            waiting.show(
+                ui,
+                settings.preferences(),
+                MotionPreference::Normal,
+                crate::onboarding::Progress::SignedIn { voice_percent: None }
+            ),
+            crate::onboarding::WaitingOutcome::Done
+        );
     });
     drop(waiting);
     assert!(onboarding.is_none());

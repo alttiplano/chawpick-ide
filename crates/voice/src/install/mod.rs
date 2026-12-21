@@ -1,4 +1,5 @@
 mod manifest;
+mod runtime;
 mod store;
 mod transfer;
 
@@ -58,9 +59,6 @@ impl VoiceInstall {
     /// Starts only on explicit request. The callback wakes the caller on percentage changes and completion.
     pub fn start(id: &str, wake: impl Fn() + Send + 'static) -> Result<Self> {
         let pin = manifest::lookup(id)?;
-        if !cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")) {
-            return Err(InstallError::UnsupportedPlatform);
-        }
         let root = data_directory().ok_or(InstallError::Storage(io::ErrorKind::NotFound))?;
         Self::spawn(root, app_brand::ASSET_ORIGIN.to_owned(), pin, wake)
     }
@@ -129,11 +127,17 @@ impl Drop for VoiceInstall {
 }
 
 fn data_directory() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir()?.join("Library/Application Support");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::home_dir().map(|p| p.join(".local/share")))?;
-    Some(base.join(app_brand::MACHINE_NAME).join("voices"))
+    base.is_absolute()
+        .then(|| base.join(app_brand::MACHINE_NAME).join("voices"))
 }
 
 struct Context<'a> {

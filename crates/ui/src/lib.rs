@@ -171,13 +171,19 @@ impl eframe::App for App {
             && active
         {
             let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
-            let done = waiting.show(ui, self.settings.preferences(), motion, progress);
-            if done {
-                self.settings.set_voice_pending(false);
-                self.onboarding = None;
-                self.show_main(ui);
-            } else {
-                window_frame::resize_edges(ui);
+            match waiting.show(ui, self.settings.preferences(), motion, progress) {
+                onboarding::WaitingOutcome::Done => {
+                    self.settings.set_voice_pending(false);
+                    self.onboarding = None;
+                    self.show_main(ui);
+                }
+                onboarding::WaitingOutcome::ReopenBrowser => {
+                    self.account.reopen_browser(ui.ctx());
+                    window_frame::resize_edges(ui);
+                }
+                onboarding::WaitingOutcome::Stay => {
+                    window_frame::resize_edges(ui);
+                }
             }
         } else if signed_in {
             self.show_main(ui);
