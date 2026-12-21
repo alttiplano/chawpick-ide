@@ -80,13 +80,15 @@ def expected(folder, version):
 
 def release_targets(profile):
     """Select an explicit release set independently of the files on disk."""
-    counts = {"linux-x64": 2, "linux-windows": 6, "all": 8}
+    counts = {"linux-x64": 2, "linux-windows-x64": 3, "linux-windows": 6, "all": 8}
     require(profile in counts, "Unknown release profile")
     targets = json.loads(Path("packaging/targets.json").read_text())
     identities = {(t["os"], t["arch"], t["format"]) for t in targets}
     require(len(identities) == len(targets), "Duplicate package target")
     if profile == "linux-x64":
         targets = [t for t in targets if (t["os"], t["arch"]) == ("linux", "x86_64")]
+    elif profile == "linux-windows-x64":
+        targets = [t for t in targets if t["os"] in ("linux", "windows") and t["arch"] == "x86_64"]
     elif profile == "linux-windows":
         targets = [t for t in targets if t["os"] in ("linux", "windows")]
     require(len(targets) == counts[profile], "Incomplete release profile")

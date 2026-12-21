@@ -61,6 +61,8 @@ jobs:
       - run: cargo test --locked --workspace
       - name: Verify OpenSSL release signatures with the Rust client
         run: cargo test --locked -p app-update tests::openssl_rehearsal_matches_rust_client -- --ignored --exact
+      - name: Check signed release profiles with the original Linux reader and schema 2
+        run: cargo test --locked -p app-update manifest::tests::openssl_joint_rehearsal -- --ignored --exact
 
   appimage:
     name: linux / appimage
