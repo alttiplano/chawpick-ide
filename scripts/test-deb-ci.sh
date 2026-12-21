@@ -14,7 +14,7 @@ test -f "$first" && test -f "$second" || exit 1
 # Build a separate verifier with a disposable public key. Neither DEB trusts it.
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-cp -r Cargo.toml Cargo.lock apps crates assets "$fixture/"
+cp -r Cargo.toml Cargo.lock apps crates assets packaging "$fixture/"
 python3 -B scripts/rehearse_linux.py "$fixture/release" "$second" "$second_version"
 TEST_RELEASE_DIR="$fixture/release" TEST_REPLACEMENT_VERSION="$second_version" \
     cargo test --locked --offline -p app-update --features deb-helper \
