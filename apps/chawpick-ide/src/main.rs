@@ -63,6 +63,7 @@ fn package_format(marker: Option<&str>, os: &str, release: bool) -> &'static str
         (true, "linux", Some("appimage")) => "appimage",
         (true, "linux", Some("deb")) => "deb",
         (true, "windows", Some("exe")) => "exe",
+        (true, "macos", Some("dmg")) => "dmg",
         _ => "unpackaged",
     }
 }
@@ -89,6 +90,18 @@ fn relaunch(path: &std::path::Path) -> std::io::Result<std::process::Child> {
 mod tests {
     use super::{package_format, update_package};
     use app_update::Format;
+
+    #[test]
+    fn macos_package_reports_its_format_without_enabling_updates() {
+        let package = package_format(Some("dmg"), "macos", true);
+        assert_eq!(package, "dmg");
+        for arch in ["x86_64", "aarch64"] {
+            assert_eq!(update_package(package, arch), None);
+        }
+        assert_eq!(package_format(Some("dmg"), "macos", false), "unpackaged");
+        assert_eq!(package_format(Some("dmg"), "linux", true), "unpackaged");
+        assert_eq!(package_format(Some("exe"), "macos", true), "unpackaged");
+    }
 
     #[test]
     fn windows_package_identifies_itself_without_enabling_updates() {

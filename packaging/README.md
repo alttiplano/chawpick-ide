@@ -23,7 +23,11 @@ use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
 are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64
 updater support and publication are separate work.
 
-These jobs do not sign or publish anything. They use only the public
+The [macOS packaging jobs](macos/README.md) build separate Intel and Apple
+Silicon disk images, then verify the copied application after ejecting the
+image. The app signatures are ad hoc and valid for rehearsal only.
+
+These jobs do not use production signing or publish anything. They use only the public
 checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
 job does not verify voice installation. Desktop interaction, audio playback
 and upgrades require separate checks.
