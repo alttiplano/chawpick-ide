@@ -59,6 +59,8 @@ texts! {
     SetupReady,
     OpeningEditor,
     Cancel,
+    ReopenBrowser,
+    OpeningBrowser,
     LinkCopied,
     SessionNotSaved,
     StartHeadline,

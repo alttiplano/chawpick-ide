@@ -1,7 +1,12 @@
 use app_i18n::{Language, Text};
 use app_settings::ThemeChoice;
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::epaint::TextShape;
-use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::{
+    self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
 
 use super::{Progress, reveal, smooth};
 use crate::theme::{self, Palette};
@@ -35,6 +40,20 @@ impl Metrics {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Reopen {
+    pub(super) progress: f32,
+    pub(super) enabled: bool,
+    pub(super) animate: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Action {
+    None,
+    RetryVoice,
+    ReopenBrowser,
+}
+
 pub(super) struct Status {
     pub(super) language: Language,
     pub(super) theme: ThemeChoice,
@@ -42,11 +61,20 @@ pub(super) struct Status {
     pub(super) progress: Progress,
     pub(super) voice_check: f32,
     pub(super) notice: bool,
+    pub(super) reopen: Option<Reopen>,
 }
 
 impl Status {
-    pub(super) fn draw(&self, ui: &mut Ui, palette: &Palette, m: &Metrics, elapsed: f32, spin: f32) -> bool {
-        let mut retry = false;
+    pub(super) fn draw(
+        &self,
+        ui: &mut Ui,
+        column: Rect,
+        palette: &Palette,
+        m: &Metrics,
+        elapsed: f32,
+        spin: f32,
+    ) -> Action {
+        let mut action = Action::None;
         let text = |key| self.language.text(key);
         let (title, subtitle, voice_percent) = match self.progress {
             Progress::Failed(Text::VoiceFailed) => (Text::PreparingWorkspace, Text::VoiceFailed, None),
@@ -100,7 +128,10 @@ impl Status {
             painter.galley(rect.right_top() - vec2(galley.size().x, 0.0), galley, palette.muted);
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
-            return false;
+            return match self.reopen {
+                Some(reopen) => self.draw_reopen_button(ui, column, palette, m, reopen, spin),
+                None => Action::None,
+            };
         }
 
         let choice = match self.theme {
@@ -163,9 +194,12 @@ impl Status {
                 if progress >= 1.0 {
                     let button =
                         Rect::from_center_size(pos2(rect.right() - 68.0 * scale, y), vec2(136.0 * scale, 32.0 * scale));
-                    retry = ui
+                    if ui
                         .put(button, egui::Button::new(egui::RichText::new(value).font(font.clone())))
-                        .clicked();
+                        .clicked()
+                    {
+                        action = Action::RetryVoice;
+                    }
                 }
             } else {
                 icon.paint(&row, pos2(left + radius, y), radius, palette);
@@ -183,8 +217,176 @@ impl Status {
                 fade_text(ui.painter(), shape, progress, scale);
             }
         }
-        retry
+        action
     }
+
+    fn draw_reopen_button(
+        &self,
+        ui: &mut Ui,
+        column: Rect,
+        palette: &Palette,
+        m: &Metrics,
+        reopen: Reopen,
+        spin: f32,
+    ) -> Action {
+        let scale = m.scale;
+        let ppp = ui.pixels_per_point();
+        let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
+        let height = (theme::WAITING_REOPEN_HEIGHT * scale).round_to_pixels(ppp);
+        let font = FontId::proportional(theme::TEXT_SIZE * scale);
+        let ready_text = self.language.text(Text::ReopenBrowser);
+        let busy_text = self.language.text(Text::OpeningBrowser);
+        let label = if reopen.enabled { ready_text } else { busy_text };
+
+        let pad = theme::WAITING_REOPEN_PADDING * scale;
+        let icon = theme::WAITING_REOPEN_ICON * scale;
+        let icon_gap = theme::WAITING_REOPEN_ICON_GAP * scale;
+        let measure = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font.clone(), palette.foreground)
+                .size()
+                .x
+        };
+        // Keep a stable width between the ready and cooldown labels so the pill never jumps.
+        let text_room = measure(ready_text).max(measure(busy_text));
+        let max_width = (column.width() - 2.0 * ring).max(1.0);
+        let width = (text_room + icon + icon_gap + 2.0 * pad).min(max_width);
+
+        let rise = (1.0 - reopen.progress) * theme::WAITING_REOPEN_RISE * scale;
+        let max_y = column.bottom() - height / 2.0 - ring;
+        let min_y = m.first_row + theme::WAITING_ICON * scale / 2.0 + height / 2.0 + 10.0 * scale;
+        let y = (m.first_row + theme::WAITING_REOPEN_GAP * scale).clamp(min_y.min(max_y), max_y) + rise;
+        let rect = Rect::from_center_size(pos2(m.center, y), vec2(width, height)).round_to_pixels(ppp);
+
+        let id = ui.scope_id().with("reopen_browser");
+        let focused = ui.memory(|mem| mem.has_focus(id));
+        let clickable = reopen.enabled && (reopen.progress > 0.001 || focused);
+        let sense = if clickable { Sense::click() } else { Sense::hover() };
+        let mut response = ui.interact(rect, id, sense);
+        if clickable {
+            response = response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled() && reopen.enabled, label));
+
+        let alpha = if response.has_focus() { 1.0 } else { reopen.progress };
+        if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
+            return if clickable && response.clicked() {
+                Action::ReopenBrowser
+            } else {
+                Action::None
+            };
+        }
+
+        let hovered = clickable && response.hovered();
+        let pressed = clickable && response.is_pointer_button_down_on();
+        let (fill, border, ink) = if !reopen.enabled {
+            (
+                palette.playback_fill.gamma_multiply(0.65 * alpha),
+                palette.playback_border.gamma_multiply(alpha),
+                palette.faded.gamma_multiply(0.8 * alpha),
+            )
+        } else if pressed {
+            (
+                palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
+                palette.muted.gamma_multiply(0.55 * alpha),
+                palette.foreground.gamma_multiply(alpha),
+            )
+        } else if hovered || response.has_focus() {
+            (
+                palette.background.blend(palette.control_hover).gamma_multiply(alpha),
+                palette.muted.gamma_multiply(0.45 * alpha),
+                palette.foreground.gamma_multiply(alpha),
+            )
+        } else {
+            (
+                palette.playback_fill.gamma_multiply(alpha),
+                palette.dash.gamma_multiply(alpha),
+                palette.muted.gamma_multiply(alpha),
+            )
+        };
+
+        let painter = ui.painter();
+        let radius = rect.height() * 0.5;
+        let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
+        painter.rect(
+            rect,
+            radius,
+            fill,
+            Stroke::new(border_width, border),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(theme::FOCUS_RING_OFFSET),
+                radius + theme::FOCUS_RING_OFFSET,
+                Stroke::new(theme::FOCUS_RING, palette.foreground),
+                StrokeKind::Outside,
+            );
+        }
+
+        let available = (rect.width() - 2.0 * pad - icon - icon_gap).max(0.0);
+        let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
+        job.wrap = TextWrapping::truncate_at_width(available);
+        let galley = painter.layout_job(job);
+
+        let total = icon + icon_gap + galley.size().x;
+        let start_x = rect.center().x - total / 2.0;
+        let icon_center = pos2(start_x + icon / 2.0, rect.center().y);
+        if reopen.enabled {
+            let lift = if reopen.animate {
+                ui.ctx()
+                    .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
+            } else {
+                f32::from(hovered)
+            };
+            paint_external_icon(painter, icon_center, icon, lift * 1.5 * scale, ink, ppp);
+        } else {
+            let mut spinner_painter = painter.clone();
+            spinner_painter.set_opacity(alpha);
+            Icon::Spinner(spin).paint(&spinner_painter, icon_center, icon * 0.45, palette);
+        }
+        painter.galley(
+            pos2(start_x + icon + icon_gap, rect.center().y - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+
+        if clickable && response.clicked() {
+            Action::ReopenBrowser
+        } else {
+            Action::None
+        }
+    }
+}
+
+fn paint_external_icon(painter: &Painter, center: Pos2, side: f32, nudge: f32, color: Color32, ppp: f32) {
+    let side = (side * ppp).round().max(6.0) / ppp;
+    let stroke_w = (1.35 * (side / theme::WAITING_REOPEN_ICON) * ppp).round().max(1.0) / ppp;
+    let stroke = Stroke::new(stroke_w, color);
+    let box_rect = Rect::from_center_size(center, Vec2::splat(side)).round_to_pixels(ppp);
+
+    // Open frame on the bottom-left, leaving the top-right corner clear for the arrow.
+    let top = (box_rect.top() + side * 0.18).round_to_pixels(ppp);
+    let right = (box_rect.right() - side * 0.18).round_to_pixels(ppp);
+    let frame = vec![
+        pos2((box_rect.left() + side * 0.46).round_to_pixels(ppp), top),
+        pos2(box_rect.left(), top),
+        pos2(box_rect.left(), box_rect.bottom()),
+        pos2(right, box_rect.bottom()),
+        pos2(right, (box_rect.top() + side * 0.54).round_to_pixels(ppp)),
+    ];
+    painter.add(Shape::line(frame, stroke));
+
+    // Diagonal arrow pointing up-right, nudged softly on hover.
+    let shift = vec2(nudge, -nudge);
+    let tip = pos2(box_rect.right(), box_rect.top()) + shift;
+    let tail = pos2(box_rect.left() + side * 0.42, box_rect.bottom() - side * 0.42) + shift;
+    let barb = side * 0.36;
+    painter.line_segment([tail, tip], stroke);
+    painter.add(Shape::line(
+        vec![pos2(tip.x - barb, tip.y), tip, pos2(tip.x, tip.y + barb)],
+        stroke,
+    ));
 }
 
 fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {

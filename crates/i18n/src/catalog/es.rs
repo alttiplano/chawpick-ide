@@ -43,6 +43,8 @@ pub fn text(text: Text) -> &'static str {
         Text::SetupReady => "Todo listo",
         Text::OpeningEditor => "Abriendo el editor…",
         Text::Cancel => "Cancelar",
+        Text::ReopenBrowser => "Volver a abrir el navegador",
+        Text::OpeningBrowser => "Abriendo navegador…",
         Text::LinkCopied => "Enlace copiado. Ábrelo en tu navegador.",
         Text::SessionNotSaved => {
             "El llavero no pudo guardar esta sesión: tendrás que volver a iniciar sesión la próxima vez."
