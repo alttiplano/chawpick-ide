@@ -52,7 +52,9 @@ jobs:
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py host ${{ matrix.target }}
       - name: Test executable header checks
         if: matrix.runner == 'ubuntu-24.04'
-        run: python3 -B scripts/test_native.py
+        run: |
+          python3 -B scripts/test_native.py
+          python3 -B scripts/test_windows.py
       - name: Install libclang for miniaudio bindings
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: |
@@ -95,3 +97,51 @@ jobs:
           test -f "$target/deb/$id-$version-linux-aarch64.deb"
           cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
           bash scripts/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
+
+  windows-packages:
+    name: windows ${{ matrix.cpu }} installer
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            cpu: x64
+            arch: x86_64
+          - runner: windows-11-arm
+            cpu: arm64
+            arch: aarch64
+    env:
+      RUSTUP_TOOLCHAIN: stable-${{ matrix.arch }}-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Verify and prepare Inno Setup 6.7.4
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'innosetup'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Unexpected Inno Setup digest'
+          }
+          $argsList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER /DIR=`"$dir`""
+          $process = Start-Process $setup -ArgumentList $argsList -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or !(Test-Path "$dir/ISCC.exe")) { throw 'Inno Setup installation failed' }
+          "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Build native application and per-user installer
+        id: package
+        run: python -B scripts/build_windows.py ${{ matrix.arch }}
+      - name: Check installation, shortcut and removal on disposable runner
+        shell: pwsh
+        env:
+          WINDOWS_RUNNER: ${{ runner.environment }}
+          INSTALLER: ${{ steps.package.outputs.installer }}
+          APP_BINARY: ${{ steps.package.outputs.binary }}
+          APP_ID: ${{ steps.package.outputs.machine }}
+          APP_NAME: ${{ steps.package.outputs.name }}
+          APP_VERSION: ${{ steps.package.outputs.version }}
+        run: ./scripts/test-windows-ci.ps1
