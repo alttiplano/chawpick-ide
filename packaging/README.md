@@ -4,6 +4,19 @@
 `(os, arch, format)` tuple identifies one installer. The table describes the
 distribution plan. Only Linux x64 is packaged today.
 
+## Native builds
+
+[Native builds](../.github/workflows/native.yml) runs six independent jobs on
+pull requests and supports manual runs once available on the default branch.
+Each job checks the runner CPU and Rust host, builds the locked workspace in
+the development profile, checks the executable header, runs `--version` and
+tests the workspace. Both Linux formats share one build per architecture.
+
+These jobs do not package, sign or publish anything. They use only the public
+checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
+job does not verify voice installation. Desktop interaction, audio playback
+and upgrades require separate checks.
+
 ## Asset names
 
 Use `{product}-{version}-{os}-{arch}.{extension}` with the machine name from
