@@ -110,21 +110,14 @@ impl Account {
         }
     }
 
-    /// Cancels an active browser sign-in and returns to onboarding.
-    pub fn cancel_sign_in(&mut self, ctx: &egui::Context) {
-        if matches!(self.step, Step::Waiting(_)) {
-            self.step = Step::SignedOut;
-            ctx.request_repaint();
-        }
-    }
-
     /// Handle the browser shortcuts here so the URL stays inside account.
     pub fn waiting_input(&mut self, ctx: &egui::Context) -> bool {
         let Step::Waiting(sign_in) = &self.step else {
             return false;
         };
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            self.cancel_sign_in(ctx);
+            self.step = Step::SignedOut;
+            ctx.request_repaint();
         } else if ctx.input(|i| i.events.contains(&egui::Event::Copy)) {
             ctx.copy_text(sign_in.url().to_owned());
             return true;
@@ -274,11 +267,6 @@ mod tests {
         });
         assert!(account.needs_onboarding());
         assert!(reopen_urls(&account).is_empty());
-        launch(&mut account);
-        window.frame(Vec::new(), |ui| {
-            account.cancel_sign_in(ui.ctx());
-        });
-        assert!(account.needs_onboarding());
         launch(&mut account);
         account.step = Step::Failed(Failure::SignIn(Error::Network));
         assert!(reopen_urls(&account).is_empty());

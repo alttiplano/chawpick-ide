@@ -51,7 +51,6 @@ pub(super) struct Reopen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     None,
-    Cancel,
     RetryVoice,
     ReopenBrowser,
 }
@@ -131,7 +130,7 @@ impl Status {
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
             return match self.reopen {
-                Some(reopen) => self.draw_browser_actions(ui, column, palette, m, reopen),
+                Some(reopen) => self.draw_open_browser_button(ui, column, palette, m, reopen),
                 None => Action::None,
             };
         }
@@ -222,7 +221,7 @@ impl Status {
         action
     }
 
-    fn draw_browser_actions(
+    fn draw_open_browser_button(
         &self,
         ui: &mut Ui,
         column: Rect,
@@ -235,13 +234,10 @@ impl Status {
         let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
         let height = (theme::WAITING_REOPEN_HEIGHT * scale).round_to_pixels(ppp);
         let font = FontId::proportional(theme::TEXT_SIZE * scale);
-        let cancel_text = self.language.text(Text::Cancel);
         let ready_text = self.language.text(Text::ReopenBrowser);
         let busy_text = self.language.text(Text::OpeningBrowser);
 
         let pad = theme::WAITING_REOPEN_PADDING * scale;
-        let cancel_pad = theme::BUTTON_PADDING * scale;
-        let gap = theme::BUTTON_GAP * scale;
         let icon = theme::WAITING_REOPEN_ICON * scale;
         let icon_gap = theme::WAITING_REOPEN_ICON_GAP * scale;
         let measure = |text: &str| {
@@ -250,251 +246,133 @@ impl Status {
                 .size()
                 .x
         };
-        let cancel_width = measure(cancel_text) + 2.0 * cancel_pad;
-        // Keep a stable width between the ready and cooldown labels so the row never jumps.
+        // Keep a stable width between the ready and cooldown labels so the pill never jumps.
         let open_inner = (icon + icon_gap + measure(ready_text)).max(measure(busy_text));
-        let open_width = open_inner + 2.0 * pad;
-        let max_row = (column.width() - 2.0 * ring).max(1.0);
-        let ideal_row = cancel_width + gap + open_width;
-        let (cancel_width, open_width) = if ideal_row <= max_row {
-            (cancel_width, open_width)
-        } else {
-            let room = (max_row - gap).max(2.0);
-            let share = room / (cancel_width + open_width);
-            (cancel_width * share, open_width * share)
-        };
-        let row_width = cancel_width + gap + open_width;
+        let max_width = (column.width() - 2.0 * ring).max(1.0);
+        let width = (open_inner + 2.0 * pad).min(max_width);
 
         let rise = (1.0 - reopen.progress) * theme::WAITING_REOPEN_RISE * scale;
         let max_y = column.bottom() - height / 2.0 - ring;
         let min_y = m.first_row + theme::WAITING_ICON * scale / 2.0 + height / 2.0 + 10.0 * scale;
         let y = (m.first_row + theme::WAITING_REOPEN_GAP * scale).clamp(min_y.min(max_y), max_y) + rise;
-        let left = m.center - row_width / 2.0;
-        let cancel_rect =
-            Rect::from_min_size(pos2(left, y - height / 2.0), vec2(cancel_width, height)).round_to_pixels(ppp);
-        let open_rect = Rect::from_min_size(
-            pos2(left + cancel_width + gap, y - height / 2.0),
-            vec2(open_width, height),
-        )
-        .round_to_pixels(ppp);
+        let rect = Rect::from_center_size(pos2(m.center, y), vec2(width, height)).round_to_pixels(ppp);
 
-        if draw_cancel_button(
-            ui,
-            cancel_rect,
-            cancel_text,
-            font.clone(),
-            cancel_pad,
-            ring,
-            palette,
-            reopen.progress,
-        ) {
-            return Action::Cancel;
+        let enabled = reopen.cooldown_age.is_none();
+        let label = if enabled { ready_text } else { busy_text };
+        let id = ui.scope_id().with("reopen_browser");
+        let focused = ui.memory(|mem| mem.has_focus(id));
+        let clickable = enabled && (reopen.progress > 0.001 || focused);
+        let sense = if clickable { Sense::click() } else { Sense::hover() };
+        let mut response = ui.interact(rect, id, sense);
+        if clickable {
+            response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
-        if draw_open_browser_button(
-            ui, open_rect, ready_text, busy_text, font, pad, icon, icon_gap, ring, scale, palette, reopen,
-        ) {
-            return Action::ReopenBrowser;
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled() && enabled, label));
+
+        let alpha = if response.has_focus() { 1.0 } else { reopen.progress };
+        if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
+            return if clickable && response.clicked() {
+                Action::ReopenBrowser
+            } else {
+                Action::None
+            };
         }
-        Action::None
-    }
-}
 
-#[allow(clippy::too_many_arguments)]
-fn draw_cancel_button(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    font: FontId,
-    pad: f32,
-    ring: f32,
-    palette: &Palette,
-    progress: f32,
-) -> bool {
-    let id = ui.scope_id().with("waiting_cancel");
-    let focused = ui.memory(|mem| mem.has_focus(id));
-    let clickable = progress > 0.001 || focused;
-    let sense = if clickable { Sense::click() } else { Sense::hover() };
-    let mut response = ui.interact(rect, id, sense);
-    if clickable {
-        response = response.on_hover_cursor(CursorIcon::PointingHand);
-    }
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-
-    let alpha = if response.has_focus() { 1.0 } else { progress };
-    if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
-        return clickable && response.clicked();
-    }
-
-    let hovered = clickable && response.hovered();
-    let pressed = clickable && response.is_pointer_button_down_on();
-    let (fill, ink) = if pressed {
-        (
-            palette.control_pressed.gamma_multiply(alpha),
-            palette.foreground.gamma_multiply(alpha),
-        )
-    } else if hovered {
-        (
-            palette.control_hover.gamma_multiply(alpha),
-            palette.foreground.gamma_multiply(alpha),
-        )
-    } else if response.has_focus() {
-        (Color32::TRANSPARENT, palette.foreground.gamma_multiply(alpha))
-    } else {
-        (Color32::TRANSPARENT, palette.muted.gamma_multiply(alpha))
-    };
-
-    let painter = ui.painter();
-    let radius = rect.height() * 0.5;
-    if fill != Color32::TRANSPARENT {
-        painter.rect_filled(rect, radius, fill);
-    }
-    if response.has_focus() {
-        painter.rect_stroke(
-            rect.expand(theme::FOCUS_RING_OFFSET),
-            radius + theme::FOCUS_RING_OFFSET,
-            Stroke::new(theme::FOCUS_RING, palette.foreground),
-            StrokeKind::Outside,
-        );
-    }
-
-    let available = (rect.width() - 2.0 * pad).max(0.0);
-    let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
-    job.wrap = TextWrapping::truncate_at_width(available);
-    let galley = painter.layout_job(job);
-    painter.galley(
-        pos2(
-            rect.center().x - galley.size().x / 2.0,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        ink,
-    );
-    clickable && response.clicked()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_open_browser_button(
-    ui: &mut Ui,
-    rect: Rect,
-    ready_text: &str,
-    busy_text: &str,
-    font: FontId,
-    pad: f32,
-    icon: f32,
-    icon_gap: f32,
-    ring: f32,
-    scale: f32,
-    palette: &Palette,
-    reopen: Reopen,
-) -> bool {
-    let enabled = reopen.cooldown_age.is_none();
-    let label = if enabled { ready_text } else { busy_text };
-    let id = ui.scope_id().with("reopen_browser");
-    let focused = ui.memory(|mem| mem.has_focus(id));
-    let clickable = enabled && (reopen.progress > 0.001 || focused);
-    let sense = if clickable { Sense::click() } else { Sense::hover() };
-    let mut response = ui.interact(rect, id, sense);
-    if clickable {
-        response = response.on_hover_cursor(CursorIcon::PointingHand);
-    }
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled() && enabled, label));
-
-    let alpha = if response.has_focus() { 1.0 } else { reopen.progress };
-    if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
-        return clickable && response.clicked();
-    }
-
-    let hovered = clickable && response.hovered();
-    let pressed = clickable && response.is_pointer_button_down_on();
-    let (fill, border, ink) = if !enabled {
-        (
-            palette.playback_fill.gamma_multiply(0.75 * alpha),
-            palette.dash.gamma_multiply(0.85 * alpha),
-            palette.faded.gamma_multiply(0.85 * alpha),
-        )
-    } else if pressed {
-        (
-            palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
-            palette.muted.gamma_multiply(0.55 * alpha),
-            palette.foreground.gamma_multiply(alpha),
-        )
-    } else if hovered || response.has_focus() {
-        (
-            palette.background.blend(palette.control_hover).gamma_multiply(alpha),
-            palette.muted.gamma_multiply(0.45 * alpha),
-            palette.foreground.gamma_multiply(alpha),
-        )
-    } else {
-        (
-            palette.playback_fill.gamma_multiply(alpha),
-            palette.dash.gamma_multiply(alpha),
-            palette.muted.gamma_multiply(alpha),
-        )
-    };
-
-    let ppp = ui.pixels_per_point();
-    let painter = ui.painter();
-    let radius = rect.height() * 0.5;
-    let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
-    painter.rect(
-        rect,
-        radius,
-        fill,
-        Stroke::new(border_width, border),
-        StrokeKind::Inside,
-    );
-    if response.has_focus() {
-        painter.rect_stroke(
-            rect.expand(theme::FOCUS_RING_OFFSET),
-            radius + theme::FOCUS_RING_OFFSET,
-            Stroke::new(theme::FOCUS_RING, palette.foreground),
-            StrokeKind::Outside,
-        );
-    }
-
-    let dark = ui.ctx().theme() == Theme::Dark;
-    let glass_center = reopen
-        .cooldown_age
-        .filter(|_| reopen.animate)
-        .map(|age| paint_glass_sweep(painter, rect, radius, dark, age, alpha));
-
-    if enabled {
-        let available = (rect.width() - 2.0 * pad - icon - icon_gap).max(0.0);
-        let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
-        job.wrap = TextWrapping::truncate_at_width(available);
-        let galley = painter.layout_job(job);
-
-        let total = icon + icon_gap + galley.size().x;
-        let start_x = rect.center().x - total / 2.0;
-        let icon_center = pos2(start_x + icon / 2.0, rect.center().y);
-        let lift = if reopen.animate {
-            ui.ctx()
-                .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
+        let hovered = clickable && response.hovered();
+        let pressed = clickable && response.is_pointer_button_down_on();
+        let (fill, border, ink) = if !enabled {
+            (
+                palette.playback_fill.gamma_multiply(0.75 * alpha),
+                palette.dash.gamma_multiply(0.85 * alpha),
+                palette.faded.gamma_multiply(0.85 * alpha),
+            )
+        } else if pressed {
+            (
+                palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
+                palette.muted.gamma_multiply(0.55 * alpha),
+                palette.foreground.gamma_multiply(alpha),
+            )
+        } else if hovered || response.has_focus() {
+            (
+                palette.background.blend(palette.control_hover).gamma_multiply(alpha),
+                palette.muted.gamma_multiply(0.45 * alpha),
+                palette.foreground.gamma_multiply(alpha),
+            )
         } else {
-            f32::from(hovered)
+            (
+                palette.playback_fill.gamma_multiply(alpha),
+                palette.dash.gamma_multiply(alpha),
+                palette.muted.gamma_multiply(alpha),
+            )
         };
-        paint_external_icon(painter, icon_center, icon, lift * 1.5 * scale, ink, ppp);
-        painter.galley(
-            pos2(start_x + icon + icon_gap, rect.center().y - galley.size().y / 2.0),
-            galley,
-            ink,
+
+        let painter = ui.painter();
+        let radius = rect.height() * 0.5;
+        let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
+        painter.rect(
+            rect,
+            radius,
+            fill,
+            Stroke::new(border_width, border),
+            StrokeKind::Inside,
         );
-    } else {
-        let available = (rect.width() - 2.0 * pad).max(0.0);
-        let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
-        job.wrap = TextWrapping::truncate_at_width(available);
-        let galley = painter.layout_job(job);
-        let text_origin = pos2(
-            rect.center().x - galley.size().x / 2.0,
-            rect.center().y - galley.size().y / 2.0,
-        );
-        painter.galley(text_origin, galley.clone(), ink);
-        if let Some((cx, half_band)) = glass_center {
-            paint_text_sheen(painter, text_origin, &galley, cx, half_band, palette, alpha);
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(theme::FOCUS_RING_OFFSET),
+                radius + theme::FOCUS_RING_OFFSET,
+                Stroke::new(theme::FOCUS_RING, palette.foreground),
+                StrokeKind::Outside,
+            );
+        }
+
+        let dark = ui.ctx().theme() == Theme::Dark;
+        let glass_center = reopen
+            .cooldown_age
+            .filter(|_| reopen.animate)
+            .map(|age| paint_glass_sweep(painter, rect, radius, dark, age, alpha));
+
+        if enabled {
+            let available = (rect.width() - 2.0 * pad - icon - icon_gap).max(0.0);
+            let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
+            job.wrap = TextWrapping::truncate_at_width(available);
+            let galley = painter.layout_job(job);
+
+            let total = icon + icon_gap + galley.size().x;
+            let start_x = rect.center().x - total / 2.0;
+            let icon_center = pos2(start_x + icon / 2.0, rect.center().y);
+            let lift = if reopen.animate {
+                ui.ctx()
+                    .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
+            } else {
+                f32::from(hovered)
+            };
+            paint_external_icon(painter, icon_center, icon, lift * 1.5 * scale, ink, ppp);
+            painter.galley(
+                pos2(start_x + icon + icon_gap, rect.center().y - galley.size().y / 2.0),
+                galley,
+                ink,
+            );
+        } else {
+            let available = (rect.width() - 2.0 * pad).max(0.0);
+            let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
+            job.wrap = TextWrapping::truncate_at_width(available);
+            let galley = painter.layout_job(job);
+            let text_origin = pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.center().y - galley.size().y / 2.0,
+            );
+            painter.galley(text_origin, galley.clone(), ink);
+            if let Some((cx, half_band)) = glass_center {
+                paint_text_sheen(painter, text_origin, &galley, cx, half_band, palette, alpha);
+            }
+        }
+
+        if clickable && response.clicked() {
+            Action::ReopenBrowser
+        } else {
+            Action::None
         }
     }
-
-    clickable && response.clicked()
 }
 
 /// Sweeps a soft diagonal light/glass band left-to-right clipped cleanly to the rounded pill.

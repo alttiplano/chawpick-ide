@@ -177,10 +177,6 @@ impl eframe::App for App {
                     self.onboarding = None;
                     self.show_main(ui);
                 }
-                onboarding::WaitingOutcome::Cancel => {
-                    self.account.cancel_sign_in(ui.ctx());
-                    window_frame::resize_edges(ui);
-                }
                 onboarding::WaitingOutcome::ReopenBrowser => {
                     self.account.reopen_browser(ui.ctx());
                     window_frame::resize_edges(ui);

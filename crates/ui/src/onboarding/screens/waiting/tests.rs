@@ -207,7 +207,7 @@ fn both_stages_fit_without_idle_repaints_with_reduced_motion() {
                         .all(|w| w.text != language.text(Text::ReopenBrowser) && w.text != language.text(Text::Cancel))
                 );
 
-                // After the reveal delay: Cancel (left) and Open browser (right) appear, fit cleanly, and rest.
+                // After the reveal delay: Open browser appears, fits cleanly, and rests without idle repaints.
                 let after = theme::WAITING_REOPEN_DELAY + 0.5;
                 frame(after, false);
                 frame(after + 0.25, false);
@@ -215,15 +215,14 @@ fn both_stages_fit_without_idle_repaints_with_reduced_motion() {
                 assert_eq!(browser.repaint_delay, Duration::MAX);
                 find(&browser.widgets, language.text(Text::WaitingForBrowser));
                 let pending = find(&browser.widgets, language.text(Text::SessionPending)).rect;
-                let cancel = find(&browser.widgets, language.text(Text::Cancel)).rect;
                 let reopen = find(&browser.widgets, language.text(Text::ReopenBrowser)).rect;
-                assert!(cancel.right() < reopen.left(), "{language:?} {size:?}@{zoom}");
-                assert!(cancel.top() > pending.bottom() && reopen.top() > pending.bottom());
+                assert!(reopen.top() > pending.bottom(), "{language:?} {size:?}@{zoom}");
                 for widget in &browser.widgets {
                     assert!(window.screen().contains_rect(widget.rect), "{language:?}: {widget:?}");
+                    assert_ne!(widget.text, language.text(Text::Cancel));
                 }
 
-                // Signed-in stage drops both actions and stays idle under reduced motion.
+                // Signed-in stage drops Open browser and stays idle under reduced motion.
                 frame(after + 1.0, true);
                 frame(after + 1.25, true);
                 let preparing = frame(after + 1.5, true);
@@ -234,10 +233,11 @@ fn both_stages_fit_without_idle_repaints_with_reduced_motion() {
                     preparing
                         .widgets
                         .iter()
-                        .all(|w| w.text != language.text(Text::ReopenBrowser) && w.text != language.text(Text::Cancel))
+                        .all(|w| w.text != language.text(Text::ReopenBrowser))
                 );
                 for widget in &preparing.widgets {
                     assert!(window.screen().contains_rect(widget.rect), "{language:?}: {widget:?}");
+                    assert_ne!(widget.text, language.text(Text::Cancel));
                     if widget.role == Role::Button {
                         assert!(widget.rect.bottom() <= theme::WINDOW_BAR_HEIGHT);
                     }
@@ -270,19 +270,13 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         window.set_occluded(false);
 
         let (before, _) = run(theme::WAITING_REOPEN_DELAY - 0.1, vec![], browser);
-        assert!(
-            before
-                .widgets
-                .iter()
-                .all(|w| w.text != "Open browser" && w.text != "Cancel")
-        );
+        assert!(before.widgets.iter().all(|w| w.text != "Open browser"));
 
-        // Appears after the delay with Cancel on the left and Open browser on the right.
+        // Appears centered after the delay without a Cancel button.
         let shown_at = theme::WAITING_REOPEN_DELAY + f64::from(theme::WAITING_REOPEN_FADE) + 0.1;
         let (shown, _) = run(shown_at, vec![], browser);
-        let cancel_rect = find(&shown.widgets, "Cancel").rect;
+        assert!(shown.widgets.iter().all(|w| w.text != "Cancel"));
         let rect = find(&shown.widgets, "Open browser").rect;
-        assert!(cancel_rect.right() < rect.left(), "{motion:?}");
         let click_event = |pos, pressed| Event::PointerButton {
             pos,
             button: PointerButton::Primary,
@@ -298,7 +292,7 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         let (_, clicked) = run(shown_at + 0.15, vec![click_event(pos, false)], browser);
         assert_eq!(clicked, Outcome::ReopenBrowser, "{motion:?}");
 
-        // Cooldown switches label, preserves pill width, shows no second spinner, and keeps Cancel active.
+        // Cooldown switches label, preserves pill width, shows glass sweep and no second spinner.
         let (cooling, _) = run(shown_at + 0.65, vec![Event::PointerMoved(pos)], browser);
         assert_eq!(cooling.cursor, egui::CursorIcon::Default);
         let busy_rect = find(&cooling.widgets, "Opening browser…").rect;
@@ -318,14 +312,7 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         let (_, ignored) = run(shown_at + 0.75, vec![click_event(pos, false)], browser);
         assert_eq!(ignored, Outcome::Stay, "{motion:?}");
 
-        // Cancel stays clickable even during Open browser cooldown.
-        let cancel_pos = cancel_rect.center();
-        run(shown_at + 0.8, vec![Event::PointerMoved(cancel_pos)], browser);
-        run(shown_at + 0.85, vec![click_event(cancel_pos, true)], browser);
-        let (_, cancelled) = run(shown_at + 0.9, vec![click_event(cancel_pos, false)], browser);
-        assert_eq!(cancelled, Outcome::Cancel, "{motion:?}");
-
-        // After cooldown ends, Tab hits Cancel then Open browser, and reduced motion rests cleanly.
+        // After cooldown ends, Tab activates Open browser and reduced motion rests cleanly.
         let ready_at = shown_at + 0.15 + theme::WAITING_REOPEN_COOLDOWN + 0.05;
         run(ready_at, vec![Event::PointerMoved(pos2(10.0, 10.0))], browser);
         run(ready_at + 0.02, vec![], browser);
@@ -334,14 +321,11 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         if motion == MotionPreference::Reduced {
             assert_eq!(ready.repaint_delay, Duration::MAX);
         }
-        run(ready_at + 0.05, press(Key::Tab), browser);
-        let (_, tab_cancel) = run(ready_at + 0.08, press(Key::Enter), browser);
-        assert_eq!(tab_cancel, Outcome::Cancel, "{motion:?}");
-        run(ready_at + 0.12, press(Key::Tab), browser);
-        let (_, activated) = run(ready_at + 0.15, press(Key::Enter), browser);
+        run(ready_at + 0.06, press(Key::Tab), browser);
+        let (_, activated) = run(ready_at + 0.09, press(Key::Enter), browser);
         assert_eq!(activated, Outcome::ReopenBrowser, "{motion:?}");
 
-        // Signing in removes both buttons immediately.
+        // Signing in removes the button immediately.
         let (signed, _) = run(
             ready_at + 0.2,
             vec![],
@@ -353,7 +337,7 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
             signed
                 .widgets
                 .iter()
-                .all(|w| w.text != "Open browser" && w.text != "Opening browser…" && w.text != "Cancel")
+                .all(|w| w.text != "Open browser" && w.text != "Opening browser…")
         );
     }
 }

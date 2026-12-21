@@ -32,7 +32,6 @@ impl Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Stay,
-    Cancel,
     ReopenBrowser,
     Done,
 }
@@ -172,7 +171,6 @@ impl Waiting {
             });
         match action {
             Action::None => Outcome::Stay,
-            Action::Cancel => Outcome::Cancel,
             Action::RetryVoice => {
                 self.preparation.retry();
                 ui.ctx().request_repaint();
