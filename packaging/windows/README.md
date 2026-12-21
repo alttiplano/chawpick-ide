@@ -24,7 +24,7 @@ removes the installed files and shortcut without targeting profile data.
 
 ## Verification
 
-The two installer jobs in [CI / native](../../.github/workflows/native.yml)
+The two installer jobs in [CI / native](../../.github/workflows/ci.yml)
 verify the compiler download against a pinned SHA-256. They check the native
 application header, GUI subsystem, embedded icon and `--version` before packaging.
 Only disposable GitHub-hosted runners run the installation and removal test.

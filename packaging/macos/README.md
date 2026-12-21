@@ -16,7 +16,7 @@ Run from the repository root without setting `CARGO_BUILD_TARGET`.
 
 Apple Silicon builds use libclang for miniaudio. If necessary, set
 `LIBCLANG_PATH` to the Xcode toolchain's lib directory as in
-[CI / native](../../.github/workflows/native.yml). CI uses macOS 15 on both
+[CI / native](../../.github/workflows/ci.yml). CI uses macOS 15 on both
 CPUs. This test baseline does not establish the minimum supported OS.
 
 ## What CI verifies
