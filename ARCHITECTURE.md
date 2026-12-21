@@ -190,7 +190,7 @@ build needs only the PNG and the existing eframe decoder.
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
-a drag area, minimize, maximize or restore, close, and resize edges, handing moves and resizes back
+a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.
 
 The onboarding scene owns the sound handle. One worker and one output device serve the
