@@ -1,4 +1,5 @@
-[env]
-# Parse the miniaudio header as C for the same MSVC target and backends as the native build.
-BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_msvc = "--target=x86_64-pc-windows-msvc -x c -std=c11 -DMA_NO_NULL=1 -DMA_NO_JACK=1"
-BINDGEN_EXTRA_CLANG_ARGS_aarch64_pc_windows_msvc = "--target=aarch64-pc-windows-msvc -x c -std=c11 -DMA_NO_NULL=1 -DMA_NO_JACK=1"
+# Cargo settings for this project only: how Cargo runs, not what the project is
+# (that lives in Cargo.toml). Empty on purpose until something needs it, for example:
+#
+# [alias]
+# xtask = "run --package xtask --"   # `cargo xtask <task>`: build helpers written in Rust

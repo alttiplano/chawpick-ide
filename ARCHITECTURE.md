@@ -205,9 +205,10 @@ The onboarding scene owns the sound handle. One worker and one output device ser
 music, the effects and the voice previews. A saved pause skips device initialization until the
 first effect or preview.
 The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
-into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
+into a 250 ms stereo ring buffer (96 KB) once the music plays. The worker and the
+device callback exchange samples through `rtrb` without locking. The worker decodes
 [language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
-miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
+shared mixer consumes music samples, applies fades and mixes one effect voice. A new
 language change restarts that voice after a 3 ms fade, so sounds never overlap. A
 [preview](crates/audio/src/preview.rs) is decoded whole on the worker when asked for, at most 1 MB,
 and freed there once it ends. The worker also measures its [loudness](crates/audio/src/loudness.rs)
@@ -220,8 +221,10 @@ Muting the music leaves effects and previews audible. With the music paused, the
 after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
 the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next
 request to play, whatever it is, replaces a failed worker, at most once every 2 s, so sounds recover
-without touching the music and quick requests never start a thread each. Linux loads the audio
-backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
+without touching the music and quick requests never start a thread each.
+[Device output](crates/audio/src/output.rs) uses CPAL with WASAPI on Windows and miniaudio
+on Linux and macOS. Both receive the same 48 kHz stereo float samples. Linux loads its
+audio backend at runtime. Only the ARM64 miniaudio builds need libclang for bindgen.
 
 ## Session and onboarding
 

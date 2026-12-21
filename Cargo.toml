@@ -23,7 +23,9 @@ app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
 app-voice = { path = "crates/voice" }
 eframe = "0.37"
-# Native output with runtime device discovery, and only the Ogg/Vorbis decoder.
+# Shared PCM queue and Ogg/Vorbis decoder. Windows uses WASAPI without C bindings.
+rtrb = "0.3.6"
+cpal = { version = "0.18.2", default-features = false }
 miniaudio = { package = "om-fork-miniaudio", version = "0.12.2", default-features = false, features = ["ma-no-decoding", "ma-no-null", "ma-no-jack"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis"] }
 # The computer's preferred languages (app-i18n). eframe already builds it for its system fonts.

@@ -7,12 +7,18 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-miniaudio.workspace = true
+rtrb.workspace = true
 symphonia.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+cpal.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+miniaudio.workspace = true
+
+# The upstream package only ships bindings for x86-64.
+[target.'cfg(all(not(windows), not(target_arch = "x86_64")))'.dependencies]
+miniaudio = { workspace = true, features = ["bindgen"] }
 
 [lints]
 workspace = true
-
-# The bundled Windows x64 bindings disagree with the C header. ARM64 ships none.
-[target.'cfg(any(windows, not(target_arch = "x86_64")))'.dependencies]
-miniaudio = { workspace = true, features = ["bindgen"] }

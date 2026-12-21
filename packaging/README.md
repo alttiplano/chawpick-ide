@@ -12,8 +12,8 @@ Each job checks the runner CPU and Rust host, builds the locked workspace in
 the development profile, checks the executable header, runs `--version` and
 tests the workspace. Both Linux formats share one build per architecture.
 
-Windows x64 and ARM64 builds require LLVM with Clang and libclang to
-generate miniaudio bindings. Use the same LLVM installation for both tools.
+Windows x64 and ARM64 use CPAL with WASAPI. Linux and macOS use miniaudio
+and need libclang on ARM64 to generate the audio bindings.
 A new push to a pull request cancels its superseded checks in each workflow.
 
 These jobs do not package, sign or publish anything. They use only the public
