@@ -65,3 +65,33 @@ jobs:
       - name: Check executable architecture and run --version
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py binary ${{ matrix.target }}
       - run: cargo test --locked --workspace
+
+  linux-arm64-packages:
+    name: linux arm64 packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare native packaging tools
+        run: |
+          python3 -B scripts/check_native.py host aarch64-unknown-linux-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libclang-dev dpkg-dev gettext-base desktop-file-utils squashfs-tools \
+            xvfb xauth xdotool libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and verify ARM64 DEB
+        run: scripts/build-deb.sh
+      - name: Build and verify ARM64 AppImage
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: scripts/build-appimage.sh
+      - name: Open ARM64 AppImage outside the checkout
+        run: |
+          source scripts/linux-package.sh
+          test -f "$target/deb/$id-$version-linux-aarch64.deb"
+          cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
+          bash scripts/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"

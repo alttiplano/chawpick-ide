@@ -2,11 +2,11 @@
 
 [targets.json](targets.json) defines the eight allowed package identities. Each
 `(os, arch, format)` tuple identifies one installer. The table describes the
-distribution plan. Only Linux x64 is packaged today.
+distribution plan. Only Linux x64 is enabled for publication today.
 
 ## Native builds
 
-[CI / native](../.github/workflows/native.yml) runs six independent jobs on
+[CI / native](../.github/workflows/native.yml) runs six native builds and a Linux ARM64 packaging job on
 pull requests and supports manual runs once available on the default branch.
 Each job checks the runner CPU and Rust host, builds the locked workspace in
 the development profile, checks the executable header, runs `--version` and
@@ -16,7 +16,13 @@ Windows x64 and ARM64 use CPAL with WASAPI. Linux and macOS use miniaudio
 and need libclang on ARM64 to generate the audio bindings.
 A new push to a pull request cancels its superseded checks in each workflow.
 
-These jobs do not package, sign or publish anything. They use only the public
+The separate ARM64 job runs `scripts/build-deb.sh` and `scripts/build-appimage.sh`
+on native Ubuntu ARM64, then opens the portable app under Xvfb. The same scripts
+use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
+are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64
+updater support and publication are separate work.
+
+These jobs do not sign or publish anything. They use only the public
 checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
 job does not verify voice installation. Desktop interaction, audio playback
 and upgrades require separate checks.

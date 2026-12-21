@@ -6,23 +6,22 @@ use eframe::egui;
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/app-icon.png");
 
 fn main() -> eframe::Result {
+    let package = package_format(
+        option_env!("CHAWPICK_PACKAGE"),
+        cfg!(all(target_os = "linux", not(debug_assertions))),
+    );
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
-        println!(
-            "{} {} ({})",
-            app_brand::DISPLAY_NAME,
-            app_brand::VERSION,
-            package_format()
-        );
+        println!("{} {} ({})", app_brand::DISPLAY_NAME, app_brand::VERSION, package);
         return Ok(());
     }
 
     #[cfg(target_os = "linux")]
-    let desktop_id = match option_env!("CHAWPICK_PACKAGE") {
-        Some("appimage") if !cfg!(debug_assertions) => {
+    let desktop_id = match package {
+        "appimage" => {
             desktop::integrate_appimage(ICON_PNG, include_bytes!("../../../assets/app-icon/app-icon.svg"));
             desktop::appimage_id()
         }
-        Some("deb") if !cfg!(debug_assertions) => app_brand::MACHINE_NAME.to_owned(),
+        "deb" => app_brand::MACHINE_NAME.to_owned(),
         _ => format!("{}-dev", app_brand::MACHINE_NAME),
     };
     #[cfg(not(target_os = "linux"))]
@@ -49,29 +48,27 @@ fn main() -> eframe::Result {
             Ok(Box::new(app_ui::App::new(
                 app_brand::web_origin(),
                 &cc.egui_ctx,
-                package(),
+                update_package(package, std::env::consts::ARCH),
                 relaunch,
             )))
         }),
     )
 }
 
-fn package() -> Option<app_update::Format> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions))) {
-        return None;
-    }
-    match option_env!("CHAWPICK_PACKAGE") {
-        Some("appimage") => Some(app_update::Format::AppImage),
-        Some("deb") => Some(app_update::Format::Deb),
-        _ => None,
+fn package_format(marker: Option<&str>, linux_release: bool) -> &'static str {
+    match (linux_release, marker) {
+        (true, Some("appimage")) => "appimage",
+        (true, Some("deb")) => "deb",
+        _ => "unpackaged",
     }
 }
 
-fn package_format() -> &'static str {
-    match package() {
-        Some(app_update::Format::AppImage) => "appimage",
-        Some(app_update::Format::Deb) => "deb",
-        None => "unpackaged",
+// ARM64 packages can identify themselves before native update support is enabled.
+fn update_package(package: &str, arch: &str) -> Option<app_update::Format> {
+    match (arch, package) {
+        ("x86_64", "appimage") => Some(app_update::Format::AppImage),
+        ("x86_64", "deb") => Some(app_update::Format::Deb),
+        _ => None,
     }
 }
 
@@ -82,4 +79,26 @@ fn relaunch(path: &std::path::Path) -> std::io::Result<std::process::Child> {
         command.env_remove(name);
     }
     command.spawn()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{package_format, update_package};
+    use app_update::Format;
+
+    #[test]
+    fn linux_package_identity_is_independent_of_update_support() {
+        for (marker, format) in [("deb", Format::Deb), ("appimage", Format::AppImage)] {
+            let package = package_format(Some(marker), true);
+            assert_eq!(package, marker);
+            assert_eq!(update_package(package, "aarch64"), None);
+            assert_eq!(update_package(package, "x86_64"), Some(format));
+            assert_eq!(package_format(Some(marker), false), "unpackaged");
+        }
+        for marker in [None, Some("unknown")] {
+            let package = package_format(marker, true);
+            assert_eq!(package, "unpackaged");
+            assert_eq!(update_package(package, "x86_64"), None);
+        }
+    }
 }

@@ -1,6 +1,6 @@
 name: "${APP_ID}"
 version: "${APP_VERSION}"
-arch: amd64
+arch: "${APP_ARCH}"
 platform: linux
 maintainer: Alttiplano <contact@alttiplano.com>
 homepage: "${APP_REPOSITORY}"

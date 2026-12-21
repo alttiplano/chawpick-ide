@@ -39,6 +39,12 @@ def matches_header(data, target):
     return False
 
 
+def check_elf(target, path):
+    with open(path, "rb") as stream:
+        if not target.endswith("-unknown-linux-gnu") or not matches_header(stream.read(64), target):
+            sys.exit(f"Expected a {target} ELF file: {path}")
+
+
 def check_binary(target):
     filename = "chawpick-ide.exe" if os.name == "nt" else "chawpick-ide"
     binary = Path("target", "debug", filename)
@@ -52,5 +58,5 @@ def check_binary(target):
 
 
 if __name__ == "__main__":
-    mode, triple = sys.argv[1:]
-    {"host": check_host, "binary": check_binary}[mode](triple)
+    mode, triple, *args = sys.argv[1:]
+    {"host": check_host, "binary": check_binary, "elf": check_elf}[mode](triple, *args)
