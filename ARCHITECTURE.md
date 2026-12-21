@@ -252,18 +252,34 @@ There is no timeout bypass. Unsupported platforms cannot complete a new voice in
 [VoiceInstall](crates/voice/src/install/mod.rs) starts a worker on explicit request, returns a
 single typed result through polling and wakes its caller on percentage changes and completion. Dropping the handle
 requests cancellation. A blocked read can take until its timeout. A dedicated HTTP client
-uses the brand asset origin without session credentials or redirects. The bundled
-[distribution catalog](crates/voice/src/install/catalog.json) pins exact manifest sizes and
-SHA-256 values. Update these pins only after reviewing a new distribution. Each manifest
-authenticates both downloaded and decoded files. The worker checks the platform, runtime
-versions and audio format, then streams Zstandard decompression with output bounds.
+uses the brand asset origin without session credentials or redirects. The embedded catalog
+pins exact manifest sizes and SHA-256 values. Each manifest authenticates both downloaded
+and decoded files. The worker checks the platform, runtime family, versions, executable
+paths and audio format, then streams Zstandard decompression with output bounds.
 
-The current artifacts target Linux x86_64 GNU. Other targets return UnsupportedPlatform
-and keep their bundled previews. On Linux the IDE owns one voice store per OS user under
-`$XDG_DATA_HOME/chawpick-ide/voices` or `~/.local/share/chawpick-ide/voices`. An OS file
-lock coordinates installers. The store keeps resumable transfers under `tmp/`, verified
-content in `blobs/<sha256>` and complete trees in `installed/<id>/<version>/`. Hard links
-share data where supported. A same-volume rename publishes the tree and manifest together.
+[The build script](crates/voice/build.rs) selects one catalog using Cargo's target triple.
+Linux x86_64 GNU keeps the [published catalog](crates/voice/src/install/catalog.json).
+For Linux ARM64 GNU, Windows MSVC x64 and ARM64, and macOS Intel and Apple Silicon,
+set `CHAWPICK_VOICE_CATALOGS` at build time to the absolute directory containing
+`<platform>/catalog.json`. The script checks the selected file against its reviewed
+SHA-256 before embedding it. Keep these inputs outside the repository. Update the
+digest after reviewing each new catalog. A developer build without the required input
+retains bundled previews and returns `UnsupportedPlatform` before any download.
+Release jobs must provide the corresponding catalog and test installation for each target.
+
+The per-user store lives under `chawpick-ide/voices` relative to the following roots.
+
+| OS | Root |
+| --- | --- |
+| Linux | Absolute `$XDG_DATA_HOME` or `~/.local/share` |
+| Windows | `%LOCALAPPDATA%` |
+| macOS | `~/Library/Application Support` |
+
+An OS file lock coordinates installers. The store keeps resumable transfers under
+`tmp/`, verified content in `blobs/<sha256>` and complete trees in
+`installed/<platform>/<id>/<version>/`. Linux x86_64 GNU continues using
+`installed/<id>/<version>/` so existing installations work offline. Hard links share
+compatible data. A same-volume rename publishes the tree and manifest together.
 Earlier versions survive a failed update. Settings owns the selected ID. Changing project
 or signing out leaves the installed files in place.
 

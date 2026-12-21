@@ -1,4 +1,4 @@
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod platforms;
 mod reader;
 
 use std::{
@@ -95,7 +95,7 @@ fn item(path: &str, content: &[u8], compressed: bool) -> Value {
     } else {
         content.to_vec()
     };
-    json!({"path":path,"key":format!("ide/voices/runtime/test/1/{path}{}",if compressed{".zst"}else{""}),
+    json!({"path":path,"key":format!("ide/voices/runtime/linux-x86_64-gnu-test/1/{path}{}",if compressed{".zst"}else{""}),
         "bytes":wire.len(),"sha256":sha(&wire),"installedBytes":content.len(),"installedSha256":sha(content),
         "encoding":if compressed{"zstd"}else{"identity"},"executable":path=="reader"})
 }
@@ -107,7 +107,7 @@ fn sample() -> Value {
     "files":[item("reader",b"reader",true),item("libonnxruntime.so.1",b"runtime",false)]})
 }
 fn pin(value: &Value) -> Pin {
-    let mut pin = manifest::lookup("en-1").unwrap();
+    let mut pin = manifest::select(include_str!("catalog.json"), runtime::LEGACY, "en-1").unwrap();
     pin.version = value["version"].as_str().unwrap().to_owned();
     let bytes = value.to_string().into_bytes();
     pin.manifest = Object {
@@ -139,7 +139,11 @@ fn run(root: &Path, server: &Server, pin: &Pin) -> Result<InstalledVoice> {
 #[test]
 fn catalog_covers_only_known_voices() {
     for v in app_i18n::Language::ALL.into_iter().flat_map(crate::voices) {
-        manifest::lookup(v.id).unwrap();
+        if manifest::EMBEDDED.is_empty() {
+            assert!(matches!(manifest::lookup(v.id), Err(InstallError::UnsupportedPlatform)));
+        } else {
+            manifest::lookup(v.id).unwrap();
+        }
     }
     assert!(matches!(
         VoiceInstall::start("../id", || {}),
@@ -332,6 +336,10 @@ fn output_limit_prevents_activation() {
 #[test]
 #[ignore = "runs pinned native readers from a local distribution root in VOICE_FIXTURE"]
 fn install_published_layout_from_loopback() {
+    assert!(
+        !manifest::EMBEDDED.is_empty(),
+        "build with a reviewed catalog for the test target"
+    );
     let path = PathBuf::from(std::env::var_os("VOICE_FIXTURE").unwrap());
     let server = Server::new(move |key, stream| reply(stream, 200, "", &fs::read(path.join(key)).unwrap()));
     let tmp = tempfile::tempdir().unwrap();
@@ -345,7 +353,9 @@ fn install_published_layout_from_loopback() {
             assert_eq!(server.count() - prev, 2)
         }
     }
-    assert_eq!(server.count(), 63);
+    if env!("VOICE_PLATFORM") == runtime::LEGACY {
+        assert_eq!(server.count(), 63);
+    }
     let origin = server.origin.clone();
     drop(server);
     let stop = AtomicBool::new(false);
@@ -354,7 +364,6 @@ fn install_published_layout_from_loopback() {
         for v in crate::voices(lang) {
             let installed = store::install(&ctx, &manifest::lookup(v.id).unwrap()).unwrap();
             assert_eq!(installed.id, v.id);
-            #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
             reader::probe(&installed, lang);
         }
     }
