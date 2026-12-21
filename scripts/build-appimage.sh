@@ -2,7 +2,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-[[ $(uname -sm) == "Linux x86_64" ]] || { echo "Requires Linux x86_64" >&2; exit 1; }
 case ${1:-} in
     ""|--payload-only) ;;
     *) echo "Usage: $0 [--payload-only]" >&2; exit 2 ;;
@@ -19,12 +18,11 @@ trap 'rm -rf "$work"' EXIT
 testdir=$(mktemp -d "/tmp/Chawpick test.XXXXXXXX")
 trap 'rm -rf "$work" "$testdir"' EXIT
 app="$work/AppDir"
-base="$id-$version-linux-x86_64"
 expected="$name $version (appimage)"
 
 # Fail before compiling if the runtime is unavailable.
 if [[ ${1:-} != --payload-only ]]; then
-    digest=$(APPIMAGE_API_TOKEN="$api_token" python3 scripts/appimage_runtime.py "$work/runtime")
+    digest=$(APPIMAGE_API_TOKEN="$api_token" python3 -B scripts/appimage_runtime.py "$work/runtime" "$arch")
     readelf -l "$work/runtime" > "$work/headers"
     if grep -q INTERP "$work/headers"; then echo "Expected a static runtime" >&2; exit 1; fi
 fi
@@ -44,6 +42,7 @@ mksquashfs "$app" "$work/payload" -noappend -all-root -comp gzip -no-progress
 (
     cd "$testdir"
     unsquashfs -no-progress -d extracted "$work/payload"
+    test "$(stat -Lc %a extracted/AppRun)" = 755
     test -s extracted/.DirIcon
     test -s "extracted/$desktop_id.desktop"
     test "$(extracted/AppRun --version)" = "$expected"
