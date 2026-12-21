@@ -11,15 +11,10 @@ from string import Template
 from tempfile import TemporaryDirectory
 
 from check_native import check_host, matches_header
+from package_app import ROOT, app_metadata, brand
 
-ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = ROOT / "packaging/windows"
 ARCHES = {"x86_64": "x64os", "aarch64": "arm64"}
-
-
-def brand(key):
-    source = (ROOT / "crates/brand/src/lib.rs").read_text(encoding="utf-8")
-    return re.search(rf'^pub const {key}: &str = "([^"]+)";$', source, re.M).group(1)
 
 
 def installer_name(machine, version, arch):
@@ -94,13 +89,9 @@ def verify_app(binary, target, machine, expected):
 def build(arch, iscc):
     target = f"{arch}-pc-windows-msvc"
     check_host(target)
-    machine, name = brand("MACHINE_NAME"), brand("DISPLAY_NAME")
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], cwd=ROOT
-    ))
-    version, = [item["version"] for item in metadata["packages"] if item["name"] == machine]
+    machine, name, version, target_dir = app_metadata()
     output = installer_name(machine, version, arch)
-    directory = Path(metadata["target_directory"]) / "windows"
+    directory = target_dir / "windows"
     directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=directory) as temp:
         work = Path(temp)

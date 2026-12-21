@@ -97,6 +97,8 @@ pointer travel. Keyboard and manual checks also work without hovering. Dismissin
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
 
+[Mac rehearsal builds](packaging/macos/README.md) report `dmg` without enabling updates.
+Their bundle identifier is `com.chawpick.ide` on Intel and Apple Silicon.
 [Windows installers](packaging/windows/README.md) use the `exe` marker for version reporting
 without enabling updates. Windows release builds use the GUI subsystem.
 Linux release builds use the package marker for desktop integration and `--version`

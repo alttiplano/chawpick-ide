@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 -B scripts/test_native.py
           python3 -B scripts/test_windows.py
+          python3 -B scripts/test_macos.py
       - name: Install libclang for miniaudio bindings
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: |
@@ -145,3 +146,30 @@ jobs:
           APP_NAME: ${{ steps.package.outputs.name }}
           APP_VERSION: ${{ steps.package.outputs.version }}
         run: ./scripts/test-windows-ci.ps1
+
+  macos-packages:
+    name: macos ${{ matrix.cpu }} dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            cpu: intel
+            arch: x86_64
+          - runner: macos-15
+            cpu: apple silicon
+            arch: aarch64
+    env:
+      RUSTUP_TOOLCHAIN: stable-${{ matrix.arch }}-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Use Xcode libclang for miniaudio bindings
+        if: matrix.arch == 'aarch64'
+        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
+      - name: Build, sign ad hoc and verify the app after copying from the DMG
+        run: python3 -B scripts/build_macos.py ${{ matrix.arch }}
