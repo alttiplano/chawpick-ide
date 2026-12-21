@@ -1,15 +1,19 @@
-name: Native builds
+name: CI / native
 
 on:
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   native:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:
@@ -17,16 +21,22 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
+            label: linux x64
             target: x86_64-unknown-linux-gnu
           - runner: ubuntu-24.04-arm
+            label: linux arm64
             target: aarch64-unknown-linux-gnu
           - runner: windows-2025
+            label: windows x64
             target: x86_64-pc-windows-msvc
           - runner: windows-11-arm
+            label: windows arm64
             target: aarch64-pc-windows-msvc
           - runner: macos-15-intel
+            label: macos intel
             target: x86_64-apple-darwin
           - runner: macos-15
+            label: macos apple silicon
             target: aarch64-apple-darwin
     env:
       RUSTUP_TOOLCHAIN: stable-${{ matrix.target }}
@@ -51,6 +61,14 @@ jobs:
       - name: Use Xcode libclang for miniaudio bindings
         if: matrix.runner == 'macos-15'
         run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
+      - name: Use matching Clang and libclang for Windows audio bindings
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = Split-Path (Get-Command clang.exe).Source
+          if (!(Test-Path "$bin/libclang.dll")) { throw "Missing libclang.dll in $bin" }
+          & "$bin/clang.exe" --version
+          "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
       - run: cargo build --locked --workspace
       - name: Check executable architecture and run --version
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py binary ${{ matrix.target }}

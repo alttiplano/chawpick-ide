@@ -6,11 +6,15 @@ distribution plan. Only Linux x64 is packaged today.
 
 ## Native builds
 
-[Native builds](../.github/workflows/native.yml) runs six independent jobs on
+[CI / native](../.github/workflows/native.yml) runs six independent jobs on
 pull requests and supports manual runs once available on the default branch.
 Each job checks the runner CPU and Rust host, builds the locked workspace in
 the development profile, checks the executable header, runs `--version` and
 tests the workspace. Both Linux formats share one build per architecture.
+
+Windows x64 and ARM64 builds require LLVM with Clang and libclang to
+generate miniaudio bindings. Use the same LLVM installation for both tools.
+A new push to a pull request cancels its superseded checks in each workflow.
 
 These jobs do not package, sign or publish anything. They use only the public
 checkout. Outside Linux x64 the private voice catalogs are absent, so a passing

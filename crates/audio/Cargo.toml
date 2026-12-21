@@ -13,6 +13,6 @@ symphonia.workspace = true
 [lints]
 workspace = true
 
-# The upstream package only ships bindings for x86-64.
-[target.'cfg(not(target_arch = "x86_64"))'.dependencies]
+# The bundled Windows x64 bindings disagree with the C header. ARM64 ships none.
+[target.'cfg(any(windows, not(target_arch = "x86_64")))'.dependencies]
 miniaudio = { workspace = true, features = ["bindgen"] }
