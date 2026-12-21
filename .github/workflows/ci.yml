@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -61,6 +65,8 @@ jobs:
       - run: cargo test --locked --workspace
       - name: Verify OpenSSL release signatures with the Rust client
         run: cargo test --locked -p app-update tests::openssl_rehearsal_matches_rust_client -- --ignored --exact
+      - name: Check signed release profiles with the original Linux reader and schema 2
+        run: cargo test --locked -p app-update manifest::tests::openssl_joint_rehearsal -- --ignored --exact
 
   appimage:
     name: linux / appimage

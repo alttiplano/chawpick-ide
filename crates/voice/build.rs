@@ -10,7 +10,7 @@ fn main() {
         "x86_64-unknown-linux-gnu" => ("linux-x86_64-gnu", ""),
         "aarch64-unknown-linux-gnu" => (
             "linux-aarch64-gnu",
-            "8b0a89c84b89ee299b9397406afb6a4354cd7055fd5b2eb76ecf13c36ba17c51",
+            "cc805943938946a39710ea160b22563129fd002016cf1a5f19f1eeb4be881cb9",
         ),
         "x86_64-pc-windows-msvc" => (
             "windows-x86_64-msvc",
@@ -18,15 +18,15 @@ fn main() {
         ),
         "aarch64-pc-windows-msvc" => (
             "windows-aarch64-msvc",
-            "36fc8ba6026514e73efb98b23189a163b4e8dac530d9cc0c2c1312f257f6c99d",
+            "696f26d6380a9a3b87e0d138c2ddc4b9b0b45e613754a1220d7471b11f119522",
         ),
         "x86_64-apple-darwin" => (
             "macos-x86_64",
-            "e0f2f91dfe7d8f4a4582263b63a9b97263a3d46c25f04742e53c8a5fab027da2",
+            "40bd9cb2ce16725041747e2209ab1ef4b8cd21145f55c19fb593d3cb9d733f76",
         ),
         "aarch64-apple-darwin" => (
             "macos-aarch64",
-            "d988111251ec80df234bb78d4cbebdb6d71e7d707d27667113567d9a114fc758",
+            "865fa40e876ce6b3a815e9c8f634dfbd9d74ffd622fbe0babb208329f39f6695",
         ),
         _ => ("", ""),
     };

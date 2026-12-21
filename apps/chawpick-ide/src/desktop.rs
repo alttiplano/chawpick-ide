@@ -9,6 +9,10 @@ use std::time::SystemTime;
 
 const MANAGED_MARKER: &str = "X-Chawpick-Managed=appimage";
 
+pub fn appimage_id() -> String {
+    format!("{}-appimage", app_brand::MACHINE_NAME)
+}
+
 /// Registers the AppImage's icons and desktop entry in the user's XDG data directory so Wayland
 /// docks and application menus display the app icon. Never prevents startup on I/O errors.
 pub fn integrate_appimage(icon_png: &[u8], icon_svg: &[u8]) {
@@ -34,10 +38,10 @@ fn integrate_in(
     let Some(appimage_str) = validated_appimage(appimage) else {
         return Ok(false);
     };
-    let id = app_brand::MACHINE_NAME;
+    let id = appimage_id();
     let desktop_name = format!("{id}.desktop");
 
-    // Do not shadow a system installation (such as the .deb package).
+    // Respect third-party integrations of the portable launcher itself.
     if system_dirs
         .iter()
         .any(|dir| dir.join("applications").join(&desktop_name).exists())
@@ -58,9 +62,35 @@ fn integrate_in(
     let mut changed = false;
     changed |= write_if_changed(&png_path, icon_png)?;
     changed |= write_if_changed(&svg_path, icon_svg)?;
-    let entry = desktop_entry(appimage_str);
+    let entry = desktop_entry(appimage_str, &id, " (AppImage)");
     changed |= write_if_changed(&desktop_path, entry.as_bytes())?;
+    changed |= retire_legacy_entry(&data_home.join("applications"))?;
     Ok(changed)
+}
+
+// The experimental launcher used the DEB ID. Only retire its exact generated contents.
+fn retire_legacy_entry(apps: &Path) -> io::Result<bool> {
+    let id = app_brand::MACHINE_NAME;
+    let path = apps.join(format!("{id}.desktop"));
+    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        return Ok(false);
+    }
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(false);
+    };
+    if !matches_generated_entry(&text, id, "") {
+        return Ok(false);
+    }
+    fs::remove_file(path)?;
+    Ok(true)
+}
+
+fn matches_generated_entry(text: &str, id: &str, suffix: &str) -> bool {
+    let Some(exec) = text.lines().find_map(|line| line.strip_prefix("TryExec=")) else {
+        return false;
+    };
+    let exec = exec.replace(r"\\", r"\");
+    Path::new(&exec).is_absolute() && text == desktop_entry(&exec, id, suffix)
 }
 
 fn validated_appimage(path: &Path) -> Option<&str> {
@@ -88,18 +118,17 @@ fn can_manage_desktop(path: &Path) -> io::Result<bool> {
         return Ok(false);
     }
     let existing = fs::read_to_string(path)?;
-    Ok(existing.lines().any(|line| line == MANAGED_MARKER))
+    Ok(matches_generated_entry(&existing, &appimage_id(), " (AppImage)"))
 }
 
-fn desktop_entry(appimage: &str) -> String {
-    let id = app_brand::MACHINE_NAME;
+fn desktop_entry(appimage: &str, id: &str, suffix: &str) -> String {
     let name = app_brand::DISPLAY_NAME;
     let exec = escape_exec(appimage);
     let try_exec = escape_string(appimage);
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name={name}\n\
+         Name={name}{suffix}\n\
          Comment=A desktop app built with Rust and egui.\n\
          Exec={exec} %F\n\
          TryExec={try_exec}\n\
@@ -266,7 +295,7 @@ mod tests {
         let svg = b"<svg/>";
         assert!(integrate_in(&image, &data_home, std::slice::from_ref(&system_dir), png, svg).unwrap());
 
-        let id = app_brand::MACHINE_NAME;
+        let id = appimage_id();
         let desktop_path = data_home.join("applications").join(format!("{id}.desktop"));
         let png_path = data_home.join("icons/hicolor/256x256/apps").join(format!("{id}.png"));
         let svg_path = data_home.join("icons/hicolor/scalable/apps").join(format!("{id}.svg"));
@@ -302,13 +331,13 @@ mod tests {
     }
 
     #[test]
-    fn skips_when_system_deb_or_user_managed_desktop_exists() {
+    fn respects_existing_appimage_launchers() {
         let root = TempDir::new("skip");
         let image = root.0.join("Chawpick.AppImage");
         make_executable(&image);
-        let id = app_brand::MACHINE_NAME;
+        let id = appimage_id();
 
-        // System .deb installation present.
+        // A system launcher already owns the AppImage ID.
         let data_home = root.0.join("data_sys");
         let system_dir = root.0.join("usr_share");
         let system_desktop = system_dir.join("applications").join(format!("{id}.desktop"));
@@ -335,6 +364,47 @@ mod tests {
         symlink(&target, link_dir.join(format!("{id}.desktop"))).unwrap();
         assert!(!integrate_in(&image, &data_home, &[], b"png", b"svg").unwrap());
         assert_eq!(fs::read_to_string(&target).unwrap(), custom);
+    }
+
+    #[test]
+    fn coexists_with_deb_and_retires_only_exact_legacy_entries() {
+        let root = TempDir::new("coexist");
+        let data = root.0.join("user");
+        let apps = data.join("applications");
+        let system = root.0.join("system");
+        let image = root.0.join("Portable.AppImage");
+        make_executable(&image);
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(system.join("applications")).unwrap();
+        let deb = system.join("applications/chawpick-ide.desktop");
+        let old = apps.join("chawpick-ide.desktop");
+        let portable = apps.join("chawpick-ide-appimage.desktop");
+        let register = || integrate_in(&image, &data, std::slice::from_ref(&system), b"png", b"svg").unwrap();
+
+        assert!(register());
+        assert!(portable.is_file() && !old.exists());
+        fs::write(&deb, "system").unwrap();
+        assert!(!register());
+        fs::remove_file(&portable).unwrap();
+        let legacy = desktop_entry("/old/Moved.AppImage", app_brand::MACHINE_NAME, "");
+        fs::write(&old, &legacy).unwrap();
+        assert!(register());
+        assert!(!old.exists());
+        assert!(
+            fs::read_to_string(&portable)
+                .unwrap()
+                .contains("Name=Chawpick IDE (AppImage)")
+        );
+        let edited = format!("{}NoDisplay=true\n", fs::read_to_string(&portable).unwrap());
+        fs::write(&portable, &edited).unwrap();
+        assert!(!register());
+        assert_eq!(fs::read_to_string(&portable).unwrap(), edited);
+        fs::remove_file(&portable).unwrap();
+        let custom = format!("{legacy}NoDisplay=true\n");
+        fs::write(&old, &custom).unwrap();
+        assert!(register());
+        assert_eq!(fs::read_to_string(&old).unwrap(), custom);
+        assert_eq!(fs::read_to_string(&deb).unwrap(), "system");
     }
 
     #[test]

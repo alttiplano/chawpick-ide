@@ -1,6 +1,7 @@
 mod duck;
 mod effect;
 mod loudness;
+mod output;
 mod preview;
 mod track;
 
@@ -11,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use duck::Duck;
 use effect::Effect;
-use miniaudio::{Device, DeviceConfig, DeviceType, Format, RingBufferRecv, RingBufferSend};
 use preview::{Cue, Desk, Voice};
+use rtrb::{Consumer, Producer, RingBuffer};
 use track::{CHANNELS, RATE, Track};
 
 pub use loudness::Loudness;
@@ -205,8 +206,8 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: boo
     // A sound that fails to decode stays silent and leaves the music alone.
     let effect = Effect::new(track::decode_mono(effect::LANGUAGE).unwrap_or_default());
     let mut state = State::new(music_paused, effect.length());
-    let (mut writer, reader) = miniaudio::ring_buffer::<f32>(BLOCK * 4, 1).ok()?;
-    let device = output(reader, shared.clone(), effect).ok()?;
+    let (mut writer, reader) = RingBuffer::new(BLOCK * 4);
+    let device = output::open(mixer(reader, shared.clone(), effect))?;
     // The music decoder opens only once the music plays.
     let mut track = None;
     let mut running = false;
@@ -248,15 +249,16 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>, music_paused: boo
     Some(())
 }
 
-fn feed(writer: &mut RingBufferSend<f32>, track: &mut Option<Track>) -> Option<()> {
+fn feed(writer: &mut Producer<f32>, track: &mut Option<Track>) -> Option<()> {
     if track.is_none() {
         *track = Some(Track::open()?);
     }
     let track = track.as_mut()?;
-    while writer.available() >= BLOCK {
-        let mut filled = None;
-        writer.write_with(BLOCK, |buf| filled = track.fill(buf));
-        filled?;
+    while let Ok(mut chunk) = writer.write_chunk(BLOCK) {
+        let (first, second) = chunk.as_mut_slices();
+        track.fill(first)?;
+        track.fill(second)?;
+        chunk.commit_all();
     }
     Some(())
 }
@@ -366,19 +368,13 @@ impl State {
     }
 }
 
-fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -> Result<Device, miniaudio::Error> {
-    let mut config = DeviceConfig::new(DeviceType::Playback);
-    config.playback_mut().set_format(Format::F32);
-    config.playback_mut().set_channels(CHANNELS as u32);
-    config.set_sample_rate(RATE);
-    let mut device = Device::new(None, &config)?;
+fn mixer(mut music: Consumer<f32>, shared: Arc<Shared>, mut effect: Effect) -> impl FnMut(&mut [f32]) {
     let mut fade = Fade::default();
     let mut duck = Duck::default();
     let mut voice = Voice::default();
-    device.set_data_callback(move |_, frames, _| {
-        let out = frames.as_samples_mut();
+    move |out| {
         fade.render(
-            &music,
+            &mut music,
             out,
             shared.music_muted.load(Ordering::Relaxed),
             shared.fading_out.load(Ordering::Relaxed),
@@ -386,8 +382,7 @@ fn output(music: RingBufferRecv<f32>, shared: Arc<Shared>, mut effect: Effect) -
         duck.apply(out, voice.speaks(&shared.preview));
         effect.mix(out, shared.effect.swap(false, Ordering::Relaxed));
         voice.mix(out, &shared.preview);
-    });
-    Ok(device)
+    }
 }
 
 #[derive(Default)]
@@ -397,7 +392,7 @@ struct Fade {
 }
 
 impl Fade {
-    fn render(&mut self, source: &RingBufferRecv<f32>, out: &mut [f32], muted: bool, fading_out: bool) {
+    fn render(&mut self, source: &mut Consumer<f32>, out: &mut [f32], muted: bool, fading_out: bool) {
         let step = FULL_LEVEL / if fading_out { EXIT_FRAMES } else { TOGGLE_FRAMES };
         let count = if muted {
             // A device started for an effect alone keeps the music's first intro.
@@ -406,14 +401,7 @@ impl Fade {
         } else {
             out.len()
         };
-        let mut read = 0;
-        while read < count {
-            let n = source.read(&mut out[read..count]);
-            if n == 0 {
-                break;
-            }
-            read += n;
-        }
+        let read = source.pop_partial_slice(&mut out[..count]).0.len();
         out[read..].fill(0.0);
         if !muted && self.level == FULL_LEVEL {
             for sample in &mut out[..read] {
@@ -657,33 +645,58 @@ mod tests {
     // ----------------------------- MARK: Fade tests
 
     #[test]
+    fn mixer_plays_effects_while_paused_and_refills_music_after_resume() {
+        let shared = Arc::new(Shared::new(true));
+        let (mut writer, reader) = RingBuffer::new(BLOCK * 4);
+        let mut track = None;
+        feed(&mut writer, &mut track).unwrap();
+        let mut render = mixer(reader, shared.clone(), Effect::new(Box::new([1.0])));
+        let mut out = [0.0; BLOCK];
+
+        shared.effect.store(true, Ordering::Relaxed);
+        render(&mut out);
+        assert!(out[0] > 0.0 && out[0] == out[1]);
+        assert!(out[CHANNELS..].iter().all(|&sample| sample == 0.0));
+        assert_eq!(writer.slots(), 0);
+
+        shared.music_muted.store(false, Ordering::Relaxed);
+        for _ in 0..8 {
+            render(&mut out);
+            assert_eq!(writer.slots(), BLOCK);
+            feed(&mut writer, &mut track).unwrap();
+            assert_eq!(writer.slots(), 0);
+        }
+        assert!(out.iter().any(|&sample| sample != 0.0));
+    }
+
+    #[test]
     fn fades_keep_stereo_frames_together_and_pause_preserves_the_position() {
-        let (writer, mut reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (mut writer, mut reader) = RingBuffer::new(BLOCK * 4);
         let mut fade = Fade::default();
         let mut samples = [0.0; BLOCK];
         for _ in 0..INTRO_FRAMES * CHANNELS / BLOCK {
-            assert_eq!(writer.write(&[1.0; BLOCK]), BLOCK);
-            fade.render(&reader, &mut samples, false, false);
+            writer.push_entire_slice(&[1.0; BLOCK]).unwrap();
+            fade.render(&mut reader, &mut samples, false, false);
             assert!(samples.as_chunks::<2>().0.iter().all(|pair| pair[0] == pair[1]));
             assert!(samples.windows(2).all(|w| w[0] <= w[1]));
         }
         assert_eq!(samples[BLOCK - 1], VOLUME);
-        assert_eq!(writer.write(&[1.0; BLOCK * 3]), BLOCK * 3);
+        writer.push_entire_slice(&[1.0; BLOCK * 3]).unwrap();
         let mut tail = [1.0; BLOCK * 3];
-        fade.render(&reader, &mut tail, true, false);
+        fade.render(&mut reader, &mut tail, true, false);
         assert!(tail.windows(2).all(|w| w[0] >= w[1]));
         assert_eq!(tail[TOGGLE_FRAMES * CHANNELS - 1], 0.0);
-        fade.render(&reader, &mut samples, true, false);
+        fade.render(&mut reader, &mut samples, true, false);
         assert_eq!(samples, [0.0; BLOCK]);
-        assert_eq!(reader.available(), BLOCK);
-        fade.render(&reader, &mut samples, false, false);
+        assert_eq!(reader.slots(), BLOCK);
+        fade.render(&mut reader, &mut samples, false, false);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
-        assert_eq!(reader.available(), 0);
+        assert_eq!(reader.slots(), 0);
     }
 
     #[test]
     fn browser_fade_refills_the_ring_until_silent_and_can_resume() {
-        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (mut writer, mut reader) = RingBuffer::new(BLOCK * 4);
         let mut state = State::new(false, EFFECT);
         state.apply(Command::FadeOut);
         let now = Instant::now();
@@ -696,22 +709,22 @@ mod tests {
         let mut samples = [0.0; BLOCK];
         let mut last = VOLUME;
         for block in 0..EXIT_FRAMES * CHANNELS / BLOCK {
-            assert_eq!(writer.write(&[1.0; BLOCK]), BLOCK);
-            fade.render(&reader, &mut samples, state.music_paused, state.fading_out);
+            writer.push_entire_slice(&[1.0; BLOCK]).unwrap();
+            fade.render(&mut reader, &mut samples, state.music_paused, state.fading_out);
             assert!(samples[0] > 0.0 && samples[0] <= last, "{block}");
             assert!(samples.windows(2).all(|pair| pair[0] >= pair[1]));
             last = samples[BLOCK - 1];
         }
         assert_eq!(last, 0.0);
         state.apply(Command::MusicPaused(false));
-        writer.write(&[1.0; BLOCK]);
-        fade.render(&reader, &mut samples, state.music_paused, state.fading_out);
+        writer.push_entire_slice(&[1.0; BLOCK]).unwrap();
+        fade.render(&mut reader, &mut samples, state.music_paused, state.fading_out);
         assert!(samples[0] > 0.0 && samples[0] < samples[BLOCK - 1]);
     }
 
     #[test]
     fn closing_the_handle_fades_the_music_out_before_the_device_stops() {
-        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (mut writer, mut reader) = RingBuffer::new(BLOCK * 4);
         let (shared, mut state) = (Shared::new(false), State::new(false, EFFECT));
         let mut fade = Fade {
             level: FULL_LEVEL,
@@ -719,10 +732,10 @@ mod tests {
         };
         let mut render = |frames: usize| {
             let mut out = vec![0.0; frames * CHANNELS];
-            fade.render(&reader, &mut out, shared.music_muted.load(Ordering::Relaxed), false);
+            fade.render(&mut reader, &mut out, shared.music_muted.load(Ordering::Relaxed), false);
             out
         };
-        assert_eq!(writer.write(&[1.0; BLOCK * 4]), BLOCK * 4);
+        writer.push_entire_slice(&[1.0; BLOCK * 4]).unwrap();
         shared.publish(&mut state, true);
         assert!(render(480).iter().all(|&sample| sample == VOLUME));
 
@@ -734,29 +747,29 @@ mod tests {
 
     #[test]
     fn music_muted_before_it_ever_played_keeps_its_slow_intro() {
-        let (writer, reader) = miniaudio::ring_buffer(BLOCK * 4, 1).unwrap();
+        let (mut writer, mut reader) = RingBuffer::new(BLOCK * 4);
         let mut fade = Fade::default();
         let mut samples = [1.0; BLOCK];
-        fade.render(&reader, &mut samples, true, false);
+        fade.render(&mut reader, &mut samples, true, false);
         assert_eq!(samples, [0.0; BLOCK]);
         assert!(!fade.resumed);
-        writer.write(&[1.0; BLOCK]);
-        fade.render(&reader, &mut samples, false, false);
+        writer.push_entire_slice(&[1.0; BLOCK]).unwrap();
+        fade.render(&mut reader, &mut samples, false, false);
         assert_eq!(fade.level, BLOCK / CHANNELS * (FULL_LEVEL / INTRO_FRAMES));
     }
 
     #[test]
     fn output_wraps_the_ring_and_pads_only_missing_samples() {
-        let (writer, reader) = miniaudio::ring_buffer(8, 1).unwrap();
-        writer.write(&[1.0; 8]);
-        reader.read(&mut [0.0; 6]);
-        writer.write(&[0.5; 4]);
+        let (mut writer, mut reader) = RingBuffer::new(8);
+        writer.push_entire_slice(&[1.0; 8]).unwrap();
+        reader.pop_entire_slice(&mut [0.0; 6]).unwrap();
+        writer.push_entire_slice(&[0.5; 4]).unwrap();
         let mut fade = Fade {
             level: FULL_LEVEL,
             resumed: false,
         };
         let mut samples = [1.0; 8];
-        fade.render(&reader, &mut samples, false, false);
+        fade.render(&mut reader, &mut samples, false, false);
         assert_eq!(samples[..2], [VOLUME; 2]);
         assert_eq!(samples[2..6], [VOLUME / 2.0; 4]);
         assert_eq!(samples[6..], [0.0; 2]);

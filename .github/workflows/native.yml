@@ -1,0 +1,67 @@
+name: CI / native
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            label: linux x64
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            label: linux arm64
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-2025
+            label: windows x64
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            label: windows arm64
+            target: aarch64-pc-windows-msvc
+          - runner: macos-15-intel
+            label: macos intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            label: macos apple silicon
+            target: aarch64-apple-darwin
+    env:
+      RUSTUP_TOOLCHAIN: stable-${{ matrix.target }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native Rust
+        run: rustup toolchain install stable-${{ matrix.target }} --profile minimal --no-self-update
+      - name: Verify runner and compiler
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py host ${{ matrix.target }}
+      - name: Test executable header checks
+        if: matrix.runner == 'ubuntu-24.04'
+        run: python3 -B scripts/test_native.py
+      - name: Install libclang for miniaudio bindings
+        if: matrix.runner == 'ubuntu-24.04-arm'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+      - name: Use Xcode libclang for miniaudio bindings
+        if: matrix.runner == 'macos-15'
+        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
+      - run: cargo build --locked --workspace
+      - name: Check executable architecture and run --version
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py binary ${{ matrix.target }}
+      - run: cargo test --locked --workspace

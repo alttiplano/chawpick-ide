@@ -27,13 +27,13 @@ class TargetContractTests(unittest.TestCase):
         for target in targets:
             fmt = target["format"]
             self.assertEqual(target["extension"], "AppImage" if fmt == "appimage" else fmt)
-            for version in ("0.0.2", "0.1.0"):
+            for version in ("0.0.2", "0.0.3", "0.1.0"):
                 name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
                 self.assertNotIn(name.casefold(), names)
                 names.add(name.casefold())
 
     def test_explicit_profiles_require_exact_assets(self):
-        for profile, count in (("linux-x64", 2), ("linux-windows", 6), ("all", 8)):
+        for profile, count in (("linux-x64", 2), ("linux-windows-x64", 3), ("linux-windows", 6), ("all", 8)):
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 for t in release_targets(profile):

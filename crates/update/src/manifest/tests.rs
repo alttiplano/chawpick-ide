@@ -49,6 +49,7 @@ fn schema_and_target_are_bound_to_the_request() {
 }
 
 struct LocalRelease<'a> {
+    version: &'a str,
     folder: &'a Path,
     package: &'a str,
 }
@@ -64,8 +65,8 @@ impl Source for LocalRelease<'_> {
                 assert_eq!(
                     url,
                     format!(
-                        "https://github.com/alttiplano/chawpick-ide/releases/download/v0.1.0/{}",
-                        self.package
+                        "https://github.com/alttiplano/chawpick-ide/releases/download/v{}/{}",
+                        self.version, self.package
                     )
                 );
                 self.package
@@ -100,6 +101,7 @@ fn signed_v2_requires_both_legacy_formats_and_a_newer_version() {
 fn v2_never_falls_back_after_missing_or_invalid_signatures() {
     let folder = tempfile::tempdir().unwrap();
     let source = LocalRelease {
+        version: "0.1.0",
         folder: folder.path(),
         package: "unexpected",
     };
@@ -121,6 +123,7 @@ fn v2_never_falls_back_after_missing_or_invalid_signatures() {
 fn v2_failed_downloads_return_no_installable_file_and_can_retry() {
     let folder = tempfile::tempdir().unwrap();
     let source = LocalRelease {
+        version: "0.1.0",
         folder: folder.path(),
         package: "chawpick-ide-0.1.0-linux-x86_64.deb",
     };
@@ -148,16 +151,23 @@ fn v2_failed_downloads_return_no_installable_file_and_can_retry() {
 #[test]
 #[ignore = "requires Python and OpenSSL 3"]
 fn openssl_joint_rehearsal() {
-    rehearse("linux-x64", |t| t.os == "linux" && t.arch == "x86_64");
-    rehearse("linux-windows", |t| matches!(t.os, "linux" | "windows"));
-    rehearse("all", |_| true);
+    rehearse("linux-x64", "0.0.1", "0.0.2", |t| t.os == "linux" && t.arch == "x86_64");
+    let x64 = |t: &Target| matches!(t.os, "linux" | "windows") && t.arch == "x86_64";
+    rehearse("linux-windows-x64", "0.0.1", "0.0.2", x64);
+    rehearse("linux-windows-x64", "0.0.2", "0.0.3", x64);
+    for installed in ["0.0.1", "0.0.2", "0.0.3"] {
+        rehearse("linux-windows", installed, "0.1.0", |t| {
+            matches!(t.os, "linux" | "windows")
+        });
+        rehearse("all", installed, "0.1.0", |_| true);
+    }
 }
 
-fn rehearse(profile: &str, enabled: fn(&Target) -> bool) {
+fn rehearse(profile: &str, installed: &str, version: &str, enabled: fn(&Target) -> bool) {
     use sha2::{Digest, Sha256};
     let folder = tempfile::tempdir().unwrap();
     let targets = targets().unwrap();
-    let filename = |t: &Target| format!("chawpick-ide-0.1.0-{}-{}.{}", t.os, t.arch, t.extension);
+    let filename = |t: &Target| format!("chawpick-ide-{version}-{}-{}.{}", t.os, t.arch, t.extension);
     for target in targets.iter().filter(|t| enabled(t)) {
         let name = filename(target);
         std::fs::write(folder.path().join(&name), name.as_bytes()).unwrap();
@@ -172,11 +182,12 @@ import sys
 from pathlib import Path
 sys.path.insert(0, "scripts")
 import release_assets
-sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0", sys.argv[2]))
+sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), sys.argv[3], sys.argv[2]))
 "#,
         ])
         .arg(folder.path())
         .arg(profile)
+        .arg(version)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -192,16 +203,22 @@ sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), "0.1.0",
         };
         let name = filename(target);
         let source = LocalRelease {
+            version,
             folder: folder.path(),
             package: &name,
         };
-        let result = transfer::discover(&source, &[key], "0.0.1", request, &stop);
+        let result = transfer::discover(&source, &[key], installed, request, &stop);
         if !enabled(target) {
             assert!(matches!(result, Err(Error::Unsupported)), "{profile}: {name}");
             continue;
         }
         let offer = result.unwrap().unwrap();
-        assert_eq!(offer.version, "0.1.0");
+        assert_eq!(offer.version, version);
+        assert!(
+            transfer::discover(&source, &[key], version, request, &stop)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(offer.size, name.len() as u64);
         assert_eq!(offer.hash.as_slice(), Sha256::digest(name.as_bytes()).as_slice());
         let mut bytes = Vec::new();

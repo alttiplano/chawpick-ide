@@ -4,6 +4,23 @@
 `(os, arch, format)` tuple identifies one installer. The table describes the
 distribution plan. Only Linux x64 is packaged today.
 
+## Native builds
+
+[CI / native](../.github/workflows/native.yml) runs six independent jobs on
+pull requests and supports manual runs once available on the default branch.
+Each job checks the runner CPU and Rust host, builds the locked workspace in
+the development profile, checks the executable header, runs `--version` and
+tests the workspace. Both Linux formats share one build per architecture.
+
+Windows x64 and ARM64 use CPAL with WASAPI. Linux and macOS use miniaudio
+and need libclang on ARM64 to generate the audio bindings.
+A new push to a pull request cancels its superseded checks in each workflow.
+
+These jobs do not package, sign or publish anything. They use only the public
+checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
+job does not verify voice installation. Desktop interaction, audio playback
+and upgrades require separate checks.
+
 ## Asset names
 
 Use `{product}-{version}-{os}-{arch}.{extension}` with the machine name from
@@ -34,6 +51,7 @@ Choose one profile explicitly when calling `rehearse_both(folder, version, profi
 | Profile | Packages | Contents |
 | --- | --- | --- |
 | `linux-x64` | 2 | Linux x64 DEB and AppImage |
+| `linux-windows-x64` | 3 | Linux x64 DEB and AppImage plus Windows x64 EXE |
 | `linux-windows` | 6 | Linux x64 and ARM64 in both formats, Windows x64 and ARM64 EXEs |
 | `all` | 8 | All six above plus Intel and Apple Silicon DMGs |
 
@@ -75,7 +93,10 @@ signs each manifest separately with one disposable key. The original v0.0.1
 reader verifies schema 1. The schema 2 reader checks all eight requests,
 rejects disabled targets and downloads enabled files from a local test source. Both readers must agree on
 the version, release notes URL, package URL, size and SHA-256 for each Linux
-x64 format when skipping directly from 0.0.1 to 0.1.0.
+x64 format. The test covers the x64 pair and the three-package set for 0.0.2,
+the three-package upgrade to 0.0.3 and upgrades from 0.0.1, 0.0.2 and 0.0.3
+to 0.1.0 with either six or eight packages. It checks that
+the installed version no longer offers itself.
 
 Only test builds can request schema 2. The installed client and release workflow
 still use schema 1. This rehearsal does not install or publish anything.
