@@ -31,11 +31,12 @@ fi
 unset api_token
 
 CHAWPICK_PACKAGE=appimage cargo build --locked --release -p "$id"
-stage_linux_app "$app"
+desktop_id="$id-appimage"
+stage_linux_app "$app" "$desktop_id" "$name (AppImage)"
 ln -s "usr/bin/$id" "$app/AppRun"
-ln -s "usr/share/icons/hicolor/256x256/apps/$id.png" "$app/$id.png"
-ln -s "$id.png" "$app/.DirIcon"
-ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"
+ln -s "usr/share/icons/hicolor/256x256/apps/$desktop_id.png" "$app/$desktop_id.png"
+ln -s "$desktop_id.png" "$app/.DirIcon"
+ln -s "usr/share/applications/$desktop_id.desktop" "$app/$desktop_id.desktop"
 ldd "$app/AppRun" | tee "$work/libs"
 if grep -q 'not found' "$work/libs"; then exit 1; fi
 
@@ -44,7 +45,7 @@ mksquashfs "$app" "$work/payload" -noappend -all-root -comp gzip -no-progress
     cd "$testdir"
     unsquashfs -no-progress -d extracted "$work/payload"
     test -s extracted/.DirIcon
-    test -s "extracted/$id.desktop"
+    test -s "extracted/$desktop_id.desktop"
     test "$(extracted/AppRun --version)" = "$expected"
 )
 if [[ ${1:-} == --payload-only ]]; then

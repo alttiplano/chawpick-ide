@@ -7,11 +7,14 @@ version=$(jq -er --arg id "$id" '.packages[] | select(.name == $id) | .version' 
 target=$(jq -er .target_directory <<< "$metadata")
 
 stage_linux_app() {
-    local app=$1
+    local app=$1 desktop_id=${2:-$id} display_name=${3:-$name} icon relative
     install -Dm755 "$target/release/$id" "$app/usr/bin/$id"
     mkdir -p "$app/usr/share/applications" "$app/usr/share/icons"
-    cp -r assets/app-icon/hicolor "$app/usr/share/icons/"
-    sed -e '/^#/d' -e "s/@APP_ID@/$id/g" -e "s/@DISPLAY_NAME@/$name/g" \
-        packaging/linux/app.desktop.in > "$app/usr/share/applications/$id.desktop"
-    desktop-file-validate "$app/usr/share/applications/$id.desktop"
+    for icon in assets/app-icon/hicolor/*/apps/"$id".*; do
+        relative=${icon#assets/app-icon/}
+        install -Dm644 "$icon" "$app/usr/share/icons/${relative%/*}/$desktop_id.${icon##*.}"
+    done
+    sed -e '/^#/d' -e "s/^Exec=@APP_ID@/Exec=$id/" -e "s/@APP_ID@/$desktop_id/g" -e "s/@DISPLAY_NAME@/$display_name/g" \
+        packaging/linux/app.desktop.in > "$app/usr/share/applications/$desktop_id.desktop"
+    desktop-file-validate "$app/usr/share/applications/$desktop_id.desktop"
 }

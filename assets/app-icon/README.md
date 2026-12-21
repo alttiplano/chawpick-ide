@@ -6,8 +6,8 @@
 
 1. Change the colour under `TILE COLOUR` in `app-icon.svg`,
    or replace `app-icon.svg` with your own square SVG (512×512 works best).
-2. Run `scripts/install-desktop.sh`. It renders `hicolor/` and `app-icon.png` (via
-   `scripts/app-icon.sh`) and installs them, so the dock shows the new icon. Restart the app.
+2. Run `scripts/app-icon.sh` to regenerate `hicolor/` and `app-icon.png`.
+3. Run `scripts/install-desktop.sh` to refresh the development launcher. Rebuild and restart the app.
 
 ## Files
 
@@ -17,7 +17,7 @@
 | `app-icon.png` | 256 px render | Window icon, embedded by `apps/*/src/main.rs` (X11, Windows) |
 | `hicolor/<size>/apps/<app id>.png`, `hicolor/scalable/apps/<app id>.svg` | Linux icon theme | Dock, app menu, `.deb` |
 
-The `<app id>` is `MACHINE_NAME` from `crates/brand`. `scripts/install-desktop.sh` uses it for the
-`.desktop` file name and its `Icon=` line, so they always match.
+The source icon name uses `MACHINE_NAME` from `crates/brand`. Linux keeps this name for DEB
+and adds `-dev` or `-appimage` to each corresponding launcher and installed icon.
 
 Original artwork, MIT like the rest of the project.

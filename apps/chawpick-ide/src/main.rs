@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod desktop;
+
 use eframe::egui;
 
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/app-icon.png");
@@ -13,10 +16,22 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    #[cfg(target_os = "linux")]
+    let desktop_id = match option_env!("CHAWPICK_PACKAGE") {
+        Some("appimage") if !cfg!(debug_assertions) => {
+            desktop::integrate_appimage(ICON_PNG, include_bytes!("../../../assets/app-icon/app-icon.svg"));
+            desktop::appimage_id()
+        }
+        Some("deb") if !cfg!(debug_assertions) => app_brand::MACHINE_NAME.to_owned(),
+        _ => format!("{}-dev", app_brand::MACHINE_NAME),
+    };
+    #[cfg(not(target_os = "linux"))]
+    let desktop_id = app_brand::MACHINE_NAME;
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(app_brand::DISPLAY_NAME)
         // Wayland matches this ID to the .desktop filename to find the dock icon.
-        .with_app_id(app_brand::MACHINE_NAME)
+        .with_app_id(desktop_id)
         .with_inner_size([1200.0, 760.0])
         .with_min_inner_size([640.0, 400.0])
         .with_decorations(app_ui::NATIVE_TITLE_BAR);

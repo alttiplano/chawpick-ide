@@ -193,6 +193,14 @@ title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) dr
 a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.
 
+On Linux the window ID, launcher filename, StartupWMClass and icon name use
+`chawpick-ide` for DEB, `chawpick-ide-appimage` for AppImage and `chawpick-ide-dev` for development.
+The [portable launcher](apps/chawpick-ide/src/desktop.rs) registers under the user's XDG data
+directory before opening the window. It refreshes the path on launch after a move. TryExec
+hides the entry when the image is gone. Only an exact match for the old generated AppImage
+entry can be retired. The development installer backs up its own matching legacy entry.
+These desktop IDs do not change the shared product ID, account, voice storage or updater.
+
 The onboarding scene owns the sound handle. One worker and one output device serve the
 music, the effects and the voice previews. A saved pause skips device initialization until the
 first effect or preview.
