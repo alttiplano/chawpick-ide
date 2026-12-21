@@ -43,7 +43,7 @@ pub fn text(text: Text) -> &'static str {
         Text::SetupReady => "Todo listo",
         Text::OpeningEditor => "Abriendo el editor…",
         Text::Cancel => "Cancelar",
-        Text::ReopenBrowser => "Volver a abrir el navegador",
+        Text::ReopenBrowser => "Abrir navegador",
         Text::OpeningBrowser => "Abriendo navegador…",
         Text::LinkCopied => "Enlace copiado. Ábrelo en tu navegador.",
         Text::SessionNotSaved => {

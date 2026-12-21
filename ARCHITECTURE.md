@@ -240,9 +240,9 @@ entry. A failed transfer keeps the session and offers a localized retry. A brows
 cancels ongoing work and leaves verified data available. Each attempt uses its own channel
 as its identity, so superseded workers cannot supply a result to a later attempt.
 
-The waiting screen shows browser instructions until authentication succeeds, revealing a delayed
-action to reopen the active sign-in URL in the browser without restarting the callback listener
-or interrupting voice installation. Once signed in, it reports
+The waiting screen shows browser instructions until authentication succeeds, revealing delayed
+Cancel and Open browser actions to abort back to Get Started or reopen the active sign-in URL
+without restarting the callback listener or interrupting voice installation. Once signed in, it reports
 compressed byte progress across missing files. A resumed file includes its accepted offset.
 Progress stays below 100% until verification and publication succeed. The editor consumes the
 completed stage once and clears the pending flag. A restored session with this flag reuses

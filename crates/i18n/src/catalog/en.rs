@@ -42,7 +42,7 @@ pub fn text(text: Text) -> &'static str {
         Text::SetupReady => "All set",
         Text::OpeningEditor => "Opening the editor…",
         Text::Cancel => "Cancel",
-        Text::ReopenBrowser => "Open browser again",
+        Text::ReopenBrowser => "Open browser",
         Text::OpeningBrowser => "Opening browser…",
         Text::LinkCopied => "Link copied. Open it in your browser.",
         Text::SessionNotSaved => "The keychain couldn't keep this session: you'll sign in again next time.",

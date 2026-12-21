@@ -1,11 +1,11 @@
 use app_i18n::{Language, Text};
 use app_settings::ThemeChoice;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::epaint::TextShape;
+use eframe::egui::epaint::{TextShape, Vertex};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    self, Align2, Color32, CursorIcon, FontId, Mesh, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind,
+    Theme, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::{Progress, reveal, smooth};
@@ -43,13 +43,15 @@ impl Metrics {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Reopen {
     pub(super) progress: f32,
-    pub(super) enabled: bool,
+    /// Elapsed seconds inside the post-click cooldown, if active.
+    pub(super) cooldown_age: Option<f32>,
     pub(super) animate: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     None,
+    Cancel,
     RetryVoice,
     ReopenBrowser,
 }
@@ -129,7 +131,7 @@ impl Status {
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
             return match self.reopen {
-                Some(reopen) => self.draw_reopen_button(ui, column, palette, m, reopen, spin),
+                Some(reopen) => self.draw_browser_actions(ui, column, palette, m, reopen),
                 None => Action::None,
             };
         }
@@ -220,25 +222,26 @@ impl Status {
         action
     }
 
-    fn draw_reopen_button(
+    fn draw_browser_actions(
         &self,
         ui: &mut Ui,
         column: Rect,
         palette: &Palette,
         m: &Metrics,
         reopen: Reopen,
-        spin: f32,
     ) -> Action {
         let scale = m.scale;
         let ppp = ui.pixels_per_point();
         let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
         let height = (theme::WAITING_REOPEN_HEIGHT * scale).round_to_pixels(ppp);
         let font = FontId::proportional(theme::TEXT_SIZE * scale);
+        let cancel_text = self.language.text(Text::Cancel);
         let ready_text = self.language.text(Text::ReopenBrowser);
         let busy_text = self.language.text(Text::OpeningBrowser);
-        let label = if reopen.enabled { ready_text } else { busy_text };
 
         let pad = theme::WAITING_REOPEN_PADDING * scale;
+        let cancel_pad = theme::BUTTON_PADDING * scale;
+        let gap = theme::BUTTON_GAP * scale;
         let icon = theme::WAITING_REOPEN_ICON * scale;
         let icon_gap = theme::WAITING_REOPEN_ICON_GAP * scale;
         let measure = |text: &str| {
@@ -247,83 +250,215 @@ impl Status {
                 .size()
                 .x
         };
-        // Keep a stable width between the ready and cooldown labels so the pill never jumps.
-        let text_room = measure(ready_text).max(measure(busy_text));
-        let max_width = (column.width() - 2.0 * ring).max(1.0);
-        let width = (text_room + icon + icon_gap + 2.0 * pad).min(max_width);
+        let cancel_width = measure(cancel_text) + 2.0 * cancel_pad;
+        // Keep a stable width between the ready and cooldown labels so the row never jumps.
+        let open_inner = (icon + icon_gap + measure(ready_text)).max(measure(busy_text));
+        let open_width = open_inner + 2.0 * pad;
+        let max_row = (column.width() - 2.0 * ring).max(1.0);
+        let ideal_row = cancel_width + gap + open_width;
+        let (cancel_width, open_width) = if ideal_row <= max_row {
+            (cancel_width, open_width)
+        } else {
+            let room = (max_row - gap).max(2.0);
+            let share = room / (cancel_width + open_width);
+            (cancel_width * share, open_width * share)
+        };
+        let row_width = cancel_width + gap + open_width;
 
         let rise = (1.0 - reopen.progress) * theme::WAITING_REOPEN_RISE * scale;
         let max_y = column.bottom() - height / 2.0 - ring;
         let min_y = m.first_row + theme::WAITING_ICON * scale / 2.0 + height / 2.0 + 10.0 * scale;
         let y = (m.first_row + theme::WAITING_REOPEN_GAP * scale).clamp(min_y.min(max_y), max_y) + rise;
-        let rect = Rect::from_center_size(pos2(m.center, y), vec2(width, height)).round_to_pixels(ppp);
+        let left = m.center - row_width / 2.0;
+        let cancel_rect =
+            Rect::from_min_size(pos2(left, y - height / 2.0), vec2(cancel_width, height)).round_to_pixels(ppp);
+        let open_rect = Rect::from_min_size(
+            pos2(left + cancel_width + gap, y - height / 2.0),
+            vec2(open_width, height),
+        )
+        .round_to_pixels(ppp);
 
-        let id = ui.scope_id().with("reopen_browser");
-        let focused = ui.memory(|mem| mem.has_focus(id));
-        let clickable = reopen.enabled && (reopen.progress > 0.001 || focused);
-        let sense = if clickable { Sense::click() } else { Sense::hover() };
-        let mut response = ui.interact(rect, id, sense);
-        if clickable {
-            response = response.on_hover_cursor(CursorIcon::PointingHand);
+        if draw_cancel_button(
+            ui,
+            cancel_rect,
+            cancel_text,
+            font.clone(),
+            cancel_pad,
+            ring,
+            palette,
+            reopen.progress,
+        ) {
+            return Action::Cancel;
         }
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled() && reopen.enabled, label));
-
-        let alpha = if response.has_focus() { 1.0 } else { reopen.progress };
-        if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
-            return if clickable && response.clicked() {
-                Action::ReopenBrowser
-            } else {
-                Action::None
-            };
+        if draw_open_browser_button(
+            ui, open_rect, ready_text, busy_text, font, pad, icon, icon_gap, ring, scale, palette, reopen,
+        ) {
+            return Action::ReopenBrowser;
         }
+        Action::None
+    }
+}
 
-        let hovered = clickable && response.hovered();
-        let pressed = clickable && response.is_pointer_button_down_on();
-        let (fill, border, ink) = if !reopen.enabled {
-            (
-                palette.playback_fill.gamma_multiply(0.65 * alpha),
-                palette.playback_border.gamma_multiply(alpha),
-                palette.faded.gamma_multiply(0.8 * alpha),
-            )
-        } else if pressed {
-            (
-                palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
-                palette.muted.gamma_multiply(0.55 * alpha),
-                palette.foreground.gamma_multiply(alpha),
-            )
-        } else if hovered || response.has_focus() {
-            (
-                palette.background.blend(palette.control_hover).gamma_multiply(alpha),
-                palette.muted.gamma_multiply(0.45 * alpha),
-                palette.foreground.gamma_multiply(alpha),
-            )
-        } else {
-            (
-                palette.playback_fill.gamma_multiply(alpha),
-                palette.dash.gamma_multiply(alpha),
-                palette.muted.gamma_multiply(alpha),
-            )
-        };
+#[allow(clippy::too_many_arguments)]
+fn draw_cancel_button(
+    ui: &mut Ui,
+    rect: Rect,
+    label: &str,
+    font: FontId,
+    pad: f32,
+    ring: f32,
+    palette: &Palette,
+    progress: f32,
+) -> bool {
+    let id = ui.scope_id().with("waiting_cancel");
+    let focused = ui.memory(|mem| mem.has_focus(id));
+    let clickable = progress > 0.001 || focused;
+    let sense = if clickable { Sense::click() } else { Sense::hover() };
+    let mut response = ui.interact(rect, id, sense);
+    if clickable {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
 
-        let painter = ui.painter();
-        let radius = rect.height() * 0.5;
-        let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
-        painter.rect(
-            rect,
-            radius,
-            fill,
-            Stroke::new(border_width, border),
-            StrokeKind::Inside,
+    let alpha = if response.has_focus() { 1.0 } else { progress };
+    if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
+        return clickable && response.clicked();
+    }
+
+    let hovered = clickable && response.hovered();
+    let pressed = clickable && response.is_pointer_button_down_on();
+    let (fill, ink) = if pressed {
+        (
+            palette.control_pressed.gamma_multiply(alpha),
+            palette.foreground.gamma_multiply(alpha),
+        )
+    } else if hovered {
+        (
+            palette.control_hover.gamma_multiply(alpha),
+            palette.foreground.gamma_multiply(alpha),
+        )
+    } else if response.has_focus() {
+        (Color32::TRANSPARENT, palette.foreground.gamma_multiply(alpha))
+    } else {
+        (Color32::TRANSPARENT, palette.muted.gamma_multiply(alpha))
+    };
+
+    let painter = ui.painter();
+    let radius = rect.height() * 0.5;
+    if fill != Color32::TRANSPARENT {
+        painter.rect_filled(rect, radius, fill);
+    }
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(theme::FOCUS_RING_OFFSET),
+            radius + theme::FOCUS_RING_OFFSET,
+            Stroke::new(theme::FOCUS_RING, palette.foreground),
+            StrokeKind::Outside,
         );
-        if response.has_focus() {
-            painter.rect_stroke(
-                rect.expand(theme::FOCUS_RING_OFFSET),
-                radius + theme::FOCUS_RING_OFFSET,
-                Stroke::new(theme::FOCUS_RING, palette.foreground),
-                StrokeKind::Outside,
-            );
-        }
+    }
 
+    let available = (rect.width() - 2.0 * pad).max(0.0);
+    let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
+    job.wrap = TextWrapping::truncate_at_width(available);
+    let galley = painter.layout_job(job);
+    painter.galley(
+        pos2(
+            rect.center().x - galley.size().x / 2.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        ink,
+    );
+    clickable && response.clicked()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_open_browser_button(
+    ui: &mut Ui,
+    rect: Rect,
+    ready_text: &str,
+    busy_text: &str,
+    font: FontId,
+    pad: f32,
+    icon: f32,
+    icon_gap: f32,
+    ring: f32,
+    scale: f32,
+    palette: &Palette,
+    reopen: Reopen,
+) -> bool {
+    let enabled = reopen.cooldown_age.is_none();
+    let label = if enabled { ready_text } else { busy_text };
+    let id = ui.scope_id().with("reopen_browser");
+    let focused = ui.memory(|mem| mem.has_focus(id));
+    let clickable = enabled && (reopen.progress > 0.001 || focused);
+    let sense = if clickable { Sense::click() } else { Sense::hover() };
+    let mut response = ui.interact(rect, id, sense);
+    if clickable {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled() && enabled, label));
+
+    let alpha = if response.has_focus() { 1.0 } else { reopen.progress };
+    if alpha <= 0.001 || !ui.is_rect_visible(rect.expand(ring)) {
+        return clickable && response.clicked();
+    }
+
+    let hovered = clickable && response.hovered();
+    let pressed = clickable && response.is_pointer_button_down_on();
+    let (fill, border, ink) = if !enabled {
+        (
+            palette.playback_fill.gamma_multiply(0.75 * alpha),
+            palette.dash.gamma_multiply(0.85 * alpha),
+            palette.faded.gamma_multiply(0.85 * alpha),
+        )
+    } else if pressed {
+        (
+            palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
+            palette.muted.gamma_multiply(0.55 * alpha),
+            palette.foreground.gamma_multiply(alpha),
+        )
+    } else if hovered || response.has_focus() {
+        (
+            palette.background.blend(palette.control_hover).gamma_multiply(alpha),
+            palette.muted.gamma_multiply(0.45 * alpha),
+            palette.foreground.gamma_multiply(alpha),
+        )
+    } else {
+        (
+            palette.playback_fill.gamma_multiply(alpha),
+            palette.dash.gamma_multiply(alpha),
+            palette.muted.gamma_multiply(alpha),
+        )
+    };
+
+    let ppp = ui.pixels_per_point();
+    let painter = ui.painter();
+    let radius = rect.height() * 0.5;
+    let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
+    painter.rect(
+        rect,
+        radius,
+        fill,
+        Stroke::new(border_width, border),
+        StrokeKind::Inside,
+    );
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(theme::FOCUS_RING_OFFSET),
+            radius + theme::FOCUS_RING_OFFSET,
+            Stroke::new(theme::FOCUS_RING, palette.foreground),
+            StrokeKind::Outside,
+        );
+    }
+
+    let dark = ui.ctx().theme() == Theme::Dark;
+    let glass_center = reopen
+        .cooldown_age
+        .filter(|_| reopen.animate)
+        .map(|age| paint_glass_sweep(painter, rect, radius, dark, age, alpha));
+
+    if enabled {
         let available = (rect.width() - 2.0 * pad - icon - icon_gap).max(0.0);
         let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
         job.wrap = TextWrapping::truncate_at_width(available);
@@ -332,29 +467,124 @@ impl Status {
         let total = icon + icon_gap + galley.size().x;
         let start_x = rect.center().x - total / 2.0;
         let icon_center = pos2(start_x + icon / 2.0, rect.center().y);
-        if reopen.enabled {
-            let lift = if reopen.animate {
-                ui.ctx()
-                    .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
-            } else {
-                f32::from(hovered)
-            };
-            paint_external_icon(painter, icon_center, icon, lift * 1.5 * scale, ink, ppp);
+        let lift = if reopen.animate {
+            ui.ctx()
+                .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
         } else {
-            let mut spinner_painter = painter.clone();
-            spinner_painter.set_opacity(alpha);
-            Icon::Spinner(spin).paint(&spinner_painter, icon_center, icon * 0.45, palette);
-        }
+            f32::from(hovered)
+        };
+        paint_external_icon(painter, icon_center, icon, lift * 1.5 * scale, ink, ppp);
         painter.galley(
             pos2(start_x + icon + icon_gap, rect.center().y - galley.size().y / 2.0),
             galley,
             ink,
         );
+    } else {
+        let available = (rect.width() - 2.0 * pad).max(0.0);
+        let mut job = LayoutJob::simple_singleline(label.to_owned(), font, ink);
+        job.wrap = TextWrapping::truncate_at_width(available);
+        let galley = painter.layout_job(job);
+        let text_origin = pos2(
+            rect.center().x - galley.size().x / 2.0,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        painter.galley(text_origin, galley.clone(), ink);
+        if let Some((cx, half_band)) = glass_center {
+            paint_text_sheen(painter, text_origin, &galley, cx, half_band, palette, alpha);
+        }
+    }
 
-        if clickable && response.clicked() {
-            Action::ReopenBrowser
+    clickable && response.clicked()
+}
+
+/// Sweeps a soft diagonal light/glass band left-to-right clipped cleanly to the rounded pill.
+/// Returns the beam center X and half-width so the label sheen stays aligned with it.
+fn paint_glass_sweep(painter: &Painter, rect: Rect, radius: f32, dark: bool, age: f32, alpha: f32) -> (f32, f32) {
+    let phase = (age / theme::WAITING_GLASS_PERIOD).fract();
+    let half_band = (rect.width() * 0.24).clamp(24.0, 48.0);
+    let slant = rect.height() * 0.42;
+    let cx = egui::lerp(
+        (rect.left() - half_band - slant)..=(rect.right() + half_band + slant),
+        phase,
+    );
+
+    let inner = rect.shrink(1.0);
+    let r = (radius - 1.0).max(0.0);
+    let x_min = (cx - half_band - slant).max(inner.left());
+    let x_max = (cx + half_band + slant).min(inner.right());
+    if x_max <= x_min + 0.5 || inner.height() <= 0.5 {
+        return (cx, half_band);
+    }
+
+    const STEPS: usize = 20;
+    let peak = if dark { 0.16 } else { 0.55 };
+    let center_y = inner.center().y;
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve((STEPS + 1) * 3);
+    mesh.indices.reserve(STEPS * 12);
+
+    for step in 0..=STEPS {
+        let x = egui::lerp(x_min..=x_max, step as f32 / STEPS as f32);
+        let half_h = if x < inner.left() + r {
+            let dx = (inner.left() + r) - x;
+            (r * r - dx * dx).max(0.0).sqrt()
+        } else if x > inner.right() - r {
+            let dx = x - (inner.right() - r);
+            (r * r - dx * dx).max(0.0).sqrt()
         } else {
-            Action::None
+            r
+        };
+        for y in [center_y - half_h, center_y, center_y + half_h] {
+            let ny = if r > 0.0 { (y - center_y) / r } else { 0.0 };
+            let u = ((x - (cx - slant * ny)) / half_band).abs();
+            let intensity = if u < 1.0 {
+                let c = 0.5 * (1.0 + (u * std::f32::consts::PI).cos());
+                c * c
+            } else {
+                0.0
+            };
+            mesh.vertices.push(Vertex {
+                pos: pos2(x, y),
+                uv: egui::epaint::WHITE_UV,
+                color: Color32::WHITE.gamma_multiply(intensity * peak * alpha),
+            });
+        }
+    }
+    for step in 0..STEPS {
+        let a = (step * 3) as u32;
+        let b = ((step + 1) * 3) as u32;
+        mesh.indices
+            .extend_from_slice(&[a, a + 1, b, a + 1, b + 1, b, a + 1, a + 2, b + 1, a + 2, b + 2, b + 1]);
+    }
+    painter.add(Shape::mesh(mesh));
+    (cx, half_band)
+}
+
+fn paint_text_sheen(
+    painter: &Painter,
+    origin: Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    cx: f32,
+    half_band: f32,
+    palette: &Palette,
+    alpha: f32,
+) {
+    let bounds = Rect::from_min_size(origin, galley.size());
+    let strips = theme::UPDATE_SHINE_ALPHA.len();
+    let width = half_band * 1.4;
+    let left = cx - width / 2.0;
+    let strip = width / strips as f32;
+    for (i, &weight) in theme::UPDATE_SHINE_ALPHA.iter().enumerate() {
+        let clip = Rect::from_min_size(
+            pos2(left + i as f32 * strip, bounds.top()),
+            vec2(strip, bounds.height()),
+        );
+        if bounds.intersects(clip) {
+            painter.with_clip_rect(clip).galley_with_override_text_color(
+                origin,
+                galley.clone(),
+                palette.foreground.gamma_multiply(weight * 0.5 * alpha),
+            );
         }
     }
 }

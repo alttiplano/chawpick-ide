@@ -43,7 +43,7 @@ pub fn text(text: Text) -> &'static str {
         Text::SetupReady => "一切就绪",
         Text::OpeningEditor => "正在打开编辑器…",
         Text::Cancel => "取消",
-        Text::ReopenBrowser => "重新打开浏览器",
+        Text::ReopenBrowser => "打开浏览器",
         Text::OpeningBrowser => "正在打开浏览器…",
         Text::LinkCopied => "链接已复制。请在你用来登录的浏览器中打开。",
         Text::SessionNotSaved => "钥匙串无法保存此次登录，下次需要重新登录。",

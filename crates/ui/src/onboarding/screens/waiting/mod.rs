@@ -32,6 +32,7 @@ impl Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Stay,
+    Cancel,
     ReopenBrowser,
     Done,
 }
@@ -48,7 +49,7 @@ pub struct Waiting {
     scene: Scene,
     resume: Resume,
     started: f64,
-    reopen_ready_at: f64,
+    reopen_clicked_at: Option<f64>,
     checklist_started: Option<f64>,
     completed: Option<f64>,
     copied_until: f64,
@@ -63,7 +64,7 @@ impl Waiting {
             scene,
             resume,
             started: now,
-            reopen_ready_at: now + theme::WAITING_REOPEN_DELAY,
+            reopen_clicked_at: None,
             checklist_started: None,
             completed: None,
             copied_until: 0.0,
@@ -171,13 +172,14 @@ impl Waiting {
             });
         match action {
             Action::None => Outcome::Stay,
+            Action::Cancel => Outcome::Cancel,
             Action::RetryVoice => {
                 self.preparation.retry();
                 ui.ctx().request_repaint();
                 Outcome::Stay
             }
             Action::ReopenBrowser => {
-                self.reopen_ready_at = now + theme::WAITING_REOPEN_COOLDOWN;
+                self.reopen_clicked_at = Some(now);
                 if visible {
                     ui.ctx()
                         .request_repaint_after(Duration::from_secs_f64(theme::WAITING_REOPEN_COOLDOWN));
@@ -238,14 +240,20 @@ impl Waiting {
                 } else {
                     1.0
                 };
-                let enabled = now >= self.reopen_ready_at;
-                if visible && !enabled {
-                    ui.ctx()
-                        .request_repaint_after(Duration::from_secs_f64(self.reopen_ready_at - now));
-                }
+                let cooldown_age = self.reopen_clicked_at.and_then(|clicked| {
+                    let until = clicked + theme::WAITING_REOPEN_COOLDOWN;
+                    if now < until {
+                        if visible {
+                            ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+                        }
+                        Some((now - clicked).max(0.0) as f32)
+                    } else {
+                        None
+                    }
+                });
                 Some(Reopen {
                     progress,
-                    enabled,
+                    cooldown_age,
                     animate,
                 })
             }
@@ -265,8 +273,8 @@ impl Waiting {
                     reopen: None,
                 });
             }
-            let fading_reopen = reopen.is_some_and(|r| r.progress < 1.0);
-            let interval = if elapsed < intro_end || fading_reopen || self.completed.is_some() {
+            let smooth_reopen = reopen.is_some_and(|r| r.progress < 1.0 || r.cooldown_age.is_some());
+            let interval = if elapsed < intro_end || smooth_reopen || self.completed.is_some() {
                 theme::START_INTRO_INTERVAL
             } else {
                 theme::WAITING_SPINNER_INTERVAL
