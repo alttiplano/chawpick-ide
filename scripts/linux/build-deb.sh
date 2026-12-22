@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 022
 
-cd "$(dirname "$0")/.."
-source scripts/linux-package.sh
+cd "$(dirname "$0")/../.."
+source scripts/linux/package.sh
 [[ $(dpkg --print-architecture) == "$deb_arch" ]] || {
     echo "Expected Debian architecture $deb_arch" >&2
     exit 1

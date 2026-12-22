@@ -9,7 +9,7 @@ import gi
 gi.require_version("Rsvg", "2.0")
 from gi.repository import Rsvg
 
-ASSETS = Path(__file__).resolve().parents[1] / "assets"
+ASSETS = Path(__file__).resolve().parents[2] / "assets"
 # Cell order matches onboarding/scene/logos.rs. White masks take the theme's text color.
 LOGOS = (
     "claude-code", "opencode", "antigravity-cli", "codex",

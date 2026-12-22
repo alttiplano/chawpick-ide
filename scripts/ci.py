@@ -21,18 +21,22 @@ def classify(path):
         return {"docs"}
     if path.startswith("crates/ui/src/") and path.endswith(".rs"):
         return UI
-    if path.startswith("packaging/windows/") or path in {
-        "scripts/build_windows.py", "scripts/test_windows.py", "scripts/test-windows-ci.ps1"
+    if path.startswith(("packaging/windows/", "scripts/windows/")) or path in {
+        "scripts/tests/test_windows.py", "scripts/tests/integration/test-windows-installer.ps1"
     }:
         return WINDOWS
-    if path.startswith("packaging/macos/") or path in {"scripts/build_macos.py", "scripts/test_macos.py"}:
+    if path.startswith(("packaging/macos/", "scripts/macos/")) or path == "scripts/tests/test_macos.py":
         return MAC
-    if path in {"packaging/linux/nfpm.yaml", "scripts/build-deb.sh", "scripts/test-deb-ci.sh"}:
+    if path in {
+        "packaging/linux/nfpm.yaml", "scripts/linux/build-deb.sh", "scripts/tests/integration/test-deb.sh"
+    }:
         return {"deb", "linux_arm64_packages"}
-    if path in {"scripts/build-appimage.sh", "scripts/test-appimage-window.sh",
-                "scripts/appimage_runtime.py", "scripts/test_appimage_runtime.py"}:
+    if path in {
+        "scripts/linux/build-appimage.sh", "scripts/tests/integration/test-appimage-window.sh",
+        "scripts/linux/appimage_runtime.py", "scripts/tests/test_appimage_runtime.py"
+    }:
         return {"appimage", "linux_arm64_packages"}
-    if path.startswith("packaging/linux/") or path == "scripts/linux-package.sh":
+    if path.startswith(("packaging/linux/", "scripts/linux/")):
         return LINUX
     return FULL
 
@@ -61,7 +65,7 @@ def changes(base, head):
 
 
 def plan():
-    from release_assets import release_targets
+    from scripts.release.release_assets import release_targets
 
     profile = os.environ["PROFILE"]
     if len(release_targets(profile)) != PROFILES[profile]:

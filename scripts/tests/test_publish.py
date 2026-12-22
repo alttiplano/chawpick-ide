@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import publish
-from release_assets import MANIFEST, SIGNATURE, SUMS, expected, openssl, verify
+from scripts.release import publish
+from scripts.release.release_assets import MANIFEST, SIGNATURE, SUMS, expected, openssl, verify
 
 SHA = "a" * 40
 STABLE = {"tag_name": "v0.0.1", "draft": False, "prerelease": False}
@@ -34,11 +34,11 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.check_history(version, history)
 
-    @patch("publish.check_main")
-    @patch("publish.check_ci")
-    @patch("publish.check_remote")
-    @patch("publish.trusted_keys")
-    @patch("publish.validate_version")
+    @patch("scripts.release.publish.check_main")
+    @patch("scripts.release.publish.check_ci")
+    @patch("scripts.release.publish.check_remote")
+    @patch("scripts.release.publish.trusted_keys")
+    @patch("scripts.release.publish.validate_version")
     def test_automatic_selection(self, validate, keys, remote, ci, main):
         with patch.object(Path, "read_text", return_value='[workspace.package]\nversion = "0.0.1"'), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
@@ -55,7 +55,7 @@ class PolicyTests(unittest.TestCase):
             remote.assert_called_with("0.0.1")
             ci.assert_called_once_with(SHA, wait=True)
 
-    @patch("publish.gh")
+    @patch("scripts.release.publish.gh")
     def test_paginated_history_and_orphan_tag(self, gh):
         gh.return_value = json.dumps([[], [STABLE]])
         self.assertFalse(publish.check_remote("0.0.1"))
@@ -68,7 +68,7 @@ class PolicyTests(unittest.TestCase):
                 patch("sys.argv", ["publish.py", "select"]), self.assertRaisesRegex(ValueError, "push"):
             publish.main()
 
-    @patch("publish.api")
+    @patch("scripts.release.publish.api")
     def test_main_push_ci_only(self, api):
         run = dict(id=3, head_sha=SHA, head_branch="main", event="push",
                    status="completed", conclusion="success")
@@ -80,8 +80,8 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.check_ci(SHA)
 
-    @patch("publish.api")
-    @patch("publish.subprocess.check_output", return_value=SHA)
+    @patch("scripts.release.publish.api")
+    @patch("scripts.release.publish.subprocess.check_output", return_value=SHA)
     def test_stale_commit(self, git, api):
         api.return_value = {"object": {"sha": "b" * 40}}
         with patch.dict(os.environ, GITHUB_REPOSITORY="alttiplano/chawpick-ide", GITHUB_REF="refs/heads/main"):
@@ -126,11 +126,11 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish.sign(self.folder, self.version, self.pem)
 
-    @patch("publish.check_main")
-    @patch("publish.check_ci")
-    @patch("publish.check_remote")
-    @patch("publish.validate_version")
-    @patch("release_assets.release_notes", return_value="Test notes")
+    @patch("scripts.release.publish.check_main")
+    @patch("scripts.release.publish.check_ci")
+    @patch("scripts.release.publish.check_remote")
+    @patch("scripts.release.publish.validate_version")
+    @patch("scripts.release.release_assets.release_notes", return_value="Test notes")
     def test_only_verified_draft_can_go_live(self, *_):
         publish.import_public(self.public)
         public = publish.sign(self.folder, self.version, self.pem)
@@ -164,7 +164,7 @@ class PublisherTests(unittest.TestCase):
                 self.assertIn("--latest", args)
             return ""
 
-        with patch.dict(os.environ, SIGNER_PUBLIC=public), patch("publish.gh", fake_gh):
+        with patch.dict(os.environ, SIGNER_PUBLIC=public), patch("scripts.release.publish.gh", fake_gh):
             corrupt = False
             for missing in (MANIFEST, SIGNATURE, "chawpick-ide-0.0.1-linux-x86_64.deb",
                             "chawpick-ide-0.0.1-linux-x86_64.AppImage"):

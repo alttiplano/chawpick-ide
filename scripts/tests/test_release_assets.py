@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from release_assets import (
+from scripts.release.release_assets import (
     MANIFEST, MANIFEST_V2, MAX_PACKAGE, SIGNATURE, SIGNATURE_V2, SUMS,
     brand, expected, expected_v2, rehearse_both, release_targets, sign_test, verify,
 )
@@ -161,7 +161,7 @@ class AssetTests(unittest.TestCase):
                 (folder / f"chawpick-ide-{version}-linux-x86_64.{ext}").write_bytes(ext.encode())
             env = os.environ.copy()
             for stage in ("checksums", "manifest", "sign", "draft"):
-                result = subprocess.run([sys.executable, "-B", "scripts/release_assets.py", stage, folder, version],
+                result = subprocess.run([sys.executable, "-B", "-m", "scripts.release.release_assets", stage, folder, version],
                                         env=env, check=True, text=True, stdout=subprocess.PIPE)
                 if stage == "sign":
                     env["REHEARSAL_PUBLIC_KEY"] = result.stdout.strip()

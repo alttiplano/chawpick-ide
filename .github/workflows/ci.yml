@@ -34,13 +34,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ github.base_ref == 'dev' && '0' || '1' }}
-      - run: python3 -B scripts/test_ci.py
+      - run: python3 -B -m scripts.tests.test_ci
       - name: Select checks and validate changed documentation
         id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 -B scripts/ci.py select
+        run: python3 -B -m scripts.ci select
 
   format:
     needs: select
@@ -90,10 +90,10 @@ jobs:
       - *cache
       - name: Test release validation
         run: |
-          python3 -B scripts/test_release.py
-          python3 -B scripts/test_release_assets.py
-          python3 -B scripts/test_publish.py
-          python3 -B scripts/test_native.py
+          python3 -B -m scripts.tests.test_release
+          python3 -B -m scripts.tests.test_release_assets
+          python3 -B -m scripts.tests.test_publish
+          python3 -B -m scripts.tests.test_native
       - name: Check loopback for account and voice tests
         run: |
           python3 - <<'PY'
@@ -120,7 +120,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-${{ runner.os }}-${{ runner.arch }}-release
-      - run: python3 -B scripts/test_appimage_runtime.py
+      - run: python3 -B -m scripts.tests.test_appimage_runtime
       - name: Install packaging tools and X11 test dependencies
         run: |
           sudo apt-get update
@@ -131,19 +131,19 @@ jobs:
         env:
           APPIMAGE_API_TOKEN: ${{ github.token }}
         run: |
-          scripts/build-appimage.sh
-          source scripts/linux-package.sh
-          python3 scripts/release.py artifact appimage "$version"
+          scripts/linux/build-appimage.sh
+          source scripts/linux/package.sh
+          python3 -m scripts.release.release artifact appimage "$version"
       - name: Open the packaged window outside the checkout
         run: |
           home=$(mktemp -d)
           cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
-          bash scripts/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
+          bash scripts/tests/integration/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
       - name: Rehearse signed AppImage upgrade, window launch and recovery
         env:
           APPIMAGE_API_TOKEN: ${{ github.token }}
         run: |
-          source scripts/linux-package.sh
+          source scripts/linux/package.sh
           next=$(mktemp -d)
           cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts "$next/"
           export CARGO_TARGET_DIR="$target"
@@ -152,14 +152,14 @@ jobs:
             cd "$next"
             sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
             cargo update --offline -p chawpick-ide
-            scripts/build-appimage.sh
+            scripts/linux/build-appimage.sh
           )
           unset APPIMAGE_API_TOKEN
           export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
           replacement="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
           export TEST_REPLACEMENT_VERSION="$next_version"
           export TEST_RELEASE_DIR="$next/isolated-release"
-          python3 -B scripts/rehearse_linux.py "$TEST_RELEASE_DIR" "$replacement" "$next_version"
+          python3 -B -m scripts.linux.rehearse "$TEST_RELEASE_DIR" "$replacement" "$next_version"
           cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
           source /etc/os-release
           {
@@ -190,9 +190,9 @@ jobs:
       - name: Build and inspect the DEB
         run: |
           cargo test --locked -p app-update --features deb-helper deb::
-          scripts/build-deb.sh
-          source scripts/linux-package.sh
-          python3 scripts/release.py artifact deb "$version"
+          scripts/linux/build-deb.sh
+          source scripts/linux/package.sh
+          python3 -m scripts.release.release artifact deb "$version"
       - name: Build a second version in a disposable workspace
         run: |
           next=$(mktemp -d)
@@ -203,11 +203,11 @@ jobs:
           next_version="${version%.*}.$((${version##*.} + 1))"
           sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
           cargo update --offline -p chawpick-ide
-          scripts/build-deb.sh
+          scripts/linux/build-deb.sh
       - name: Install, launch, upgrade and remove on the disposable runner
         env:
           DEB_RUNNER: ${{ runner.environment }}
-        run: bash scripts/test-deb-ci.sh
+        run: bash scripts/tests/integration/test-deb.sh
 
   linux_x64:
     needs: select
@@ -338,20 +338,20 @@ jobs:
       - name: Build and verify ARM64 DEB
         if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
         run: |
-          scripts/build-deb.sh
-          source scripts/linux-package.sh
+          scripts/linux/build-deb.sh
+          source scripts/linux/package.sh
           test -f "$target/deb/$id-$version-linux-aarch64.deb"
       - name: Build and verify ARM64 AppImage
         if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
         env:
           APPIMAGE_API_TOKEN: ${{ github.token }}
-        run: scripts/build-appimage.sh
+        run: scripts/linux/build-appimage.sh
       - name: Open ARM64 AppImage outside the checkout
         if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
         run: |
-          source scripts/linux-package.sh
+          source scripts/linux/package.sh
           cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
-          bash scripts/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
+          bash scripts/tests/integration/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
 
   windows_x64_packages:
     needs: select
@@ -366,7 +366,7 @@ jobs:
       - *checkout
       - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
       - *release-cache
-      - run: python -B scripts/test_windows.py
+      - run: python -B -m scripts.tests.test_windows
       - name: Verify and prepare Inno Setup 6.7.4
         shell: pwsh
         run: |
@@ -382,7 +382,7 @@ jobs:
           "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
       - name: Build native application and per-user installer
         id: package
-        run: python -B scripts/build_windows.py ${{ env.ARCH }}
+        run: python -B -m scripts.windows.build ${{ env.ARCH }}
       - name: Check installation, shortcut and removal on disposable runner
         shell: pwsh
         env:
@@ -392,7 +392,7 @@ jobs:
           APP_ID: ${{ steps.package.outputs.machine }}
           APP_NAME: ${{ steps.package.outputs.name }}
           APP_VERSION: ${{ steps.package.outputs.version }}
-        run: ./scripts/test-windows-ci.ps1
+        run: ./scripts/tests/integration/test-windows-installer.ps1
 
   windows_arm64_packages:
     needs: select
@@ -419,12 +419,12 @@ jobs:
       - *checkout
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - *release-cache
-      - run: python3 -B scripts/test_macos.py
+      - run: python3 -B -m scripts.tests.test_macos
       - name: Use Xcode libclang for miniaudio bindings
         if: env.ARCH == 'aarch64'
         run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
       - name: Build, sign ad hoc and verify the app after copying from the DMG
-        run: python3 -B scripts/build_macos.py ${{ env.ARCH }}
+        run: python3 -B -m scripts.macos.build ${{ env.ARCH }}
       - name: Report macOS result
         if: always() && runner.os == 'macOS'
         shell: bash
@@ -470,4 +470,4 @@ jobs:
       - name: Require selected checks
         env:
           CHECKS: ${{ toJSON(needs) }}
-        run: python3 -B scripts/ci.py gate
+        run: python3 -B -m scripts.ci gate

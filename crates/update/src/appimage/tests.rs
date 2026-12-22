@@ -222,7 +222,8 @@ fn packaged_appimages() {
             format!("{} {version} (appimage)", app_brand::DISPLAY_NAME)
         );
         if installed {
-            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-appimage-window.sh");
+            let script =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/tests/integration/test-appimage-window.sh");
             assert!(
                 std::process::Command::new("bash")
                     .arg(script)

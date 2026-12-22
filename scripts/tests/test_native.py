@@ -1,7 +1,7 @@
 import unittest
 from struct import pack_into
 
-from check_native import matches_header
+from scripts.check_native import matches_header
 
 
 class NativeHeaders(unittest.TestCase):

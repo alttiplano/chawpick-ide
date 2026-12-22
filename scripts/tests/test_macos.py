@@ -11,8 +11,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
-import build_macos as mac
-from package_app import ROOT, brand
+from scripts.macos import build as mac
+from scripts.package_app import ROOT, brand
 
 
 class MacPackaging(unittest.TestCase):
@@ -72,8 +72,8 @@ class MacPackaging(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Mach-O"):
             mac.check_app(app, self.info, "aarch64")
 
-    @patch("build_macos.time.sleep")
-    @patch("build_macos.subprocess.run")
+    @patch("scripts.macos.build.time.sleep")
+    @patch("scripts.macos.build.subprocess.run")
     def test_busy_create_uses_fresh_image(self, run, sleep):
         def create(args, **kwargs):
             self.assertEqual(args[:2], ["hdiutil", "create"])
@@ -92,8 +92,8 @@ class MacPackaging(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
         sleep.assert_called_once_with(2)
 
-    @patch("build_macos.time.sleep")
-    @patch("build_macos.subprocess.run")
+    @patch("scripts.macos.build.time.sleep")
+    @patch("scripts.macos.build.subprocess.run")
     def test_busy_create_stops_after_three_attempts(self, run, sleep):
         run.return_value = subprocess.CompletedProcess(
             ["hdiutil", "create"], 1, "hdiutil: create failed - Resource busy\n")
@@ -102,8 +102,8 @@ class MacPackaging(unittest.TestCase):
         self.assertEqual(run.call_count, 3)
         self.assertEqual(sleep.call_args_list, [call(2), call(5)])
 
-    @patch("build_macos.time.sleep")
-    @patch("build_macos.subprocess.run")
+    @patch("scripts.macos.build.time.sleep")
+    @patch("scripts.macos.build.subprocess.run")
     def test_other_create_errors_fail_immediately(self, run, sleep):
         run.return_value = subprocess.CompletedProcess(
             ["hdiutil", "create"], 1, "hdiutil: create failed - No space left on device\n")
@@ -112,8 +112,8 @@ class MacPackaging(unittest.TestCase):
         run.assert_called_once()
         sleep.assert_not_called()
 
-    @patch("build_macos.check_app")
-    @patch("build_macos.subprocess.run")
+    @patch("scripts.macos.build.check_app")
+    @patch("scripts.macos.build.subprocess.run")
     def test_checks_the_installed_copy_after_detach(self, run, check_app):
         mount = self.work / "mounted"
         app = self.name + ".app"
@@ -134,7 +134,7 @@ class MacPackaging(unittest.TestCase):
         self.assertEqual(events, ["verify", "attach", "ditto", "detach", "check"])
         check_app.assert_called_once_with(self.work / "test install" / app, self.info, "aarch64")
 
-    @patch("build_macos.subprocess.run")
+    @patch("scripts.macos.build.subprocess.run")
     def test_invalid_image_link_still_detaches(self, run):
         def command(args, **kwargs):
             if args[:2] == ["hdiutil", "attach"]:

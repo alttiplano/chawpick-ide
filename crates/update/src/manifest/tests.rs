@@ -180,8 +180,7 @@ fn rehearse(profile: &str, installed: &str, version: &str, enabled: fn(&Target) 
             r#"
 import sys
 from pathlib import Path
-sys.path.insert(0, "scripts")
-import release_assets
+from scripts.release import release_assets
 sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), sys.argv[3], sys.argv[2]))
 "#,
         ])

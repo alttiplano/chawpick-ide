@@ -6,8 +6,8 @@
 
 1. Change the colour under `TILE COLOUR` in `app-icon.svg`,
    or replace `app-icon.svg` with your own square SVG (512×512 works best).
-2. Run `scripts/app-icon.sh` to regenerate `hicolor/` and `app-icon.png`.
-3. Run `scripts/install-desktop.sh` to refresh the development launcher. Rebuild and restart the app.
+2. Run `scripts/assets/app-icon.sh` to regenerate `hicolor/` and `app-icon.png`.
+3. Run `scripts/linux/install-desktop.sh` to refresh the development launcher. Rebuild and restart the app.
 
 ## Files
 

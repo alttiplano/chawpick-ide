@@ -22,7 +22,13 @@ The binary depends on UI, update and brand. UI depends on account, audio, settin
 voice, i18n and brand. Account and update depend on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
-[Scripts](scripts/) support development and icon generation.
+[Scripts](scripts/) keep shared checks and metadata at the top level.
+Platform tools live in `linux/`, `windows/` and `macos/`. The `assets/` directory
+holds icon and logo generators, and `release/` holds release tooling.
+Run Python modules from the workspace root, for example
+`python3 -B -m scripts.tests.test_ci`. Run all Python tests with
+`python3 -B -m unittest discover -s scripts/tests`.
+[Installer integration tests](scripts/tests/integration/) run separately in CI.
 
 ## Dependency direction
 
@@ -189,7 +195,7 @@ the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/g
 in the same window. Back returns to appearance.
 
 Get Started expands the same contour scene, with the version label hidden. The decorative
-models and the Chawpick mark share a single texture. Run `python3 scripts/model-logos.py`
+models and the Chawpick mark share a single texture. Run `python3 scripts/assets/model-logos.py`
 with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
 build needs only the PNG and the existing eframe decoder.
 

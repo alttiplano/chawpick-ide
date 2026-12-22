@@ -2,13 +2,13 @@
 # Registers the app with the desktop for your user only (no sudo), so the dock and the
 # Activities view show the name and icon from the project while you develop with `cargo run`.
 #
-#   scripts/install-desktop.sh            install, or refresh after changing the name or icon
-#   scripts/install-desktop.sh --remove   undo
+#   scripts/linux/install-desktop.sh            install, or refresh after changing the name or icon
+#   scripts/linux/install-desktop.sh --remove   undo
 #
 # The .deb does the same system-wide; this is only for development.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 brand() { sed -n "s/^pub const $1: &str = \"\(.*\)\";/\1/p" "$root/crates/brand/src/lib.rs"; }
 id="$(brand MACHINE_NAME)"
 name="$(brand DISPLAY_NAME)"

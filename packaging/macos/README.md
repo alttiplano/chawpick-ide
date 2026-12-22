@@ -1,6 +1,6 @@
 # macOS rehearsal packages
 
-The [packaging script](../../scripts/build_macos.py) builds one native
+The [packaging script](../../scripts/macos/build.py) builds one native
 `Chawpick IDE.app` and a compressed disk image for the current Mac. Both
 architectures use `com.chawpick.ide`. Keep this identifier stable across
 versions and check it against the owner's Apple account before distribution.
@@ -11,8 +11,8 @@ Run from the repository root without setting `CARGO_BUILD_TARGET`.
 
 | Mac | Command | Image in `target/macos/rehearsal/` |
 | --- | --- | --- |
-| Intel | `python3 -B scripts/build_macos.py x86_64` | `chawpick-ide-{version}-macos-x86_64.dmg` |
-| Apple Silicon | `python3 -B scripts/build_macos.py aarch64` | `chawpick-ide-{version}-macos-aarch64.dmg` |
+| Intel | `python3 -B -m scripts.macos.build x86_64` | `chawpick-ide-{version}-macos-x86_64.dmg` |
+| Apple Silicon | `python3 -B -m scripts.macos.build aarch64` | `chawpick-ide-{version}-macos-aarch64.dmg` |
 
 Apple Silicon builds use libclang for miniaudio. If necessary, set
 `LIBCLANG_PATH` to the Xcode toolchain's lib directory as in

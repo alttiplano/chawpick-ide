@@ -43,7 +43,7 @@ and need libclang on ARM64 to generate the audio bindings.
 A new push to a pull request cancels its superseded checks in CI.
 
 The two [Windows installer jobs](windows/README.md) build and test per-user EXEs on
-Windows x64 and ARM64. The Linux ARM64 job runs `scripts/build-deb.sh` and `scripts/build-appimage.sh`
+Windows x64 and ARM64. The Linux ARM64 job runs `scripts/linux/build-deb.sh` and `scripts/linux/build-appimage.sh`
 on native Ubuntu ARM64, then opens the portable app under Xvfb. The same scripts
 use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
 are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64

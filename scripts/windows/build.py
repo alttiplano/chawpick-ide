@@ -10,8 +10,8 @@ from pathlib import Path
 from string import Template
 from tempfile import TemporaryDirectory
 
-from check_native import check_host, matches_header
-from package_app import ROOT, app_metadata, brand
+from scripts.check_native import check_host, matches_header
+from scripts.package_app import ROOT, app_metadata, brand
 
 WINDOWS = ROOT / "packaging/windows"
 ARCHES = {"x86_64": "x64os", "aarch64": "arm64"}
@@ -122,7 +122,7 @@ def build(arch, iscc):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in ARCHES or os.name != "nt":
-        sys.exit("Usage on Windows: python scripts/build_windows.py <x86_64|aarch64>")
+        sys.exit("Usage on Windows: python -m scripts.windows.build <x86_64|aarch64>")
     compiler = os.environ.get("ISCC") or shutil.which("ISCC.exe")
     if not compiler:
         sys.exit("Set ISCC to the path of the Inno Setup compiler")

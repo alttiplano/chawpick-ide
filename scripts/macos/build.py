@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_native import check_host, matches_header
-from package_app import ROOT, app_metadata
+from scripts.check_native import check_host, matches_header
+from scripts.package_app import ROOT, app_metadata
 
 BUNDLE_ID = "com.chawpick.ide"
 CPUS = {"x86_64": "x86_64", "aarch64": "arm64"}
@@ -164,5 +164,5 @@ def build(arch):
 
 if __name__ == "__main__":
     if sys.platform != "darwin" or len(sys.argv) != 2 or sys.argv[1] not in CPUS:
-        sys.exit("Usage on macOS: python3 scripts/build_macos.py <x86_64|aarch64>")
+        sys.exit("Usage on macOS: python3 -m scripts.macos.build <x86_64|aarch64>")
     build(sys.argv[1])
