@@ -6,6 +6,15 @@
 <!-- --- -->
 
 ---
+## [0.0.2] - 2026-12-22
+
+### Windows preview and Linux updates
+
+- **Windows x64** — Install the per-user `.exe`, choose a folder and open Chawpick IDE from Start or an optional desktop shortcut. The installer is unsigned and Windows SmartScreen may show a warning.
+- **Linux x64** — Choose a `.deb` or an AppImage. The AppImage registers its own dock icon independently of the Debian package.
+- **Updates** — The IDE verifies signed update metadata and selects the matching installer. Linux v0.0.1 users keep their existing update path.
+
+---
 ## [0.0.1] - 2026-12-19
 
 ### 🎉 First public preview for Linux

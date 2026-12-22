@@ -58,8 +58,13 @@ fn metadata(file: &File) -> Result<Metadata> {
 fn image(file: &File) -> Result<()> {
     let mut header = [0; 20];
     file.read_exact_at(&mut header, 0).map_err(|_| Error::Invalid)?;
-    // ELF64 little-endian, Type 2 AppImage, x86_64.
-    if &header[..6] != b"\x7fELF\x02\x01" || &header[8..11] != b"AI\x02" || header[18..20] != [62, 0] {
+    // ELF64 little-endian, Type 2 AppImage, native e_machine.
+    let machine = match std::env::consts::ARCH {
+        "x86_64" => 62u16,
+        "aarch64" => 183,
+        _ => return Err(Error::Unsupported),
+    };
+    if &header[..6] != b"\x7fELF\x02\x01" || &header[8..11] != b"AI\x02" || header[18..20] != machine.to_le_bytes() {
         return Err(Error::Invalid);
     }
     Ok(())

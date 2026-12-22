@@ -14,8 +14,8 @@ import tomllib
 
 from scripts.retry_ci import unassigned_jobs
 from scripts.release.release import require, validate_ci, validate_version
-from scripts.release.release_assets import (MANIFEST, SIGNATURE, SUMS, brand, check_files, openssl,
-                            release_body, stable, verify)
+from scripts.release.release_assets import (MANIFEST_V2, PAIRS, SUMS, brand, checked_manifests,
+                                            openssl, release_body, stable)
 
 KEYS = Path("crates/update/src/trusted-keys.bin")
 FIRST = "0.0.1"
@@ -38,9 +38,9 @@ def import_public(path):
     KEYS.write_bytes(data + public[12:])
 
 
-def sign(folder, version, pem):
+def sign(folder, version, pem, *, profile="linux-x64"):
     require(pem, "Missing release environment signing key")
-    check_files(folder, version)
+    checked_manifests(folder, version, profile=profile)
     # Pass the secret only on stdin. Never put it in arguments or an artifact.
     def run(*args):
         return subprocess.run(["openssl", *args], input=pem, stdout=subprocess.PIPE,
@@ -48,10 +48,11 @@ def sign(folder, version, pem):
 
     public = run("pkey", "-passin", "pass:", "-pubout", "-outform", "DER")
     require(len(public) == 44 and public[12:] in trusted_keys(), "Signer not trusted by desktop")
-    signature = run("pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
-                    "-in", folder / MANIFEST)
-    (folder / SIGNATURE).write_bytes(signature)
-    verify(folder, version, public)
+    for name, signature in PAIRS:
+        data = run("pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
+                   "-in", folder / name)
+        (folder / signature).write_bytes(data)
+    checked_manifests(folder, version, public, profile=profile)
     return public.hex()
 
 
@@ -131,15 +132,16 @@ def select(sha):
     print(version)
 
 
-def publish(folder, version, sha):
+def publish(folder, version, sha, *, profile="linux-x64"):
     tag = "v" + version
     validate_version(Path.cwd(), tag)
     public = bytes.fromhex(os.environ["SIGNER_PUBLIC"])
     require(len(public) == 44 and public[12:] in trusted_keys(), "Unknown production signer")
-    verify(folder, version, public)
-    manifest = json.loads((folder / MANIFEST).read_bytes())
+    manifest = json.loads(checked_manifests(folder, version, public, profile=profile)[MANIFEST_V2])
     names = {p["filename"] for p in manifest["packages"]}
-    names.update([SUMS, MANIFEST, SIGNATURE])
+    names.add(SUMS)
+    for pair in PAIRS:
+        names.update(pair)
     require({p.name for p in folder.iterdir()} == names, "Unexpected release files")
     check_main(sha)
     check_ci(sha)
@@ -176,13 +178,14 @@ def main():
     require(os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/main",
             "Production requires a push to main")
     sha = os.environ["GITHUB_SHA"]
+    profile = os.environ.get("RELEASE_PROFILE", "linux-x64")
     if args.step == "select":
         select(sha)
     elif args.step == "sign":
         pem = os.environ.pop("RELEASE_SIGNING_KEY", "").encode()
-        print(sign(args.path, os.environ["VERSION"], pem))
+        print(sign(args.path, os.environ["VERSION"], pem, profile=profile))
     else:
-        publish(args.path, os.environ["VERSION"], sha)
+        publish(args.path, os.environ["VERSION"], sha, profile=profile)
 
 
 if __name__ == "__main__":

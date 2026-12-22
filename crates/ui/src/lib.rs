@@ -78,11 +78,22 @@ impl App {
             let updates = self.updates.get_or_insert_with(Updates::new);
             updates.tick(ui, motion);
         }
-        window_frame::editor_bar(ui, self.language, |ui| {
+        let show_action = self.updates.as_ref().is_some_and(Updates::has_title_action);
+        let actions = |ui: &mut egui::Ui| {
             if let Some(updates) = &mut self.updates {
                 updates.title(ui, self.language, motion);
             }
-        });
+        };
+        if window_frame::NATIVE_TITLE_BAR && show_action {
+            egui::Panel::top("update_action")
+                .exact_size(theme::WINDOW_BAR_HEIGHT)
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
+                });
+        } else {
+            window_frame::editor_bar(ui, self.language, actions);
+        }
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language, self.updates.is_some()) {

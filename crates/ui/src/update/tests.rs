@@ -384,7 +384,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
         (5.6, "Verifying update…"),
         (7.0, "Installing update…"),
         (9.0, "Restarting…"),
-        (10.1, "Simulation complete · 0.0.2"),
+        (10.1, "Simulation complete · 0.0.3"),
     ] {
         render(time, vec![]);
         let out = render(time, vec![]);
@@ -410,4 +410,25 @@ fn live_panel_never_simulates_an_update_for_an_unsupported_installation() {
     assert_eq!(updates.preview.step, Step::Offline);
     updates.dismiss();
     assert!(!updates.is_open());
+}
+
+#[test]
+fn live_offer_uses_the_same_primary_action_for_every_native_package() {
+    use app_update::Format;
+    for format in [Format::Deb, Format::AppImage, Format::Exe, Format::Dmg] {
+        let window = Window::new(vec2(640., 400.), 1., 1.);
+        let mut updates = Updates::live(Some(format), &egui::Context::default());
+        updates.preview.step = Step::Available;
+        updates.preview.open = true;
+        let mut render = || {
+            window.run_at(1., vec![], |ui| {
+                updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+            })
+        };
+        render();
+        let out = render();
+        find(&out.widgets, "Update and restart");
+        find(&out.widgets, "Later");
+        assert!(!out.widgets.iter().any(|widget| widget.text.contains("Simulation")));
+    }
 }

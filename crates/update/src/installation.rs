@@ -1,13 +1,24 @@
 use super::Format;
 
+pub(super) const DEB_ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "arm64"
+} else if cfg!(target_arch = "x86_64") {
+    "amd64"
+} else {
+    "unsupported"
+};
+
 pub(super) fn matches(format: Format) -> bool {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions))) {
+    if !cfg!(all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        not(debug_assertions)
+    )) {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else { return false };
     let id = app_brand::MACHINE_NAME;
     match format {
-        Format::Deb => {
+        Format::Deb if cfg!(target_os = "linux") => {
             let path = format!("/usr/bin/{id}");
             if exe != std::path::Path::new(&path) {
                 return false;
@@ -22,12 +33,13 @@ pub(super) fn matches(format: Format) -> bool {
             query(&["-S", &path], format!("{id}: {path}\n"))
                 && query(
                     &["-W", "-f=${Status} ${Version} ${Architecture}", id],
-                    format!("install ok installed {} amd64", app_brand::VERSION),
+                    format!("install ok installed {} {}", app_brand::VERSION, DEB_ARCH),
                 )
         }
         #[cfg(target_os = "linux")]
         Format::AppImage => super::appimage::Target::current().is_ok(),
         #[cfg(not(target_os = "linux"))]
-        Format::AppImage => false,
+        Format::Exe | Format::Dmg => super::native::matches(format, &exe),
+        _ => false,
     }
 }

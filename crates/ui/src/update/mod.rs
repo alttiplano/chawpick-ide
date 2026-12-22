@@ -12,7 +12,7 @@ use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 use state::{Action, Preview, Step};
 
-const TARGET: &str = "0.0.2";
+const TARGET: &str = "0.0.3";
 const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
 
 pub struct Updates {
@@ -83,6 +83,10 @@ impl Updates {
 
     pub fn check(&mut self, ctx: &Context) {
         self.dispatch(ctx, Action::Check);
+    }
+
+    pub(crate) fn has_title_action(&self) -> bool {
+        self.preview.title_action().is_some()
     }
 
     pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
@@ -442,17 +446,7 @@ impl Updates {
     fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
-            Step::Available => (
-                Some((
-                    match &self.client {
-                        Some(client) if client.installs_appimage() => Text::UpdateFetchInstall,
-                        Some(_) => Text::UpdateFetch,
-                        None => Text::UpdateAndRestart,
-                    },
-                    Start,
-                )),
-                (Text::Later, Hide),
-            ),
+            Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),

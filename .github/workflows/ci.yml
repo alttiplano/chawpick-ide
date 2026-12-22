@@ -6,7 +6,7 @@ on:
       profile:
         description: Package checks to require
         type: choice
-        options: [linux-windows, all]
+        options: [linux-windows-x64, linux-windows, all]
   pull_request:
   push:
     branches: [main]
@@ -20,7 +20,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  PROFILE: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows' }}
+  PROFILE: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
   BASE: ${{ github.base_ref }}
 
 jobs:
@@ -91,6 +91,7 @@ jobs:
       - name: Test release validation
         run: |
           python3 -B -m scripts.tests.test_release
+          python3 -B -m scripts.tests.test_rehearsal
           python3 -B -m scripts.tests.test_release_assets
           python3 -B -m scripts.tests.test_publish
           python3 -B -m scripts.tests.test_retry_ci
@@ -113,102 +114,19 @@ jobs:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
     name: linux / appimage
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - *checkout
-      - &release-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ci-${{ runner.os }}-${{ runner.arch }}-release
-      - run: python3 -B -m scripts.tests.test_appimage_runtime
-      - name: Install packaging tools and X11 test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            squashfs-tools desktop-file-utils xvfb xauth xdotool \
-            libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
-      - name: Build and smoke-test the portable package
-        env:
-          APPIMAGE_API_TOKEN: ${{ github.token }}
-        run: |
-          scripts/linux/build-appimage.sh
-          source scripts/linux/package.sh
-          python3 -m scripts.release.release artifact appimage "$version"
-      - name: Open the packaged window outside the checkout
-        run: |
-          home=$(mktemp -d)
-          cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
-          bash scripts/tests/integration/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
-      - name: Rehearse signed AppImage upgrade, window launch and recovery
-        env:
-          APPIMAGE_API_TOKEN: ${{ github.token }}
-        run: |
-          source scripts/linux/package.sh
-          next=$(mktemp -d)
-          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts "$next/"
-          export CARGO_TARGET_DIR="$target"
-          next_version="${version%.*}.$((${version##*.} + 1))"
-          (
-            cd "$next"
-            sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
-            cargo update --offline -p chawpick-ide
-            scripts/linux/build-appimage.sh
-          )
-          unset APPIMAGE_API_TOKEN
-          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
-          replacement="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
-          export TEST_REPLACEMENT_VERSION="$next_version"
-          export TEST_RELEASE_DIR="$next/isolated-release"
-          python3 -B -m scripts.linux.rehearse "$TEST_RELEASE_DIR" "$replacement" "$next_version"
-          cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
-          source /etc/os-release
-          {
-            echo "### AppImage rehearsal on $PRETTY_NAME ($(uname -m))"
-            echo "$version → $next_version → $version checked at the original path using a signed local release."
-            echo "Both versions opened under Xvfb in extraction mode. Recovery used a simulated launch failure."
-            echo "Live FUSE confirmation still needs a desktop check."
-          } >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/linux.yml
+    with:
+      package: appimage
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   deb:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
     name: linux / deb
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - *checkout
-      - *release-cache
-      - name: Prepare Debian packaging and graphical tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            dpkg-dev gettext-base desktop-file-utils libglib2.0-bin xvfb xauth xdotool \
-            libgl1-mesa-dri mesa-vulkan-drivers
-          mkdir -p "$RUNNER_TEMP/bin"
-          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Build and inspect the DEB
-        run: |
-          cargo test --locked -p app-update --features deb-helper deb::
-          scripts/linux/build-deb.sh
-          source scripts/linux/package.sh
-          python3 -m scripts.release.release artifact deb "$version"
-      - name: Build a second version in a disposable workspace
-        run: |
-          next=$(mktemp -d)
-          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts LICENSE LICENSE-GPL "$next/"
-          export CARGO_TARGET_DIR="$PWD/target"
-          cd "$next"
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          next_version="${version%.*}.$((${version##*.} + 1))"
-          sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
-          cargo update --offline -p chawpick-ide
-          scripts/linux/build-deb.sh
-      - name: Install, launch, upgrade and remove on the disposable runner
-        env:
-          DEB_RUNNER: ${{ runner.environment }}
-        run: bash scripts/tests/integration/test-deb.sh
+    uses: ./.github/workflows/linux.yml
+    with:
+      package: deb
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   linux_x64:
     needs: select
@@ -250,6 +168,7 @@ jobs:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'linux_arm64')
     name: native / linux arm64
+    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows-x64') == 'linux-windows-x64' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     env:
@@ -278,6 +197,7 @@ jobs:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'windows_arm64')
     name: native / windows arm64
+    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows-x64') == 'linux-windows-x64' }}
     runs-on: windows-11-arm
     timeout-minutes: 75
     env:
@@ -294,7 +214,7 @@ jobs:
     name: native / macos intel
     runs-on: macos-15-intel
     timeout-minutes: 75
-    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows') == 'linux-windows' }}
+    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows-x64') != 'all' }}
     env:
       TARGET: x86_64-apple-darwin
       HOST_RUNNER: macos-15-intel
@@ -309,7 +229,7 @@ jobs:
     name: native / macos apple silicon
     runs-on: macos-15
     timeout-minutes: 75
-    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows') == 'linux-windows' }}
+    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows-x64') != 'all' }}
     env:
       TARGET: aarch64-apple-darwin
       HOST_RUNNER: macos-15
@@ -322,126 +242,48 @@ jobs:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'linux_arm64_packages')
     name: native / linux arm64 packages
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 75
-    steps:
-      - *checkout
-      - *release-cache
-      - name: Prepare native packaging tools
-        run: |
-          python3 -B scripts/check_native.py host aarch64-unknown-linux-gnu
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libclang-dev dpkg-dev gettext-base desktop-file-utils squashfs-tools \
-            xvfb xauth xdotool libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
-          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Build and verify ARM64 DEB
-        if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
-        run: |
-          scripts/linux/build-deb.sh
-          source scripts/linux/package.sh
-          test -f "$target/deb/$id-$version-linux-aarch64.deb"
-      - name: Build and verify ARM64 AppImage
-        if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
-        env:
-          APPIMAGE_API_TOKEN: ${{ github.token }}
-        run: scripts/linux/build-appimage.sh
-      - name: Open ARM64 AppImage outside the checkout
-        if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
-        run: |
-          source scripts/linux/package.sh
-          cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
-          bash scripts/tests/integration/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
+    uses: ./.github/workflows/linux.yml
+    with:
+      package: linux_arm64_packages
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
+      deb: ${{ contains(fromJSON(needs.select.outputs.jobs), 'deb') }}
+      appimage: ${{ contains(fromJSON(needs.select.outputs.jobs), 'appimage') }}
 
   windows_x64_packages:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'windows_x64_packages')
     name: native / windows x64 installer
-    runs-on: windows-2025
-    timeout-minutes: 75
-    env:
-      ARCH: x86_64
-      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
-    steps: &windows
-      - *checkout
-      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
-      - *release-cache
-      - run: python -B -m scripts.tests.test_windows
-      - name: Verify and prepare Inno Setup 6.7.4
-        shell: pwsh
-        run: |
-          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
-          $dir = Join-Path $env:RUNNER_TEMP 'innosetup'
-          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
-          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
-            throw 'Unexpected Inno Setup digest'
-          }
-          $argsList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER /DIR=`"$dir`""
-          $process = Start-Process $setup -ArgumentList $argsList -Wait -PassThru
-          if ($process.ExitCode -ne 0 -or !(Test-Path "$dir/ISCC.exe")) { throw 'Inno Setup installation failed' }
-          "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
-      - name: Build native application and per-user installer
-        id: package
-        run: python -B -m scripts.windows.build ${{ env.ARCH }}
-      - name: Check installation, shortcut and removal on disposable runner
-        shell: pwsh
-        env:
-          WINDOWS_RUNNER: ${{ runner.environment }}
-          INSTALLER: ${{ steps.package.outputs.installer }}
-          APP_BINARY: ${{ steps.package.outputs.binary }}
-          APP_ID: ${{ steps.package.outputs.machine }}
-          APP_NAME: ${{ steps.package.outputs.name }}
-          APP_VERSION: ${{ steps.package.outputs.version }}
-        run: ./scripts/tests/integration/test-windows-installer.ps1
+    uses: ./.github/workflows/windows.yml
+    with:
+      package: windows_x64_packages
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   windows_arm64_packages:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'windows_arm64_packages')
     name: native / windows arm64 installer
-    runs-on: windows-11-arm
-    timeout-minutes: 75
-    env:
-      ARCH: aarch64
-      RUSTUP_TOOLCHAIN: stable-aarch64-pc-windows-msvc
-    steps: *windows
+    uses: ./.github/workflows/windows.yml
+    with:
+      package: windows_arm64_packages
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   macos_intel_packages:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'macos_intel_packages')
     name: native / macos intel dmg
-    runs-on: macos-15-intel
-    timeout-minutes: 75
-    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows') == 'linux-windows' }}
-    env:
-      ARCH: x86_64
-      RUSTUP_TOOLCHAIN: stable-x86_64-apple-darwin
-    steps: &macos
-      - *checkout
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-      - *release-cache
-      - run: python3 -B -m scripts.tests.test_macos
-      - name: Use Xcode libclang for miniaudio bindings
-        if: env.ARCH == 'aarch64'
-        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
-      - name: Build, sign ad hoc and verify the app after copying from the DMG
-        run: python3 -B -m scripts.macos.build ${{ env.ARCH }}
-      - name: Report macOS result
-        if: always() && runner.os == 'macOS'
-        shell: bash
-        run: echo "${{ github.job }} ($PROFILE) — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/macos.yml
+    with:
+      package: macos_intel_packages
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   macos_silicon_packages:
     needs: select
     if: contains(fromJSON(needs.select.outputs.jobs), 'macos_silicon_packages')
     name: native / macos apple silicon dmg
-    runs-on: macos-15
-    timeout-minutes: 75
-    continue-on-error: ${{ (inputs.profile || vars.CI_PROFILE || 'linux-windows') == 'linux-windows' }}
-    env:
-      ARCH: aarch64
-      RUSTUP_TOOLCHAIN: stable-aarch64-apple-darwin
-    steps: *macos
+    uses: ./.github/workflows/macos.yml
+    with:
+      package: macos_silicon_packages
+      profile: ${{ inputs.profile || vars.CI_PROFILE || 'linux-windows-x64' }}
 
   gate:
     needs:
@@ -465,10 +307,25 @@ jobs:
       - macos_silicon_packages
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 5 }}
     steps:
       - *checkout
       - name: Require selected checks
         env:
           CHECKS: ${{ toJSON(needs) }}
         run: python3 -B -m scripts.ci gate
+      - name: Fetch isolated packages from this run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: rehearsal-*
+          merge-multiple: false
+          path: native-inputs
+      - name: Verify combined package set with both Rust readers
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REHEARSAL_FOLDER: ${{ github.workspace }}/combined
+        run: |
+          python3 -B -m scripts.release.rehearsal combine
+          cargo test --locked -p app-update manifest::tests::combined_native_packages -- --ignored --exact
+          echo 'Both signed manifests and all selected package downloads passed offline verification.' >> "$GITHUB_STEP_SUMMARY"

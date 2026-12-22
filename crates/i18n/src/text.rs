@@ -92,8 +92,6 @@ texts! {
     UpdateUnsupported,
     UpdateInvalid,
     UpdateStorage,
-    UpdateFetch,
-    UpdateFetchInstall,
     UpdateConfirmed,
     UpdateRestored,
     UpdateLocked,

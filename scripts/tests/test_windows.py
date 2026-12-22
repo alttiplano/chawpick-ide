@@ -1,9 +1,13 @@
+import base64
 import json
+import subprocess
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts.release.catalog import restore
 from scripts.windows import build as windows
 
 
@@ -18,6 +22,28 @@ class WindowsPackaging(unittest.TestCase):
             arch = package["arch"]
             base = windows.installer_name(machine, "0.0.2", arch)
             self.assertEqual(f"{base}.exe", f"{machine}-0.0.2-windows-{arch}.{package['extension']}")
+
+    def test_catalog_is_required_and_restored_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for bad in ("", "!!"):
+                with self.assertRaises(ValueError):
+                    restore(temp, bad)
+            raw = b'{"example":true}\n'
+            root = restore(temp, base64.b64encode(raw))
+            self.assertEqual((root / "windows-x86_64-msvc/catalog.json").read_bytes(), raw)
+
+    @patch("scripts.windows.build.subprocess.run")
+    def test_optional_signing_verifies_and_propagates_failure(self, run):
+        with self.assertRaises(ValueError):
+            windows.sign("app.exe", "signtool", "")
+        run.assert_not_called()
+        run.side_effect = [None, subprocess.CalledProcessError(1, "verify")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            windows.sign("app.exe", "signtool", "A" * 40)
+        self.assertEqual([call.args[0][1] for call in run.call_args_list], ["sign", "verify"])
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs["check"])
+            self.assertEqual(call.args[0][-1], "app.exe")
 
     def test_invalid_inputs(self):
         for version, arch in [("v1.0.0", "x86_64"), ("1.0.65536", "aarch64"), ("1.0.0", "arm")]:

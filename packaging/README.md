@@ -2,12 +2,13 @@
 
 [targets.json](targets.json) defines the eight allowed package identities. Each
 `(os, arch, format)` tuple identifies one installer. The table describes the
-distribution plan. Only Linux x64 is enabled for publication today.
+distribution plan. Release selects the three packages in `linux-windows-x64`.
+ARM64 and macOS remain experimental. Their rehearsals cannot add files to Release.
 
 ## Pull request checks
 
 [CI](../.github/workflows/ci.yml) runs the full suite on pull requests into
-`main` and manual runs. For pull requests into `dev`,
+`main`. Manual runs check the selected profile. For pull requests into `dev`,
 [the selector](../scripts/ci.py) combines the checks for all changed paths
 since the merge base. A move covers both the old and new paths.
 
@@ -19,16 +20,23 @@ since the merge base. A move covers both the old and new paths.
 | Shared code, dependencies, workflows, unknown paths or uncertain history | Full suite |
 
 Keep `gate` required in branch protection. It checks selection and each job
-result, including skipped jobs. The default `linux-windows` profile requires
-six installers in full runs. Both Mac builds and DMGs report separately and
-are advisory. Set the repository variable `CI_PROFILE` to `all` to require
-all eight installers in full runs. A manual run can exercise either profile
-without changing that variable. Neither profile enables publication.
+result, including skipped jobs. The default `linux-windows-x64` profile requires
+Linux x64 DEB and AppImage and Windows x64 EXE. ARM64 and Mac targets are
+experimental. Pull requests report experimental checks separately.
+Pushes to `main` and combined manual rehearsals only run the selected profile.
+The repository variable `CI_PROFILE` can override the automatic default.
+Production requires successful push CI for the exact current main commit.
 
-On pushes to `main`, CI selects only the release profile. With
-`linux-windows`, the four advisory Mac jobs are explicitly skipped. With
-`all`, both Mac builds and both DMGs must pass. Production still requires the
-latest completed, successful push CI for the exact current main commit.
+### Standalone installer checks
+
+In Actions, run [CI / Linux](../.github/workflows/linux.yml),
+[CI / Windows](../.github/workflows/windows.yml) or
+[CI / macOS](../.github/workflows/macos.yml). Choose a branch and architecture.
+Linux builds DEB and AppImage, Windows builds EXE and macOS builds ad hoc DMGs.
+Choose `both` for both architectures of one OS. Each selected job must pass.
+Download the one-day `rehearsal-*` artifact with its verification record.
+These workflows also serve the central CI via local workflow calls. They do
+not publish, access production secrets or replace the combined gate.
 
 ### Runner recovery
 
@@ -66,8 +74,7 @@ The two [Windows installer jobs](windows/README.md) build and test per-user EXEs
 Windows x64 and ARM64. The Linux ARM64 job runs `scripts/linux/build-deb.sh` and `scripts/linux/build-appimage.sh`
 on native Ubuntu ARM64, then opens the portable app under Xvfb. The same scripts
 use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
-are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64
-updater support and publication are separate work.
+are unsupported. Both CPUs rehearse signed DEB and AppImage upgrades in CI.
 
 The [macOS packaging jobs](macos/README.md) build separate Intel and Apple
 Silicon disk images, then verify the copied application after ejecting the
@@ -76,7 +83,7 @@ image. The app signatures are ad hoc and valid for rehearsal only.
 These jobs do not use production signing or publish anything. They use only the public
 checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
 job does not verify voice installation. Desktop interaction, audio playback
-and upgrades require separate checks.
+and live updates require separate checks.
 
 ## Asset names
 
@@ -97,10 +104,10 @@ format even when two formats are available for the same CPU.
 ## Signed metadata
 
 Every stable release promoted to GitHub Latest must keep both Linux x64
-packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
+packages. The [release workflow](linux/RELEASE.md) produces `update.json` and
 `update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
 
-The schema 2 rehearsal generates `update-v2.json` and `update-v2.json.sig`.
+The release tooling also generates `update-v2.json` and `update-v2.json.sig`.
 It lists exactly the selected packages from the table, including both Linux x64
 entries with identical filenames, sizes and digests across the two manifests.
 Choose one profile explicitly when calling `rehearse_both(folder, version, profile)`.
@@ -136,6 +143,34 @@ Both schemas use the same fields and limits.
   `https://github.com/alttiplano/chawpick-ide/releases/download/{tag}/{filename}`.
   Check the downloaded size and SHA-256 before installation.
 
+## Combined native rehearsal
+
+In Actions, select **CI**, then **Run workflow** on the branch under review.
+Choose `linux-windows-x64` for three official installers,
+`linux-windows` for six or `all` for eight. A manual CI run
+uses read-only repository permissions and requires no release keys or Apple
+credentials. Regular PR and push checks do not transfer the installers.
+
+The native jobs stage the exact workspace version after their package tests.
+Linux ARM64 transfers both formats together. Each job uploads its own
+`rehearsal-*` artifact with filenames, sizes, SHA-256 values and the commit.
+These are downloadable CI artifacts with one-day retention in a public
+repository. Do not include private catalogs, credentials or signing keys.
+
+The gate downloads separate directories from the same run and checks the
+exact file set against the profile. It checks DEB architecture and AppImage
+runtime headers again. For EXEs and DMGs the native jobs check the installed
+payload architecture. The gate compares the transferred bytes to their
+recorded digests. It generates checksums and signs both manifests with a
+disposable key. Both Rust readers verify the local offers, and the current
+reader streams the packages through the download verifier. The job summary
+reports checksums and the final verification result.
+
+While the workspace is at 0.0.1 the test supplies a simulated installed
+version of 0.0.0 to exercise discovery without renaming the installers.
+This does not establish live upgrade, rollback, voice installation or
+distribution signing support. There is no tag, release or production update.
+
 ## Offline compatibility rehearsal
 
 From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
@@ -151,9 +186,13 @@ reader verifies schema 1. The schema 2 reader checks all eight requests,
 rejects disabled targets and downloads enabled files from a local test source. Both readers must agree on
 the version, release notes URL, package URL, size and SHA-256 for each Linux
 x64 format. The test covers the x64 pair and the three-package set for 0.0.2,
-the three-package upgrade to 0.0.3 and upgrades from 0.0.1, 0.0.2 and 0.0.3
+the three-package upgrade to 0.0.3, both six- and eight-package transitions
+from 0.0.1 to 0.0.2 and 0.0.2 to 0.0.3, and upgrades from 0.0.1, 0.0.2 and 0.0.3
 to 0.1.0 with either six or eight packages. It checks that
 the installed version no longer offers itself.
 
-Only test builds can request schema 2. The installed client and release workflow
-still use schema 1. This rehearsal does not install or publish anything.
+New packaged clients require schema 2. The published v0.0.1 reader still
+requires schema 1. Set `RELEASE_PROFILE` consistently for metadata, signing
+and verification when testing the full set. The Release workflow retains
+its existing Linux x64 package selection. Manual CI with profile `all`
+exercises eight installers with a disposable key and publishes nothing.

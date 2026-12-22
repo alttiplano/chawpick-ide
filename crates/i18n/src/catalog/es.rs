@@ -72,14 +72,10 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateUnsupported => "Esta instalación no admite actualizaciones automáticas.",
         Text::UpdateInvalid => "No se pudo verificar la actualización. Inténtalo más tarde.",
         Text::UpdateStorage => "No se pudo guardar la actualización. Revisa el espacio disponible.",
-        Text::UpdateFetchInstall => "Descargar e instalar",
         Text::UpdateConfirmed => "Actualizado a la versión {version}",
-        Text::UpdateRestored => "Se restauró el AppImage anterior.",
+        Text::UpdateRestored => "Se restauró la versión anterior.",
         Text::UpdateLocked => "Otra ventana está actualizando el IDE. Inténtalo más tarde.",
-        Text::UpdateRecovery => {
-            "No se pudo confirmar la instalación. Conserva el AppImage anterior y revisa los archivos antes de reiniciar."
-        }
-        Text::UpdateFetch => "Descargar y verificar",
+        Text::UpdateRecovery => "No se pudo confirmar la instalación. Revisa la versión instalada antes de reiniciar.",
         Text::UpdateUnconfirmed => {
             "No se pudo confirmar el reinicio. Comprueba si se abrió otra ventana antes de cerrar esta."
         }

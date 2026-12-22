@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE_PROFILE: linux-windows-x64
+
 jobs:
   validate:
     runs-on: ubuntu-24.04
@@ -119,8 +122,52 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+  windows:
+    name: windows / x64 exe
+    needs: validate
+    if: needs.validate.outputs.version != ''
+    environment: windows-voices
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      ARCH: x86_64
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+    steps:
+      - *checkout
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - run: ./scripts/windows/prepare-inno.ps1
+      - name: Restore reviewed Windows voice input
+        env:
+          VOICE_WINDOWS_X64: ${{ secrets.VOICE_WINDOWS_X64 }}
+        run: python -B -m scripts.release.catalog
+      - name: Install all voices and exercise native readers from the offline cache
+        run: cargo test --locked -p app-voice install::tests::release_offline_readers -- --ignored --exact
+      - name: Build native application and per-user installer
+        id: package
+        run: python -B -m scripts.windows.build ${{ env.ARCH }}
+      - name: Check installation, signed upgrade, shortcut and removal on disposable runner
+        shell: pwsh
+        env:
+          WINDOWS_RUNNER: ${{ runner.environment }}
+          INSTALLER: ${{ steps.package.outputs.installer }}
+          APP_BINARY: ${{ steps.package.outputs.binary }}
+          APP_ID: ${{ steps.package.outputs.machine }}
+          APP_NAME: ${{ steps.package.outputs.name }}
+          APP_VERSION: ${{ steps.package.outputs.version }}
+        run: ./scripts/tests/integration/test-windows-installer.ps1
+      - name: Remove temporary catalog
+        if: always() && env.CHAWPICK_VOICE_CATALOGS != ''
+        run: Remove-Item -LiteralPath (Join-Path $env:CHAWPICK_VOICE_CATALOGS 'windows-x86_64-msvc/catalog.json')
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: candidate-windows-${{ github.sha }}
+          path: ${{ steps.package.outputs.installer }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
   checksums:
-    needs: [validate, package]
+    needs: [validate, package, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -153,7 +200,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-manifest-${{ github.sha }}
-          path: staging/assets/update.json
+          path: |
+            staging/assets/update.json
+            staging/assets/update-v2.json
           if-no-files-found: error
           retention-days: 3
 
@@ -176,7 +225,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-signature-${{ github.sha }}
-          path: staging/assets/update.json.sig
+          path: |
+            staging/assets/update.json.sig
+            staging/assets/update-v2.json.sig
           if-no-files-found: error
           retention-days: 3
 
@@ -187,7 +238,7 @@ jobs:
     steps:
       - *checkout
       - *collect
-      - name: Verify the five assets against the signing job's public key
+      - name: Verify both manifests and their packages against the signing job's public key
         env:
           VERSION: ${{ needs.validate.outputs.version }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.sign.outputs.public }}
@@ -222,7 +273,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-signature-${{ github.sha }}
-          path: staging/assets/update.json.sig
+          path: |
+            staging/assets/update.json.sig
+            staging/assets/update-v2.json.sig
           if-no-files-found: error
           retention-days: 3
 
