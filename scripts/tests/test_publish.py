@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from scripts.release import publish
-from scripts.release.release_assets import MANIFEST, SIGNATURE, SUMS, expected, openssl, verify
+from scripts.release.release_assets import (MANIFEST, MANIFEST_V2, SIGNATURE, SIGNATURE_V2,
+                                            SUMS, expected, expected_v2, openssl, verify)
 
 SHA = "a" * 40
 STABLE = {"tag_name": "v0.0.1", "draft": False, "prerelease": False}
@@ -104,7 +105,9 @@ class PublisherTests(unittest.TestCase):
         self.version = "0.0.1"
         for ext in ["AppImage", "deb"]:
             (self.folder / f"chawpick-ide-{self.version}-linux-x86_64.{ext}").write_bytes(ext.encode())
+        v2 = expected_v2(self.folder, self.version, "linux-x64")
         sums, data = expected(self.folder, self.version)
+        (self.folder / MANIFEST_V2).write_bytes(v2)
         (self.folder / SUMS).write_bytes(sums)
         (self.folder / MANIFEST).write_bytes(data)
         self.pem = openssl("genpkey", "-algorithm", "ED25519")
@@ -122,6 +125,11 @@ class PublisherTests(unittest.TestCase):
         der = bytes.fromhex(publish.sign(self.folder, self.version, self.pem))
         verify(self.folder, self.version, der)
         self.assertEqual(der[12:], publish.KEYS.read_bytes())
+        (self.folder / SIGNATURE_V2).write_bytes((self.folder / SIGNATURE).read_bytes())
+        with self.assertRaises(subprocess.CalledProcessError):
+            publish.checked_manifests(self.folder, self.version, der)
+        for name in (SIGNATURE, SIGNATURE_V2):
+            (self.folder / name).unlink()
         (self.folder / MANIFEST).write_bytes(b"{}")
         with self.assertRaises(ValueError):
             publish.sign(self.folder, self.version, self.pem)
@@ -144,7 +152,7 @@ class PublisherTests(unittest.TestCase):
                 self.assertEqual(args[args.index("--title") + 1], "Chawpick IDE v0.0.1")
                 body = args[args.index("--notes-file") + 1].read_text()
                 self.assertIn("Test notes", body)
-                self.assertEqual(body.count("/releases/download/v0.0.1/"), 5)
+                self.assertEqual(body.count("/releases/download/v0.0.1/"), 7)
                 self.assertLess(body.index("[.deb]"), body.index("[.AppImage]"))
                 for path in self.folder.iterdir():
                     self.assertIn(f"/releases/download/v0.0.1/{path.name})", body)
@@ -166,7 +174,7 @@ class PublisherTests(unittest.TestCase):
 
         with patch.dict(os.environ, SIGNER_PUBLIC=public), patch("scripts.release.publish.gh", fake_gh):
             corrupt = False
-            for missing in (MANIFEST, SIGNATURE, "chawpick-ide-0.0.1-linux-x86_64.deb",
+            for missing in (MANIFEST, SIGNATURE, MANIFEST_V2, SIGNATURE_V2, "chawpick-ide-0.0.1-linux-x86_64.deb",
                             "chawpick-ide-0.0.1-linux-x86_64.AppImage"):
                 with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "differ"):
                     publish.publish(self.folder, self.version, SHA)

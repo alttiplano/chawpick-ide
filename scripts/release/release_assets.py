@@ -95,7 +95,7 @@ def release_targets(profile):
     return targets
 
 
-def expected_v2(folder, version, profile):
+def expected_v2(folder, version, profile, *, sidecars=()):
     require(max(stable(version)) < 2**64, "Version component exceeds u64")
     product = brand("MACHINE_NAME")
     selected = {}
@@ -103,7 +103,7 @@ def expected_v2(folder, version, profile):
         name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
         require(name not in selected, "Duplicate package filename")
         selected[name] = target
-    actual = {path.name for path in folder.iterdir()}
+    actual = {path.name for path in folder.iterdir()} - set(sidecars)
     require(not selected.keys() - actual, "Missing release files")
     require(not actual - selected.keys(), "Unexpected release files")
     packages = [package(folder / name, t["format"], system=t["os"], arch=t["arch"])
@@ -131,6 +131,9 @@ def release_body(manifest):
                   f"- [SHA-256 checksums]({base}/{SUMS})",
                   f"- [Update manifest]({base}/{MANIFEST})",
                   f"- [Ed25519 signature]({base}/{SIGNATURE})"])
+    if manifest["schema"] == 2:
+        lines.extend([f"- [Update manifest v2]({base}/{MANIFEST_V2})",
+                      f"- [Ed25519 signature v2]({base}/{SIGNATURE_V2})"])
     return "\n".join(lines) + "\n"
 
 
@@ -180,9 +183,14 @@ def _sign_test(*pairs):
 def verify(folder, version, public, installed=None):
     if installed is not None:
         require(stable(version) > stable(installed), "Update must be newer")
-    signature = metadata(folder / SIGNATURE, 64)
-    require(len(signature) == 64, "Invalid signature length")
     data = metadata(folder / MANIFEST)
+    verify_signature(data, folder / SIGNATURE, public)
+    require(check_files(folder, version) == data, "Manifest changed during verification")
+
+
+def verify_signature(data, path, public):
+    signature = metadata(path, 64)
+    require(len(signature) == 64, "Invalid signature length")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "public.der").write_bytes(public)
@@ -190,7 +198,34 @@ def verify(folder, version, public, installed=None):
         (root / SIGNATURE).write_bytes(signature)
         openssl("pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
                 "-inkey", root / "public.der", "-in", root / MANIFEST, "-sigfile", root / SIGNATURE)
-    require(check_files(folder, version) == data, "Manifest changed during verification")
+
+
+PAIRS = ((MANIFEST, SIGNATURE), (MANIFEST_V2, SIGNATURE_V2))
+
+
+def release_metadata(folder, version, profile, sidecars):
+    # Derive both views from the same exact package bytes.
+    data = expected_v2(folder, version, profile, sidecars=sidecars)
+    legacy = json.loads(data)
+    packages = sorted(legacy["packages"], key=lambda p: p["format"])
+    sums = "".join(f"{p['sha256']}  {p['filename']}\n" for p in packages)
+    legacy["schema"] = 1
+    legacy["packages"] = [p for p in packages if (p["os"], p["arch"]) == ("linux", "x86_64")]
+    require([p["format"] for p in legacy["packages"]] == ["appimage", "deb"], "Missing legacy packages")
+    return {SUMS: sums.encode(), MANIFEST: (json.dumps(legacy, indent=2) + "\n").encode(), MANIFEST_V2: data}
+
+
+def checked_manifests(folder, version, public=None, *, profile="linux-x64"):
+    sidecars = {SUMS, MANIFEST, MANIFEST_V2}
+    if public is not None:
+        sidecars.update([SIGNATURE, SIGNATURE_V2])
+    files = release_metadata(folder, version, profile, sidecars)
+    for name, data in files.items():
+        require(metadata(folder / name) == data, f"Package or metadata mismatch: {name}")
+    if public is not None:
+        for name, signature in PAIRS:
+            verify_signature(files[name], folder / signature, public)
+    return files
 
 
 def main():
@@ -202,21 +237,20 @@ def main():
     folder, version = args.folder, args.version
     validate_version(Path.cwd(), f"v{version}")
     if args.stage == "checksums":
-        sums, _ = expected(folder, version)
-        (folder / SUMS).write_bytes(sums)
+        files = release_metadata(folder, version, "linux-x64", ())
+        (folder / SUMS).write_bytes(files[SUMS])
     elif args.stage == "manifest":
-        sums, data = expected(folder, version)
-        require(metadata(folder / SUMS) == sums, "Package changed after checksums")
-        (folder / MANIFEST).write_bytes(data)
+        files = release_metadata(folder, version, "linux-x64", [SUMS])
+        require(metadata(folder / SUMS) == files[SUMS], "Package changed after checksums")
+        for name, _ in PAIRS:
+            (folder / name).write_bytes(files[name])
     elif args.stage == "sign":
-        print(base64.b64encode(sign_test(folder, version)).decode("ascii"))
+        files = checked_manifests(folder, version)
+        public = _sign_test(*[(files[name], folder / sig) for name, sig in PAIRS])
+        print(base64.b64encode(public).decode("ascii"))
     else:
         public = base64.b64decode(os.environ["REHEARSAL_PUBLIC_KEY"], validate=True)
-        verify(folder, version, public)
-        manifest = json.loads(metadata(folder / MANIFEST))
-        names = {p["filename"] for p in manifest["packages"]}
-        require({p.name for p in folder.iterdir()} == names | {SUMS, MANIFEST, SIGNATURE},
-                "Unexpected files in draft")
+        manifest = json.loads(checked_manifests(folder, version, public)[MANIFEST_V2])
         repo = brand("GITHUB_REPO")
         review = folder.parent / "REVIEW.md"
         review.write_text(f"# Test draft v{version} — do not publish\n\n"

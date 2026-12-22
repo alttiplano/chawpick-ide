@@ -153,7 +153,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-manifest-${{ github.sha }}
-          path: staging/assets/update.json
+          path: |
+            staging/assets/update.json
+            staging/assets/update-v2.json
           if-no-files-found: error
           retention-days: 3
 
@@ -176,7 +178,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-signature-${{ github.sha }}
-          path: staging/assets/update.json.sig
+          path: |
+            staging/assets/update.json.sig
+            staging/assets/update-v2.json.sig
           if-no-files-found: error
           retention-days: 3
 
@@ -187,7 +191,7 @@ jobs:
     steps:
       - *checkout
       - *collect
-      - name: Verify the five assets against the signing job's public key
+      - name: Verify both manifests and their packages against the signing job's public key
         env:
           VERSION: ${{ needs.validate.outputs.version }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.sign.outputs.public }}
@@ -222,7 +226,9 @@ jobs:
       - uses: *upload
         with:
           name: candidate-signature-${{ github.sha }}
-          path: staging/assets/update.json.sig
+          path: |
+            staging/assets/update.json.sig
+            staging/assets/update-v2.json.sig
           if-no-files-found: error
           retention-days: 3
 
