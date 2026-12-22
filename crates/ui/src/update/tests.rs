@@ -384,7 +384,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
         (5.6, "Verifying update…"),
         (7.0, "Installing update…"),
         (9.0, "Restarting…"),
-        (10.1, "Simulation complete · 0.0.2"),
+        (10.1, "Simulation complete · 0.0.3"),
     ] {
         render(time, vec![]);
         let out = render(time, vec![]);

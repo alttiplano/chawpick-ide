@@ -6,6 +6,15 @@
 <!-- --- -->
 
 ---
+## [0.0.2] - 2026-12-22
+
+### Linux update compatibility
+
+Chawpick IDE now reads signed update manifests that list packages for multiple architectures. On Linux, the updater selects the package that matches your processor and installation format.
+
+This release includes Linux x64 packages in both .deb and AppImage formats.
+
+---
 ## [0.0.1] - 2026-12-19
 
 ### 🎉 First public preview for Linux
