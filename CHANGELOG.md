@@ -8,11 +8,11 @@
 ---
 ## [0.0.2] - 2026-12-22
 
-### Linux update compatibility
+### Windows preview and Linux updates
 
-Chawpick IDE now reads signed update manifests that list packages for multiple architectures. On Linux, the updater selects the package that matches your processor and installation format.
-
-This release includes Linux x64 packages in both .deb and AppImage formats.
+- **Windows x64** — Install the per-user `.exe`, choose a folder and open Chawpick IDE from Start or an optional desktop shortcut. The installer is unsigned and Windows SmartScreen may show a warning.
+- **Linux x64** — Choose a `.deb` or an AppImage. The AppImage registers its own dock icon independently of the Debian package.
+- **Updates** — The IDE verifies signed update metadata and selects the matching installer. Linux v0.0.1 users keep their existing update path.
 
 ---
 ## [0.0.1] - 2026-12-19

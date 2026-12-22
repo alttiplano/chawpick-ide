@@ -36,7 +36,9 @@ $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) "$env:AP
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($env:APP_ID)_is1"
 # Building the next version reuses the Cargo output directory.
 $originalHash = (Get-FileHash $env:APP_BINARY).Hash
-foreach ($custom in @($false, $true)) {
+foreach ($mode in @('default', 'custom', 'recovery')) {
+    $custom = $mode -ne 'default'
+    if ($mode -eq 'recovery') { $env:TEST_FAILED_LAUNCH = '1' }
     $dir = Join-Path $env:LOCALAPPDATA "Programs\$env:APP_ID"
     $extra = ''
     if ($custom) {
@@ -70,7 +72,12 @@ foreach ($custom in @($false, $true)) {
     $newVersion = [IO.File]::ReadAllText((Join-Path $dir 'current.txt'))
     $newExe = Join-Path $dir "versions\$newVersion\$env:APP_ID.exe"
     Assert-Shortcuts $newExe
-    if ($newVersion -eq $env:APP_VERSION -or
+    if ($mode -eq 'recovery') {
+        if ($newVersion -ne $env:APP_VERSION -or (Get-ItemProperty $key).DisplayVersion -ne $env:APP_VERSION -or
+            (Get-FileHash $newExe).Hash -ne $originalHash) {
+            throw 'Recovery did not restore the previous installation'
+        }
+    } elseif ($newVersion -eq $env:APP_VERSION -or
         (Get-ItemProperty $key).DisplayVersion -ne $newVersion -or
         (Get-FileHash $newExe).Hash -ne (Get-FileHash $env:APP_BINARY).Hash) {
         throw 'Upgrade did not select the verified replacement'

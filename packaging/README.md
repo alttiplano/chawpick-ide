@@ -2,7 +2,8 @@
 
 [targets.json](targets.json) defines the eight allowed package identities. Each
 `(os, arch, format)` tuple identifies one installer. The table describes the
-distribution plan. Only Linux x64 is enabled for publication today.
+distribution plan. Release selects the three packages in `linux-windows-x64`.
+ARM64 and macOS remain experimental. Their rehearsals cannot add files to Release.
 
 ## Pull request checks
 
@@ -103,7 +104,7 @@ format even when two formats are available for the same CPU.
 ## Signed metadata
 
 Every stable release promoted to GitHub Latest must keep both Linux x64
-packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
+packages. The [release workflow](linux/RELEASE.md) produces `update.json` and
 `update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
 
 The release tooling also generates `update-v2.json` and `update-v2.json.sig`.

@@ -159,17 +159,19 @@ class AssetTests(unittest.TestCase):
             folder.mkdir()
             for ext in ("AppImage", "deb"):
                 (folder / f"chawpick-ide-{version}-linux-x86_64.{ext}").write_bytes(ext.encode())
-            env = os.environ.copy()
+            (folder / f"chawpick-ide-{version}-windows-x86_64.exe").write_bytes(b"exe")
+            env = dict(os.environ, RELEASE_PROFILE="linux-windows-x64")
             for stage in ("checksums", "manifest", "sign", "draft"):
                 result = subprocess.run([sys.executable, "-B", "-m", "scripts.release.release_assets", stage, folder, version],
                                         env=env, check=True, text=True, stdout=subprocess.PIPE)
                 if stage == "sign":
                     env["REHEARSAL_PUBLIC_KEY"] = result.stdout.strip()
-            self.assertEqual(len(list(folder.iterdir())), 7)
+            self.assertEqual(len(list(folder.iterdir())), 8)
             preview = (folder.parent / "REVIEW.md").read_text()
             self.assertIn("do not publish", preview)
             self.assertIn("| Linux | x64 | [.deb]", preview)
             self.assertIn("| Linux | x64 | [.AppImage]", preview)
+            self.assertIn("| Windows | x64 | [.exe]", preview)
             for asset in folder.iterdir():
                 self.assertIn(f"/releases/download/v{version}/{asset.name})", preview)
             self.assertTrue((folder.parent / "test-public.der").is_file())

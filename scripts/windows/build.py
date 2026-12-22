@@ -86,6 +86,14 @@ def verify_app(binary, target, machine, expected):
     print(f"Verified {target}: {actual}")
 
 
+def sign(path, tool, thumbprint):
+    if not re.fullmatch(r"[0-9A-Fa-f]{40}", thumbprint):
+        raise ValueError("Expected a Windows certificate thumbprint")
+    subprocess.run([tool, "sign", "/sha1", thumbprint, "/fd", "SHA256",
+                    "/tr", "http://timestamp.digicert.com", "/td", "SHA256", path], check=True)
+    subprocess.run([tool, "verify", "/pa", "/all", path], check=True)
+
+
 def build(arch, iscc):
     target = f"{arch}-pc-windows-msvc"
     check_host(target)
@@ -97,7 +105,9 @@ def build(arch, iscc):
         work = Path(temp)
         resources(work, machine, name, version)
         (work / "current.txt").write_bytes(version.encode("ascii"))
-        subprocess.run([resource_compiler(arch), "/nologo", "/fo", "app.res", "app.rc"], cwd=work, check=True)
+        rc = resource_compiler(arch)
+        thumbprint = os.environ.get("CHAWPICK_WINDOWS_CERT_SHA1")
+        subprocess.run([rc, "/nologo", "/fo", "app.res", "app.rc"], cwd=work, check=True)
         # Use Cargo's reported executable, never a previous build from a guessed path.
         result = subprocess.check_output([
             "cargo", "rustc", "--locked", "--release", "-p", machine, "--bin", machine,
@@ -106,13 +116,20 @@ def build(arch, iscc):
         binary, = [Path(msg["executable"]) for msg in map(json.loads, result.splitlines())
                    if msg.get("executable") and msg["target"]["name"] == machine]
         verify_app(binary, target, machine, f"{name} {version} (exe)")
+        payload = binary
+        if thumbprint is not None:
+            payload = work / binary.name
+            shutil.copyfile(binary, payload)
+            sign(payload, rc.with_name("signtool.exe"), thumbprint)
         subprocess.run([
             iscc, "/Qp", f"/O{work}", f"/DMachineName={machine}", f"/DDisplayName={name}",
             f"/DAppVer={version}", f"/DNativeArch={ARCHES[arch]}", f"/DOutputName={output}",
-            f"/DIconFile={work / 'app.ico'}", f"/DAppFile={binary}",
+            f"/DIconFile={work / 'app.ico'}", f"/DAppFile={payload}",
             f"/DVersionFile={work / 'current.txt'}", WINDOWS / "installer.iss",
         ], cwd=ROOT, check=True)
         installer = directory / f"{output}.exe"
+        if thumbprint is not None:
+            sign(work / installer.name, rc.with_name("signtool.exe"), thumbprint)
         (work / installer.name).replace(installer)
         print(f"Built {installer}")
         if os.environ.get("GITHUB_OUTPUT"):

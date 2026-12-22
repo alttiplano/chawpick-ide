@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub(super) mod recovery;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,13 +39,17 @@ fn installed(root: &Path, version: &str) -> Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn registered_root() -> Result<PathBuf> {
-    let key = format!(
+fn uninstall_key() -> String {
+    format!(
         r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}_is1",
         app_brand::MACHINE_NAME
-    );
+    )
+}
+
+#[cfg(windows)]
+fn registered_root() -> Result<PathBuf> {
     let location = windows_registry::CURRENT_USER
-        .open(key)
+        .open(uninstall_key())
         .and_then(|key| key.get_string("InstallLocation"))
         .map_err(|_| Error::Unsupported)?;
     let root = PathBuf::from(location);
@@ -87,6 +94,8 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     {
         return Err(Error::Recovery);
     }
+    #[cfg(windows)]
+    let recovery = recovery::Backup::capture(root, version)?;
     // Inno updates the shortcut and uninstaller. The running version remains mapped until confirmation.
     let status = Command::new(package)
         .current_dir(package.parent().ok_or(Error::Storage)?)
@@ -105,6 +114,26 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     if !status.success() {
         return Err(Error::Recovery);
     }
+    #[cfg(windows)]
+    let recovery = recovery.after_setup()?;
+    let path = match verify_program(root, version) {
+        Ok(path) => path,
+        Err(error) => {
+            #[cfg(windows)]
+            recovery.restore()?;
+            return Err(error);
+        }
+    };
+    Ok(Installed {
+        path,
+        #[cfg(windows)]
+        recovery: Some(recovery),
+        #[cfg(target_os = "linux")]
+        backup: None,
+    })
+}
+
+fn verify_program(root: &Path, version: &str) -> Result<PathBuf> {
     let path = installed(root, version).map_err(|_| Error::Recovery)?;
     let _binary = super::read_only(&path).map_err(|_| Error::Recovery)?;
     let output = Command::new(&path)
@@ -115,11 +144,7 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != expected {
         return Err(Error::Recovery);
     }
-    Ok(Installed {
-        path,
-        #[cfg(target_os = "linux")]
-        backup: None,
-    })
+    Ok(path)
 }
 
 #[test]

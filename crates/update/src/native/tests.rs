@@ -47,6 +47,8 @@ fn receipt_binds_new_binary_to_one_launch_and_one_installer() {
     let path = dir.join("editor");
     fs::write(&path, b"installed").unwrap();
     let installed = Installed {
+        #[cfg(windows)]
+        recovery: None,
         path: path.clone(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         backup: None,
@@ -159,6 +161,15 @@ fn packaged_upgrade() {
         let _running = read_only(&exe).unwrap();
         let result = windows::install(&staged.package, &root, &version).unwrap();
         assert_eq!(windows::current(&exe), Err(Error::Unsupported));
+        if env::var_os("TEST_FAILED_LAUNCH").is_some() {
+            let pending = Pending::new(dir.path(), lock(dir.path()).unwrap(), result, &version).unwrap();
+            assert_eq!(
+                pending.restart(|_| Err(std::io::Error::other("simulated launch failure")), &stop),
+                Ok(Status::Restored)
+            );
+            assert_eq!(windows::current(&exe).unwrap(), root);
+            return;
+        }
         result
     };
     #[cfg(target_os = "macos")]
