@@ -259,10 +259,16 @@ fn no_network_or_idle_deadline_without_trust_or_package_identity() {
     }
 }
 
-pub(super) fn assert_published_offer(folder: &std::path::Path, key: [u8; 32], format: Format, expected: &Offer) {
+pub(super) fn assert_published_offer(
+    folder: &std::path::Path,
+    key: [u8; 32],
+    format: Format,
+    expected: &Offer,
+    installed: &str,
+) {
     let data = std::fs::read(folder.join("update.json")).unwrap();
     let signature = std::fs::read(folder.join("update.json.sig")).unwrap();
-    let legacy = manifest_v001::verify(&data, &signature, &[key], "0.0.1", format)
+    let legacy = manifest_v001::verify(&data, &signature, &[key], installed, format)
         .unwrap()
         .unwrap();
     assert_eq!(legacy.version, expected.version);
