@@ -93,6 +93,7 @@ jobs:
           python3 -B -m scripts.tests.test_release
           python3 -B -m scripts.tests.test_release_assets
           python3 -B -m scripts.tests.test_publish
+          python3 -B -m scripts.tests.test_retry_ci
           python3 -B -m scripts.tests.test_native
       - name: Check loopback for account and voice tests
         run: |

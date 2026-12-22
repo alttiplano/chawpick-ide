@@ -7,7 +7,7 @@ distribution plan. Only Linux x64 is enabled for publication today.
 ## Pull request checks
 
 [CI](../.github/workflows/ci.yml) runs the full suite on pull requests into
-`main`, pushes to `main`, and manual runs. For pull requests into `dev`,
+`main` and manual runs. For pull requests into `dev`,
 [the selector](../scripts/ci.py) combines the checks for all changed paths
 since the merge base. A move covers both the old and new paths.
 
@@ -24,6 +24,26 @@ six installers in full runs. Both Mac builds and DMGs report separately and
 are advisory. Set the repository variable `CI_PROFILE` to `all` to require
 all eight installers in full runs. A manual run can exercise either profile
 without changing that variable. Neither profile enables publication.
+
+On pushes to `main`, CI selects only the release profile. With
+`linux-windows`, the four advisory Mac jobs are explicitly skipped. With
+`all`, both Mac builds and both DMGs must pass. Production still requires the
+latest completed, successful push CI for the exact current main commit.
+
+### Runner recovery
+
+[Runner recovery](../.github/workflows/retry-ci.yml) can request one retry
+after a failed CI run on an open same-repository PR or the current main push.
+It checks for unassigned jobs with no steps and GitHub's hosted runner
+allocation diagnostic. It retries those jobs and their dependents. A build
+error, manual cancellation, stale commit or second failure gets no automatic
+retry. Inspect any remaining failures before a manual rerun.
+
+Only the recovery job gets Actions write permission. It runs the default
+branch script without loading PR code, caches or artifacts. It never reruns
+Release. During release selection, a confirmed shortage allows up to 12
+polling intervals for recovery to start within the original CI wait limit.
+Signing and publication still require successful checks.
 
 Rust dependency caches use the runner OS, architecture, build profile,
 compiler and dependency lockfile. Release signing and production builds
