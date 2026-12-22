@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -93,6 +94,26 @@ def check_app(app, info, arch):
     print(f"Verified {actual} for {arch} in {app}")
 
 
+def create_image(volume, name, image):
+    # Only retry a busy device. Keep partial images inside the disposable workspace.
+    delays = (0, 2, 5)
+    for attempt, delay in enumerate(delays, start=1):
+        if delay:
+            print(f"DMG resource busy. Retrying in {delay}s (attempt {attempt}/{len(delays)}).", flush=True)
+            time.sleep(delay)
+        destination = image if attempt == 1 else image.with_name(f"{attempt}-{image.name}")
+        result = subprocess.run(
+            ["hdiutil", "create", "-srcfolder", volume, "-volname", name,
+             "-fs", "HFS+", "-format", "UDZO", destination],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+        )
+        print(result.stdout, end="", flush=True)
+        if result.returncode == 0:
+            return destination
+        if attempt == len(delays) or "hdiutil: create failed - Resource busy" not in result.stdout.splitlines():
+            result.check_returncode()
+
+
 def check_image(image, work, info, arch):
     mount = work / "mounted"
     mount.mkdir()
@@ -135,9 +156,7 @@ def build(arch):
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
         check_app(app, info, arch)
         (volume / "Applications").symlink_to("/Applications")
-        image = work / filename
-        subprocess.run(["hdiutil", "create", "-srcfolder", volume, "-volname", name,
-                        "-fs", "HFS+", "-format", "UDZO", image], check=True)
+        image = create_image(volume, name, work / filename)
         check_image(image, work, info, arch)
         image.replace(output / filename)
         print(f"Ad hoc rehearsal only: {output / filename}")

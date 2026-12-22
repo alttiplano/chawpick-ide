@@ -1,12 +1,15 @@
+import io
 import json
 import os
 import plistlib
 import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import build_macos as mac
 from package_app import ROOT, brand
@@ -68,6 +71,46 @@ class MacPackaging(unittest.TestCase):
         mac.stage_app(app, self.info, binary)
         with self.assertRaisesRegex(SystemExit, "Mach-O"):
             mac.check_app(app, self.info, "aarch64")
+
+    @patch("build_macos.time.sleep")
+    @patch("build_macos.subprocess.run")
+    def test_busy_create_uses_fresh_image(self, run, sleep):
+        def create(args, **kwargs):
+            self.assertEqual(args[:2], ["hdiutil", "create"])
+            self.assertFalse(args[-1].exists())
+            if run.call_count == 1:
+                args[-1].write_bytes(b"partial")
+                return subprocess.CompletedProcess(args, 1, "hdiutil: create failed - Resource busy\n")
+            args[-1].write_bytes(b"complete")
+            return subprocess.CompletedProcess(args, 0, "created\n")
+
+        run.side_effect = create
+        with redirect_stdout(io.StringIO()) as log:
+            image = mac.create_image(self.work / "volume", self.name, self.work / "test.dmg")
+        self.assertIn("Resource busy", log.getvalue())
+        self.assertEqual(image.read_bytes(), b"complete")
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch("build_macos.time.sleep")
+    @patch("build_macos.subprocess.run")
+    def test_busy_create_stops_after_three_attempts(self, run, sleep):
+        run.return_value = subprocess.CompletedProcess(
+            ["hdiutil", "create"], 1, "hdiutil: create failed - Resource busy\n")
+        with redirect_stdout(io.StringIO()), self.assertRaises(subprocess.CalledProcessError):
+            mac.create_image(self.work / "volume", self.name, self.work / "test.dmg")
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [call(2), call(5)])
+
+    @patch("build_macos.time.sleep")
+    @patch("build_macos.subprocess.run")
+    def test_other_create_errors_fail_immediately(self, run, sleep):
+        run.return_value = subprocess.CompletedProcess(
+            ["hdiutil", "create"], 1, "hdiutil: create failed - No space left on device\n")
+        with redirect_stdout(io.StringIO()), self.assertRaises(subprocess.CalledProcessError):
+            mac.create_image(self.work / "volume", self.name, self.work / "test.dmg")
+        run.assert_called_once()
+        sleep.assert_not_called()
 
     @patch("build_macos.check_app")
     @patch("build_macos.subprocess.run")
