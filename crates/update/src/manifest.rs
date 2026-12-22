@@ -50,9 +50,8 @@ impl Target<'_> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Request {
-    Legacy(Format),
-    // Only rehearsals opt into schema 2 until both manifests ship together.
     #[cfg(test)]
+    Legacy(Format),
     V2 {
         os: &'static str,
         arch: &'static str,
@@ -60,17 +59,34 @@ pub(super) enum Request {
     },
 }
 
+#[cfg(test)]
 impl From<Format> for Request {
     fn from(format: Format) -> Self {
         Self::Legacy(format)
     }
 }
 
+impl Format {
+    pub(super) fn request(self) -> Request {
+        let (os, format) = match self {
+            Self::Deb => ("linux", "deb"),
+            Self::AppImage => ("linux", "appimage"),
+            Self::Exe => ("windows", "exe"),
+            Self::Dmg => ("macos", "dmg"),
+        };
+        Request::V2 {
+            os,
+            arch: std::env::consts::ARCH,
+            format,
+        }
+    }
+}
+
 impl Request {
     pub(super) fn filename(self) -> &'static str {
         match self {
-            Self::Legacy(_) => "update.json",
             #[cfg(test)]
+            Self::Legacy(_) => "update.json",
             Self::V2 { .. } => "update-v2.json",
         }
     }
@@ -120,9 +136,12 @@ pub(super) fn verify(
     }
     let manifest: Manifest = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
     let (schema, wanted) = match request.into() {
+        #[cfg(test)]
         Request::Legacy(Format::Deb) => (1, ("linux", "x86_64", "deb")),
+        #[cfg(test)]
         Request::Legacy(Format::AppImage) => (1, ("linux", "x86_64", "appimage")),
         #[cfg(test)]
+        Request::Legacy(Format::Exe | Format::Dmg) => return Err(Error::Unsupported),
         Request::V2 { os, arch, format } => (2, (os, arch, format)),
     };
     if manifest.schema != schema

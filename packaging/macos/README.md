@@ -35,7 +35,12 @@ from system libraries. Review and sign nested code explicitly before adding
 any third-party frameworks.
 
 The PR jobs do not use an Apple account, private catalogs or release secrets.
-They do not exercise Gatekeeper, GUI interaction, audio playback or updates.
+They build a second patch in a temporary checkout and rehearse a signed
+update in an isolated installation folder. The Rust test checks the new
+bundle, simulates a failed launch, restores the old bundle and applies the
+upgrade again. Gatekeeper, a live GUI restart and audio playback still need
+desktop checks. Installed clients only update a writable application in
+`/Applications` or `~/Applications`. Running from the DMG is unsupported.
 Never publish these rehearsal images.
 
 ## Before enabling both downloads

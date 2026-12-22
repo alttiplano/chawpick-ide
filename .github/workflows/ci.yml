@@ -141,7 +141,9 @@ jobs:
           home=$(mktemp -d)
           cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
           bash scripts/tests/integration/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
-      - name: Rehearse signed AppImage upgrade, window launch and recovery
+      - &upgrade-image
+        name: Rehearse signed AppImage upgrade, window launch and recovery
+        if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
         env:
           APPIMAGE_API_TOKEN: ${{ github.token }}
         run: |
@@ -157,8 +159,8 @@ jobs:
             scripts/linux/build-appimage.sh
           )
           unset APPIMAGE_API_TOKEN
-          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-x86_64.AppImage"
-          replacement="$target/appimage/$id-$next_version-linux-x86_64.AppImage"
+          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-$arch.AppImage"
+          replacement="$target/appimage/$id-$next_version-linux-$arch.AppImage"
           export TEST_REPLACEMENT_VERSION="$next_version"
           export TEST_RELEASE_DIR="$next/isolated-release"
           python3 -B -m scripts.linux.rehearse "$TEST_RELEASE_DIR" "$replacement" "$next_version"
@@ -210,7 +212,9 @@ jobs:
           scripts/linux/build-deb.sh
           source scripts/linux/package.sh
           python3 -m scripts.release.release artifact deb "$version"
-      - name: Build a second version in a disposable workspace
+      - &build-second-deb
+        name: Build a second version in a disposable workspace
+        if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
         run: |
           next=$(mktemp -d)
           cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts LICENSE LICENSE-GPL "$next/"
@@ -221,7 +225,9 @@ jobs:
           sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
           cargo update --offline -p chawpick-ide
           scripts/linux/build-deb.sh
-      - name: Install, launch, upgrade and remove on the disposable runner
+      - &upgrade-deb
+        name: Install, launch, upgrade and remove on the disposable runner
+        if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
         env:
           DEB_RUNNER: ${{ runner.environment }}
         run: bash scripts/tests/integration/test-deb.sh
@@ -350,16 +356,19 @@ jobs:
           python3 -B scripts/check_native.py host aarch64-unknown-linux-gnu
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libclang-dev dpkg-dev gettext-base desktop-file-utils squashfs-tools \
+            libclang-dev dpkg-dev gettext-base desktop-file-utils libglib2.0-bin squashfs-tools \
             xvfb xauth xdotool libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
           GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build and verify ARM64 DEB
         if: contains(fromJSON(needs.select.outputs.jobs), 'deb')
         run: |
+          cargo test --locked -p app-update --features deb-helper deb::
           scripts/linux/build-deb.sh
           source scripts/linux/package.sh
           test -f "$target/deb/$id-$version-linux-aarch64.deb"
+      - *build-second-deb
+      - *upgrade-deb
       - name: Build and verify ARM64 AppImage
         if: contains(fromJSON(needs.select.outputs.jobs), 'appimage')
         env:
@@ -371,6 +380,7 @@ jobs:
           source scripts/linux/package.sh
           cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
           bash scripts/tests/integration/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
+      - *upgrade-image
       - *stage-rehearsal
       - *upload-rehearsal
 
@@ -404,7 +414,7 @@ jobs:
       - name: Build native application and per-user installer
         id: package
         run: python -B -m scripts.windows.build ${{ env.ARCH }}
-      - name: Check installation, shortcut and removal on disposable runner
+      - name: Check installation, signed upgrade, shortcut and removal on disposable runner
         shell: pwsh
         env:
           WINDOWS_RUNNER: ${{ runner.environment }}
@@ -448,6 +458,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
       - name: Build, sign ad hoc and verify the app after copying from the DMG
         run: python3 -B -m scripts.macos.build ${{ env.ARCH }}
+      - name: Rehearse signed DMG upgrade and recovery in a temporary folder
+        env:
+          UPGRADE_RUNNER: ${{ runner.environment }}
+        run: python3 -B -m scripts.release.upgrade
       - *stage-rehearsal
       - *upload-rehearsal
       - name: Report macOS result

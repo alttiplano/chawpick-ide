@@ -33,6 +33,17 @@ pub(super) fn metadata_v2(version: &str) -> Value {
     data
 }
 
+pub(super) fn native_metadata(version: &str) -> Value {
+    let mut data = metadata_v2(version);
+    for (format, ext) in [("deb", "deb"), ("appimage", "AppImage")] {
+        data["packages"].as_array_mut().unwrap().push(json!({
+            "os":"linux","arch":"aarch64","format":format,"size":3,"sha256":HASH,
+            "filename":format!("chawpick-ide-{version}-linux-aarch64.{ext}")
+        }));
+    }
+    data
+}
+
 struct Fixture {
     requests: Mutex<Vec<String>>,
     key: Ed25519KeyPair,
@@ -69,9 +80,9 @@ impl Source for Arc<Fixture> {
     fn get(&self, url: &str, _: u64) -> Result<Box<dyn Read>> {
         let mut requests = self.requests.lock().unwrap();
         requests.push(url.to_owned());
-        let data = if url.ends_with("update.json") {
+        let data = if url.ends_with("update.json") || url.ends_with("update-v2.json") {
             self.data.clone()
-        } else if url.ends_with("update.json.sig") {
+        } else if url.ends_with("update.json.sig") || url.ends_with("update-v2.json.sig") {
             if self.race && requests.len() == 2 {
                 vec![0; 64]
             } else {
@@ -86,7 +97,10 @@ impl Source for Arc<Fixture> {
 
 #[test]
 fn schedule_wake_manual_coalescing_and_consent() {
-    let fixture = Arc::new(Fixture::new());
+    let fixture = Arc::new(Fixture {
+        data: native_metadata("0.0.10").to_string().into_bytes(),
+        ..Fixture::new()
+    });
     let (tx, rx) = mpsc::channel();
     let mut client = Client::new(Some(Format::Deb), move || {
         let _ = tx.send(());
@@ -135,22 +149,17 @@ fn schedule_wake_manual_coalescing_and_consent() {
             .lock()
             .unwrap()
             .iter()
-            .all(|url| url.contains("/latest/download/update.json"))
+            .all(|url| url.contains("/latest/download/update-v2.json"))
     );
     client.accept();
     client.accept();
     client.check(manual);
     settle(&mut client, manual);
     assert_eq!(count(), 9);
-    assert!(
-        fixture
-            .requests
-            .lock()
-            .unwrap()
-            .last()
-            .unwrap()
-            .ends_with("/v0.0.10/chawpick-ide-0.0.10-linux-x86_64.deb")
-    );
+    assert!(fixture.requests.lock().unwrap().last().unwrap().ends_with(&format!(
+        "/v0.0.10/chawpick-ide-0.0.10-linux-{}.deb",
+        std::env::consts::ARCH
+    )));
     assert_eq!(client.status(), Status::Verified);
     assert_eq!(client.poll(manual), None);
     client.cancel();

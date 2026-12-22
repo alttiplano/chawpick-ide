@@ -4,9 +4,9 @@ set -euo pipefail
 # Only run on the disposable GitHub-hosted Ubuntu runner.
 [[ ${GITHUB_ACTIONS:-} == true && ${DEB_RUNNER:-} == github-hosted ]] || exit 1
 source scripts/linux/package.sh
-first="$target/deb/$id-$version-linux-x86_64.deb"
+first="$target/deb/$id-$version-linux-$arch.deb"
 second_version="${version%.*}.$((${version##*.} + 1))"
-second="$target/deb/$id-$second_version-linux-x86_64.deb"
+second="$target/deb/$id-$second_version-linux-$arch.deb"
 desktop="/usr/share/applications/$id.desktop"
 bin="/usr/bin/$id"
 test -f "$first" && test -f "$second" || exit 1
@@ -38,7 +38,7 @@ helper="/usr/lib/$id/chawpick-deb"
 rehearsal="$fixture/target/release/chawpick-deb"
 
 check_install() {
-    test "$(dpkg-query -W -f='${Status} ${Version} ${Architecture}' "$id")" = "install ok installed $1 amd64"
+    test "$(dpkg-query -W -f='${Status} ${Version} ${Architecture}' "$id")" = "install ok installed $1 $deb_arch"
     test "$("$bin" --version)" = "$name $1 (deb)"
     dpkg-query -S "$bin" | grep -Fx "$id: $bin"
     test -x "$helper"

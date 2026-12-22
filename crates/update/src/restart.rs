@@ -162,6 +162,7 @@ pub(super) fn confirm(format: Format) -> Option<()> {
     let path = match format {
         Format::AppImage => PathBuf::from(std::env::var_os("APPIMAGE")?),
         Format::Deb => deb::binary(),
+        _ => return None,
     };
     let pending = marker(&directory()?, format, &path).ok()?;
     if !pending.exists() || !installation::matches(format) {

@@ -165,7 +165,7 @@ class AssetTests(unittest.TestCase):
                                         env=env, check=True, text=True, stdout=subprocess.PIPE)
                 if stage == "sign":
                     env["REHEARSAL_PUBLIC_KEY"] = result.stdout.strip()
-            self.assertEqual(len(list(folder.iterdir())), 5)
+            self.assertEqual(len(list(folder.iterdir())), 7)
             preview = (folder.parent / "REVIEW.md").read_text()
             self.assertIn("do not publish", preview)
             self.assertIn("| Linux | x64 | [.deb]", preview)
