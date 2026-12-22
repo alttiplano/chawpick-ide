@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use super::{
-    Error, Result,
+    AppImageIssue, Error, Result,
     manifest::Offer,
     transfer::{self, Source},
 };
@@ -89,48 +89,59 @@ fn available(dir: &File, size: u64) -> Result<()> {
         .f_flag
         .intersects(StatVfsMountFlags::RDONLY | StatVfsMountFlags::NOEXEC)
     {
-        return Err(Error::Unsupported);
+        return Err(Error::AppImage(AppImageIssue::Filesystem));
     }
     if stats.f_bavail.saturating_mul(stats.f_frsize) < size {
-        return Err(Error::Storage);
+        return Err(Error::AppImage(AppImageIssue::Space));
     }
     Ok(())
 }
 
 impl Target {
+    pub(super) fn check_update(size: u64) -> std::result::Result<(), AppImageIssue> {
+        Self::current()
+            .and_then(|target| available(&target.dir, size))
+            .map_err(|error| match error {
+                Error::AppImage(issue) => issue,
+                Error::Storage => AppImageIssue::Storage,
+                _ => AppImageIssue::Location,
+            })
+    }
+
     pub(super) fn current() -> Result<Self> {
-        let path = std::env::var_os("APPIMAGE").ok_or(Error::Unsupported)?;
+        let path = std::env::var_os("APPIMAGE").ok_or(Error::AppImage(AppImageIssue::Location))?;
         let target = Self::open(Path::new(&path))?;
-        mount::validate(&target.path, &metadata(&target.original)?)?;
+        mount::validate(&target.path, &metadata(&target.original)?)
+            .map_err(|_| Error::AppImage(AppImageIssue::Mount))?;
         Ok(target)
     }
 
     fn open(path: &Path) -> Result<Self> {
-        let parent = path.parent().ok_or(Error::Unsupported)?;
+        let location = Error::AppImage(AppImageIssue::Location);
+        let permissions = Error::AppImage(AppImageIssue::Permissions);
+        let parent = path.parent().ok_or(location)?;
         if !path.is_absolute() || path.canonicalize().as_deref().ok() != Some(path) {
-            return Err(Error::Unsupported);
+            return Err(location);
         }
-        let dir = File::open(parent).map_err(|_| Error::Unsupported)?;
+        let dir = File::open(parent).map_err(|_| permissions)?;
         let owner = rustix::process::geteuid();
         let folder = metadata(&dir)?;
         if owner.is_root() || folder.uid() != owner.as_raw() || folder.mode() & 0o322 != 0o300 {
-            return Err(Error::Unsupported);
+            return Err(permissions);
         }
         let original = File::options()
             .read(true)
             .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
             .open(path)
-            .map_err(|_| Error::Unsupported)?;
+            .map_err(|_| permissions)?;
         let info = metadata(&original)?;
-        if !info.is_file()
-            || info.uid() != owner.as_raw()
-            || info.nlink() != 1
-            || info.mode() & 0o7322 != 0o300
-            || info.dev() != folder.dev()
-        {
-            return Err(Error::Unsupported);
+        if !info.is_file() || info.nlink() != 1 || info.dev() != folder.dev() {
+            return Err(location);
         }
-        image(&original)?;
+        if info.uid() != owner.as_raw() || info.mode() & 0o7322 != 0o300 {
+            return Err(permissions);
+        }
+        image(&original).map_err(|_| location)?;
         available(&dir, 0)?;
         Ok(Self {
             path: path.to_owned(),
@@ -144,7 +155,7 @@ impl Target {
         if !same(&metadata(&self.dir)?, &metadata(&current.dir)?)
             || !same(&metadata(&self.original)?, &metadata(&current.original)?)
         {
-            return Err(Error::Unsupported);
+            return Err(Error::AppImage(AppImageIssue::Location));
         }
         Ok(())
     }
@@ -210,7 +221,8 @@ impl Staged {
         }
         // One filesystem transaction leaves A as the backup and B at the launcher path.
         let dest = target.path.file_name().ok_or(Error::Unsupported)?;
-        renameat_with(&target.dir, &name, &target.dir, dest, RenameFlags::EXCHANGE).map_err(|_| Error::Storage)?;
+        renameat_with(&target.dir, &name, &target.dir, dest, RenameFlags::EXCHANGE)
+            .map_err(|_| Error::AppImage(AppImageIssue::Exchange))?;
         self.file.disable_cleanup(true);
         target.dir.sync_all().map_err(|_| Error::Recovery)?;
         Ok(Recovery {

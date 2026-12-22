@@ -65,6 +65,19 @@ pub fn text(text: Text) -> &'static str {
         Text::Updating => "Updating…",
         Text::UpdateUnconfigured => "Official updates are not enabled yet.",
         Text::UpdateUnsupported => "This installation cannot update automatically.",
+        Text::DownloadAppImage => "Download AppImage",
+        Text::AppImageLocation => "The IDE couldn’t identify a single AppImage file to replace safely.",
+        Text::AppImagePermissions => {
+            "Automatic updates require an AppImage and folder that you own and only you can modify."
+        }
+        Text::AppImageMount => {
+            "The IDE couldn’t verify the AppImage’s FUSE mount. Run the original file without extracting it or download the new version."
+        }
+        Text::AppImageFilesystem => "The AppImage is on a read-only filesystem or one that blocks execution.",
+        Text::AppImageSpace => {
+            "There isn’t enough space beside the AppImage. Free up space or download the new version elsewhere."
+        }
+        Text::AppImageExchange => "The filesystem couldn’t safely replace the AppImage.",
         Text::UpdateInvalid => "Could not verify the update. Try again later.",
         Text::UpdateStorage => "Could not save the update. Check available space.",
         Text::UpdateConfirmed => "Updated to version {version}",

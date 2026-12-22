@@ -142,6 +142,12 @@ checks its Debian identity before invoking APT with external sources disabled.
 Both processes inspect dpkg state. An uncertain transaction blocks retries
 until the user checks the installation. Neither process relaunches the editor.
 
+Packaged AppImages check the signed manifest even when the current file cannot be
+replaced. For a newer matching release, the worker checks local installation conditions.
+If automatic replacement is unavailable, the editor explains why and offers to open
+the selected AppImage's versioned GitHub download in the browser. Installation checks
+run again on acceptance. Failed manifest verification never offers a download.
+
 On Linux the [AppImage installer](crates/update/src/appimage/mod.rs) requires a
 matching read-only FUSE mount and a user-owned image and directory. It locks the
 original and stages the full download beside it. The worker checks the staged bytes

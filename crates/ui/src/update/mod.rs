@@ -61,7 +61,7 @@ impl Updates {
     fn dispatch(&mut self, ctx: &Context, action: Action) {
         let now = ctx.input(|i| i.time);
         if self.client.is_some() {
-            self.live_action(action);
+            self.live_action(ctx, action);
         } else {
             self.preview.act(action, now);
         }
@@ -411,6 +411,7 @@ impl Updates {
         }
         let message = match step {
             Step::Idle | Step::Available | Step::Downloading => return,
+            Step::ManualDownload(reason) => reason,
             Step::Checking => Text::UpdateChecking,
             Step::Offline => self.failure_text(Text::UpdateOffline),
             Step::Current => Text::UpdateCurrent,
@@ -447,6 +448,7 @@ impl Updates {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
+            Step::ManualDownload(_) => (Some((Text::DownloadAppImage, Download)), (Text::Later, Hide)),
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),
@@ -515,7 +517,7 @@ impl Updates {
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
-                    let white = self.preview.step == Step::Available;
+                    let white = matches!(self.preview.step, Step::Available | Step::ManualDownload(_));
                     let response = if white {
                         white_button(ui, label)
                     } else {

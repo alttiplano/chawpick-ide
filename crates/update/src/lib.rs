@@ -45,7 +45,19 @@ pub enum Format {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppImageIssue {
+    Location,
+    Permissions,
+    Mount,
+    Filesystem,
+    Space,
+    Storage,
+    Exchange,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    AppImage(AppImageIssue),
     Unsupported,
     Unconfigured,
     Network,
@@ -70,6 +82,7 @@ pub enum Status {
     Checking,
     Current,
     Available,
+    ManualDownload(AppImageIssue),
     Downloading(u8),
     Verifying,
     Verified,
@@ -83,6 +96,8 @@ pub enum Status {
 
 enum Event {
     Checked(Result<Option<Offer>>),
+    #[cfg(target_os = "linux")]
+    ManualDownload(Offer, AppImageIssue),
     Progress(u8),
     Finished(Result<std::fs::File>),
     Relaunched(Result<Status>),
@@ -130,7 +145,7 @@ impl Client {
             backend: Arc::new(Backend {
                 source: Box::new(Github),
                 keys: TRUSTED_KEYS.to_vec(),
-                eligible: installation::matches,
+                eligible: installation::can_check,
                 installed: app_brand::VERSION,
             }),
             format,
@@ -158,6 +173,14 @@ impl Client {
 
     pub fn notes(&self) -> Option<&str> {
         self.offer.as_ref().map(|o| o.notes.as_str())
+    }
+
+    /// Only expose the signed package selection while the manual offer is active.
+    pub fn manual_download_url(&self) -> Option<&str> {
+        if matches!(self.status, Status::ManualDownload(_)) {
+            return self.offer.as_ref().map(|offer| offer.url.as_str());
+        }
+        None
     }
 
     fn blocked(&self) -> bool {
@@ -210,7 +233,7 @@ impl Client {
 
     /// Only the owner of a validated offer can start its transfer.
     pub fn accept(&mut self) {
-        if !self.can_install || self.blocked() {
+        if !self.can_install || self.blocked() || matches!(self.status, Status::ManualDownload(_)) {
             return;
         }
         if let (Some(format), Some(offer)) = (self.format, self.offer.clone()) {
@@ -291,13 +314,23 @@ impl Client {
             if !(backend.eligible)(format) {
                 return Event::Checked(Err(Error::Unsupported));
             }
-            Event::Checked(transfer::discover(
+            let result = transfer::discover(
                 backend.source.as_ref(),
                 &backend.keys,
                 backend.installed,
                 format.request(),
                 stop,
-            ))
+            );
+            #[cfg(target_os = "linux")]
+            if format == Format::AppImage
+                && let Ok(Some(offer)) = result
+            {
+                if let Err(issue) = appimage::Target::check_update(offer.size) {
+                    return Event::ManualDownload(offer, issue);
+                }
+                return Event::Checked(Ok(Some(offer)));
+            }
+            Event::Checked(result)
         });
     }
 
@@ -385,6 +418,11 @@ impl Client {
                         Err(error) => Status::Failed(error),
                     };
                 }
+                #[cfg(target_os = "linux")]
+                Event::ManualDownload(offer, issue) => {
+                    self.offer = Some(offer);
+                    self.status = Status::ManualDownload(issue);
+                }
                 Event::Staged(stage) => {
                     if self.can_install {
                         self.install_staged(stage);
@@ -398,13 +436,18 @@ impl Client {
                     self.status = Status::Installed;
                 }
                 Event::Installed(Err(Error::Canceled)) => self.status = Status::Available,
-                Event::Installed(Err(error)) => self.status = Status::Failed(error),
+                Event::Installed(Err(error)) | Event::Finished(Err(error)) => {
+                    self.status = match (self.format, error) {
+                        (Some(Format::AppImage), Error::AppImage(issue)) => Status::ManualDownload(issue),
+                        (Some(Format::AppImage), Error::Storage) => Status::ManualDownload(AppImageIssue::Storage),
+                        _ => Status::Failed(error),
+                    };
+                }
                 Event::Relaunched(result) => self.status = result.unwrap_or_else(Status::Failed),
                 Event::Finished(Ok(file)) => {
                     self.verified = Some(file);
                     self.status = Status::Verified;
                 }
-                Event::Finished(Err(error)) => self.status = Status::Failed(error),
             }
             self.task = None;
         }
