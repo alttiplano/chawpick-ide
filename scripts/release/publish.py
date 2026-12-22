@@ -12,6 +12,7 @@ import tempfile
 import time
 import tomllib
 
+from scripts.retry_ci import unassigned_jobs
 from scripts.release.release import require, validate_ci, validate_version
 from scripts.release.release_assets import (MANIFEST, SIGNATURE, SUMS, brand, check_files, openssl,
                             release_body, stable, verify)
@@ -99,13 +100,21 @@ def check_remote(version):
 
 
 def check_ci(sha, wait=False):
+    retry_deadline = {}
     for attempt in range(181 if wait else 1):
         runs = api(f"actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={sha}")["workflow_runs"]
         runs = [r for r in runs if r["head_sha"] == sha and r["event"] == "push"
                 and r["head_branch"] == "main"]
-        if runs and max(runs, key=lambda r: r["id"])["status"] == "completed":
-            validate_ci(sha, sha, runs)
-            return
+        latest = max(runs, key=lambda r: r["id"], default=None)
+        if latest and latest["status"] == "completed":
+            # Allow up to three minutes for runner recovery to start, within the existing timeout.
+            run_id = latest["id"]
+            first_failure = wait and latest["conclusion"] == "failure" and latest.get("run_attempt") == 1
+            if first_failure and run_id not in retry_deadline and unassigned_jobs(api, run_id):
+                retry_deadline[run_id] = attempt + 12
+            if not first_failure or attempt >= retry_deadline.get(run_id, 0):
+                validate_ci(sha, sha, runs)
+                return
         require(wait and attempt < 180, "Main CI has not completed successfully")
         time.sleep(15)
 
