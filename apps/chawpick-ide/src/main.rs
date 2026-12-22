@@ -68,11 +68,10 @@ fn package_format(marker: Option<&str>, os: &str, release: bool) -> &'static str
     }
 }
 
-// Only Linux x64 has a native updater so far.
 fn update_package(package: &str, arch: &str) -> Option<app_update::Format> {
     match (arch, package) {
-        ("x86_64", "appimage") => Some(app_update::Format::AppImage),
-        ("x86_64", "deb") => Some(app_update::Format::Deb),
+        ("x86_64" | "aarch64", "appimage") => Some(app_update::Format::AppImage),
+        ("x86_64" | "aarch64", "deb") => Some(app_update::Format::Deb),
         _ => None,
     }
 }
@@ -116,11 +115,12 @@ mod tests {
     }
 
     #[test]
-    fn linux_package_identity_is_independent_of_update_support() {
+    fn linux_updater_only_accepts_packaged_supported_cpus() {
         for (marker, format) in [("deb", Format::Deb), ("appimage", Format::AppImage)] {
             let package = package_format(Some(marker), "linux", true);
             assert_eq!(package, marker);
-            assert_eq!(update_package(package, "aarch64"), None);
+            assert_eq!(update_package(package, "aarch64"), Some(format));
+            assert_eq!(update_package(package, "arm"), None);
             assert_eq!(update_package(package, "x86_64"), Some(format));
             assert_eq!(package_format(Some(marker), "linux", false), "unpackaged");
         }

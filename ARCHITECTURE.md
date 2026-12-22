@@ -108,12 +108,15 @@ Their bundle identifier is `com.chawpick.ide` on Intel and Apple Silicon.
 [Windows installers](packaging/windows/README.md) use the `exe` marker for version reporting
 without enabling updates. Windows release builds use the GUI subsystem.
 Linux release builds use the package marker for desktop integration and `--version`
-on both x64 and ARM64. Only the x64 build passes a package format to the
-[live panel](crates/ui/src/update/live.rs) while ARM64 updates are disabled.
+on both x64 and ARM64. Both pass their native package format to the
+[live panel](crates/ui/src/update/live.rs). New Linux clients and the DEB helper require
+the signed schema 2 manifest (`update-v2.json`) and an exact CPU and format match.
+Keep publishing `update.json` with its own signature and both Linux x64 packages for
+the original v0.0.1 clients. Never fall back between schemas after an error.
 A single app-scoped client polls after the first frame, independent of sign-in. The editor
 owns the controls. Only an eligible build with a provisioned trust anchor can perform
 network checks. Unmarked builds and builds without trusted keys explain their status on
-manual checks. The production key list is currently empty. The verifier accepts no
+manual checks. Public trust anchors are embedded at build time. The verifier accepts no
 environment overrides, user-supplied key or custom endpoint.
 
 The client uses a wall-clock deadline and requests one delayed repaint while idle.

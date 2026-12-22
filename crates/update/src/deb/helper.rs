@@ -3,7 +3,7 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use super::{DEPENDENCIES, INVALID, LOCKED, REPAIR, STORAGE, command, installed};
-use crate::{Format, manifest};
+use crate::{Format, installation::DEB_ARCH, manifest};
 use sha2::{Digest, Sha256};
 
 fn protected_copy(mut input: impl Read, path: &Path, keys: &[[u8; 32]], current: &str) -> Result<String, i32> {
@@ -17,7 +17,7 @@ fn protected_copy(mut input: impl Read, path: &Path, keys: &[[u8; 32]], current:
     let mut signature = [0; 64];
     input.read_exact(&mut data).map_err(|_| INVALID)?;
     input.read_exact(&mut signature).map_err(|_| INVALID)?;
-    let offer = manifest::verify(&data, &signature, keys, current, Format::Deb)
+    let offer = manifest::verify(&data, &signature, keys, current, Format::Deb.request())
         .map_err(|_| INVALID)?
         .ok_or(INVALID)?;
     let mut file = File::options()
@@ -47,7 +47,7 @@ fn protected_copy(mut input: impl Read, path: &Path, keys: &[[u8; 32]], current:
     for (field, expected) in [
         ("Package", app_brand::MACHINE_NAME),
         ("Version", &offer.version),
-        ("Architecture", "amd64"),
+        ("Architecture", DEB_ARCH),
     ] {
         let out = command("/usr/bin/dpkg-deb")
             .arg("--field")
@@ -145,13 +145,19 @@ mod tests {
                 .success()
         );
         let package = fs::read(path).unwrap();
-        let mut data = crate::tests::metadata("0.0.2");
+        let mut data = crate::tests::native_metadata("0.0.2");
         let hash = Sha256::digest(&package)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
-        data["packages"][0]["sha256"] = hash.into();
-        data["packages"][0]["size"] = package.len().into();
+        let deb = data["packages"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p["arch"] == std::env::consts::ARCH && p["format"] == "deb")
+            .unwrap();
+        deb["sha256"] = hash.into();
+        deb["size"] = package.len().into();
         let data = data.to_string();
         let key = Ed25519KeyPair::generate().unwrap();
         let signature = key.sign(data.as_bytes());
@@ -172,7 +178,7 @@ mod tests {
 
     #[test]
     fn only_accepts_the_complete_signed_upgrade() {
-        let (mut bytes, key) = request("chawpick-ide", "0.0.2", "amd64");
+        let (mut bytes, key) = request("chawpick-ide", "0.0.2", DEB_ARCH);
         assert_eq!(verify(&bytes, key, "0.0.1").as_deref(), Ok("0.0.2"));
         assert_eq!(verify(&bytes, key, "0.0.2"), Err(INVALID));
         assert_eq!(verify(&bytes, [0; 32], "0.0.1"), Err(INVALID));
@@ -187,9 +193,13 @@ mod tests {
     #[test]
     fn signed_packages_must_match_the_manifest() {
         for (name, version, arch) in [
-            ("other", "0.0.2", "amd64"),
-            ("chawpick-ide", "0.0.3", "amd64"),
-            ("chawpick-ide", "0.0.2", "arm64"),
+            ("other", "0.0.2", DEB_ARCH),
+            ("chawpick-ide", "0.0.3", DEB_ARCH),
+            (
+                "chawpick-ide",
+                "0.0.2",
+                if DEB_ARCH == "arm64" { "amd64" } else { "arm64" },
+            ),
         ] {
             let (bytes, key) = request(name, version, arch);
             assert_eq!(verify(&bytes, key, "0.0.1"), Err(INVALID));

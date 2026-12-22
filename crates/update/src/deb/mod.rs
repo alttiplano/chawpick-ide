@@ -47,7 +47,10 @@ pub(super) fn installed(version: &str) -> bool {
     command("/usr/bin/dpkg-query")
         .args(["-W", "-f=${Status} ${Version} ${Architecture}", app_brand::MACHINE_NAME])
         .output()
-        .is_ok_and(|r| r.status.success() && r.stdout == format!("install ok installed {version} amd64").as_bytes())
+        .is_ok_and(|r| {
+            r.status.success()
+                && r.stdout == format!("install ok installed {version} {}", installation::DEB_ARCH).as_bytes()
+        })
 }
 
 fn outcome(code: Option<i32>, updated: bool, unchanged: bool) -> Result<()> {

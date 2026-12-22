@@ -14,8 +14,17 @@ fn bytes(version: u8) -> Vec<u8> {
     let mut data = vec![version; 100_000];
     data[..6].copy_from_slice(b"\x7fELF\x02\x01");
     data[8..11].copy_from_slice(b"AI\x02");
-    data[18..20].copy_from_slice(&[62, 0]);
+    data[18..20].copy_from_slice(&[if cfg!(target_arch = "aarch64") { 183 } else { 62 }, 0]);
     data
+}
+
+#[test]
+fn reject_other_cpu_even_with_valid_appimage_magic() {
+    let mut other = bytes(1);
+    other[18] = if cfg!(target_arch = "aarch64") { 62 } else { 183 };
+    let mut file = tempfile::tempfile().unwrap();
+    std::io::Write::write_all(&mut file, &other).unwrap();
+    assert_eq!(image(&file), Err(Error::Invalid));
 }
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {
@@ -196,7 +205,7 @@ fn packaged_appimages() {
         &release,
         &[release.key],
         app_brand::VERSION,
-        crate::Format::AppImage,
+        crate::Format::AppImage.request(),
         &AtomicBool::new(false),
     )
     .unwrap()

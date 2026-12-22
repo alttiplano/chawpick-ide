@@ -302,7 +302,7 @@ impl Client {
                 backend.source.as_ref(),
                 &backend.keys,
                 backend.installed,
-                format,
+                format.request(),
                 stop,
             ))
         });

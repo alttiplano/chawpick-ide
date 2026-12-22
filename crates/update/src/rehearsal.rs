@@ -22,7 +22,11 @@ impl Release {
             Format::Deb => "deb",
             Format::AppImage => "AppImage",
         };
-        let filename = format!("{}-{version}-linux-x86_64.{ext}", app_brand::MACHINE_NAME);
+        let filename = format!(
+            "{}-{version}-linux-{}.{ext}",
+            app_brand::MACHINE_NAME,
+            std::env::consts::ARCH
+        );
         let public = fs::read(folder.join("public.der")).unwrap();
         assert_eq!(public.len(), 44);
         let key = public[12..].try_into().unwrap();
@@ -40,10 +44,10 @@ impl Release {
 impl Source for std::sync::Arc<Release> {
     fn get(&self, url: &str, limit: u64) -> Result<Box<dyn Read>> {
         let base = format!("https://github.com/{}/releases", app_brand::GITHUB_REPO);
-        let name = if url == format!("{base}/latest/download/update.json") {
-            "update.json"
-        } else if url == format!("{base}/latest/download/update.json.sig") {
-            "update.json.sig"
+        let name = if url == format!("{base}/latest/download/update-v2.json") {
+            "update-v2.json"
+        } else if url == format!("{base}/latest/download/update-v2.json.sig") {
+            "update-v2.json.sig"
         } else {
             assert_eq!(url, format!("{base}/download/v{}/{}", self.version, self.filename));
             self.requests.fetch_add(1, Ordering::Relaxed);
