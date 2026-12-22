@@ -150,9 +150,7 @@ fn packaged_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     #[cfg(windows)]
     let installed = {
-        let root = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap())
-            .join("Programs")
-            .join(app_brand::MACHINE_NAME);
+        let root = PathBuf::from(env::var_os("TEST_INSTALL_ROOT").unwrap());
         let exe = root
             .join("versions")
             .join(app_brand::VERSION)

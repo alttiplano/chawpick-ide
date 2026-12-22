@@ -19,21 +19,31 @@ type of the application inside the installer, independently of the bootstrapper.
 
 The default destination is `%LOCALAPPDATA%\Programs\chawpick-ide`. Setup runs
 without requesting elevation and creates a Start menu shortcut for the current
-user. Inno stores each executable in `versions/<version>/` and writes the
-active version to `current.txt`. Only the active executable under the default
-per-user location can self-update. Setup switches the shortcut without closing
+user. Interactive setup offers an optional desktop shortcut (off by default)
+and a checked launch option on Finish. Silent upgrades preserve the desktop
+choice and leave restarting to the app.
+
+Choose the default or a custom folder on a writable local drive. Inno stores
+each executable in `versions/<version>/` and writes the active version to
+`current.txt`. The updater reads the per-user Inno uninstall entry and checks
+the running executable against that registered location and active version.
+A copied executable cannot redirect updates. Setup switches shortcuts without closing
 other windows, replacing the running executable or rebooting Windows. Older
 binaries remain in their version folders until uninstall. Uninstall
 removes the installed files and shortcut without targeting profile data.
 
 ## Verification
 
-The two installer jobs in [CI / native](../../.github/workflows/ci.yml)
+The two installer jobs in [CI / Windows](../../.github/workflows/windows.yml)
 verify the compiler download against a pinned SHA-256. They check the native
 application header, GUI subsystem, embedded icon and `--version` before packaging.
 Only disposable GitHub-hosted runners run the installation and removal test.
-The test compares the installed executable to the verified build, checks its
-version resources, shortcut and per-user uninstall entry, then checks cleanup.
+The test runs twice, first at the default location without a desktop icon and
+then under a custom path containing spaces with the desktop icon selected.
+It compares the installed executable to the verified build and checks its
+version resources, shortcuts and per-user uninstall entry, then checks cleanup.
+On a real PC, also verify the Finish checkbox, both shortcuts and a custom
+installation on a second drive before relying on live updates.
 
 CI builds a second patch in a temporary checkout. The Rust test verifies a
 disposable Ed25519 manifest, stages the EXE, runs Setup while holding the old
