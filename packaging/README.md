@@ -136,6 +136,33 @@ Both schemas use the same fields and limits.
   `https://github.com/alttiplano/chawpick-ide/releases/download/{tag}/{filename}`.
   Check the downloaded size and SHA-256 before installation.
 
+## Combined native rehearsal
+
+In Actions, select **CI**, then **Run workflow** on the branch under review.
+Choose `linux-windows` for six installers or `all` for eight. A manual CI run
+uses read-only repository permissions and requires no release keys or Apple
+credentials. Regular PR and push checks do not transfer the installers.
+
+The native jobs stage the exact workspace version after their package tests.
+Linux ARM64 transfers both formats together. Each job uploads its own
+`rehearsal-*` artifact with filenames, sizes, SHA-256 values and the commit.
+These are downloadable CI artifacts with one-day retention in a public
+repository. Do not include private catalogs, credentials or signing keys.
+
+The gate downloads separate directories from the same run and checks the
+exact file set against the profile. It checks DEB architecture and AppImage
+runtime headers again. For EXEs and DMGs the native jobs check the installed
+payload architecture. The gate compares the transferred bytes to their
+recorded digests. It generates checksums and signs both manifests with a
+disposable key. Both Rust readers verify the local offers, and the current
+reader streams the packages through the download verifier. The job summary
+reports checksums and the final verification result.
+
+While the workspace is at 0.0.1 the test supplies a simulated installed
+version of 0.0.0 to exercise discovery without renaming the installers.
+This does not establish live upgrade, rollback, voice installation or
+distribution signing support. There is no tag, release or production update.
+
 ## Offline compatibility rehearsal
 
 From the workspace root, run the following with Python 3.11+ and OpenSSL 3.
@@ -151,7 +178,8 @@ reader verifies schema 1. The schema 2 reader checks all eight requests,
 rejects disabled targets and downloads enabled files from a local test source. Both readers must agree on
 the version, release notes URL, package URL, size and SHA-256 for each Linux
 x64 format. The test covers the x64 pair and the three-package set for 0.0.2,
-the three-package upgrade to 0.0.3 and upgrades from 0.0.1, 0.0.2 and 0.0.3
+the three-package upgrade to 0.0.3, both six- and eight-package transitions
+from 0.0.1 to 0.0.2 and 0.0.2 to 0.0.3, and upgrades from 0.0.1, 0.0.2 and 0.0.3
 to 0.1.0 with either six or eight packages. It checks that
 the installed version no longer offers itself.
 

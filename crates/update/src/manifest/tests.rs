@@ -155,6 +155,10 @@ fn openssl_joint_rehearsal() {
     let x64 = |t: &Target| matches!(t.os, "linux" | "windows") && t.arch == "x86_64";
     rehearse("linux-windows-x64", "0.0.1", "0.0.2", x64);
     rehearse("linux-windows-x64", "0.0.2", "0.0.3", x64);
+    for (installed, version) in [("0.0.1", "0.0.2"), ("0.0.2", "0.0.3")] {
+        rehearse("linux-windows", installed, version, |t| t.os != "macos");
+        rehearse("all", installed, version, |_| true);
+    }
     for installed in ["0.0.1", "0.0.2", "0.0.3"] {
         rehearse("linux-windows", installed, "0.1.0", |t| {
             matches!(t.os, "linux" | "windows")
@@ -164,7 +168,6 @@ fn openssl_joint_rehearsal() {
 }
 
 fn rehearse(profile: &str, installed: &str, version: &str, enabled: fn(&Target) -> bool) {
-    use sha2::{Digest, Sha256};
     let folder = tempfile::tempdir().unwrap();
     let targets = targets().unwrap();
     let filename = |t: &Target| format!("chawpick-ide-{version}-{}-{}.{}", t.os, t.arch, t.extension);
@@ -190,8 +193,37 @@ sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), sys.argv
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(output.stdout.len(), 44);
-    let key = output.stdout[12..].try_into().unwrap();
+    verify_set(folder.path(), &output.stdout, installed, version, enabled, true);
+}
+
+#[test]
+#[ignore = "requires native packages and a disposable public key"]
+fn combined_native_packages() {
+    let path = std::env::var_os("REHEARSAL_FOLDER").unwrap();
+    let folder = Path::new(&path);
+    let public = std::fs::read(folder.join("public.der")).unwrap();
+    let enabled: fn(&Target) -> bool = match std::env::var("PROFILE").unwrap().as_str() {
+        "linux-windows" => |t| t.os != "macos",
+        "all" => |_| true,
+        _ => panic!("Invalid rehearsal profile"),
+    };
+    // The current workspace may still be v0.0.1. Never relabel a real installer.
+    let version = env!("CARGO_PKG_VERSION");
+    let installed = if version == "0.0.1" { "0.0.0" } else { "0.0.1" };
+    verify_set(folder, &public, installed, version, enabled, false);
+}
+
+fn verify_set(
+    folder: &Path,
+    public: &[u8],
+    installed: &str,
+    version: &str,
+    enabled: fn(&Target) -> bool,
+    fixture: bool,
+) {
+    assert_eq!(public.len(), 44);
+    let key = public[12..].try_into().unwrap();
+    let targets = targets().unwrap();
     let stop = AtomicBool::new(false);
     let mut compared = 0;
     for target in &targets {
@@ -200,15 +232,18 @@ sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), sys.argv
             arch: target.arch,
             format: target.format,
         };
-        let name = filename(target);
+        let name = format!(
+            "chawpick-ide-{version}-{}-{}.{}",
+            target.os, target.arch, target.extension
+        );
         let source = LocalRelease {
             version,
-            folder: folder.path(),
+            folder,
             package: &name,
         };
         let result = transfer::discover(&source, &[key], installed, request, &stop);
         if !enabled(target) {
-            assert!(matches!(result, Err(Error::Unsupported)), "{profile}: {name}");
+            assert!(matches!(result, Err(Error::Unsupported)), "{name}");
             continue;
         }
         let offer = result.unwrap().unwrap();
@@ -218,18 +253,24 @@ sys.stdout.buffer.write(release_assets.rehearse_both(Path(sys.argv[1]), sys.argv
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(offer.size, name.len() as u64);
-        assert_eq!(offer.hash.as_slice(), Sha256::digest(name.as_bytes()).as_slice());
-        let mut bytes = Vec::new();
-        transfer::download_into(&source, &offer, &stop, |_| {}, &mut bytes).unwrap();
-        assert_eq!(bytes, name.as_bytes());
+        assert_eq!(offer.size, std::fs::metadata(folder.join(&name)).unwrap().len());
+        if fixture {
+            use sha2::{Digest, Sha256};
+            assert_eq!(offer.hash.as_slice(), Sha256::digest(name.as_bytes()).as_slice());
+            let mut bytes = Vec::new();
+            transfer::download_into(&source, &offer, &stop, |_| {}, &mut bytes).unwrap();
+            assert_eq!(bytes, name.as_bytes());
+        } else {
+            // Stream large native installers through the real size and SHA-256 checks.
+            transfer::download_into(&source, &offer, &stop, |_| {}, &mut std::io::sink()).unwrap();
+        }
 
         let format = match target.identity() {
             ("linux", "x86_64", "deb") => Format::Deb,
             ("linux", "x86_64", "appimage") => Format::AppImage,
             _ => continue,
         };
-        crate::tests::assert_published_offer(folder.path(), key, format, &offer);
+        crate::tests::assert_published_offer(folder, key, format, &offer, installed);
         compared += 1;
     }
     assert_eq!(compared, 2);
