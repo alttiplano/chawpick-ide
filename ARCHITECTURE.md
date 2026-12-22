@@ -15,7 +15,7 @@ The desktop UI uses egui through eframe 0.37.
 | [app-audio](crates/audio/src/lib.rs) | Play the onboarding music, sound effects and voice previews on the default output device |
 | [app-settings](crates/settings/src/lib.rs) | Local preferences and onboarding progress in a small JSON file |
 | [app-voice](crates/voice/src/lib.rs) | Stable voice IDs, bundled previews and verified offline voice installation |
-| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification, Linux installation and startup confirmation |
+| [app-update](crates/update/src/lib.rs) | Signed release discovery, package verification, native installation and startup confirmation |
 | [app-ui](crates/ui/src/lib.rs) | Application state, onboarding, browser sign-in, editor panels, status bar and update dialog |
 
 The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
@@ -103,14 +103,14 @@ pointer travel. Keyboard and manual checks also work without hovering. Dismissin
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
 
-[Mac rehearsal builds](packaging/macos/README.md) report `dmg` without enabling updates.
-Their bundle identifier is `com.chawpick.ide` on Intel and Apple Silicon.
-[Windows installers](packaging/windows/README.md) use the `exe` marker for version reporting
-without enabling updates. Windows release builds use the GUI subsystem.
-Linux release builds use the package marker for desktop integration and `--version`
-on both x64 and ARM64. Both pass their native package format to the
-[live panel](crates/ui/src/update/live.rs). New Linux clients and the DEB helper require
-the signed schema 2 manifest (`update-v2.json`) and an exact CPU and format match.
+[Windows installers](packaging/windows/README.md) mark the executable as `exe`.
+[Mac bundles](packaging/macos/README.md) use `dmg` and the ID `com.chawpick.ide`.
+On Mac the native title bar remains intact and the editor shows the action just
+below it when needed. Linux uses `deb` or `appimage` for desktop integration.
+On all three systems the [live panel](crates/ui/src/update/live.rs) uses the
+installed application's CPU (x64 or ARM64) and package format. New clients
+and the DEB helper require an exact target in the signed schema 2 manifest
+(`update-v2.json`).
 Keep publishing `update.json` with its own signature and both Linux x64 packages for
 the original v0.0.1 clients. Never fall back between schemas after an error.
 A single app-scoped client polls after the first frame, independent of sign-in. The editor
@@ -133,7 +133,7 @@ package can be fetched after consent. The client checks byte count and SHA-256 w
 streaming.
 
 For DEB, the [client](crates/update/src/deb/mod.rs) keeps the signed manifest,
-signature and verified package in one anonymous file. Separate consent starts
+signature and verified package in one anonymous file. The accepted update starts
 the installed helper through pkexec with that file on standard input. The desktop
 agent handles credentials. Only the [helper](crates/update/src/deb/helper.rs)
 runs as root. It accepts no arguments, checks installed ownership and version,
@@ -151,10 +151,23 @@ staging name. Filesystems without atomic exchange support cannot self-update.
 
 The [restart coordinator](crates/ui/src/update/live.rs) waits for settings writes,
 voice installation and session renewal before permitting installation or restart.
-Failed writes keep restart disabled. Restart requires a separate click and a
-reservation that prevents the old session from starting another renewal. Only
+**Update and restart** covers the download, installation and relaunch. The OS
+can still require authorization. If work becomes unsafe, cancel the automatic
+restart and wait for explicit action after the work finishes. Failed writes
+keep restart disabled. A reservation prevents another session renewal. Only
 the initiating window closes. Existing settings, voice storage and keychain
 restoration handle the next session. Temporary sign-in requires another login.
+
+The [native installer](crates/update/src/native/mod.rs) stages the raw EXE or
+DMG privately, then locks per user and rechecks size and SHA-256. On Windows,
+[Inno Setup](crates/update/src/native/windows.rs) installs a versioned executable
+alongside the running one and updates the Start menu. On macOS the
+[installer](crates/update/src/native/macos.rs) mounts the DMG read-only, checks
+the signature, bundle identity, version and CPU, and exchanges the copied app
+atomically with the original. A failed launch can swap it back. An uncertain
+launch preserves both copies. A version-specific receipt binds confirmation
+to the installed executable digest. Only a usable frame can acknowledge it.
+The original window stays open if confirmation fails or takes over 60 seconds.
 
 The [Linux handoff](crates/update/src/restart.rs) serializes installations with
 a per-user file lock. A private receipt under the XDG state directory identifies

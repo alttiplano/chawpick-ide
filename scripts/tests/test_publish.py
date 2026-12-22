@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 from scripts.release import publish
 from scripts.release.release_assets import (MANIFEST, MANIFEST_V2, SIGNATURE, SIGNATURE_V2,
-                                            SUMS, expected, expected_v2, openssl, verify)
+                                            SUMS, expected, expected_v2, openssl, release_metadata,
+                                            release_targets, verify)
 
 SHA = "a" * 40
 STABLE = {"tag_name": "v0.0.1", "draft": False, "prerelease": False}
@@ -114,6 +115,36 @@ class PublisherTests(unittest.TestCase):
         self.public = root / "public.pem"
         subprocess.run(["openssl", "pkey", "-pubout", "-out", self.public],
                        input=self.pem, check=True)
+
+    def test_eight_installers_share_one_signer_and_reject_foreign_or_changed_files(self):
+        publish.import_public(self.public)
+        version = "0.0.2"
+        folder = self.folder.parent / "native"
+        folder.mkdir()
+        for target in release_targets("all"):
+            path = folder / f"chawpick-ide-{version}-{target['os']}-{target['arch']}.{target['extension']}"
+            path.write_bytes(path.name.encode())
+        for name, data in release_metadata(folder, version, "all", ()).items():
+            (folder / name).write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            publish.sign(folder, version, self.pem, profile="linux-windows")
+        self.assertFalse((folder / SIGNATURE).exists())
+        public = bytes.fromhex(publish.sign(folder, version, self.pem, profile="all"))
+        files = publish.checked_manifests(folder, version, public, profile="all")
+        legacy = json.loads(files[MANIFEST])["packages"]
+        current = json.loads(files[MANIFEST_V2])["packages"]
+        self.assertEqual(len(current), 8)
+        self.assertEqual(len(legacy), 2)
+        self.assertEqual(len(files[SUMS].splitlines()), 8)
+        for package in legacy:
+            self.assertIn(package, current)
+        for package in current:
+            path = folder / package["filename"]
+            data = path.read_bytes()
+            path.write_bytes(b"!" + data[1:])
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                publish.checked_manifests(folder, version, public, profile="all")
+            path.write_bytes(data)
 
     def test_signer_and_manifest(self):
         with self.assertRaises(ValueError):

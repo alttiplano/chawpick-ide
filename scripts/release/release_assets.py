@@ -155,16 +155,10 @@ def sign_test(folder, version):
 
 def rehearse_both(folder, version, profile):
     """Sign both views of the same local assets with one disposable key."""
-    data = expected_v2(folder, version, profile)
-    _, legacy = expected(folder, version)
-    packages = json.loads(data)["packages"]
-    linux = [p for p in packages if (p["os"], p["arch"]) == ("linux", "x86_64")]
-    original = json.loads(legacy)["packages"]
-    require(sorted(linux, key=lambda p: p["format"]) == sorted(original, key=lambda p: p["format"]),
-            "Linux x64 packages differ between manifests")
-    (folder / MANIFEST).write_bytes(legacy)
-    (folder / MANIFEST_V2).write_bytes(data)
-    return _sign_test((legacy, folder / SIGNATURE), (data, folder / SIGNATURE_V2))
+    files = release_metadata(folder, version, profile, ())
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    return _sign_test(*[(files[name], folder / sig) for name, sig in PAIRS])
 
 
 def _sign_test(*pairs):
@@ -235,22 +229,23 @@ def main():
     parser.add_argument("version")
     args = parser.parse_args()
     folder, version = args.folder, args.version
+    profile = os.environ.get("RELEASE_PROFILE", "linux-x64")
     validate_version(Path.cwd(), f"v{version}")
     if args.stage == "checksums":
-        files = release_metadata(folder, version, "linux-x64", ())
+        files = release_metadata(folder, version, profile, ())
         (folder / SUMS).write_bytes(files[SUMS])
     elif args.stage == "manifest":
-        files = release_metadata(folder, version, "linux-x64", [SUMS])
+        files = release_metadata(folder, version, profile, [SUMS])
         require(metadata(folder / SUMS) == files[SUMS], "Package changed after checksums")
         for name, _ in PAIRS:
             (folder / name).write_bytes(files[name])
     elif args.stage == "sign":
-        files = checked_manifests(folder, version)
+        files = checked_manifests(folder, version, profile=profile)
         public = _sign_test(*[(files[name], folder / sig) for name, sig in PAIRS])
         print(base64.b64encode(public).decode("ascii"))
     else:
         public = base64.b64decode(os.environ["REHEARSAL_PUBLIC_KEY"], validate=True)
-        manifest = json.loads(checked_manifests(folder, version, public)[MANIFEST_V2])
+        manifest = json.loads(checked_manifests(folder, version, public, profile=profile)[MANIFEST_V2])
         repo = brand("GITHUB_REPO")
         review = folder.parent / "REVIEW.md"
         review.write_text(f"# Test draft v{version} — do not publish\n\n"

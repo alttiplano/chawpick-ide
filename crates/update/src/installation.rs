@@ -10,7 +10,6 @@ pub(super) const DEB_ARCH: &str = if cfg!(target_arch = "aarch64") {
 
 pub(super) fn matches(format: Format) -> bool {
     if !cfg!(all(
-        target_os = "linux",
         any(target_arch = "x86_64", target_arch = "aarch64"),
         not(debug_assertions)
     )) {
@@ -19,7 +18,7 @@ pub(super) fn matches(format: Format) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let id = app_brand::MACHINE_NAME;
     match format {
-        Format::Deb => {
+        Format::Deb if cfg!(target_os = "linux") => {
             let path = format!("/usr/bin/{id}");
             if exe != std::path::Path::new(&path) {
                 return false;
@@ -40,6 +39,7 @@ pub(super) fn matches(format: Format) -> bool {
         #[cfg(target_os = "linux")]
         Format::AppImage => super::appimage::Target::current().is_ok(),
         #[cfg(not(target_os = "linux"))]
-        Format::AppImage => false,
+        Format::Exe | Format::Dmg => super::native::matches(format, &exe),
+        _ => false,
     }
 }

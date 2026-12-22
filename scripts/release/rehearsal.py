@@ -96,8 +96,7 @@ def combine(inputs, output, version, profile, sha):
     packages = json.loads(metadata(output / MANIFEST_V2))["packages"]
     require(sorted(verified, key=lambda p: p["filename"]) == sorted(packages, key=lambda p: p["filename"]),
             "Signed manifest differs from native packages")
-    sums = "".join(f"{p['sha256']}  {p['filename']}\n" for p in packages)
-    (output / SUMS).write_text(sums)
+    sums = (output / SUMS).read_text()
     subprocess.run(["sha256sum", "--check", "--strict", SUMS], cwd=output, check=True)
     (output / "public.der").write_bytes(public)
     return sums

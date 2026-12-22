@@ -68,12 +68,14 @@ impl From<Format> for Request {
 
 impl Format {
     pub(super) fn request(self) -> Request {
-        let format = match self {
-            Self::Deb => "deb",
-            Self::AppImage => "appimage",
+        let (os, format) = match self {
+            Self::Deb => ("linux", "deb"),
+            Self::AppImage => ("linux", "appimage"),
+            Self::Exe => ("windows", "exe"),
+            Self::Dmg => ("macos", "dmg"),
         };
         Request::V2 {
-            os: "linux",
+            os,
             arch: std::env::consts::ARCH,
             format,
         }
@@ -138,6 +140,8 @@ pub(super) fn verify(
         Request::Legacy(Format::Deb) => (1, ("linux", "x86_64", "deb")),
         #[cfg(test)]
         Request::Legacy(Format::AppImage) => (1, ("linux", "x86_64", "appimage")),
+        #[cfg(test)]
+        Request::Legacy(Format::Exe | Format::Dmg) => return Err(Error::Unsupported),
         Request::V2 { os, arch, format } => (2, (os, arch, format)),
     };
     if manifest.schema != schema

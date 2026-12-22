@@ -21,6 +21,7 @@ impl Release {
         let ext = match format {
             Format::Deb => "deb",
             Format::AppImage => "AppImage",
+            _ => panic!("Expected a Linux package"),
         };
         let filename = format!(
             "{}-{version}-linux-{}.{ext}",

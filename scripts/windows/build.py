@@ -96,6 +96,7 @@ def build(arch, iscc):
     with TemporaryDirectory(dir=directory) as temp:
         work = Path(temp)
         resources(work, machine, name, version)
+        (work / "current.txt").write_bytes(version.encode("ascii"))
         subprocess.run([resource_compiler(arch), "/nologo", "/fo", "app.res", "app.rc"], cwd=work, check=True)
         # Use Cargo's reported executable, never a previous build from a guessed path.
         result = subprocess.check_output([
@@ -108,7 +109,8 @@ def build(arch, iscc):
         subprocess.run([
             iscc, "/Qp", f"/O{work}", f"/DMachineName={machine}", f"/DDisplayName={name}",
             f"/DAppVer={version}", f"/DNativeArch={ARCHES[arch]}", f"/DOutputName={output}",
-            f"/DIconFile={work / 'app.ico'}", f"/DAppFile={binary}", WINDOWS / "installer.iss",
+            f"/DIconFile={work / 'app.ico'}", f"/DAppFile={binary}",
+            f"/DVersionFile={work / 'current.txt'}", WINDOWS / "installer.iss",
         ], cwd=ROOT, check=True)
         installer = directory / f"{output}.exe"
         (work / installer.name).replace(installer)

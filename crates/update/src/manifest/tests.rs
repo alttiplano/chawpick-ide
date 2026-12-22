@@ -275,3 +275,40 @@ fn verify_set(
     }
     assert_eq!(compared, 2);
 }
+
+#[test]
+fn native_requests_select_only_the_installed_cpu_and_format() {
+    let key = Ed25519KeyPair::generate().unwrap();
+    let public = key.public_key().as_ref().try_into().unwrap();
+    let arch = std::env::consts::ARCH;
+    let mut data = metadata("0.0.3");
+    data["schema"] = 2.into();
+    for target in targets().unwrap().iter().filter(|t| t.os != "linux") {
+        let mut item = data["packages"][0].clone();
+        item["os"] = target.os.into();
+        item["arch"] = target.arch.into();
+        item["format"] = target.format.into();
+        item["filename"] = format!("chawpick-ide-0.0.3-{}-{}.{}", target.os, target.arch, target.extension).into();
+        data["packages"].as_array_mut().unwrap().push(item);
+    }
+    for (format, os, ext) in [(Format::Exe, "windows", "exe"), (Format::Dmg, "macos", "dmg")] {
+        let check = |value: &serde_json::Value| {
+            let bytes = value.to_string().into_bytes();
+            verify(&bytes, key.sign(&bytes).as_ref(), &[public], "0.0.2", format.request())
+        };
+        assert_eq!(format.request().filename(), "update-v2.json");
+        assert!(
+            check(&data)
+                .unwrap()
+                .unwrap()
+                .url
+                .ends_with(&format!("-{os}-{arch}.{ext}"))
+        );
+        let mut wrong_cpu = data.clone();
+        wrong_cpu["packages"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|p| p["os"] != os || p["arch"] != arch);
+        assert!(matches!(check(&wrong_cpu), Err(Error::Unsupported)));
+    }
+}

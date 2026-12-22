@@ -67,14 +67,10 @@ pub fn text(text: Text) -> &'static str {
         Text::UpdateUnsupported => "This installation cannot update automatically.",
         Text::UpdateInvalid => "Could not verify the update. Try again later.",
         Text::UpdateStorage => "Could not save the update. Check available space.",
-        Text::UpdateFetchInstall => "Download and install",
         Text::UpdateConfirmed => "Updated to version {version}",
-        Text::UpdateRestored => "The previous AppImage has been restored.",
+        Text::UpdateRestored => "The previous version has been restored.",
         Text::UpdateLocked => "Another window is updating the IDE. Try again later.",
-        Text::UpdateRecovery => {
-            "Could not confirm the installation. Keep the previous AppImage and check the files before restarting."
-        }
-        Text::UpdateFetch => "Download and verify",
+        Text::UpdateRecovery => "Could not confirm the installation. Check the installed version before restarting.",
         Text::UpdateUnconfirmed => "Restart could not be confirmed. Check for another window before closing this one.",
         Text::UpdatePreview => "Simulation · No changes to your device",
         Text::UpdateChecking => "Checking for updates…",

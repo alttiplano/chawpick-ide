@@ -38,9 +38,9 @@ def import_public(path):
     KEYS.write_bytes(data + public[12:])
 
 
-def sign(folder, version, pem):
+def sign(folder, version, pem, *, profile="linux-x64"):
     require(pem, "Missing release environment signing key")
-    checked_manifests(folder, version)
+    checked_manifests(folder, version, profile=profile)
     # Pass the secret only on stdin. Never put it in arguments or an artifact.
     def run(*args):
         return subprocess.run(["openssl", *args], input=pem, stdout=subprocess.PIPE,
@@ -52,7 +52,7 @@ def sign(folder, version, pem):
         data = run("pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
                    "-in", folder / name)
         (folder / signature).write_bytes(data)
-    checked_manifests(folder, version, public)
+    checked_manifests(folder, version, public, profile=profile)
     return public.hex()
 
 
@@ -132,12 +132,12 @@ def select(sha):
     print(version)
 
 
-def publish(folder, version, sha):
+def publish(folder, version, sha, *, profile="linux-x64"):
     tag = "v" + version
     validate_version(Path.cwd(), tag)
     public = bytes.fromhex(os.environ["SIGNER_PUBLIC"])
     require(len(public) == 44 and public[12:] in trusted_keys(), "Unknown production signer")
-    manifest = json.loads(checked_manifests(folder, version, public)[MANIFEST_V2])
+    manifest = json.loads(checked_manifests(folder, version, public, profile=profile)[MANIFEST_V2])
     names = {p["filename"] for p in manifest["packages"]}
     names.add(SUMS)
     for pair in PAIRS:
@@ -178,13 +178,14 @@ def main():
     require(os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/main",
             "Production requires a push to main")
     sha = os.environ["GITHUB_SHA"]
+    profile = os.environ.get("RELEASE_PROFILE", "linux-x64")
     if args.step == "select":
         select(sha)
     elif args.step == "sign":
         pem = os.environ.pop("RELEASE_SIGNING_KEY", "").encode()
-        print(sign(args.path, os.environ["VERSION"], pem))
+        print(sign(args.path, os.environ["VERSION"], pem, profile=profile))
     else:
-        publish(args.path, os.environ["VERSION"], sha)
+        publish(args.path, os.environ["VERSION"], sha, profile=profile)
 
 
 if __name__ == "__main__":

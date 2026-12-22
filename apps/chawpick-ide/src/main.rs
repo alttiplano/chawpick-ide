@@ -72,6 +72,8 @@ fn update_package(package: &str, arch: &str) -> Option<app_update::Format> {
     match (arch, package) {
         ("x86_64" | "aarch64", "appimage") => Some(app_update::Format::AppImage),
         ("x86_64" | "aarch64", "deb") => Some(app_update::Format::Deb),
+        ("x86_64" | "aarch64", "exe") => Some(app_update::Format::Exe),
+        ("x86_64" | "aarch64", "dmg") => Some(app_update::Format::Dmg),
         _ => None,
     }
 }
@@ -91,24 +93,26 @@ mod tests {
     use app_update::Format;
 
     #[test]
-    fn macos_package_reports_its_format_without_enabling_updates() {
+    fn macos_package_selects_native_updates() {
         let package = package_format(Some("dmg"), "macos", true);
         assert_eq!(package, "dmg");
         for arch in ["x86_64", "aarch64"] {
-            assert_eq!(update_package(package, arch), None);
+            assert_eq!(update_package(package, arch), Some(Format::Dmg));
         }
+        assert_eq!(update_package(package, "arm"), None);
         assert_eq!(package_format(Some("dmg"), "macos", false), "unpackaged");
         assert_eq!(package_format(Some("dmg"), "linux", true), "unpackaged");
         assert_eq!(package_format(Some("exe"), "macos", true), "unpackaged");
     }
 
     #[test]
-    fn windows_package_identifies_itself_without_enabling_updates() {
+    fn windows_package_selects_native_updates() {
         let package = package_format(Some("exe"), "windows", true);
         assert_eq!(package, "exe");
         for arch in ["x86_64", "aarch64"] {
-            assert_eq!(update_package(package, arch), None);
+            assert_eq!(update_package(package, arch), Some(Format::Exe));
         }
+        assert_eq!(update_package(package, "arm"), None);
         assert_eq!(package_format(Some("exe"), "windows", false), "unpackaged");
         assert_eq!(package_format(Some("deb"), "windows", true), "unpackaged");
         assert_eq!(package_format(Some("exe"), "linux", true), "unpackaged");

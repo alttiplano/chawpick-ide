@@ -85,6 +85,10 @@ impl Updates {
         self.dispatch(ctx, Action::Check);
     }
 
+    pub(crate) fn has_title_action(&self) -> bool {
+        self.preview.title_action().is_some()
+    }
+
     pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
         if let Some(key) = self.preview.title_action() {
             let palette = Palette::of(ui.ctx());
@@ -442,17 +446,7 @@ impl Updates {
     fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
-            Step::Available => (
-                Some((
-                    match &self.client {
-                        Some(client) if client.installs_appimage() => Text::UpdateFetchInstall,
-                        Some(_) => Text::UpdateFetch,
-                        None => Text::UpdateAndRestart,
-                    },
-                    Start,
-                )),
-                (Text::Later, Hide),
-            ),
+            Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),

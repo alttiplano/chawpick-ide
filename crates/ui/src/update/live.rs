@@ -21,6 +21,21 @@ pub(super) struct Restart {
     guard: Option<app_account::RenewalGuard>,
 }
 
+impl Restart {
+    // Only an uninterrupted user request may advance through verification and restart.
+    fn advance(&mut self, status: Status) -> bool {
+        if self.busy
+            || !matches!(
+                status,
+                Status::Downloading(_) | Status::Verifying | Status::Verified | Status::Installing | Status::Installed
+            )
+        {
+            self.requested = false;
+        }
+        self.requested && matches!(status, Status::Verified | Status::Installed)
+    }
+}
+
 impl Updates {
     /// The first pass may be discarded by egui. Wait for a later frame.
     pub(crate) fn usable_frame(&mut self, ctx: &Context, language: app_i18n::Language) {
@@ -68,22 +83,30 @@ impl Updates {
         let ready = ready && saves == app_settings::SaveState::Saved;
         self.restart.busy = !ready || session.is_none_or(|s| s.renewal_in_progress());
         client.set_can_install(!self.restart.busy);
-        if std::mem::take(&mut self.restart.requested)
-            && ready
-            && let Some(guard) = session.and_then(|s| s.pause_renewal())
-        {
-            self.restart.guard = Some(guard);
-            client.set_can_install(true);
-            client.restart(launch);
-        }
         self.poll_live(ctx);
-        match self.client.as_ref().map(Client::status) {
-            Some(Status::Restarting) => {
-                if ctx.input(|i| i.viewport().close_requested()) {
-                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
+        let Some(client) = &mut self.client else { return false };
+        if self.restart.advance(client.status()) {
+            match client.status() {
+                Status::Verified => client.authorize(),
+                Status::Installed => {
+                    self.restart.requested = false;
+                    if let Some(guard) = session.and_then(|s| s.pause_renewal()) {
+                        self.restart.guard = Some(guard);
+                        client.restart(launch);
+                    }
                 }
-                true
+                _ => {}
             }
+            self.sync_status();
+        }
+        let status = self.client.as_ref().map(Client::status);
+        if matches!(status, Some(Status::Installing | Status::Restarting))
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
+        }
+        match status {
+            Some(Status::Restarting) => true,
             Some(Status::Reopened) => {
                 ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
                 true
@@ -140,10 +163,22 @@ impl Updates {
             }
             Action::Open => self.preview.open = true,
             Action::Hide => self.preview.open = false,
-            Action::Start => client.accept(),
-            Action::Cancel => client.cancel(),
-            Action::Allow => client.authorize(),
-            Action::Defer => self.preview.open = false,
+            Action::Start => {
+                client.accept();
+                self.restart.requested = matches!(client.status(), Status::Downloading(_));
+            }
+            Action::Cancel => {
+                self.restart.requested = false;
+                client.cancel();
+            }
+            Action::Allow => {
+                client.authorize();
+                self.restart.requested = client.status() == Status::Installing;
+            }
+            Action::Defer => {
+                self.restart.requested = false;
+                self.preview.open = false;
+            }
             Action::Restart => self.restart.requested = self.preview.step == Step::Ready,
         }
         self.sync_status();
@@ -195,6 +230,31 @@ mod tests {
     use super::*;
     use crate::test_support::Window;
     use eframe::egui::{Theme, vec2};
+
+    #[test]
+    fn one_click_chains_install_and_restart_only_while_safe() {
+        let mut request = Restart::default();
+        assert!(!request.advance(Status::Verified));
+        assert!(!request.advance(Status::Installed));
+        request.requested = true;
+        assert!(!request.advance(Status::Downloading(20)));
+        assert!(!request.advance(Status::Verifying));
+        assert!(request.advance(Status::Verified));
+        assert!(!request.advance(Status::Installing));
+        assert!(request.advance(Status::Installed));
+        assert!(!request.advance(Status::Restarting));
+        assert!(!request.advance(Status::Installed));
+        for status in [Status::Available, Status::Failed(Error::Invalid), Status::Restored] {
+            request.requested = true;
+            assert!(!request.advance(status));
+            assert!(!request.advance(Status::Installed));
+        }
+        request.requested = true;
+        request.busy = true;
+        assert!(!request.advance(Status::Verified));
+        request.busy = false;
+        assert!(!request.advance(Status::Installed));
+    }
 
     #[test]
     fn live_confirmation_uses_running_version_and_expires_once() {

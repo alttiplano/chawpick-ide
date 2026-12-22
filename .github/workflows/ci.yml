@@ -414,7 +414,7 @@ jobs:
       - name: Build native application and per-user installer
         id: package
         run: python -B -m scripts.windows.build ${{ env.ARCH }}
-      - name: Check installation, shortcut and removal on disposable runner
+      - name: Check installation, signed upgrade, shortcut and removal on disposable runner
         shell: pwsh
         env:
           WINDOWS_RUNNER: ${{ runner.environment }}
@@ -458,6 +458,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
       - name: Build, sign ad hoc and verify the app after copying from the DMG
         run: python3 -B -m scripts.macos.build ${{ env.ARCH }}
+      - name: Rehearse signed DMG upgrade and recovery in a temporary folder
+        env:
+          UPGRADE_RUNNER: ${{ runner.environment }}
+        run: python3 -B -m scripts.release.upgrade
       - *stage-rehearsal
       - *upload-rehearsal
       - name: Report macOS result

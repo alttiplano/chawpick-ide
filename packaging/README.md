@@ -66,8 +66,7 @@ The two [Windows installer jobs](windows/README.md) build and test per-user EXEs
 Windows x64 and ARM64. The Linux ARM64 job runs `scripts/linux/build-deb.sh` and `scripts/linux/build-appimage.sh`
 on native Ubuntu ARM64, then opens the portable app under Xvfb. The same scripts
 use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
-are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64
-updater support and publication are separate work.
+are unsupported. Both CPUs rehearse signed DEB and AppImage upgrades in CI.
 
 The [macOS packaging jobs](macos/README.md) build separate Intel and Apple
 Silicon disk images, then verify the copied application after ejecting the
@@ -76,7 +75,7 @@ image. The app signatures are ad hoc and valid for rehearsal only.
 These jobs do not use production signing or publish anything. They use only the public
 checkout. Outside Linux x64 the private voice catalogs are absent, so a passing
 job does not verify voice installation. Desktop interaction, audio playback
-and upgrades require separate checks.
+and live updates require separate checks.
 
 ## Asset names
 
@@ -100,7 +99,7 @@ Every stable release promoted to GitHub Latest must keep both Linux x64
 packages. The [Linux workflow](linux/RELEASE.md) produces `update.json` and
 `update.json.sig` for v0.0.1. Schema 1 contains exactly those two packages.
 
-The schema 2 rehearsal generates `update-v2.json` and `update-v2.json.sig`.
+The release tooling also generates `update-v2.json` and `update-v2.json.sig`.
 It lists exactly the selected packages from the table, including both Linux x64
 entries with identical filenames, sizes and digests across the two manifests.
 Choose one profile explicitly when calling `rehearse_both(folder, version, profile)`.
@@ -183,5 +182,8 @@ from 0.0.1 to 0.0.2 and 0.0.2 to 0.0.3, and upgrades from 0.0.1, 0.0.2 and 0.0.3
 to 0.1.0 with either six or eight packages. It checks that
 the installed version no longer offers itself.
 
-Only test builds can request schema 2. The installed client and release workflow
-still use schema 1. This rehearsal does not install or publish anything.
+New packaged clients require schema 2. The published v0.0.1 reader still
+requires schema 1. Set `RELEASE_PROFILE` consistently for metadata, signing
+and verification when testing the full set. The Release workflow retains
+its existing Linux x64 package selection. Manual CI with profile `all`
+exercises eight installers with a disposable key and publishes nothing.
