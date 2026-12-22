@@ -64,6 +64,13 @@ def changes(base, head):
     return []
 
 
+def suite(event, profile):
+    # Run advisory Mac checks on PRs and manual runs, outside the release prerequisite.
+    if event == "push" and profile == "linux-windows":
+        return FULL - MAC
+    return FULL
+
+
 def plan():
     from scripts.release.release_assets import release_targets
 
@@ -72,7 +79,7 @@ def plan():
         raise ValueError("Incomplete CI profile")
     base = os.environ["BASE"]
     paths = changes(os.environ["BASE_SHA"], os.environ["HEAD_SHA"]) if base == "dev" else []
-    jobs = select(base, paths)
+    jobs = select(base, paths) if base == "dev" else suite(os.environ["GITHUB_EVENT_NAME"], profile)
     if "docs" in jobs:
         for name in paths:
             if classify(name) == {"docs"}:
@@ -91,12 +98,12 @@ def plan():
         print("jobs=" + json.dumps(sorted(jobs)), file=output)
 
 
-def gate(needs, profile, base):
+def gate(needs, profile, base, event="pull_request"):
     selection = needs["select"]
     if selection["result"] != "success" or profile not in PROFILES:
         raise ValueError("Invalid CI selection")
     jobs = set(json.loads(selection["outputs"]["jobs"]))
-    if not jobs or not jobs <= FULL | {"docs"} or (base != "dev" and jobs != FULL):
+    if not jobs or not jobs <= FULL | {"docs"} or (base != "dev" and jobs != suite(event, profile)):
         raise ValueError("Incomplete CI selection")
     if set(needs) != FULL | {"select"}:
         raise ValueError("Unexpected or missing gate dependencies")
@@ -119,6 +126,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "select":
         plan()
     elif sys.argv[1] == "gate":
-        gate(json.loads(os.environ["CHECKS"]), os.environ["PROFILE"], os.environ["BASE"])
+        gate(json.loads(os.environ["CHECKS"]), os.environ["PROFILE"], os.environ["BASE"],
+             os.environ["GITHUB_EVENT_NAME"])
     else:
         raise SystemExit("Expected select or gate")

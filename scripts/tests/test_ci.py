@@ -61,6 +61,21 @@ class Policy(unittest.TestCase):
     def test_uncertain_history(self, git):
         self.assertEqual(ci.select("dev", ci.changes("a", "b")), ci.FULL)
 
+    def test_only_production_push_omits_deferred_mac(self):
+        required = ci.FULL - ci.MAC
+        self.assertEqual(ci.suite("push", "linux-windows"), required)
+        ci.gate(results(required), "linux-windows", "", "push")
+        for event, profile in (("push", "all"), ("pull_request", "linux-windows"),
+                               ("workflow_dispatch", "linux-windows")):
+            self.assertEqual(ci.suite(event, profile), ci.FULL)
+            with self.assertRaises(ValueError):
+                ci.gate(results(required), profile, "main", event)
+        for job in required:
+            checks = results(required)
+            checks[job]["result"] = "skipped"
+            with self.assertRaises(ValueError):
+                ci.gate(checks, "linux-windows", "", "push")
+
     def test_required_results(self):
         for profile, count in ci.PROFILES.items():
             self.assertEqual(len(release_targets(profile)), count)
