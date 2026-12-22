@@ -60,7 +60,7 @@ class CombinedRehearsal(unittest.TestCase):
         self.output = self.root / "combined"
 
     def test_profiles(self):
-        for profile, count in (("linux-windows", 6), ("all", 8)):
+        for profile, count in (("linux-windows-x64", 3), ("linux-windows", 6), ("all", 8)):
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp) / "combined"
                 inputs = staged(Path(tmp), profile, "0.0.2")

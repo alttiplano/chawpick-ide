@@ -61,20 +61,43 @@ class Policy(unittest.TestCase):
     def test_uncertain_history(self, git):
         self.assertEqual(ci.select("dev", ci.changes("a", "b")), ci.FULL)
 
-    def test_only_production_push_omits_deferred_mac(self):
-        required = ci.FULL - ci.MAC
-        self.assertEqual(ci.suite("push", "linux-windows"), required)
-        ci.gate(results(required), "linux-windows", "", "push")
-        for event, profile in (("push", "all"), ("pull_request", "linux-windows"),
-                               ("workflow_dispatch", "linux-windows")):
-            self.assertEqual(ci.suite(event, profile), ci.FULL)
-            with self.assertRaises(ValueError):
-                ci.gate(results(required), profile, "main", event)
-        for job in required:
-            checks = results(required)
-            checks[job]["result"] = "skipped"
-            with self.assertRaises(ValueError):
-                ci.gate(checks, "linux-windows", "", "push")
+    def test_combined_runs_select_exact_package_sets(self):
+        from scripts.release.rehearsal import PRODUCERS, layout
+
+        for profile, count in ci.PROFILES.items():
+            expected = set(layout("0.0.2", profile))
+            for event in ("push", "workflow_dispatch"):
+                jobs = ci.suite(event, profile)
+                self.assertEqual(jobs & PRODUCERS.keys(), expected)
+                self.assertEqual(sum(len(PRODUCERS[j][2]) for j in expected), count)
+                self.assertTrue(ci.UI | {"linux_x64", "windows_x64"} <= jobs)
+                ci.gate(results(jobs), profile, "", event)
+                for job in jobs:
+                    checks = results(jobs)
+                    checks[job]["result"] = "skipped"
+                    with self.assertRaises(ValueError):
+                        ci.gate(checks, profile, "", event)
+                if jobs != ci.FULL:
+                    with self.assertRaises(ValueError):
+                        ci.gate(results(ci.FULL), profile, "", event)
+            self.assertEqual(ci.suite("pull_request", profile), ci.FULL)
+
+    def test_standalone_workflows_share_the_same_package_jobs(self):
+        from scripts.release.rehearsal import PRODUCERS
+
+        root = Path(".github/workflows")
+        central = (root / "ci.yml").read_text()
+        for job, (system, cpu, _) in PRODUCERS.items():
+            source = (root / f"{system}.yml").read_text()
+            arch = ("intel" if cpu == "x86_64" else "apple-silicon") if system == "macos" else (
+                "x64" if cpu == "x86_64" else "arm64")
+            self.assertIn(f"uses: ./.github/workflows/{system}.yml\n    with:\n      package: {job}\n", central)
+            self.assertIn(f"  {job}:\n    if: inputs.package == '{job}'", source)
+            self.assertIn(f"inputs.architecture == '{arch}'", source.split(f"\n  {job}:\n")[1].splitlines()[0])
+            for marker in ("workflow_dispatch:", "workflow_call:", "contents: read", "rehearsal stage"):
+                self.assertIn(marker, source)
+            for marker in ("secrets.", "contents: write", "scripts.release.publish"):
+                self.assertNotIn(marker, source)
 
     def test_required_results(self):
         for profile, count in ci.PROFILES.items():
@@ -84,7 +107,7 @@ class Policy(unittest.TestCase):
                 checks = results(ci.FULL)
                 for status in ("cancelled", "failure", "abandoned", "skipped", "unknown"):
                     checks[job]["result"] = status
-                    if profile == "linux-windows" and job in ci.MAC and status in {
+                    if job in ci.ADVISORY[profile] and status in {
                         "failure", "cancelled", "abandoned"
                     }:
                         ci.gate(checks, profile, "main")
@@ -100,7 +123,7 @@ class Policy(unittest.TestCase):
         checks["macos_silicon_packages"]["result"] = "abandoned"
         with redirect_stdout(io.StringIO()) as log:
             ci.gate(checks, "linux-windows", "dev")
-        self.assertIn("::warning::Optional macOS check macos_silicon_packages", log.getvalue())
+        self.assertIn("::warning::Optional platform check macos_silicon_packages", log.getvalue())
         with self.assertRaises(ValueError):
             ci.gate(checks, "all", "dev")
         checks = results(ci.UI)

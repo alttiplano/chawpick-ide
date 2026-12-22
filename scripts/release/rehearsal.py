@@ -29,7 +29,7 @@ DIRECTORIES = {"deb": "deb", "appimage": "appimage", "exe": "windows", "dmg": "m
 
 
 def layout(version, profile):
-    require(profile in ("linux-windows", "all"), "Unknown rehearsal profile")
+    require(profile in ("linux-windows-x64", "linux-windows", "all"), "Unknown rehearsal profile")
     stable(version)
     product = brand("MACHINE_NAME")
     groups = {}

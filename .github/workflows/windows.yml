@@ -1,0 +1,95 @@
+name: CI / Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Installer architecture
+        type: choice
+        required: true
+        options: [x64, arm64, both]
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      profile:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A standalone rehearsal stages only the selected jobs from the full target table.
+  PROFILE: ${{ inputs.profile || 'all' }}
+
+jobs:
+  windows_x64_packages:
+    if: inputs.package == 'windows_x64_packages' || (inputs.package == '' && (inputs.architecture == 'x64' || inputs.architecture == 'both'))
+    name: x64 packages
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      ARCH: x86_64
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+    steps: &windows
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ runner.os }}-${{ runner.arch }}-release
+      - run: python -B -m scripts.tests.test_windows
+      - name: Verify and prepare Inno Setup 6.7.4
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'innosetup'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Unexpected Inno Setup digest'
+          }
+          $argsList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER /DIR=`"$dir`""
+          $process = Start-Process $setup -ArgumentList $argsList -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or !(Test-Path "$dir/ISCC.exe")) { throw 'Inno Setup installation failed' }
+          "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Build native application and per-user installer
+        id: package
+        run: python -B -m scripts.windows.build ${{ env.ARCH }}
+      - name: Check installation, signed upgrade, shortcut and removal on disposable runner
+        shell: pwsh
+        env:
+          WINDOWS_RUNNER: ${{ runner.environment }}
+          INSTALLER: ${{ steps.package.outputs.installer }}
+          APP_BINARY: ${{ steps.package.outputs.binary }}
+          APP_ID: ${{ steps.package.outputs.machine }}
+          APP_NAME: ${{ steps.package.outputs.name }}
+          APP_VERSION: ${{ steps.package.outputs.version }}
+        run: ./scripts/tests/integration/test-windows-installer.ps1
+      - name: Stage native rehearsal packages
+        if: github.event_name == 'workflow_dispatch'
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m scripts.release.rehearsal stage
+      - name: Transfer verified packages to the rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: rehearsal-${{ github.job }}
+          path: verified-packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  windows_arm64_packages:
+    if: inputs.package == 'windows_arm64_packages' || (inputs.package == '' && (inputs.architecture == 'arm64' || inputs.architecture == 'both'))
+    name: arm64 packages
+    runs-on: windows-11-arm
+    continue-on-error: ${{ github.event_name == 'pull_request' && inputs.profile == 'linux-windows-x64' }}
+    timeout-minutes: 75
+    env:
+      ARCH: aarch64
+      RUSTUP_TOOLCHAIN: stable-aarch64-pc-windows-msvc
+    steps: *windows

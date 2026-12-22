@@ -203,6 +203,7 @@ fn combined_native_packages() {
     let folder = Path::new(&path);
     let public = std::fs::read(folder.join("public.der")).unwrap();
     let enabled: fn(&Target) -> bool = match std::env::var("PROFILE").unwrap().as_str() {
+        "linux-windows-x64" => |t| matches!(t.os, "linux" | "windows") && t.arch == "x86_64",
         "linux-windows" => |t| t.os != "macos",
         "all" => |_| true,
         _ => panic!("Invalid rehearsal profile"),

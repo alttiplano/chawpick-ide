@@ -7,7 +7,7 @@ distribution plan. Only Linux x64 is enabled for publication today.
 ## Pull request checks
 
 [CI](../.github/workflows/ci.yml) runs the full suite on pull requests into
-`main` and manual runs. For pull requests into `dev`,
+`main`. Manual runs check the selected profile. For pull requests into `dev`,
 [the selector](../scripts/ci.py) combines the checks for all changed paths
 since the merge base. A move covers both the old and new paths.
 
@@ -19,16 +19,23 @@ since the merge base. A move covers both the old and new paths.
 | Shared code, dependencies, workflows, unknown paths or uncertain history | Full suite |
 
 Keep `gate` required in branch protection. It checks selection and each job
-result, including skipped jobs. The default `linux-windows` profile requires
-six installers in full runs. Both Mac builds and DMGs report separately and
-are advisory. Set the repository variable `CI_PROFILE` to `all` to require
-all eight installers in full runs. A manual run can exercise either profile
-without changing that variable. Neither profile enables publication.
+result, including skipped jobs. The default `linux-windows-x64` profile requires
+Linux x64 DEB and AppImage and Windows x64 EXE. ARM64 and Mac targets are
+experimental. Pull requests report experimental checks separately.
+Pushes to `main` and combined manual rehearsals only run the selected profile.
+The repository variable `CI_PROFILE` can override the automatic default.
+Production requires successful push CI for the exact current main commit.
 
-On pushes to `main`, CI selects only the release profile. With
-`linux-windows`, the four advisory Mac jobs are explicitly skipped. With
-`all`, both Mac builds and both DMGs must pass. Production still requires the
-latest completed, successful push CI for the exact current main commit.
+### Standalone installer checks
+
+In Actions, run [CI / Linux](../.github/workflows/linux.yml),
+[CI / Windows](../.github/workflows/windows.yml) or
+[CI / macOS](../.github/workflows/macos.yml). Choose a branch and architecture.
+Linux builds DEB and AppImage, Windows builds EXE and macOS builds ad hoc DMGs.
+Choose `both` for both architectures of one OS. Each selected job must pass.
+Download the one-day `rehearsal-*` artifact with its verification record.
+These workflows also serve the central CI via local workflow calls. They do
+not publish, access production secrets or replace the combined gate.
 
 ### Runner recovery
 
@@ -138,7 +145,8 @@ Both schemas use the same fields and limits.
 ## Combined native rehearsal
 
 In Actions, select **CI**, then **Run workflow** on the branch under review.
-Choose `linux-windows` for six installers or `all` for eight. A manual CI run
+Choose `linux-windows-x64` for three official installers,
+`linux-windows` for six or `all` for eight. A manual CI run
 uses read-only repository permissions and requires no release keys or Apple
 credentials. Regular PR and push checks do not transfer the installers.
 
