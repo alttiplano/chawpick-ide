@@ -67,9 +67,11 @@ class Policy(unittest.TestCase):
             ci.gate(results(ci.FULL), profile, "main")
             for job in ci.FULL | {"select"}:
                 checks = results(ci.FULL)
-                for status in ("cancelled", "failure", "skipped"):
+                for status in ("cancelled", "failure", "abandoned", "skipped", "unknown"):
                     checks[job]["result"] = status
-                    if profile == "linux-windows" and job in ci.MAC and status != "skipped":
+                    if profile == "linux-windows" and job in ci.MAC and status in {
+                        "failure", "cancelled", "abandoned"
+                    }:
                         ci.gate(checks, profile, "main")
                     else:
                         with self.assertRaises(ValueError):
@@ -77,6 +79,19 @@ class Policy(unittest.TestCase):
                 del checks[job]
                 with self.assertRaises((ValueError, KeyError)):
                     ci.gate(checks, profile, "main")
+
+    def test_unassigned_apple_silicon_runner_warns_only_when_advisory(self):
+        checks = results(ci.FULL)
+        checks["macos_silicon_packages"]["result"] = "abandoned"
+        with redirect_stdout(io.StringIO()) as log:
+            ci.gate(checks, "linux-windows", "dev")
+        self.assertIn("::warning::Optional macOS check macos_silicon_packages", log.getvalue())
+        with self.assertRaises(ValueError):
+            ci.gate(checks, "all", "dev")
+        checks = results(ci.UI)
+        checks["macos_silicon_packages"]["result"] = "abandoned"
+        with self.assertRaises(ValueError):
+            ci.gate(checks, "linux-windows", "dev")
 
     def test_invalid_plan(self):
         for jobs in (set(), {"unknown"}):

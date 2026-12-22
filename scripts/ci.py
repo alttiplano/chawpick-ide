@@ -106,7 +106,10 @@ def gate(needs, profile, base):
         expected = "success" if job in jobs else "skipped"
         deferred = profile == "linux-windows" and job in MAC and job in jobs
         print(f"{job} = {result}" + (" (advisory)" if deferred else ""))
-        if result != expected and not (deferred and result in {"failure", "cancelled"}):
+        # A hosted runner that never accepted the job can yield "abandoned" in needs.
+        if deferred and result in {"failure", "cancelled", "abandoned"}:
+            print(f"::warning::Optional macOS check {job} ended with {result}. Verification incomplete.")
+        elif result != expected:
             failed.append(job)
     if failed:
         raise ValueError(f"Unexpected CI results for {failed}")
