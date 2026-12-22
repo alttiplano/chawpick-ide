@@ -12,7 +12,7 @@ use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 use state::{Action, Preview, Step};
 
-const TARGET: &str = "0.0.2";
+const TARGET: &str = "0.0.3";
 const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
 
 pub struct Updates {

@@ -467,3 +467,25 @@ fn percentage_counts_only_missing_compressed_payloads() {
     assert_eq!(store::install(&next, &pin).unwrap(), first);
     assert!(values.take().is_empty());
 }
+
+#[test]
+#[ignore = "downloads the official target's voice assets and runs each native reader"]
+fn release_offline_readers() {
+    assert!(!manifest::EMBEDDED.is_empty());
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    let online = Context::new(tmp.path().into(), app_brand::ASSET_ORIGIN.to_owned(), &stop);
+    let offline = Context::new(tmp.path().into(), "http://127.0.0.1:0".into(), &stop);
+    let mut checked = std::collections::HashSet::new();
+    for lang in app_i18n::Language::ALL {
+        for voice in crate::voices(lang) {
+            let pin = manifest::lookup(voice.id).unwrap();
+            store::install(&online, &pin).unwrap();
+            let installed = store::install(&offline, &pin).unwrap();
+            assert_eq!(installed.id, voice.id);
+            reader::probe(&installed, lang);
+            assert!(checked.insert(voice.id));
+        }
+    }
+    assert_eq!(checked.len(), 12);
+}

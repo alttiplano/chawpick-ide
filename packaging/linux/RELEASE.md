@@ -1,30 +1,41 @@
-# Linux release signing
+# Linux and Windows x64 release signing
+
+## Prepare the Windows voice input
+
+Create a separate protected GitHub environment named `windows-voices`.
+Restrict access to reviewed branches and require owner approval. Allow the
+selected rehearsal branch and `main` only. Store the single-line Base64
+encoding of the reviewed `windows-x86_64-msvc/catalog.json` as environment
+secret `VOICE_WINDOWS_X64`. Use the exact original bytes without conversion.
+Keep the production signing key exclusively in the separate `release` environment.
+
+The Windows runner restores the file outside the checkout. Cargo checks the
+pinned digest. Missing or modified inputs stop Release. The native test downloads
+the public assets, reopens all twelve cached voices with an unreachable origin
+and checks reader output. The installer goes through installation, upgrade,
+failed launch recovery and removal before upload. Normal CI needs no catalog.
 
 ## Review a rehearsal
 
-Use **Actions → Release → Run workflow** to rehearse any commit with successful
-CI. Manual runs always use a disposable key and cannot publish. The two
-package jobs produce the AppImage and DEB. Four subsequent jobs run in order.
+Use **Actions → Release → Run workflow** on a reviewed commit with successful
+push or PR CI. Manual runs use a disposable key and cannot publish.
+Release builds a fresh Linux x64 AppImage and DEB and a Windows x64 EXE.
 
-1. **checksums** streams both packages to generate GNU-compatible `SHA256SUMS.txt`.
-2. **manifest** rechecks the sums and records the exact filenames, byte counts,
-   SHA-256 values and targets in `update.json`. Schema 1 requires exactly one Linux
-   x86_64 package per format. Versions are stable numeric triples.
-3. **sign** recomputes both files and uses OpenSSL 3 Ed25519 to sign the exact
-   UTF-8 bytes, including the final newline. The detached `update.json.sig`
-   contains 64 raw bytes. A fresh key exists only in temporary storage on that
-   runner. Only the signature is uploaded. The job passes the public key to the
-   verifier through a separate output.
-4. **draft** checks the signature, regenerates the expected metadata from the
-   two packages and rejects missing or extra files. The review bundle includes
-   a `REVIEW.md` preview of the changelog entry, download table and verification
-   links that the same manifest would produce on GitHub. All inputs come from this run.
+1. **checksums** generates `SHA256SUMS.txt` for all three installers.
+2. **manifest** checks the file set and hashes. Legacy `update.json` lists
+   only the Linux pair for v0.0.1. Schema 2 in `update-v2.json` lists all three.
+3. **sign** signs each manifest separately with the same disposable Ed25519
+   key. Only the signatures and public key leave this job.
+4. **draft** verifies both signatures, checks the packages and generates
+   `REVIEW.md` with the release notes, download table and verification links.
 
 From the unpacked test bundle, run the following checks.
 
 ```sh
 openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey test-public.der \
   -in assets/update.json -sigfile assets/update.json.sig
+openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey test-public.der \
+  -in assets/update-v2.json -sigfile assets/update-v2.json.sig
 (cd assets && sha256sum --check --strict SHA256SUMS.txt)
 ```
 
@@ -59,7 +70,7 @@ A disabled push stops before packaging or signing.
    key's unencrypted PKCS#8 PEM, including header, footer and line breaks.
    Use a protected secret input. Never paste it into a command, chat, issue,
    artifact or workflow input. Keep the recovery private key offline.
-4. Prepare a reviewed PR into `main` with the public keys, version `0.0.1`,
+4. Prepare a reviewed PR into `main` with the public keys, the proposed version,
    matching lockfile and final dated changelog. Rehearse the candidate on
    `dev` after its PR checks pass. Verify the packages and preview before launch.
 5. When ready to ship, set the **repository Actions variable**
@@ -83,9 +94,9 @@ with notes to `CHANGELOG.md`. Review and merge through the normal PR process.
 The public title, download rows and verification links come from the brand,
 changelog and verified asset list.
 
-The signer verifies both packages and metadata before signing. A separate job
-checks the signature against the embedded key list, creates a draft at the
-selected SHA, downloads it again and compares all five files byte for byte.
+The signer verifies all three packages and both manifests before signing. A separate job
+checks both signatures against the embedded key list, creates a draft at the
+selected SHA, downloads it again and compares all eight files byte for byte.
 It checks main and CI again before making the draft public and latest.
 The website picks up the latest public stable release after its cache refreshes.
 

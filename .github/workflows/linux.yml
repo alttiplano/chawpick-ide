@@ -1,0 +1,200 @@
+name: CI / Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Installer architecture
+        type: choice
+        required: true
+        options: [x64, arm64, both]
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      profile:
+        type: string
+        required: true
+      appimage:
+        type: boolean
+        default: true
+      deb:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A standalone rehearsal stages only the selected jobs from the full target table.
+  PROFILE: ${{ inputs.profile || 'all' }}
+
+jobs:
+  appimage:
+    if: inputs.package == 'appimage' || (inputs.package == '' && (inputs.architecture == 'x64' || inputs.architecture == 'both'))
+    name: x64 appimage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &release-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ runner.os }}-${{ runner.arch }}-release
+      - run: python3 -B -m scripts.tests.test_appimage_runtime
+      - name: Install packaging tools and X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            squashfs-tools desktop-file-utils xvfb xauth xdotool \
+            libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Build and smoke-test the portable package
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: |
+          scripts/linux/build-appimage.sh
+          source scripts/linux/package.sh
+          python3 -m scripts.release.release artifact appimage "$version"
+      - name: Open the packaged window outside the checkout
+        run: |
+          home=$(mktemp -d)
+          cp target/appimage/*.AppImage "$home/Chawpick IDE.AppImage"
+          bash scripts/tests/integration/test-appimage-window.sh "$home/Chawpick IDE.AppImage"
+      - &upgrade-image
+        name: Rehearse signed AppImage upgrade, window launch and recovery
+        if: inputs.package == '' || inputs.appimage
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: |
+          source scripts/linux/package.sh
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts "$next/"
+          export CARGO_TARGET_DIR="$target"
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          (
+            cd "$next"
+            sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+            cargo update --offline -p chawpick-ide
+            scripts/linux/build-appimage.sh
+          )
+          unset APPIMAGE_API_TOKEN
+          export TEST_ORIGINAL_IMAGE="$target/appimage/$id-$version-linux-$arch.AppImage"
+          replacement="$target/appimage/$id-$next_version-linux-$arch.AppImage"
+          export TEST_REPLACEMENT_VERSION="$next_version"
+          export TEST_RELEASE_DIR="$next/isolated-release"
+          python3 -B -m scripts.linux.rehearse "$TEST_RELEASE_DIR" "$replacement" "$next_version"
+          cargo test --locked -p app-update appimage::tests::packaged_appimages -- --ignored --exact
+          source /etc/os-release
+          {
+            echo "### AppImage rehearsal on $PRETTY_NAME ($(uname -m))"
+            echo "$version → $next_version → $version checked at the original path using a signed local release."
+            echo "Both versions opened under Xvfb in extraction mode. Recovery used a simulated launch failure."
+            echo "Live FUSE confirmation still needs a desktop check."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - &stage-rehearsal
+        name: Stage native rehearsal packages
+        if: github.event_name == 'workflow_dispatch'
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m scripts.release.rehearsal stage
+      - &upload-rehearsal
+        name: Transfer verified packages to the rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: rehearsal-${{ github.job }}
+          path: verified-packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  deb:
+    if: inputs.package == 'deb' || (inputs.package == '' && (inputs.architecture == 'x64' || inputs.architecture == 'both'))
+    name: x64 deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *release-cache
+      - name: Prepare Debian packaging and graphical tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev gettext-base desktop-file-utils libglib2.0-bin xvfb xauth xdotool \
+            libgl1-mesa-dri mesa-vulkan-drivers
+          mkdir -p "$RUNNER_TEMP/bin"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and inspect the DEB
+        run: |
+          cargo test --locked -p app-update --features deb-helper deb::
+          scripts/linux/build-deb.sh
+          source scripts/linux/package.sh
+          python3 -m scripts.release.release artifact deb "$version"
+      - &build-second-deb
+        name: Build a second version in a disposable workspace
+        if: inputs.package == '' || inputs.deb
+        run: |
+          next=$(mktemp -d)
+          cp -r Cargo.toml Cargo.lock apps crates assets packaging scripts LICENSE LICENSE-GPL "$next/"
+          export CARGO_TARGET_DIR="$PWD/target"
+          cd "$next"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          next_version="${version%.*}.$((${version##*.} + 1))"
+          sed -i "s/^version = \"$version\"$/version = \"$next_version\"/" Cargo.toml
+          cargo update --offline -p chawpick-ide
+          scripts/linux/build-deb.sh
+      - &upgrade-deb
+        name: Install, launch, upgrade and remove on the disposable runner
+        if: inputs.package == '' || inputs.deb
+        env:
+          DEB_RUNNER: ${{ runner.environment }}
+        run: bash scripts/tests/integration/test-deb.sh
+      - *stage-rehearsal
+      - *upload-rehearsal
+
+  linux_arm64_packages:
+    if: inputs.package == 'linux_arm64_packages' || (inputs.package == '' && (inputs.architecture == 'arm64' || inputs.architecture == 'both'))
+    name: arm64 packages
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: ${{ github.event_name == 'pull_request' && inputs.profile == 'linux-windows-x64' }}
+    timeout-minutes: 75
+    steps:
+      - *checkout
+      - *release-cache
+      - name: Prepare native packaging tools
+        run: |
+          python3 -B scripts/check_native.py host aarch64-unknown-linux-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libclang-dev dpkg-dev gettext-base desktop-file-utils libglib2.0-bin squashfs-tools \
+            xvfb xauth xdotool libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and verify ARM64 DEB
+        if: inputs.package == '' || inputs.deb
+        run: |
+          cargo test --locked -p app-update --features deb-helper deb::
+          scripts/linux/build-deb.sh
+          source scripts/linux/package.sh
+          test -f "$target/deb/$id-$version-linux-aarch64.deb"
+      - *build-second-deb
+      - *upgrade-deb
+      - name: Build and verify ARM64 AppImage
+        if: inputs.package == '' || inputs.appimage
+        env:
+          APPIMAGE_API_TOKEN: ${{ github.token }}
+        run: scripts/linux/build-appimage.sh
+      - name: Open ARM64 AppImage outside the checkout
+        if: inputs.package == '' || inputs.appimage
+        run: |
+          source scripts/linux/package.sh
+          cp "$target/appimage/$id-$version-linux-aarch64.AppImage" "$RUNNER_TEMP/Chawpick IDE.AppImage"
+          bash scripts/tests/integration/test-appimage-window.sh "$RUNNER_TEMP/Chawpick IDE.AppImage"
+      - *upgrade-image
+      - *stage-rehearsal
+      - *upload-rehearsal

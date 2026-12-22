@@ -162,6 +162,8 @@ impl Staged {
 }
 
 struct Installed {
+    #[cfg(windows)]
+    recovery: Option<windows::recovery::Backup>,
     path: PathBuf,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     backup: Option<macos::Backup>,
@@ -177,14 +179,17 @@ pub(super) struct Pending {
 
 impl Pending {
     fn new(dir: &Path, lock: File, installed: Installed, version: &str) -> Result<Box<Self>> {
-        let hash = digest(&mut read_only(&installed.path)?)?;
-        let marker = dir.join(format!("{version}.pending"));
-        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| Error::Storage)?;
-        file.write_all(b"?")
-            .and_then(|_| file.write_all(&hash))
-            .and_then(|_| file.as_file().sync_all())
-            .map_err(|_| Error::Storage)?;
-        let receipt = file.persist(&marker).map_err(|_| Error::Storage)?;
+        let result = Self::receipt(dir, &installed.path, version);
+        let (hash, marker, receipt) = match result {
+            Ok(values) => values,
+            Err(error) => {
+                #[cfg(windows)]
+                if let Some(recovery) = installed.recovery {
+                    recovery.restore()?;
+                }
+                return Err(error);
+            }
+        };
         Ok(Box::new(Self {
             _lock: lock,
             installed,
@@ -192,6 +197,18 @@ impl Pending {
             receipt,
             marker,
         }))
+    }
+
+    fn receipt(dir: &Path, path: &Path, version: &str) -> Result<([u8; 32], PathBuf, File)> {
+        let hash = digest(&mut read_only(path)?)?;
+        let marker = dir.join(format!("{version}.pending"));
+        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| Error::Storage)?;
+        file.write_all(b"?")
+            .and_then(|_| file.write_all(&hash))
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|_| Error::Storage)?;
+        let receipt = file.persist(&marker).map_err(|_| Error::Storage)?;
+        Ok((hash, marker, receipt))
     }
 
     fn confirmed(&mut self) -> bool {
@@ -205,6 +222,11 @@ impl Pending {
 
     fn failed(self) -> Result<Status> {
         let _ = fs::remove_file(&self.marker);
+        #[cfg(windows)]
+        if let Some(recovery) = self.installed.recovery {
+            recovery.restore().map_err(|_| Error::Recovery)?;
+            return Ok(Status::Restored);
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(backup) = self.installed.backup {
             backup.restore()?;

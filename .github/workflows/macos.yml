@@ -1,0 +1,83 @@
+name: CI / macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Installer architecture
+        type: choice
+        required: true
+        options: [apple-silicon, intel, both]
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      profile:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A standalone rehearsal stages only the selected jobs from the full target table.
+  PROFILE: ${{ inputs.profile || 'all' }}
+
+jobs:
+  macos_intel_packages:
+    if: inputs.package == 'macos_intel_packages' || (inputs.package == '' && (inputs.architecture == 'intel' || inputs.architecture == 'both'))
+    name: intel packages
+    runs-on: macos-15-intel
+    continue-on-error: ${{ github.event_name == 'pull_request' && inputs.profile != 'all' }}
+    timeout-minutes: 75
+    env:
+      ARCH: x86_64
+      RUSTUP_TOOLCHAIN: stable-x86_64-apple-darwin
+    steps: &macos
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ runner.os }}-${{ runner.arch }}-release
+      - run: python3 -B -m scripts.tests.test_macos
+      - name: Use Xcode libclang for miniaudio bindings
+        if: env.ARCH == 'aarch64'
+        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
+      - name: Build, sign ad hoc and verify the app after copying from the DMG
+        run: python3 -B -m scripts.macos.build ${{ env.ARCH }}
+      - name: Rehearse signed DMG upgrade and recovery in a temporary folder
+        env:
+          UPGRADE_RUNNER: ${{ runner.environment }}
+        run: python3 -B -m scripts.release.upgrade
+      - name: Stage native rehearsal packages
+        if: github.event_name == 'workflow_dispatch'
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m scripts.release.rehearsal stage
+      - name: Transfer verified packages to the rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: rehearsal-${{ github.job }}
+          path: verified-packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+      - name: Report macOS result
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: echo "${{ github.job }} ($PROFILE) — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+
+  macos_silicon_packages:
+    if: inputs.package == 'macos_silicon_packages' || (inputs.package == '' && (inputs.architecture == 'apple-silicon' || inputs.architecture == 'both'))
+    name: apple-silicon packages
+    runs-on: macos-15
+    continue-on-error: ${{ github.event_name == 'pull_request' && inputs.profile != 'all' }}
+    timeout-minutes: 75
+    env:
+      ARCH: aarch64
+      RUSTUP_TOOLCHAIN: stable-aarch64-apple-darwin
+    steps: *macos

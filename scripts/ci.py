@@ -11,7 +11,9 @@ LINUX = {"appimage", "deb", "linux_arm64_packages"}
 WINDOWS = {"windows_x64_packages", "windows_arm64_packages"}
 MAC = {"macos_intel", "macos_silicon", "macos_intel_packages", "macos_silicon_packages"}
 FULL = UI | LINUX | WINDOWS | MAC | {"linux_x64", "linux_arm64", "windows_x64", "windows_arm64"}
-PROFILES = {"linux-windows": 6, "all": 8}
+ARM = {"linux_arm64", "linux_arm64_packages", "windows_arm64", "windows_arm64_packages"}
+PROFILES = {"linux-windows-x64": 3, "linux-windows": 6, "all": 8}
+ADVISORY = {"linux-windows-x64": MAC | ARM, "linux-windows": MAC, "all": set()}
 
 
 def classify(path):
@@ -65,10 +67,8 @@ def changes(base, head):
 
 
 def suite(event, profile):
-    # Run advisory Mac checks on PRs and manual runs, outside the release prerequisite.
-    if event == "push" and profile == "linux-windows":
-        return FULL - MAC
-    return FULL
+    # PRs exercise experimental targets. Combined runs require exactly their chosen set.
+    return FULL if event == "pull_request" else FULL - ADVISORY[profile]
 
 
 def plan():
@@ -111,11 +111,11 @@ def gate(needs, profile, base, event="pull_request"):
     for job in sorted(FULL):
         result = needs[job]["result"]
         expected = "success" if job in jobs else "skipped"
-        deferred = profile == "linux-windows" and job in MAC and job in jobs
+        deferred = event == "pull_request" and job in ADVISORY[profile] and job in jobs
         print(f"{job} = {result}" + (" (advisory)" if deferred else ""))
         # A hosted runner that never accepted the job can yield "abandoned" in needs.
         if deferred and result in {"failure", "cancelled", "abandoned"}:
-            print(f"::warning::Optional macOS check {job} ended with {result}. Verification incomplete.")
+            print(f"::warning::Optional platform check {job} ended with {result}. Verification incomplete.")
         elif result != expected:
             failed.append(job)
     if failed:

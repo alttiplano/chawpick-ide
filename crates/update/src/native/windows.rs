@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub(super) mod recovery;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,8 +28,9 @@ fn installed(root: &Path, version: &str) -> Result<PathBuf> {
             }
         }
     }
-    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
-        || !root.join("unins000.exe").is_file()
+    if ![path.as_path(), &root.join("unins000.exe"), &root.join("current.txt")]
+        .iter()
+        .all(|item| fs::symlink_metadata(item).is_ok_and(|meta| meta.is_file()))
         || fs::read(root.join("current.txt")).as_deref().ok() != Some(version.as_bytes())
     {
         return Err(Error::Unsupported);
@@ -34,9 +38,42 @@ fn installed(root: &Path, version: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(windows)]
+fn uninstall_key() -> String {
+    format!(
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}_is1",
+        app_brand::MACHINE_NAME
+    )
+}
+
+#[cfg(windows)]
+fn registered_root() -> Result<PathBuf> {
+    let location = windows_registry::CURRENT_USER
+        .open(uninstall_key())
+        .and_then(|key| key.get_string("InstallLocation"))
+        .map_err(|_| Error::Unsupported)?;
+    let root = PathBuf::from(location);
+    if !matches!(root.components().next(), Some(std::path::Component::Prefix(p))
+        if matches!(p.kind(), std::path::Prefix::Disk(_)))
+        || root.parent().is_none()
+    {
+        return Err(Error::Unsupported);
+    }
+    Ok(root)
+}
+
 pub(super) fn current(exe: &Path) -> Result<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA").ok_or(Error::Unsupported)?;
-    let root = PathBuf::from(local).join("Programs").join(app_brand::MACHINE_NAME);
+    #[cfg(windows)]
+    return active_root(registered_root()?, exe);
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        Err(Error::Unsupported)
+    }
+}
+
+#[cfg(any(windows, test))]
+fn active_root(root: PathBuf, exe: &Path) -> Result<PathBuf> {
     if !root.is_absolute()
         || installed(&root, app_brand::VERSION)?
             .canonicalize()
@@ -57,6 +94,8 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     {
         return Err(Error::Recovery);
     }
+    #[cfg(windows)]
+    let recovery = recovery::Backup::capture(root, version)?;
     // Inno updates the shortcut and uninstaller. The running version remains mapped until confirmation.
     let status = Command::new(package)
         .current_dir(package.parent().ok_or(Error::Storage)?)
@@ -75,6 +114,26 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     if !status.success() {
         return Err(Error::Recovery);
     }
+    #[cfg(windows)]
+    let recovery = recovery.after_setup()?;
+    let path = match verify_program(root, version) {
+        Ok(path) => path,
+        Err(error) => {
+            #[cfg(windows)]
+            recovery.restore()?;
+            return Err(error);
+        }
+    };
+    Ok(Installed {
+        path,
+        #[cfg(windows)]
+        recovery: Some(recovery),
+        #[cfg(target_os = "linux")]
+        backup: None,
+    })
+}
+
+fn verify_program(root: &Path, version: &str) -> Result<PathBuf> {
     let path = installed(root, version).map_err(|_| Error::Recovery)?;
     let _binary = super::read_only(&path).map_err(|_| Error::Recovery)?;
     let output = Command::new(&path)
@@ -85,11 +144,7 @@ pub(super) fn install(package: &Path, root: &Path, version: &str) -> Result<Inst
     if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != expected {
         return Err(Error::Recovery);
     }
-    Ok(Installed {
-        path,
-        #[cfg(target_os = "linux")]
-        backup: None,
-    })
+    Ok(path)
 }
 
 #[test]
@@ -109,4 +164,21 @@ fn only_the_active_version_of_an_installer_managed_app_can_update() {
     fs::write(root.join("current.txt"), b"0.0.3").unwrap();
     assert_eq!(installed(root, "0.0.2"), Err(Error::Unsupported));
     assert_eq!(installed(root, "0.0.3"), Ok(later));
+}
+
+#[test]
+fn custom_root_must_match_the_registered_active_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("xyz with spaces").join("chawpick-ide");
+    let exe = binary(&root, app_brand::VERSION);
+    fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    fs::write(&exe, b"editor").unwrap();
+    fs::write(root.join("current.txt"), app_brand::VERSION).unwrap();
+    fs::write(root.join("unins000.exe"), b"uninstaller").unwrap();
+    assert_eq!(active_root(root.clone(), &exe), Ok(root.clone()));
+    let copy = dir.path().join("copy.exe");
+    fs::copy(&exe, &copy).unwrap();
+    assert_eq!(active_root(root.clone(), &copy), Err(Error::Unsupported));
+    fs::write(root.join("current.txt"), b"stale").unwrap();
+    assert_eq!(active_root(root, &exe), Err(Error::Unsupported));
 }

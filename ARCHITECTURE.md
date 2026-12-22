@@ -161,7 +161,16 @@ restoration handle the next session. Temporary sign-in requires another login.
 The [native installer](crates/update/src/native/mod.rs) stages the raw EXE or
 DMG privately, then locks per user and rechecks size and SHA-256. On Windows,
 [Inno Setup](crates/update/src/native/windows.rs) installs a versioned executable
-alongside the running one and updates the Start menu. On macOS the
+alongside the running one and updates the Start menu and optional desktop
+shortcut. The Windows-only `windows-registry` crate reads Inno's per-user
+`InstallLocation` without a shell or unsafe application code. The updater
+checks the active version and executable path before installing in that
+same folder. Interactive setup can launch the app on Finish. Silent setup
+leaves the launch and confirmation to the updater. [Windows recovery](crates/update/src/native/windows/recovery.rs)
+records the previous binary digest, Inno display fields and shortcut contents in memory.
+A failed launch or early exit restores the previous active version after checking the
+registered location, replacement version and previous binary. It preserves shortcuts
+edited after Setup. A timeout leaves both versions in place. On macOS the
 [installer](crates/update/src/native/macos.rs) mounts the DMG read-only, checks
 the signature, bundle identity, version and CPU, and exchanges the copied app
 atomically with the original. A failed launch can swap it back. An uncertain
