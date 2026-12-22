@@ -92,9 +92,9 @@ Use `cargo run` for desktop checks. For local web testing only, use
 Account tests use local loopback sockets and simulated credentials.
 
 Use `cargo run --release` for an optimized build. After an approved name or icon change,
-the maintainer can refresh the Linux dock entry with `scripts/install-desktop.sh` and
-remove it with `scripts/install-desktop.sh --remove`. For icon changes on macOS or Windows,
-regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/app-icon.sh`.
+the maintainer can refresh the Linux dock entry with `scripts/linux/install-desktop.sh` and
+remove it with `scripts/linux/install-desktop.sh --remove`. For icon changes on macOS or Windows,
+regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/assets/app-icon.sh`.
 
 Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
 sizes, resize, keyboard navigation and repeated interactions. For stateful flows check restart,

@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from release import release_notes, require, validate_version
+from scripts.release.release import release_notes, require, validate_version
 
 SUMS = "SHA256SUMS.txt"
 MANIFEST = "update.json"

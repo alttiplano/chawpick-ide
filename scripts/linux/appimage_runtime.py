@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from check_native import matches_header
+from scripts.check_native import matches_header
 
 API = "https://api.github.com/repos/AppImage/type2-runtime/releases/tags/continuous"
 ATTEMPTS = 3

@@ -8,8 +8,8 @@ From the workspace root run the command for the current computer.
 
 | Windows host | Command | Installer in `target/windows/` |
 | --- | --- | --- |
-| x64 | `python -B scripts/build_windows.py x86_64` | `chawpick-ide-{version}-windows-x86_64.exe` |
-| ARM64 | `python -B scripts/build_windows.py aarch64` | `chawpick-ide-{version}-windows-aarch64.exe` |
+| x64 | `python -B -m scripts.windows.build x86_64` | `chawpick-ide-{version}-windows-x86_64.exe` |
+| ARM64 | `python -B -m scripts.windows.build aarch64` | `chawpick-ide-{version}-windows-aarch64.exe` |
 
 The build uses the workspace version and brand. It packs the existing PNG
 renders into an ICO and links the version and icon resources into the release
@@ -24,7 +24,7 @@ removes the installed files and shortcut without targeting profile data.
 
 ## Verification
 
-The two installer jobs in [CI / native](../../.github/workflows/native.yml)
+The two installer jobs in [CI / native](../../.github/workflows/ci.yml)
 verify the compiler download against a pinned SHA-256. They check the native
 application header, GUI subsystem, embedded icon and `--version` before packaging.
 Only disposable GitHub-hosted runners run the installation and removal test.

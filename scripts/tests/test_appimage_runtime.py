@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-import appimage_runtime as runtime
+from scripts.linux import appimage_runtime as runtime
 
 
 def failure(code, headers=None, body=b""):

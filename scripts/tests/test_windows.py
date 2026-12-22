@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import build_windows as windows
+from scripts.windows import build as windows
 
 
 class WindowsPackaging(unittest.TestCase):

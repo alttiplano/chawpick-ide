@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Renders assets/app-icon/app-icon.svg into the Linux icon sizes (assets/app-icon/hicolor/)
 # and the window icon (assets/app-icon/app-icon.png).
-# Run it after changing the icon:  scripts/app-icon.sh
+# Run it after changing the icon:  scripts/assets/app-icon.sh
 #
 # Uses the first renderer it finds: rsvg-convert (apt install librsvg2-bin), resvg, inkscape,
 # ImageMagick, or gdk-pixbuf-thumbnailer (present on GNOME desktops). Without one, or if a
 # size fails to render, the icons already in the folder are left untouched.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 dir="$root/assets/app-icon"
 svg="$dir/app-icon.svg"
 # The file name is the app id, read from crates/brand so the name stays in one place.

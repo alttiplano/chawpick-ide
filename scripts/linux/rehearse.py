@@ -4,7 +4,7 @@ import shutil
 import sys
 from pathlib import Path
 
-import release_assets as release
+from scripts.release import release_assets as release
 
 
 def stage(folder, package, version):

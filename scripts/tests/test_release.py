@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from release import artifact, validate_ci, validate_version
+from scripts.release.release import artifact, validate_ci, validate_version
 
 
 class ReleaseTests(unittest.TestCase):

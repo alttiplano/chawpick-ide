@@ -4,20 +4,46 @@
 `(os, arch, format)` tuple identifies one installer. The table describes the
 distribution plan. Only Linux x64 is enabled for publication today.
 
+## Pull request checks
+
+[CI](../.github/workflows/ci.yml) runs the full suite on pull requests into
+`main`, pushes to `main`, and manual runs. For pull requests into `dev`,
+[the selector](../scripts/ci.py) combines the checks for all changed paths
+since the merge base. A move covers both the old and new paths.
+
+| Change into dev | Checks |
+| --- | --- |
+| Documentation only | Check changed Markdown in the selection job |
+| Rust UI source only | Format, lint, build and test |
+| Platform packaging | Affected formats on both CPUs |
+| Shared code, dependencies, workflows, unknown paths or uncertain history | Full suite |
+
+Keep `gate` required in branch protection. It checks selection and each job
+result, including skipped jobs. The default `linux-windows` profile requires
+six installers in full runs. Both Mac builds and DMGs report separately and
+are advisory. Set the repository variable `CI_PROFILE` to `all` to require
+all eight installers in full runs. A manual run can exercise either profile
+without changing that variable. Neither profile enables publication.
+
+Rust dependency caches use the runner OS, architecture, build profile,
+compiler and dependency lockfile. Release signing and production builds
+remain in a separate workflow without these caches. To compare cold and
+warm runs, rerun the same successful PR workflow on the same commit.
+Compare cache restores and build times for matching jobs, excluding queue time.
+
 ## Native builds
 
-[CI / native](../.github/workflows/native.yml) runs six native builds and separate packaging jobs on
-pull requests and supports manual runs once available on the default branch.
+[CI / native](../.github/workflows/ci.yml) runs six native builds and separate packaging jobs in the full suite.
 Each native build checks the runner CPU and Rust host, builds the locked workspace in
 the development profile, checks the executable header, runs `--version` and
 tests the workspace. Both Linux formats share one build per architecture.
 
 Windows x64 and ARM64 use CPAL with WASAPI. Linux and macOS use miniaudio
 and need libclang on ARM64 to generate the audio bindings.
-A new push to a pull request cancels its superseded checks in each workflow.
+A new push to a pull request cancels its superseded checks in CI.
 
 The two [Windows installer jobs](windows/README.md) build and test per-user EXEs on
-Windows x64 and ARM64. The Linux ARM64 job runs `scripts/build-deb.sh` and `scripts/build-appimage.sh`
+Windows x64 and ARM64. The Linux ARM64 job runs `scripts/linux/build-deb.sh` and `scripts/linux/build-appimage.sh`
 on native Ubuntu ARM64, then opens the portable app under Xvfb. The same scripts
 use x86_64/amd64 on Linux x64 and aarch64/arm64 on Linux ARM64. Cross builds
 are unsupported. Existing Linux x64 upgrade rehearsals remain in CI. ARM64

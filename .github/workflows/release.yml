@@ -41,7 +41,7 @@ jobs:
               echo "Automatic releases disabled. No release." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            version=$(python3 -B scripts/publish.py select)
+            version=$(python3 -B -m scripts.release.publish select)
             if [[ -z "$version" ]]; then
               echo "Version already published. No release." >> "$GITHUB_STEP_SUMMARY"
               exit 0
@@ -49,7 +49,7 @@ jobs:
             echo "Production v$version at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           else
             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA" > "$RUNNER_TEMP/ci.json"
-            version=$(python3 -B scripts/release.py validate "$TAG" "$GITHUB_SHA" < "$RUNNER_TEMP/ci.json")
+            version=$(python3 -B -m scripts.release.release validate "$TAG" "$GITHUB_SHA" < "$RUNNER_TEMP/ci.json")
             echo "Dry run for $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
           cargo metadata --locked --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
@@ -106,8 +106,8 @@ jobs:
           FORMAT: ${{ matrix.format }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          "scripts/build-$FORMAT.sh"
-          path=$(python3 scripts/release.py artifact "$FORMAT" "$VERSION")
+          "scripts/linux/build-$FORMAT.sh"
+          path=$(python3 -m scripts.release.release artifact "$FORMAT" "$VERSION")
           echo "path=$path" >> "$GITHUB_OUTPUT"
       - name: Keep the validated package
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -130,7 +130,7 @@ jobs:
           pattern: candidate-*-${{ github.sha }}
           merge-multiple: true
           path: staging/assets
-      - run: python3 -B scripts/release_assets.py checksums staging/assets "$VERSION"
+      - run: python3 -B -m scripts.release.release_assets checksums staging/assets "$VERSION"
         env: &version
           VERSION: ${{ needs.validate.outputs.version }}
       - uses: &upload actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -147,7 +147,7 @@ jobs:
     steps:
       - *checkout
       - *collect
-      - run: python3 -B scripts/release_assets.py manifest staging/assets "$VERSION"
+      - run: python3 -B -m scripts.release.release_assets manifest staging/assets "$VERSION"
         env: *version
       - uses: *upload
         with:
@@ -170,7 +170,7 @@ jobs:
         id: sign
         env: *version
         run: |
-          public=$(python3 -B scripts/release_assets.py sign staging/assets "$VERSION")
+          public=$(python3 -B -m scripts.release.release_assets sign staging/assets "$VERSION")
           echo "public=$public" >> "$GITHUB_OUTPUT"
       - uses: *upload
         with:
@@ -190,7 +190,7 @@ jobs:
         env:
           VERSION: ${{ needs.validate.outputs.version }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.sign.outputs.public }}
-        run: python3 -B scripts/release_assets.py draft staging/assets "$VERSION"
+        run: python3 -B -m scripts.release.release_assets draft staging/assets "$VERSION"
       - uses: *upload
         with:
           name: TEST-ONLY-draft-${{ github.sha }}
@@ -216,7 +216,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          public=$(python3 -B scripts/publish.py sign staging/assets)
+          public=$(python3 -B -m scripts.release.publish sign staging/assets)
           echo "public=$public" >> "$GITHUB_OUTPUT"
       - uses: *upload
         with:
@@ -242,4 +242,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNER_PUBLIC: ${{ needs.production-sign.outputs.public }}
           VERSION: ${{ needs.validate.outputs.version }}
-        run: python3 -B scripts/publish.py publish staging/assets
+        run: python3 -B -m scripts.release.publish publish staging/assets

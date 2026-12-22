@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Only run on the disposable GitHub-hosted Ubuntu runner.
 [[ ${GITHUB_ACTIONS:-} == true && ${DEB_RUNNER:-} == github-hosted ]] || exit 1
-source scripts/linux-package.sh
+source scripts/linux/package.sh
 first="$target/deb/$id-$version-linux-x86_64.deb"
 second_version="${version%.*}.$((${version##*.} + 1))"
 second="$target/deb/$id-$second_version-linux-x86_64.deb"
@@ -15,7 +15,7 @@ test -f "$first" && test -f "$second" || exit 1
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 cp -r Cargo.toml Cargo.lock apps crates assets packaging "$fixture/"
-python3 -B scripts/rehearse_linux.py "$fixture/release" "$second" "$second_version"
+python3 -B -m scripts.linux.rehearse "$fixture/release" "$second" "$second_version"
 TEST_RELEASE_DIR="$fixture/release" TEST_REPLACEMENT_VERSION="$second_version" \
     cargo test --locked --offline -p app-update --features deb-helper \
         deb::helper::tests::packaged_deb -- --ignored --exact
@@ -25,8 +25,7 @@ python3 -B - "$fixture" <<'PYTHON'
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "scripts")
-import release_assets as release
+from scripts.release import release_assets as release
 
 root = Path(sys.argv[1])
 public = (root / "release/public.der").read_bytes()

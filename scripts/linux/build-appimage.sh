@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 case ${1:-} in
     ""|--payload-only) ;;
     *) echo "Usage: $0 [--payload-only]" >&2; exit 2 ;;
@@ -10,7 +10,7 @@ esac
 # Keep the API token out of Cargo, the downloaded runtime and the IDE.
 api_token=${APPIMAGE_API_TOKEN:-}
 unset APPIMAGE_API_TOKEN
-source scripts/linux-package.sh
+source scripts/linux/package.sh
 out="$target/appimage"
 mkdir -p "$out"
 work=$(mktemp -d "$out/build.XXXXXXXX")
@@ -22,7 +22,7 @@ expected="$name $version (appimage)"
 
 # Fail before compiling if the runtime is unavailable.
 if [[ ${1:-} != --payload-only ]]; then
-    digest=$(APPIMAGE_API_TOKEN="$api_token" python3 -B scripts/appimage_runtime.py "$work/runtime" "$arch")
+    digest=$(APPIMAGE_API_TOKEN="$api_token" python3 -B -m scripts.linux.appimage_runtime "$work/runtime" "$arch")
     readelf -l "$work/runtime" > "$work/headers"
     if grep -q INTERP "$work/headers"; then echo "Expected a static runtime" >&2; exit 1; fi
 fi

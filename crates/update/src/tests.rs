@@ -309,8 +309,7 @@ fn openssl_rehearsal_matches_rust_client() {
             r#"
 import sys
 from pathlib import Path
-sys.path.insert(0, "scripts")
-import release_assets as release
+from scripts.release import release_assets as release
 
 folder = Path(sys.argv[1])
 for extension in ("AppImage", "deb"):

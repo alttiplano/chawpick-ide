@@ -1,4 +1,4 @@
-# Template: @DISPLAY_NAME@ and @APP_ID@ are filled from crates/brand by scripts/install-desktop.sh.
+# Template: @DISPLAY_NAME@ and @APP_ID@ are filled from crates/brand by scripts/linux/install-desktop.sh.
 [Desktop Entry]
 Type=Application
 Name=@DISPLAY_NAME@
