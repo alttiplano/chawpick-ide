@@ -103,6 +103,13 @@ impl Account {
         matches!(self.step, Step::Waiting(_))
     }
 
+    /// Reopens the active sign-in URL in the browser without restarting the callback listener.
+    pub fn reopen_browser(&self, ctx: &egui::Context) {
+        if let Step::Waiting(sign_in) = &self.step {
+            ctx.open_url(egui::OpenUrl::new_tab(sign_in.url()));
+        }
+    }
+
     /// Handle the browser shortcuts here so the URL stays inside account.
     pub fn waiting_input(&mut self, ctx: &egui::Context) -> bool {
         let Step::Waiting(sign_in) = &self.step else {
@@ -210,6 +217,28 @@ mod tests {
             assert!(matches!(account.step, Step::Waiting(_)));
         };
         launch(&mut account);
+        // Reopening while waiting reuses the active URL without starting a new attempt.
+        let reopen_urls = |account: &Account| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                account.reopen_browser(ui.ctx());
+            });
+            let urls: Vec<String> = out
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+                    _ => None,
+                })
+                .collect();
+            out.drop_without_applying_deltas();
+            urls
+        };
+        let active_url = match &account.step {
+            Step::Waiting(sign_in) => sign_in.url().to_owned(),
+            _ => panic!("expected waiting attempt"),
+        };
+        assert_eq!(reopen_urls(&account), [active_url]);
 
         let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
         let click = |account: &mut Account, key| {
@@ -237,8 +266,10 @@ mod tests {
             account.waiting_input(ui.ctx());
         });
         assert!(account.needs_onboarding());
+        assert!(reopen_urls(&account).is_empty());
         launch(&mut account);
         account.step = Step::Failed(Failure::SignIn(Error::Network));
+        assert!(reopen_urls(&account).is_empty());
         click(&mut account, Text::TryAgain);
         assert!(matches!(account.step, Step::Waiting(_)));
         account.step = Step::Failed(Failure::SignIn(Error::TimedOut));

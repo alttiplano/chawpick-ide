@@ -81,7 +81,7 @@ struct LogoSpec {
 }
 
 // Deterministic 3-layer organic composition ordered back-to-front (4 logos per layer).
-// Cell indices match scripts/model-logos.py.
+// Cell indices match scripts/assets/model-logos.py.
 #[rustfmt::skip]
 const LOGOS: [LogoSpec; 12] = [
     // Background: ~24 px, <=3 px parallax, 55-75% opacity

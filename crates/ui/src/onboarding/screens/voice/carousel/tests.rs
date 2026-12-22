@@ -188,7 +188,7 @@ fn arrows_wrap_both_ways_in_catalog_order_and_keep_the_focus() {
 #[test]
 fn assistive_technology_hears_the_selected_name() {
     for (language, names) in [
-        (Language::English, ["Marlin", "Perla"]),
+        (Language::English, ["Marlon", "Perla"]),
         (Language::Spanish, ["Caspio", "Coral"]),
         (Language::SimplifiedChinese, ["海月", "沧海"]),
     ] {
@@ -208,7 +208,7 @@ fn assistive_technology_hears_the_selected_name() {
 #[test]
 fn only_the_three_visible_names_are_written() {
     for (language, names) in [
-        (Language::English, ["Marlin", "Perla", "Shelly"]),
+        (Language::English, ["Marlon", "Perla", "Shelly"]),
         (Language::Spanish, ["Caspio", "Coral", "Marina"]),
         (Language::SimplifiedChinese, ["沧海", "海月", "潮生"]),
     ] {
@@ -794,19 +794,19 @@ fn a_reversal_starts_from_where_the_voices_are() {
     for wait in 1..=12 {
         let mut stage = Stage::new(Language::English);
         stage.frame(press(Key::ArrowRight));
-        let mut before = painted(&stage.frame(Vec::new()), "Marlin");
+        let mut before = painted(&stage.frame(Vec::new()), "Marlon");
         let mut travel = 0.0;
         for _ in 0..wait {
-            let now = painted(&stage.frame(Vec::new()), "Marlin");
+            let now = painted(&stage.frame(Vec::new()), "Marlon");
             (travel, before) = (before - now, now);
         }
-        let after = painted(&stage.frame(press(Key::ArrowLeft)), "Marlin");
+        let after = painted(&stage.frame(press(Key::ArrowLeft)), "Marlon");
         assert_eq!(stage.id(), "en-2");
         // The slide slows down, so the frame that turns it moves at most as far as the last one.
         let on_course = (before - travel - 1.0..=before + 1.0).contains(&after);
         assert!(on_course, "after {wait} frames: {before} to {after}, moving {travel}");
         stage.settle();
-        let rest = painted(&stage.frame(Vec::new()), "Marlin");
+        let rest = painted(&stage.frame(Vec::new()), "Marlon");
         assert!((rest - stage.middle().x).abs() < 1.0, "{rest}");
     }
 }

@@ -48,7 +48,7 @@ A disabled push stops before packaging or signing.
 
    ```sh
    openssl pkey -pubin -in /path/to/public.pem -outform DER | openssl dgst -sha256
-   python3 -B scripts/publish.py import-public /path/to/public.pem
+   python3 -B -m scripts.release.publish import-public /path/to/public.pem
    ```
 
    Review the printed fingerprint and commit only the public key list in

@@ -13,7 +13,7 @@ use eframe::egui;
 use crate::theme::{MotionPreference, Palette};
 pub(super) use controller::Stage;
 use scene::Scene;
-pub(super) use screens::waiting::Progress;
+pub(super) use screens::waiting::{Outcome as WaitingOutcome, Progress};
 
 use flow::{Flow, Move, Screen, Step};
 use screens::voice::{Ask, Signals};

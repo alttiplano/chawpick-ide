@@ -12,8 +12,8 @@ import tempfile
 import time
 import tomllib
 
-from release import require, validate_ci, validate_version
-from release_assets import (MANIFEST, SIGNATURE, SUMS, brand, check_files, openssl,
+from scripts.release.release import require, validate_ci, validate_version
+from scripts.release.release_assets import (MANIFEST, SIGNATURE, SUMS, brand, check_files, openssl,
                             release_body, stable, verify)
 
 KEYS = Path("crates/update/src/trusted-keys.bin")

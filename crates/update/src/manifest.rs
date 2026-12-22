@@ -16,10 +16,10 @@ struct Manifest {
     channel: String,
     tag: String,
     version: String,
-    packages: [Package; 2],
+    packages: Vec<Package>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Package {
     os: String,
@@ -28,6 +28,52 @@ struct Package {
     filename: String,
     size: u64,
     sha256: String,
+}
+
+#[derive(Deserialize)]
+struct Target<'a> {
+    os: &'a str,
+    arch: &'a str,
+    format: &'a str,
+    extension: &'a str,
+}
+
+fn targets() -> Result<[Target<'static>; 8]> {
+    serde_json::from_str(include_str!("../../../packaging/targets.json")).map_err(|_| Error::Invalid)
+}
+
+impl Target<'_> {
+    fn identity(&self) -> (&str, &str, &str) {
+        (self.os, self.arch, self.format)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Request {
+    Legacy(Format),
+    // Only rehearsals opt into schema 2 until both manifests ship together.
+    #[cfg(test)]
+    V2 {
+        os: &'static str,
+        arch: &'static str,
+        format: &'static str,
+    },
+}
+
+impl From<Format> for Request {
+    fn from(format: Format) -> Self {
+        Self::Legacy(format)
+    }
+}
+
+impl Request {
+    pub(super) fn filename(self) -> &'static str {
+        match self {
+            Self::Legacy(_) => "update.json",
+            #[cfg(test)]
+            Self::V2 { .. } => "update-v2.json",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -62,7 +108,7 @@ pub(super) fn verify(
     signature: &[u8],
     keys: &[[u8; 32]],
     installed: &str,
-    format: Format,
+    request: impl Into<Request>,
 ) -> Result<Option<Offer>> {
     if bytes.len() > MAX_METADATA as usize
         || signature.len() != 64
@@ -73,24 +119,36 @@ pub(super) fn verify(
         return Err(Error::Signature);
     }
     let manifest: Manifest = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
-    if manifest.schema != 1
+    let (schema, wanted) = match request.into() {
+        Request::Legacy(Format::Deb) => (1, ("linux", "x86_64", "deb")),
+        Request::Legacy(Format::AppImage) => (1, ("linux", "x86_64", "appimage")),
+        #[cfg(test)]
+        Request::V2 { os, arch, format } => (2, (os, arch, format)),
+    };
+    if manifest.schema != schema
         || manifest.product != app_brand::MACHINE_NAME
         || manifest.channel != "stable"
         || manifest.tag != format!("v{}", manifest.version)
+        || (schema == 1 && manifest.packages.len() != 2)
     {
         return Err(Error::Invalid);
     }
     let order = version(&manifest.version)?.cmp(&version(installed)?);
+    let targets = targets()?;
+    let mut seen = [false; 8];
     let mut selected = None;
     for package in manifest.packages {
-        let (kind, ext) = match package.format.as_str() {
-            "appimage" => (Format::AppImage, "AppImage"),
-            "deb" => (Format::Deb, "deb"),
-            _ => return Err(Error::Invalid),
-        };
-        let name = format!("{}-{}-linux-x86_64.{ext}", app_brand::MACHINE_NAME, manifest.version);
-        if package.os != "linux"
-            || package.arch != "x86_64"
+        let identity = (package.os.as_str(), package.arch.as_str(), package.format.as_str());
+        let index = targets
+            .iter()
+            .position(|t| t.identity() == identity)
+            .ok_or(Error::Invalid)?;
+        let target = &targets[index];
+        let name = format!(
+            "{}-{}-{}-{}.{}",
+            manifest.product, manifest.version, target.os, target.arch, target.extension
+        );
+        if seen[index]
             || package.filename != name
             || !(1..=MAX_PACKAGE).contains(&package.size)
             || package.sha256.len() != 64
@@ -101,15 +159,26 @@ pub(super) fn verify(
         {
             return Err(Error::Invalid);
         }
-        if kind == format && selected.replace(package).is_some() {
+        seen[index] = true;
+        if identity == wanted {
+            selected = Some(package);
+        }
+    }
+    for required in ["deb", "appimage"] {
+        if !targets
+            .iter()
+            .zip(seen)
+            .any(|(t, present)| present && t.identity() == ("linux", "x86_64", required))
+        {
             return Err(Error::Invalid);
         }
     }
-    let package = selected.ok_or(Error::Invalid)?;
-    match order {
-        Ordering::Less => return Err(Error::Invalid),
-        Ordering::Equal => return Ok(None),
-        Ordering::Greater => {}
+    if order == Ordering::Less {
+        return Err(Error::Invalid);
+    }
+    let package = selected.ok_or(Error::Unsupported)?;
+    if order == Ordering::Equal {
+        return Ok(None);
     }
     let base = format!("https://github.com/{}/releases", app_brand::GITHUB_REPO);
     let mut hash = [0; 32];
@@ -125,3 +194,6 @@ pub(super) fn verify(
         proof: [(bytes.len() as u32).to_be_bytes().as_slice(), bytes, signature].concat(),
     }))
 }
+
+#[cfg(test)]
+mod tests;

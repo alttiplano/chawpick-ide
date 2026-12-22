@@ -1,8 +1,20 @@
 # Linux packages
 
+Build on the target Linux system using a matching GNU Rust toolchain and
+Python 3.11+. Leave `CARGO_BUILD_TARGET` unset. The packaging scripts check
+the ELF machine before staging the IDE and DEB helper.
+
+| Native host and filename | Debian architecture | AppImage runtime |
+| --- | --- | --- |
+| x86_64 | amd64 | runtime-x86_64 |
+| aarch64 | arm64 | runtime-aarch64 |
+
+ARM64 requires libclang for audio bindings. ARM64 packages are for validation
+only. The updater and signed upgrade rehearsals below still target x64.
+
 ## Debian package
 
-On Linux x86_64 with an amd64 Debian toolchain, run `scripts/build-deb.sh`
+With the matching Debian toolchain, run `scripts/linux/build-deb.sh`
 from the workspace root. Build tools include Rust, jq, dpkg-dev, gettext-base,
 desktop-file-utils and nFPM (CI uses v2.48.0). Building requires no root access.
 The script checks the metadata and extracted files before placing the package in
@@ -30,25 +42,25 @@ files survive rejection, upgrade and package removal.
 
 ## AppImage
 
-From the workspace root on Linux x86_64, run `scripts/build-appimage.sh`.
+From the workspace root, run `scripts/linux/build-appimage.sh`.
 Use the workspace Rust toolchain, jq, Python 3.11+, binutils, desktop-file-utils and squashfs-tools.
-The build reads the workspace version and brand, then downloads the static x86_64
+The build reads the workspace version and brand, then downloads the matching static
 [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous).
-The script checks GitHub's asset digest and reports it with the output path.
+The script verifies GitHub's asset digest, the Type 2 marker and the ELF machine.
 The continuous release can change between builds.
 
 CI and Release use the automatic read-only GitHub token for the initial metadata
 request. Local builds work without a token. The download log distinguishes
 metadata from the runtime file. Each request has up to three attempts, with
 a maximum wait of 120 seconds per retry. A 403 without rate-limit evidence
-stops immediately. Run `python3 -B scripts/test_appimage_runtime.py` offline
+stops immediately. Run `python3 -B -m scripts.tests.test_appimage_runtime` offline
 to check retry behavior and rejection of corrupted downloads.
 
 The executable appears in `target/appimage/`. Only this build sets the
 `CHAWPICK_PACKAGE=appimage` marker. Use `--version` on the executable to inspect it.
 The marker alone cannot establish how the application was launched.
 For offline checks with cached Cargo dependencies, run
-`scripts/build-appimage.sh --payload-only`. This produces a SquashFS filesystem
+`scripts/linux/build-appimage.sh --payload-only`. This produces a SquashFS filesystem
 without the executable runtime.
 
 ### Desktop requirements
@@ -94,7 +106,7 @@ checkout unavailable. Record extraction-mode results separately from FUSE runs.
 
 ## Isolated upgrade rehearsal
 
-The two package jobs each call [rehearse_linux.py](../../scripts/rehearse_linux.py)
+The two package jobs each call [rehearse.py](../../scripts/linux/rehearse.py)
 with their own real second build. The other manifest entry contains inert bytes.
 The test-only Rust source serves exactly the metadata URLs and the expected
 versioned package URL from local files. It rejects cross-format requests and

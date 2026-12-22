@@ -86,18 +86,20 @@ fn blob(ctx: &Context<'_>, asset: &Asset, missing: bool) -> Result<PathBuf> {
             }
         }
         decoded.as_file().sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(decoded.path(), fs::Permissions::from_mode(mode(asset)))?;
+        }
         decoded.persist(&path).map_err(|e| e.error)?;
         fs::remove_file(part)?;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            &path,
-            fs::Permissions::from_mode(if asset.executable { 0o500 } else { 0o400 }),
-        )?;
-    }
     Ok(path)
+}
+
+#[cfg(unix)]
+fn mode(asset: &Asset) -> u32 {
+    if asset.executable { 0o500 } else { 0o400 }
 }
 
 fn decode(ctx: &Context<'_>, mut input: impl Read, mut output: impl Write, asset: &Asset) -> Result<()> {
@@ -120,9 +122,19 @@ fn decode(ctx: &Context<'_>, mut input: impl Read, mut output: impl Write, asset
     Ok(())
 }
 
-fn link(path: &Path, destination: &Path) -> Result<()> {
+fn link(path: &Path, destination: &Path, _asset: &Asset) -> Result<()> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Changing the mode of a shared inode would also change older installations.
+        if path.metadata()?.permissions().mode() & 0o7777 != mode(_asset) {
+            fs::copy(path, destination)?;
+            fs::set_permissions(destination, fs::Permissions::from_mode(mode(_asset)))?;
+            return Ok(());
+        }
     }
     match fs::hard_link(path, destination) {
         Ok(()) => Ok(()),
@@ -140,10 +152,19 @@ pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
     let _lock = lock(ctx)?;
     let tmp = ctx.root.join("tmp");
     let installed = ctx.root.join("installed");
-    let family = installed.join(&pin.id);
-    for path in [&tmp, &ctx.root.join("blobs"), &installed, &family] {
+    for path in [&tmp, &ctx.root.join("blobs"), &installed] {
         directory(path)?;
     }
+    // Keep the published x64 path usable by both the old IDE and this one.
+    let base = if pin.legacy() {
+        installed
+    } else {
+        let target = installed.join(&pin.platform);
+        directory(&target)?;
+        target
+    };
+    let family = base.join(&pin.id);
+    directory(&family)?;
     let dest = family.join(&pin.version);
     let outcome = InstalledVoice {
         id: pin.id.clone(),
@@ -167,9 +188,9 @@ pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
         let path = dest.join(&asset.path);
         complete = verified(ctx, &path, asset.installed_bytes, &asset.installed_sha256)?;
         #[cfg(unix)]
-        if complete && asset.executable {
+        if complete {
             use std::os::unix::fs::PermissionsExt;
-            complete = path.metadata()?.permissions().mode() & 0o100 != 0;
+            complete = path.metadata()?.permissions().mode() & 0o7777 == mode(asset);
         }
     }
     if complete {
@@ -193,7 +214,7 @@ pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
         if missing {
             done += asset.object.bytes;
         }
-        link(&path, &stage.path().join(&asset.path))?;
+        link(&path, &stage.path().join(&asset.path), asset)?;
     }
     let mut saved = File::create_new(stage.path().join("manifest.json"))?;
     saved.write_all(&bytes)?;

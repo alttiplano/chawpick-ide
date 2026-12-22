@@ -24,16 +24,17 @@ const CONTROLS_RIGHT_INSET: f32 = if NATIVE_TITLE_BAR {
     theme::FRAME_MARGIN - theme::WINDOW_BUTTON_SIZE.x / 2.0
 };
 
-/// The room minimize, maximize and close take at the right end of the bar.
-const CONTROLS_WIDTH: f32 = if NATIVE_TITLE_BAR {
-    0.0
-} else {
-    3.0 * theme::WINDOW_BUTTON_SIZE.x
-};
+fn cluster_left(bar: Rect, count: usize) -> f32 {
+    if NATIVE_TITLE_BAR {
+        bar.right()
+    } else {
+        bar.right() - CONTROLS_RIGHT_INSET - count as f32 * theme::WINDOW_BUTTON_SIZE.x
+    }
+}
 
-/// Left edge of the window button cluster inside `bar`.
+/// Left edge of the minimize and close buttons inside `bar`.
 pub fn controls_left(bar: Rect) -> f32 {
-    bar.right() - CONTROLS_RIGHT_INSET - CONTROLS_WIDTH
+    cluster_left(bar, 2)
 }
 
 // ----------------------------- MARK: Title bar
@@ -48,26 +49,42 @@ pub fn editor_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)
         .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
         .show(ui, |ui| {
             let bar = ui.max_rect();
-            drag_area(ui, bar);
+            drag_region(ui, bar, true);
             let mut tools = bar;
-            tools.max.x = controls_left(bar) - theme::BUTTON_GAP;
+            tools.max.x = cluster_left(bar, 3) - theme::BUTTON_GAP;
             ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(tools)
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 actions,
             );
-            controls(ui, bar, language);
+            let middle = if is_maximized(ui) {
+                Button::Restore
+            } else {
+                Button::Maximize
+            };
+            draw_controls(ui, bar, language, &[Button::Minimize, middle, Button::Close]);
         });
 }
 
 /// Register before the content so overlapping widgets receive clicks first.
+/// Drags the window without maximizing on double-click.
 pub fn drag_area(ui: &mut Ui, bar: Rect) {
+    drag_region(ui, bar, false);
+}
+
+/// Register after the content to keep the window buttons last in tab order.
+/// Shows minimize and close without a maximize button.
+pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
+    draw_controls(ui, bar, language, &[Button::Minimize, Button::Close]);
+}
+
+fn drag_region(ui: &mut Ui, bar: Rect, allow_maximize: bool) {
     if NATIVE_TITLE_BAR {
         return;
     }
     let response = ui.interact(bar, Id::unique("window_drag_area"), Sense::CLICK | Sense::DRAG);
-    if response.double_clicked() {
+    if allow_maximize && response.double_clicked() {
         let maximized = is_maximized(ui);
         ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     } else if response.drag_started_by(PointerButton::Primary) {
@@ -75,21 +92,15 @@ pub fn drag_area(ui: &mut Ui, bar: Rect) {
     }
 }
 
-/// Register after the content to keep the window buttons last in tab order.
-pub fn controls(ui: &mut Ui, bar: Rect, language: Language) {
+fn draw_controls(ui: &mut Ui, bar: Rect, language: Language, buttons: &[Button]) {
     if NATIVE_TITLE_BAR {
         return;
     }
     let palette = Palette::of(ui.ctx());
-    let middle = if is_maximized(ui) {
-        Button::Restore
-    } else {
-        Button::Maximize
-    };
     let size = theme::WINDOW_BUTTON_SIZE;
     let top = bar.center().y - size.y / 2.0;
-    let start = controls_left(bar);
-    for (index, button) in [Button::Minimize, middle, Button::Close].into_iter().enumerate() {
+    let start = cluster_left(bar, buttons.len());
+    for (index, &button) in buttons.iter().enumerate() {
         let left = start + size.x * index as f32;
         let rect = Rect::from_min_size(pos2(left, top), size).round_to_pixels(ui.pixels_per_point());
         if window_button(ui, rect, button, palette, language).clicked() {
@@ -338,6 +349,11 @@ mod tests {
     const SIZE: Vec2 = vec2(1200.0, 760.0);
 
     fn draw(ui: &mut Ui) {
+        editor_bar(ui, Language::English, |_| {});
+        resize_edges(ui);
+    }
+
+    fn draw_without_maximize(ui: &mut Ui) {
         let bar = Rect::from_min_size(Pos2::ZERO, vec2(ui.max_rect().width(), theme::WINDOW_BAR_HEIGHT));
         drag_area(ui, bar);
         controls(ui, bar, Language::English);
@@ -359,6 +375,10 @@ mod tests {
 
     // A click spans hover, press and release frames.
     fn click(window: &Window, pos: Pos2) -> Vec<ViewportCommand> {
+        click_with(window, pos, draw)
+    }
+
+    fn click_with(window: &Window, pos: Pos2, draw: fn(&mut Ui)) -> Vec<ViewportCommand> {
         [None, Some(true), Some(false)]
             .into_iter()
             .flat_map(|pressed| window.run(pointer(pos, pressed), draw).commands)
@@ -366,6 +386,10 @@ mod tests {
     }
 
     fn drag(window: &Window, from: Pos2, to: Pos2) -> Vec<ViewportCommand> {
+        drag_with(window, from, to, draw)
+    }
+
+    fn drag_with(window: &Window, from: Pos2, to: Pos2, draw: fn(&mut Ui)) -> Vec<ViewportCommand> {
         let mut commands = window.run(pointer(from, None), draw).commands;
         commands.extend(window.run(pointer(from, Some(true)), draw).commands);
         commands.extend(window.run(pointer(to, None), draw).commands);
@@ -380,8 +404,7 @@ mod tests {
                 let window = Window::new(SIZE, 1.0, 1.0);
                 window.set_maximized(maximized);
                 let widgets = window.frame(Vec::new(), |ui| {
-                    let bar = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 32.0));
-                    controls(ui, bar, language);
+                    editor_bar(ui, language, |_| {});
                 });
                 let middle = if maximized { Text::Restore } else { Text::Maximize };
                 let names = [Text::Minimize, middle, Text::Close].map(|text| language.text(text));
@@ -394,6 +417,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn controls_without_maximize_only_show_minimize_and_close_and_ignore_double_click() {
+        for language in Language::ALL {
+            for maximized in [false, true] {
+                let window = Window::new(SIZE, 1.0, 1.0);
+                window.set_maximized(maximized);
+                let bar = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, theme::WINDOW_BAR_HEIGHT));
+                let widgets = window.frame(Vec::new(), |ui| {
+                    controls(ui, bar, language);
+                });
+                assert_eq!(widgets.len(), 2, "{language:?}: {widgets:#?}");
+                let minimize = find(&widgets, language.text(Text::Minimize)).rect;
+                let close = find(&widgets, language.text(Text::Close)).rect;
+                assert_eq!(minimize.left(), controls_left(bar), "{language:?}");
+                assert_eq!(minimize.right(), close.left(), "{language:?}");
+                assert_eq!(close.right(), 1200.0 - CONTROLS_RIGHT_INSET, "{language:?}");
+                assert!(
+                    widgets
+                        .iter()
+                        .all(|w| w.text != language.text(Text::Maximize) && w.text != language.text(Text::Restore))
+                );
+            }
+        }
+
+        let window = Window::new(SIZE, 1.0, 1.0);
+        let twice = [
+            click_with(&window, pos2(600.0, 16.0), draw_without_maximize),
+            click_with(&window, pos2(600.0, 16.0), draw_without_maximize),
+        ]
+        .concat();
+        assert_eq!(twice, []);
+        assert_eq!(
+            drag_with(&window, pos2(600.0, 16.0), pos2(640.0, 40.0), draw_without_maximize),
+            [ViewportCommand::StartDrag]
+        );
+        let (tab, enter) = (press(Key::Tab), press(Key::Enter));
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            window.run(tab.clone(), draw_without_maximize);
+            seen.extend(window.run(enter.clone(), draw_without_maximize).commands);
+        }
+        assert_eq!(seen, [ViewportCommand::Minimized(true), ViewportCommand::Close]);
     }
 
     #[test]

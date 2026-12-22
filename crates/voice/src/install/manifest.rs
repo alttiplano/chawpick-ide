@@ -6,10 +6,12 @@ use sha2::{Digest, Sha256};
 use super::{
     InstallError::{self, InvalidManifest},
     Result,
+    runtime::{LEGACY, Layout},
 };
 
 #[derive(Deserialize)]
 struct Catalog {
+    schema: u32,
     voices: Vec<Pin>,
 }
 
@@ -17,7 +19,8 @@ struct Catalog {
 pub(super) struct Pin {
     pub id: String,
     pub version: String,
-    platform: String,
+    pub platform: String,
+    name: String,
     engine: String,
     speaker: String,
     language: String,
@@ -82,23 +85,55 @@ pub(super) enum Encoding {
     Zstd,
 }
 
+pub(super) const EMBEDDED: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
+
 pub(super) fn lookup(id: &str) -> Result<Pin> {
-    let catalog: Catalog = serde_json::from_str(include_str!("catalog.json")).map_err(|_| InvalidManifest)?;
-    let pin = catalog
+    if crate::find(id).is_none() {
+        return Err(InstallError::UnknownVoice);
+    }
+    if EMBEDDED.is_empty() {
+        return Err(InstallError::UnsupportedPlatform);
+    }
+    select(EMBEDDED, env!("VOICE_PLATFORM"), id)
+}
+
+pub(super) fn select(data: &str, platform: &str, id: &str) -> Result<Pin> {
+    let catalog: Catalog = serde_json::from_str(data).map_err(|_| InvalidManifest)?;
+    let mut ids = HashSet::new();
+    if catalog.schema != 1 || catalog.voices.len() != 12 {
+        return Err(InvalidManifest);
+    }
+    for entry in &catalog.voices {
+        if entry.platform != platform || !ids.insert(entry.id.as_str()) {
+            return Err(InvalidManifest);
+        }
+        entry.validate()?;
+    }
+    catalog
         .voices
         .into_iter()
         .find(|entry| entry.id == id)
-        .ok_or(InstallError::UnknownVoice)?;
-    pin.validate()?;
-    Ok(pin)
+        .ok_or(InstallError::UnknownVoice)
 }
 
 fn safe(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 256
         && path.split('/').all(|p| {
-            !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            !p.is_empty()
+                && !p.starts_with('.')
+                && !p.ends_with('.')
+                && !reserved(p)
+                && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         })
+}
+
+fn reserved(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    matches!(stem.as_str(), "NUL" | "CON" | "PRN" | "AUX")
+        || (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
 }
 
 fn hash_valid(s: &str) -> bool {
@@ -106,13 +141,37 @@ fn hash_valid(s: &str) -> bool {
 }
 
 impl Pin {
+    pub(super) fn legacy(&self) -> bool {
+        self.platform == LEGACY
+    }
+
+    fn group(&self) -> Result<&'static str> {
+        match (self.language.as_str(), self.engine.as_str()) {
+            ("en-US", "kitten-nano") if self.id.starts_with("en-") => Ok("english"),
+            ("es-419", "kitten-mini") if self.id.starts_with("es-") => Ok("mini"),
+            ("es-419", "kitten-nano") if self.id.starts_with("es-") => Ok("nano"),
+            ("zh-CN", "tiny-voca") if self.id == "zh-1" => Ok("haiyue"),
+            ("zh-CN", "kokoro") if self.id.starts_with("zh-") && self.id != "zh-1" => Ok("kokoro"),
+            _ => Err(InvalidManifest),
+        }
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         let object = &self.manifest;
-        if crate::find(&self.id).is_none()
-            || self.platform != "linux-x86_64-gnu"
+        let prefix = if self.legacy() {
+            String::new()
+        } else {
+            format!("{}/", self.platform)
+        };
+        if crate::find(&self.id).is_none_or(|v| v.name != self.name)
+            || Layout::new(&self.platform, self.group()? == "kokoro").is_none()
             || !safe(&self.version)
             || self.version.contains('/')
-            || object.key != format!("ide/voices/manifests/{}/{}/manifest.json", self.id, self.version)
+            || object.key
+                != format!(
+                    "ide/voices/manifests/{prefix}{}/{}/manifest.json",
+                    self.id, self.version
+                )
             || !(1..=32768).contains(&object.bytes)
             || !hash_valid(&object.sha256)
         {
@@ -125,6 +184,8 @@ impl Pin {
             return Err(InstallError::Integrity);
         }
         let m: Manifest = serde_json::from_slice(bytes).map_err(|_| InvalidManifest)?;
+        let group = self.group()?;
+        let layout = Layout::new(&self.platform, group == "kokoro").ok_or(InvalidManifest)?;
         if m.schema != 1
             || m.id != self.id
             || m.version != self.version
@@ -132,7 +193,7 @@ impl Pin {
             || m.engine != self.engine
             || m.speaker != self.speaker
             || m.language != self.language
-            || m.entrypoint != "reader"
+            || m.entrypoint != layout.reader
             || m.audio.format != "f32le"
             || m.audio.channels != 1
             || m.audio.sample_rate != 24000
@@ -140,28 +201,23 @@ impl Pin {
         {
             return Err(InvalidManifest);
         }
-        let mut paths = HashSet::new();
+        let mut paths = HashSet::from(["manifest.json".to_owned()]);
         let mut keys = HashSet::new();
         for asset in &m.files {
-            if !asset.valid() || !paths.insert(asset.path.as_str()) || !keys.insert(asset.object.key.as_str()) {
+            if !asset.valid()
+                || !paths.insert(asset.path.to_ascii_lowercase())
+                || !keys.insert(asset.object.key.to_ascii_lowercase())
+            {
                 return Err(InvalidManifest);
             }
         }
-        let spanish = self.language == "es-419";
-        let kokoro = self.engine == "kokoro";
-        let ort = if kokoro { "1.28.2" } else { "1.32.0" };
-        let lib = if kokoro {
-            "libonnxruntime.so"
-        } else {
-            "libonnxruntime.so.1"
-        };
-        if m.runtime.onnxruntime != ort
-            || m.runtime.espeak.as_deref() != spanish.then_some("1.52.0")
-            || m.runtime.sherpa.as_deref() != kokoro.then_some("2.0.4")
-            || !paths.contains(lib)
-            || !paths.contains("reader")
-            || paths.contains("espeak/espeak-ng") != spanish
-            || paths.contains("libsherpa-onnx-c-api.so") != kokoro
+        if paths
+            .iter()
+            .any(|p| p.match_indices('/').any(|(i, _)| paths.contains(&p[..i])))
+            || m.runtime.onnxruntime != layout.ort
+            || m.runtime.espeak.as_deref() != (self.language == "es-419").then_some("1.52.0")
+            || m.runtime.sherpa.as_deref() != (group == "kokoro").then_some("2.0.4")
+            || !layout.valid_files(&self.platform, group, &m.files)
         {
             return Err(InvalidManifest);
         }
@@ -181,8 +237,6 @@ impl Asset {
                 Some("models" | "runtime" | "speakers" | "licenses")
             )
             && safe(&self.path)
-            && self.path != "manifest.json"
-            && self.executable == matches!(self.path.as_str(), "reader" | "espeak/espeak-ng")
             && (1..=128 * 1024 * 1024).contains(&obj.bytes)
             && (1..=128 * 1024 * 1024).contains(&self.installed_bytes)
             && hash_valid(&obj.sha256)

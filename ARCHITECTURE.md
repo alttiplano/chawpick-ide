@@ -22,7 +22,13 @@ The binary depends on UI, update and brand. UI depends on account, audio, settin
 voice, i18n and brand. Account and update depend on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
-[Scripts](scripts/) support development and icon generation.
+[Scripts](scripts/) keep shared checks and metadata at the top level.
+Platform tools live in `linux/`, `windows/` and `macos/`. The `assets/` directory
+holds icon and logo generators, and `release/` holds release tooling.
+Run Python modules from the workspace root, for example
+`python3 -B -m scripts.tests.test_ci`. Run all Python tests with
+`python3 -B -m unittest discover -s scripts/tests`.
+[Installer integration tests](scripts/tests/integration/) run separately in CI.
 
 ## Dependency direction
 
@@ -97,7 +103,13 @@ pointer travel. Keyboard and manual checks also work without hovering. Dismissin
 offer or active transfer. Signing out discards the preview. The preview uses no network,
 installer or process control. Release builds omit the simulated controls.
 
-The desktop passes its compile-time package marker to the [live panel](crates/ui/src/update/live.rs).
+[Mac rehearsal builds](packaging/macos/README.md) report `dmg` without enabling updates.
+Their bundle identifier is `com.chawpick.ide` on Intel and Apple Silicon.
+[Windows installers](packaging/windows/README.md) use the `exe` marker for version reporting
+without enabling updates. Windows release builds use the GUI subsystem.
+Linux release builds use the package marker for desktop integration and `--version`
+on both x64 and ARM64. Only the x64 build passes a package format to the
+[live panel](crates/ui/src/update/live.rs) while ARM64 updates are disabled.
 A single app-scoped client polls after the first frame, independent of sign-in. The editor
 owns the controls. Only an eligible build with a provisioned trust anchor can perform
 network checks. Unmarked builds and builds without trusted keys explain their status on
@@ -183,23 +195,32 @@ the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/g
 in the same window. Back returns to appearance.
 
 Get Started expands the same contour scene, with the version label hidden. The decorative
-models and the Chawpick mark share a single texture. Run `python3 scripts/model-logos.py`
+models and the Chawpick mark share a single texture. Run `python3 scripts/assets/model-logos.py`
 with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
 build needs only the PNG and the existing eframe decoder.
 
 Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
 with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
-a drag area, minimize, maximize or restore, close, and resize edges, handing moves and resizes back
+a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.
+
+On Linux the window ID, launcher filename, StartupWMClass and icon name use
+`chawpick-ide` for DEB, `chawpick-ide-appimage` for AppImage and `chawpick-ide-dev` for development.
+The [portable launcher](apps/chawpick-ide/src/desktop.rs) registers under the user's XDG data
+directory before opening the window. It refreshes the path on launch after a move. TryExec
+hides the entry when the image is gone. Only an exact match for the old generated AppImage
+entry can be retired. The development installer backs up its own matching legacy entry.
+These desktop IDs do not change the shared product ID, account, voice storage or updater.
 
 The onboarding scene owns the sound handle. One worker and one output device serve the
 music, the effects and the voice previews. A saved pause skips device initialization until the
 first effect or preview.
 The worker decodes the embedded [melody.ogg](assets/audio/ambient/melody.ogg) with Symphonia
-into a 250 ms stereo buffer (96 KB) once the music plays. It decodes
+into a 250 ms stereo ring buffer (96 KB) once the music plays. The worker and the
+device callback exchange samples through `rtrb` without locking. The worker decodes
 [language.ogg](assets/audio/notifications/language.ogg) once into memory (34 KB). The
-miniaudio callback consumes music samples, applies fades and mixes one effect voice. A new
+shared mixer consumes music samples, applies fades and mixes one effect voice. A new
 language change restarts that voice after a 3 ms fade, so sounds never overlap. A
 [preview](crates/audio/src/preview.rs) is decoded whole on the worker when asked for, at most 1 MB,
 and freed there once it ends. The worker also measures its [loudness](crates/audio/src/loudness.rs)
@@ -212,8 +233,10 @@ Muting the music leaves effects and previews audible. With the music paused, the
 after the last of them and the worker parks. Leaving the scene disconnects the handle and releases
 the device after a short fade. Output failures leave navigation usable, and a preview then just ends. The next
 request to play, whatever it is, replaces a failed worker, at most once every 2 s, so sounds recover
-without touching the music and quick requests never start a thread each. Linux loads the audio
-backend at runtime. Native builds outside x86-64 use bindgen and need libclang.
+without touching the music and quick requests never start a thread each.
+[Device output](crates/audio/src/output.rs) uses CPAL with WASAPI on Windows and miniaudio
+on Linux and macOS. Both receive the same 48 kHz stereo float samples. Linux loads its
+audio backend at runtime. Only the ARM64 miniaudio builds need libclang for bindgen.
 
 ## Session and onboarding
 
@@ -240,7 +263,9 @@ entry. A failed transfer keeps the session and offers a localized retry. A brows
 cancels ongoing work and leaves verified data available. Each attempt uses its own channel
 as its identity, so superseded workers cannot supply a result to a later attempt.
 
-The waiting screen shows browser instructions until authentication succeeds, then reports
+The waiting screen shows browser instructions until authentication succeeds, revealing a delayed
+Open browser action to reopen the active sign-in URL without restarting the callback listener
+or interrupting voice installation. Once signed in, it reports
 compressed byte progress across missing files. A resumed file includes its accepted offset.
 Progress stays below 100% until verification and publication succeed. The editor consumes the
 completed stage once and clears the pending flag. A restored session with this flag reuses
@@ -250,18 +275,34 @@ There is no timeout bypass. Unsupported platforms cannot complete a new voice in
 [VoiceInstall](crates/voice/src/install/mod.rs) starts a worker on explicit request, returns a
 single typed result through polling and wakes its caller on percentage changes and completion. Dropping the handle
 requests cancellation. A blocked read can take until its timeout. A dedicated HTTP client
-uses the brand asset origin without session credentials or redirects. The bundled
-[distribution catalog](crates/voice/src/install/catalog.json) pins exact manifest sizes and
-SHA-256 values. Update these pins only after reviewing a new distribution. Each manifest
-authenticates both downloaded and decoded files. The worker checks the platform, runtime
-versions and audio format, then streams Zstandard decompression with output bounds.
+uses the brand asset origin without session credentials or redirects. The embedded catalog
+pins exact manifest sizes and SHA-256 values. Each manifest authenticates both downloaded
+and decoded files. The worker checks the platform, runtime family, versions, executable
+paths and audio format, then streams Zstandard decompression with output bounds.
 
-The current artifacts target Linux x86_64 GNU. Other targets return UnsupportedPlatform
-and keep their bundled previews. On Linux the IDE owns one voice store per OS user under
-`$XDG_DATA_HOME/chawpick-ide/voices` or `~/.local/share/chawpick-ide/voices`. An OS file
-lock coordinates installers. The store keeps resumable transfers under `tmp/`, verified
-content in `blobs/<sha256>` and complete trees in `installed/<id>/<version>/`. Hard links
-share data where supported. A same-volume rename publishes the tree and manifest together.
+[The build script](crates/voice/build.rs) selects one catalog using Cargo's target triple.
+Linux x86_64 GNU keeps the [published catalog](crates/voice/src/install/catalog.json).
+For Linux ARM64 GNU, Windows MSVC x64 and ARM64, and macOS Intel and Apple Silicon,
+set `CHAWPICK_VOICE_CATALOGS` at build time to the absolute directory containing
+`<platform>/catalog.json`. The script checks the selected file against its reviewed
+SHA-256 before embedding it. Keep these inputs outside the repository. Update the
+digest after reviewing each new catalog. A developer build without the required input
+retains bundled previews and returns `UnsupportedPlatform` before any download.
+Release jobs must provide the corresponding catalog and test installation for each target.
+
+The per-user store lives under `chawpick-ide/voices` relative to the following roots.
+
+| OS | Root |
+| --- | --- |
+| Linux | Absolute `$XDG_DATA_HOME` or `~/.local/share` |
+| Windows | `%LOCALAPPDATA%` |
+| macOS | `~/Library/Application Support` |
+
+An OS file lock coordinates installers. The store keeps resumable transfers under
+`tmp/`, verified content in `blobs/<sha256>` and complete trees in
+`installed/<platform>/<id>/<version>/`. Linux x86_64 GNU continues using
+`installed/<id>/<version>/` so existing installations work offline. Hard links share
+compatible data. A same-volume rename publishes the tree and manifest together.
 Earlier versions survive a failed update. Settings owns the selected ID. Changing project
 or signing out leaves the installed files in place.
 

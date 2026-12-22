@@ -1,19 +1,36 @@
-# Windows packaging
+# Windows installers
 
-Not built yet. This folder will hold what turns the program into a Windows installer.
+Build on Windows with a native MSVC Rust toolchain, Visual Studio C++ tools,
+the Windows SDK, Python 3.11+ and [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4).
+Put ISCC.exe on PATH or set the ISCC environment variable to its full path.
 
-## Developing on Windows
+From the workspace root run the command for the current computer.
 
-Nothing from this folder is needed. `cargo run` shows the window title from `crates/brand` and the
-taskbar icon from `assets/app-icon/app-icon.png` (set in `apps/*/src/main.rs`).
+| Windows host | Command | Installer in `target/windows/` |
+| --- | --- | --- |
+| x64 | `python -B -m scripts.windows.build x86_64` | `chawpick-ide-{version}-windows-x86_64.exe` |
+| ARM64 | `python -B -m scripts.windows.build aarch64` | `chawpick-ide-{version}-windows-aarch64.exe` |
 
-## What goes here when Windows is shipped
+The build uses the workspace version and brand. It packs the existing PNG
+renders into an ICO and links the version and icon resources into the release
+binary. The installer uses a common Inno Setup bootstrapper. Its architecture
+filter restricts each installer to the matching native OS. Verify the machine
+type of the application inside the installer, independently of the bootstrapper.
 
-- **Installer** (`.msi` with WiX, or `.exe` with Inno Setup): copies the program and creates the
-  Start-menu shortcut. The shortcut's name is the app name people see; fill it from `crates/brand`.
-- **Packaging script** (`package.ps1`): builds in release mode and runs the installer tool.
-- **`.exe` icon:** Explorer shows the icon stored inside the `.exe`. That needs an `app-icon.ico`
-  (rendered from `assets/app-icon/app-icon.svg`) and a `build.rs` in the app that embeds it.
-- **Signing** (optional): without a code-signing certificate, Windows SmartScreen warns on first run.
+The default destination is `%LOCALAPPDATA%\Programs\chawpick-ide`. Setup runs
+without requesting elevation and creates a Start menu shortcut for the current
+user. The same application ID identifies subsequent installations. Uninstall
+removes the installed files and shortcut without targeting profile data.
 
-Build and test it on Windows (a GitHub Actions `windows-latest` runner works).
+## Verification
+
+The two installer jobs in [CI / native](../../.github/workflows/ci.yml)
+verify the compiler download against a pinned SHA-256. They check the native
+application header, GUI subsystem, embedded icon and `--version` before packaging.
+Only disposable GitHub-hosted runners run the installation and removal test.
+The test compares the installed executable to the verified build, checks its
+version resources, shortcut and per-user uninstall entry, then checks cleanup.
+
+These are unsigned validation builds. The PR jobs do not publish installers,
+include private voice catalogs or enable updates. Test desktop launch, sound,
+sign-in, voice installation, upgrade and recovery separately before release.

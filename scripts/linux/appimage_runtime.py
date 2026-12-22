@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from scripts.check_native import matches_header
+
 API = "https://api.github.com/repos/AppImage/type2-runtime/releases/tags/continuous"
-ASSET = "runtime-x86_64"
 ATTEMPTS = 3
 MAX_WAIT = 120
 
@@ -57,7 +58,10 @@ def download(request, label):
         time.sleep(delay)
 
 
-def fetch(destination):
+def fetch(destination, arch):
+    if arch not in ("x86_64", "aarch64"):
+        raise SystemExit(f"Unsupported AppImage architecture: {arch}")
+    asset_name = f"runtime-{arch}"
     request = Request(API)
     token = os.environ.get("APPIMAGE_API_TOKEN")
     if token:
@@ -65,20 +69,22 @@ def fetch(destination):
     metadata = download(request, "release metadata")
     try:
         assets = json.loads(metadata)["assets"]
-        asset = next(item for item in assets if item["name"] == ASSET)
+        asset = next(item for item in assets if item["name"] == asset_name)
         digest = asset["digest"]
         url = asset["browser_download_url"]
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or not url.startswith("https://github.com/"):
             raise ValueError
     except (ValueError, KeyError, TypeError, StopIteration, AttributeError):
-        raise SystemExit(f"AppImage release metadata: missing or invalid {ASSET} asset") from None
+        raise SystemExit(f"AppImage release metadata: missing or invalid {asset_name} asset") from None
 
-    runtime = download(Request(url), ASSET)
+    runtime = download(Request(url), asset_name)
     if "sha256:" + hashlib.sha256(runtime).hexdigest() != digest:
-        raise SystemExit(f"AppImage {ASSET}: SHA-256 mismatch")
+        raise SystemExit(f"AppImage {asset_name}: SHA-256 mismatch")
+    if runtime[8:11] != b"AI\x02" or not matches_header(runtime, f"{arch}-unknown-linux-gnu"):
+        raise SystemExit(f"AppImage {asset_name}: expected a native Type 2 runtime")
     destination.write_bytes(runtime)
     return digest
 
 
 if __name__ == "__main__":
-    print(fetch(Path(sys.argv[1])))
+    print(fetch(Path(sys.argv[1]), sys.argv[2]))

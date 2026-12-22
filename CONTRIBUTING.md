@@ -58,7 +58,7 @@ git checkout -b my-change upstream/dev
 **Linux**, the first time and after changing the name or the icon:
 
 ```sh
-scripts/install-desktop.sh
+scripts/linux/install-desktop.sh
 ```
 
 Start the app (the first run takes a few minutes ⏱️):

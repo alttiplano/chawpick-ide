@@ -11,11 +11,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from release import release_notes, require, validate_version
+from scripts.release.release import release_notes, require, validate_version
 
 SUMS = "SHA256SUMS.txt"
 MANIFEST = "update.json"
 SIGNATURE = "update.json.sig"
+MANIFEST_V2 = "update-v2.json"
+SIGNATURE_V2 = "update-v2.json.sig"
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_METADATA = 64 * 1024
 
@@ -48,7 +50,7 @@ def metadata(path, limit=MAX_METADATA):
     return data
 
 
-def package(path, fmt):
+def package(path, fmt, *, system="linux", arch="x86_64"):
     size = bounded(path, MAX_PACKAGE)
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -59,7 +61,7 @@ def package(path, fmt):
             digest.update(chunk)
             remaining -= len(chunk)
         require(not source.read(1), f"Unexpected data in {path.name}")
-    return dict(os="linux", arch="x86_64", format=fmt, filename=path.name,
+    return dict(os=system, arch=arch, format=fmt, filename=path.name,
                 size=size, sha256=digest.hexdigest())
 
 
@@ -74,6 +76,43 @@ def expected(folder, version):
     manifest = dict(schema=1, product=product, channel="stable", version=version,
                     tag=f"v{version}", packages=packages)
     return sums.encode(), (json.dumps(manifest, indent=2) + "\n").encode()
+
+
+def release_targets(profile):
+    """Select an explicit release set independently of the files on disk."""
+    counts = {"linux-x64": 2, "linux-windows-x64": 3, "linux-windows": 6, "all": 8}
+    require(profile in counts, "Unknown release profile")
+    targets = json.loads(Path("packaging/targets.json").read_text())
+    identities = {(t["os"], t["arch"], t["format"]) for t in targets}
+    require(len(identities) == len(targets), "Duplicate package target")
+    if profile == "linux-x64":
+        targets = [t for t in targets if (t["os"], t["arch"]) == ("linux", "x86_64")]
+    elif profile == "linux-windows-x64":
+        targets = [t for t in targets if t["os"] in ("linux", "windows") and t["arch"] == "x86_64"]
+    elif profile == "linux-windows":
+        targets = [t for t in targets if t["os"] in ("linux", "windows")]
+    require(len(targets) == counts[profile], "Incomplete release profile")
+    return targets
+
+
+def expected_v2(folder, version, profile):
+    require(max(stable(version)) < 2**64, "Version component exceeds u64")
+    product = brand("MACHINE_NAME")
+    selected = {}
+    for target in release_targets(profile):
+        name = f"{product}-{version}-{target['os']}-{target['arch']}.{target['extension']}"
+        require(name not in selected, "Duplicate package filename")
+        selected[name] = target
+    actual = {path.name for path in folder.iterdir()}
+    require(not selected.keys() - actual, "Missing release files")
+    require(not actual - selected.keys(), "Unexpected release files")
+    packages = [package(folder / name, t["format"], system=t["os"], arch=t["arch"])
+                for name, t in selected.items()]
+    manifest = dict(schema=2, product=product, channel="stable", version=version,
+                    tag=f"v{version}", packages=packages)
+    data = (json.dumps(manifest, indent=2) + "\n").encode()
+    require(len(data) <= MAX_METADATA, "Oversized manifest")
+    return data
 
 
 def release_body(manifest):
@@ -108,15 +147,33 @@ def openssl(*args):
 
 
 def sign_test(folder, version):
-    data = check_files(folder, version)
+    return _sign_test((check_files(folder, version), folder / SIGNATURE))
+
+
+def rehearse_both(folder, version, profile):
+    """Sign both views of the same local assets with one disposable key."""
+    data = expected_v2(folder, version, profile)
+    _, legacy = expected(folder, version)
+    packages = json.loads(data)["packages"]
+    linux = [p for p in packages if (p["os"], p["arch"]) == ("linux", "x86_64")]
+    original = json.loads(legacy)["packages"]
+    require(sorted(linux, key=lambda p: p["format"]) == sorted(original, key=lambda p: p["format"]),
+            "Linux x64 packages differ between manifests")
+    (folder / MANIFEST).write_bytes(legacy)
+    (folder / MANIFEST_V2).write_bytes(data)
+    return _sign_test((legacy, folder / SIGNATURE), (data, folder / SIGNATURE_V2))
+
+
+def _sign_test(*pairs):
     with tempfile.TemporaryDirectory() as directory:
         key = Path(directory) / "temporary.pem"
         openssl("genpkey", "-algorithm", "ED25519", "-out", key)
         public = openssl("pkey", "-in", key, "-pubout", "-outform", "DER")
         message = Path(directory) / MANIFEST
-        message.write_bytes(data)
-        signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
-    (folder / SIGNATURE).write_bytes(signature)
+        for data, output in pairs:
+            message.write_bytes(data)
+            signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", message)
+            output.write_bytes(signature)
     return public
 
 
