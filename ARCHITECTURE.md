@@ -224,8 +224,11 @@ models and the Chawpick mark share a single texture. Run `python3 scripts/assets
 with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
 build needs only the PNG and the existing eframe decoder.
 
-Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
-with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
+Keep the same window across transitions. The first launch uses 1200 × 760 logical points
+with a 640 × 400 minimum. eframe saves the window size and maximized state in the user's
+application data directory, keyed by the desktop ID. It restores the position where the
+window system supports it. egui widget state stays in memory.
+Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
 a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.

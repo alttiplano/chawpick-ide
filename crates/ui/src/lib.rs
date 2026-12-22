@@ -148,6 +148,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         self.account.update();
