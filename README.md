@@ -6,7 +6,7 @@
 
 <p>
   <picture><img src="https://img.shields.io/badge/Rust-100%25-bd300b?style=for-the-badge&labelColor=000000&logo=rust&logoColor=white" alt="Rust"></picture>
-  <picture><img src="https://img.shields.io/badge/egui-0.37-bd300b?style=for-the-badge&labelColor=000000" alt="egui 0.37"></picture>
+  <picture><img src="https://img.shields.io/badge/egui-0.38.1-bd300b?style=for-the-badge&labelColor=000000" alt="egui 0.38.1"></picture>
   <picture><img src="https://img.shields.io/badge/License-MIT%20%2F%20GPL--3.0-bd300b?style=for-the-badge&labelColor=000000" alt="License"></picture>
 </p>
 

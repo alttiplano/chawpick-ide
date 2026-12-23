@@ -1,6 +1,6 @@
 # Working on Chawpick IDE
 
-This repository contains a native Rust desktop application using egui/eframe 0.37.
+This repository contains a native Rust desktop application using egui/eframe 0.38.1.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for dependency direction and module ownership.
 Check the actual code and Cargo manifests before assuming a planned module exists.
 
@@ -60,7 +60,7 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 - Keep user-facing strings localizable. Use stable keys, complete messages and named values.
   Keep colors, typography, spacing and motion in the UI theme. Check contrast, keyboard focus,
   scaling, long translations, Chinese glyphs and reduced motion when relevant.
-- For egui 0.37 implement `eframe::App::ui`. Place edge panels before the central panel.
+- For egui 0.38.1 implement `eframe::App::ui`. Place edge panels before the central panel.
   Prefer the pinned source in Cargo's registry for version-specific APIs. Reuse the window.
 - Keep secrets, callback URLs with codes, raw tokens and user content out of logs, errors,
   screenshots, fixtures and plans. Keep credential handling inside account. Test with fakes.

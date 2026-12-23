@@ -2,7 +2,7 @@
 
 Chawpick is a **modular monolith**. One desktop application ships from a Rust workspace.
 Cargo crates separate responsibilities. Rust modules keep the pieces of each feature together.
-The desktop UI uses egui through eframe 0.37.
+The desktop UI uses egui through eframe 0.38.1.
 
 ## What exists today
 
