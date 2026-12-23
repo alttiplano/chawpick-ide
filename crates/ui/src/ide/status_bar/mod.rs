@@ -57,8 +57,8 @@ impl StatusBar {
         let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
         let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
         let blue = match ui.ctx().theme() {
-            egui::Theme::Dark => egui::Color32::from_rgb(0, 150, 255),
-            egui::Theme::Light => egui::Color32::from_rgb(0, 112, 204),
+            egui::Theme::Dark => egui::Color32::from_rgb(0, 108, 184),
+            egui::Theme::Light => egui::Color32::from_rgb(0, 95, 163),
         };
         ui.painter().rect_filled(square, 0.0, blue);
         let rect = square.shrink(3.0);
