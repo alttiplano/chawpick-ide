@@ -8,7 +8,7 @@ use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions,
 use app_design::theme::{self, Palette};
 pub(crate) use update::Updates;
 
-const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
+const WORDMARK: &str = include_str!("../../../../../assets/icons/brand/chawpick-txt.svg");
 
 #[derive(Default)]
 pub(crate) struct Wordmark {
