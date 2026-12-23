@@ -8,7 +8,7 @@ The desktop UI uses egui through eframe 0.38.1.
 
 | Entry point | Responsibility |
 |---|---|
-| [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Open one native window, set the icon and start the app |
+| [apps/chawpick-ide](apps/chawpick-ide/src/main.rs) | Configure the native window, start the app and provide the relaunch function |
 | [app-brand](crates/brand/src/lib.rs) | Product identity, version, repository, web and asset origins |
 | [app-i18n](crates/i18n/src/lib.rs) | The languages, the computer's language and every message in English, Spanish and Chinese |
 | [app-account](crates/account/src/lib.rs) | Browser sign-in, callback, token exchange, keychain, renewal and sign-out |
@@ -20,6 +20,9 @@ The desktop UI uses egui through eframe 0.38.1.
 
 The binary depends on UI, update and brand. UI depends on account, audio, settings, update,
 voice, i18n and brand. Account and update depend on brand. Settings and voice depend on i18n. Voice also uses brand for the app ID and public asset origin.
+The desktop [package module](apps/chawpick-ide/src/package.rs) interprets the build marker
+for the current OS, supplies the `--version` label and selects the update format for supported CPUs.
+The update crate verifies the installation before checking for releases.
 [Cargo.toml](Cargo.toml) owns dependency versions, profiles and workspace lints.
 [Assets](assets/) ship with the app. [Packaging](packaging/) is per platform.
 [Scripts](scripts/) keep shared checks and metadata at the top level.
@@ -266,7 +269,7 @@ to the system. macOS keeps its native title bar.
 
 On Linux the window ID, launcher filename, StartupWMClass and icon name use
 `chawpick-ide` for DEB, `chawpick-ide-appimage` for AppImage and `chawpick-ide-dev` for development.
-The [portable launcher](apps/chawpick-ide/src/desktop.rs) registers under the user's XDG data
+The [portable launcher](apps/chawpick-ide/src/appimage.rs) registers under the user's XDG data
 directory before opening the window. It refreshes the path on launch after a move. TryExec
 hides the entry when the image is gone. Only an exact match for the old generated AppImage
 entry can be retired. The development installer backs up its own matching legacy entry.

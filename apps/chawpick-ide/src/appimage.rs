@@ -9,13 +9,18 @@ use std::time::SystemTime;
 
 const MANAGED_MARKER: &str = "X-Chawpick-Managed=appimage";
 
-pub fn appimage_id() -> String {
+fn appimage_id() -> String {
     format!("{}-appimage", app_brand::MACHINE_NAME)
+}
+
+pub(super) fn register(icon_png: &[u8]) -> String {
+    integrate_appimage(icon_png, include_bytes!("../../../assets/app-icon/app-icon.svg"));
+    appimage_id()
 }
 
 /// Registers the AppImage's icons and desktop entry in the user's XDG data directory so Wayland
 /// docks and application menus display the app icon. Never prevents startup on I/O errors.
-pub fn integrate_appimage(icon_png: &[u8], icon_svg: &[u8]) {
+fn integrate_appimage(icon_png: &[u8], icon_svg: &[u8]) {
     let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
         return;
     };
