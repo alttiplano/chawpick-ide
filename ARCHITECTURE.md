@@ -234,7 +234,11 @@ is embedded.
 Keep the same window across transitions. The first launch uses 1200 × 760 logical points
 with a 640 × 400 minimum. eframe saves the window size and maximized state in the user's
 application data directory, keyed by the desktop ID. It restores the position where the
-window system supports it. egui widget state stays in memory.
+window system supports it. While onboarding owns the window, [window state](crates/ui/src/window_state.rs)
+keeps the editor size and maximization separately in that storage. Entering onboarding
+after sign-out or expiry requests a normal window sized to fit the monitor. Returning
+to the editor reapplies its saved state and resumes native persistence. egui widget
+state stays in memory.
 Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
 a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back

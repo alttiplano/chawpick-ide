@@ -34,8 +34,8 @@ fn main() -> eframe::Result {
         .with_title(app_brand::DISPLAY_NAME)
         // Wayland matches this ID to the .desktop filename to find the dock icon.
         .with_app_id(desktop_id)
-        .with_inner_size([1200.0, 760.0])
-        .with_min_inner_size([640.0, 400.0])
+        .with_inner_size(app_ui::INITIAL_SIZE)
+        .with_min_inner_size(app_ui::MIN_SIZE)
         .with_decorations(app_ui::NATIVE_TITLE_BAR);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON_PNG) {
         viewport = viewport.with_icon(icon);
@@ -50,7 +50,7 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             Ok(Box::new(app_ui::App::new(
                 app_brand::web_origin(),
-                &cc.egui_ctx,
+                cc,
                 update_package(package, std::env::consts::ARCH),
                 relaunch,
             )))

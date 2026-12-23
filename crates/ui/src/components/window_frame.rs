@@ -40,6 +40,14 @@ pub fn controls_left(bar: Rect) -> f32 {
 // ----------------------------- MARK: Title bar
 
 pub fn editor_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)) {
+    title_bar(ui, language, true, actions);
+}
+
+pub fn account_bar(ui: &mut Ui, language: Language) {
+    title_bar(ui, language, false, |_| {});
+}
+
+fn title_bar(ui: &mut Ui, language: Language, editor: bool, actions: impl FnOnce(&mut Ui)) {
     if NATIVE_TITLE_BAR {
         return;
     }
@@ -49,6 +57,11 @@ pub fn editor_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)
         .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
         .show(ui, |ui| {
             let bar = ui.max_rect();
+            if !editor {
+                drag_area(ui, bar);
+                controls(ui, bar, language);
+                return;
+            }
             drag_region(ui, bar, true);
             let mut tools = bar;
             tools.max.x = cluster_left(bar, 3) - theme::BUTTON_GAP;
