@@ -28,7 +28,7 @@ fn preview_target() -> &'static str {
     &TARGET
 }
 
-pub struct Updates {
+pub(crate) struct Updates {
     preview: Preview,
     client: Option<app_update::Client>,
     first_frame: bool,
@@ -45,7 +45,7 @@ pub struct Updates {
 }
 
 impl Updates {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_panel(Preview::new())
     }
 
@@ -67,7 +67,7 @@ impl Updates {
         }
     }
 
-    pub fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.preview.open
     }
 
@@ -94,11 +94,11 @@ impl Updates {
         ctx.request_repaint();
     }
 
-    pub fn check(&mut self, ctx: &Context) {
+    pub(crate) fn check(&mut self, ctx: &Context) {
         self.dispatch(ctx, Action::Check);
     }
 
-    pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
+    pub(crate) fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
         if let Some(key) = self.preview.title_action() {
             let theme = ui.ctx().theme();
             let palette = Palette::for_theme(theme);
@@ -159,7 +159,7 @@ impl Updates {
         }
     }
 
-    pub fn tick(&mut self, ui: &Ui, motion: MotionPreference) {
+    pub(crate) fn tick(&mut self, ui: &Ui, motion: MotionPreference) {
         self.trigger = None;
         let ctx = ui.ctx();
         let now = ctx.input(|i| i.time);
@@ -184,7 +184,7 @@ impl Updates {
         }
     }
 
-    pub fn overlay(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference, temporary: bool) {
+    pub(crate) fn overlay(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference, temporary: bool) {
         let ctx = ui.ctx();
         if self.is_open() {
             let panel = self.show(ctx, language, motion, temporary);

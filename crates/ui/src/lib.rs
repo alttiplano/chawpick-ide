@@ -41,9 +41,9 @@ impl App {
         let account = Account::new(web, ctx);
         let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
-        let system = SystemAppearance::follow(ctx);
         let preferences = preference_store.preferences();
         ctx.set_theme(theme_preference(preferences.theme));
+        let system = SystemAppearance::follow(ctx);
         Self {
             launch,
             ide: Ide::default(),
@@ -87,12 +87,14 @@ impl App {
             .show(ui, self.account.session(), self.updates.as_mut(), self.language, motion)
         {
             Some(Clicked::CheckForUpdates) => {
+                self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {
                     updates.check(ui.ctx());
                 }
             }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
+                self.ide = Ide::default();
                 ui.ctx().request_repaint();
             }
             None => {}
@@ -118,7 +120,11 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
+        let had_session = self.account.session().is_some();
         self.account.update();
+        if had_session && self.account.session().is_none() {
+            self.ide = Ide::default();
+        }
         if let Some(updates) = &mut self.updates {
             let ready = !self.preference_store.preferences().voice_pending
                 && !matches!(self.onboarding, Some(Stage::Waiting(_)));

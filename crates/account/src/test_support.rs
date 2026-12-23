@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use crate::Notify;
 
-pub const PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Replies in order. Joining the worker returns the captured requests.
-pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
+pub(crate) fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let path = own_path();
     let origin = format!("http://{}{path}", listener.local_addr().unwrap());
@@ -33,7 +33,7 @@ pub fn fake_web(answers: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
     (origin, web)
 }
 
-pub fn read_request(stream: &TcpStream) -> String {
+pub(crate) fn read_request(stream: &TcpStream) -> String {
     let mut reader = BufReader::new(stream);
     let (mut request, mut length) = (String::new(), 0);
     loop {
@@ -52,7 +52,7 @@ pub fn read_request(stream: &TcpStream) -> String {
     request + &String::from_utf8(body).unwrap()
 }
 
-pub fn answer(mut stream: &TcpStream, status: &str, body: &str) {
+pub(crate) fn answer(mut stream: &TcpStream, status: &str, body: &str) {
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -61,19 +61,19 @@ pub fn answer(mut stream: &TcpStream, status: &str, body: &str) {
     .unwrap();
 }
 
-pub fn body(request: &str) -> String {
+pub(crate) fn body(request: &str) -> String {
     request.split_once("\r\n\r\n").unwrap().1.split_whitespace().collect()
 }
 
 /// Lets a test delay a response until another operation completes.
-pub fn hand_web() -> (TcpListener, String) {
+pub(crate) fn hand_web() -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}{}", listener.local_addr().unwrap(), own_path());
     (listener, origin)
 }
 
 // Port 1 is outside the ephemeral range used by the test listeners.
-pub fn closed_origin() -> String {
+pub(crate) fn closed_origin() -> String {
     format!("http://127.0.0.1:1{}", own_path())
 }
 
@@ -83,7 +83,7 @@ fn own_path() -> String {
     format!("/site-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-pub fn browse(port: u16, target: &str) -> String {
+pub(crate) fn browse(port: u16, target: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut reply = String::new();
@@ -91,7 +91,7 @@ pub fn browse(port: u16, target: &str) -> String {
     reply
 }
 
-pub fn notifier() -> (Notify, Receiver<()>) {
+pub(crate) fn notifier() -> (Notify, Receiver<()>) {
     let (send, receive) = mpsc::channel();
     let notify: Notify = Arc::new(move || {
         let _ = send.send(());
@@ -99,7 +99,7 @@ pub fn notifier() -> (Notify, Receiver<()>) {
     (notify, receive)
 }
 
-pub fn eventually(condition: impl Fn() -> bool) -> bool {
+pub(crate) fn eventually(condition: impl Fn() -> bool) -> bool {
     let start = Instant::now();
     while start.elapsed() < PATIENCE {
         if condition() {

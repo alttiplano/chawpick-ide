@@ -46,7 +46,7 @@ struct Timing {
     reopen: Option<Reopen>,
 }
 
-pub struct Waiting {
+pub(crate) struct Waiting {
     scene: Scene,
     resume: Resume,
     started: f64,
@@ -58,7 +58,7 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    pub fn new(onboarding: Onboarding, now: f64) -> Self {
+    pub(crate) fn new(onboarding: Onboarding, now: f64) -> Self {
         let (mut scene, resume) = onboarding.suspend();
         scene.sound.fade_out();
         Self {
@@ -73,18 +73,24 @@ impl Waiting {
         }
     }
 
-    pub fn interrupt(&mut self) {
+    pub(crate) fn interrupt(&mut self) {
         self.preparation.interrupt();
     }
 
-    pub fn update(&mut self, ctx: &egui::Context, language: Language, signed_in: bool, copied: bool) -> Progress {
+    pub(crate) fn update(
+        &mut self,
+        ctx: &egui::Context,
+        language: Language,
+        signed_in: bool,
+        copied: bool,
+    ) -> Progress {
         self.preparation.update(signed_in, copied, || {
             let ctx = ctx.clone();
             app_voice::VoiceInstall::start(self.resume.voices.voice(language).id, move || ctx.request_repaint())
         })
     }
 
-    pub fn resume(mut self, music_paused: bool) -> Onboarding {
+    pub(crate) fn resume(mut self, music_paused: bool) -> Onboarding {
         if !music_paused {
             self.scene.sound.set_music_paused(false);
         }
@@ -96,7 +102,13 @@ impl Waiting {
 
     /// Returns `Outcome::Done` without painting when the editor can take over this frame.
     /// Only an active voice transfer supplies a percentage.
-    pub fn show(&mut self, ui: &mut Ui, saved: &Preferences, motion: MotionPreference, progress: Progress) -> Outcome {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        saved: &Preferences,
+        motion: MotionPreference,
+        progress: Progress,
+    ) -> Outcome {
         let now = ui.input(|i| i.time);
         let visible = frame::is_visible(ui);
         let animate = visible && motion == MotionPreference::Normal && !saved.animation_paused;

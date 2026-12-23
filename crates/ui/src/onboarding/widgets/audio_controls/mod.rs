@@ -13,20 +13,20 @@ use glyph::Glyph;
 
 /// The remembered pause choices for the onboarding scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Playback {
+pub(in crate::onboarding) struct Playback {
     pub animation_paused: bool,
     pub music_paused: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Toggled {
+pub(in crate::onboarding) enum Toggled {
     Animation,
     Music,
 }
 
 /// Where the toggles go: the water panel, its bottom-right corner only, or a title bar slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Spot {
+pub(in crate::onboarding) enum Spot {
     Water(Rect),
     Corner(Rect),
     TitleBar(Rect),
@@ -38,7 +38,7 @@ const MUSIC_ID: &str = "onboarding_music_toggle";
 /// Shows the music and animation toggles as one split button in the water's bottom-right corner,
 /// revealed together. The animation toggle takes the corner. When reduced motion hides it, the
 /// music toggle moves in and rounds both sides. Without the water only the music toggle stays.
-pub fn show(
+pub(in crate::onboarding) fn show(
     ui: &mut Ui,
     spot: Option<Spot>,
     palette: &Palette,

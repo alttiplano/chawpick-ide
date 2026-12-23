@@ -9,7 +9,7 @@ use crate::onboarding::style;
 /// Keeps the selected sphere alive: it follows the voice that speaks and, in silence, moves slowly
 /// on its own. At rest until the first step.
 #[derive(Default)]
-pub struct Pulse {
+pub(super) struct Pulse {
     // Time of the last step and how long until the next one, in seconds. None at rest.
     stepped: f64,
     interval: Option<f64>,
@@ -34,7 +34,7 @@ impl Pulse {
     /// Moves on to `now`, in seconds. `voice` is how loud a voice speaks, `pace` how fast its
     /// ripples run, and `awake` lets silence move too. Returns the longest it can wait for another
     /// frame, in seconds, or None once nothing moves.
-    pub fn step(&mut self, now: f64, voice: Option<Loudness>, pace: f32, awake: bool) -> Option<f64> {
+    pub(super) fn step(&mut self, now: f64, voice: Option<Loudness>, pace: f32, awake: bool) -> Option<f64> {
         let elapsed = self.interval.map_or(0.0, |_| now - self.stepped);
         // The manta and the pointer bring more frames than it needs. Asking for the exact time left
         // would add one just before the manta's.
@@ -82,7 +82,7 @@ impl Pulse {
 
     /// The movement of a sphere `aside` from the center, at rest from 1 on. Only the one that
     /// `speaks` follows the voice.
-    pub fn gesture(&self, aside: f32, speaks: bool) -> Gesture {
+    pub(super) fn gesture(&self, aside: f32, speaks: bool) -> Gesture {
         let near = (1.0 - aside).max(0.0);
         let calm = near * self.calm;
         let voice = if speaks { near } else { 0.0 };

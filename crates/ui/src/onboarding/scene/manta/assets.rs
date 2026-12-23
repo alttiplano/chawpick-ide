@@ -16,7 +16,7 @@ const TAIL_WIDTH_SHARE: f64 = 0.08;
 const PIVOT_SHARE: f64 = 0.545;
 const CORE_SHARE: f64 = 0.2;
 
-pub const MAP_SIZE: usize = 100;
+pub(super) const MAP_SIZE: usize = 100;
 const SHARP_BLUR: usize = 1;
 const SOFT_BLUR: usize = 4;
 
@@ -30,7 +30,7 @@ const LABEL_LETTER_SPACING: f32 = 4.0;
 
 /// Body proportions in 100×100 logo units derived from the master SVG mask.
 #[derive(Clone, Copy, Debug)]
-pub struct Outline {
+pub(super) struct Outline {
     pub nose: f64,
     pub tail_root: f64,
     pub half_span: f64,
@@ -40,7 +40,7 @@ pub struct Outline {
 
 /// Row-major elevation map in `[0, 1]`.
 #[derive(Clone, Debug)]
-pub struct HeightGrid {
+pub(super) struct HeightGrid {
     pub width: usize,
     pub height: usize,
     pub values: Vec<f32>,
@@ -49,7 +49,7 @@ pub struct HeightGrid {
 impl HeightGrid {
     /// Bilinear lookup in grid cell coordinates; returns zero outside bounds.
     #[inline]
-    pub fn sample(&self, x: f32, y: f32) -> f32 {
+    pub(super) fn sample(&self, x: f32, y: f32) -> f32 {
         if self.width < 2 || self.height < 2 {
             return 0.0;
         }
@@ -70,19 +70,19 @@ impl HeightGrid {
 }
 
 /// Prepared logo outline and smooth elevation map.
-pub struct LogoAssets {
+pub(super) struct LogoAssets {
     pub outline: Outline,
     pub height_map: HeightGrid,
 }
 
 /// Immutable relief maps prepared once per process; `logo` degrades to `None` if the icon SVG changes incompatibly.
-pub struct StaticAssets {
+pub(super) struct StaticAssets {
     pub logo: Option<LogoAssets>,
     pub label_map: Option<HeightGrid>,
 }
 
 impl StaticAssets {
-    pub fn shared() -> &'static Self {
+    pub(super) fn shared() -> &'static Self {
         static ASSETS: OnceLock<StaticAssets> = OnceLock::new();
         ASSETS.get_or_init(Self::build)
     }
@@ -95,7 +95,7 @@ impl StaticAssets {
     }
 }
 
-pub fn version_label(version: &str) -> String {
+pub(super) fn version_label(version: &str) -> String {
     format!("v{}", version.trim_start_matches('v'))
 }
 

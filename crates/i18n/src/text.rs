@@ -130,7 +130,7 @@ texts! {
 }
 
 // Preserve unknown placeholders and never expand braces inside replacement values.
-pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+pub(super) fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut filled = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(open) = rest.find('{') {

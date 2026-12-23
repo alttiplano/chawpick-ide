@@ -25,7 +25,7 @@ struct Arrangement {
     content: Rect,
 }
 
-pub struct SplitParams<'a> {
+pub(super) struct SplitParams<'a> {
     pub palette: &'a Palette,
     pub language: Language,
     /// Keeps focus and scrolling in the left column apart between screens.
@@ -35,7 +35,7 @@ pub struct SplitParams<'a> {
 
 /// Use two columns when possible and scroll only if the content cannot fit on its own.
 /// Playback controls get the water, or a title bar slot beside the window buttons without it.
-pub fn split<R, O>(
+pub(super) fn split<R, O>(
     ui: &mut Ui,
     border: &mut Border,
     params: SplitParams<'_>,
@@ -88,7 +88,7 @@ pub fn split<R, O>(
     (inner, right_output)
 }
 
-pub fn full<R, O>(
+pub(super) fn full<R, O>(
     ui: &mut Ui,
     border: &mut Border,
     palette: &Palette,
@@ -183,20 +183,20 @@ fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
 // ----------------------------- MARK: Left column
 
 /// Minimum size for a title wrapped to the width of the buttons, and a selector of three rows.
-pub fn column_needs(ui: &Ui, palette: &Palette, text: &str, buttons: f32) -> Vec2 {
+pub(super) fn column_needs(ui: &Ui, palette: &Palette, text: &str, buttons: f32) -> Vec2 {
     let width = buttons.max(style::PICKER_MIN_WIDTH);
     let title = title(ui, palette, text, width);
     let selector = 2.0 * style::PICKER_MIN_GAP + 3.0 * style::PICKER_MIN_ROW;
     vec2(width, title.size().y + selector + navigation::HEIGHT)
 }
 
-pub struct Group {
+pub(super) struct Group {
     pub title_bottom: f32,
     pub selector: Rect,
 }
 
 /// Centers the title and a selector of three rows in the column.
-pub fn group(column: Rect, title_height: f32) -> Group {
+pub(super) fn group(column: Rect, title_height: f32) -> Group {
     let above = navigation::top(column) - style::PICKER_MIN_GAP;
     let space = above - column.top() - title_height;
     let row = ((space - style::PICKER_MIN_GAP) / 3.0).clamp(style::PICKER_MIN_ROW, style::PICKER_ROW);
@@ -217,12 +217,12 @@ pub fn group(column: Rect, title_height: f32) -> Group {
     }
 }
 
-pub fn title(ui: &Ui, palette: &Palette, text: &str, width: f32) -> Arc<Galley> {
+pub(super) fn title(ui: &Ui, palette: &Palette, text: &str, width: f32) -> Arc<Galley> {
     let font = FontId::proportional(theme::TEXT_SIZE);
     ui.painter().layout(text.to_owned(), font, palette.base.muted, width)
 }
 
-pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
+pub(super) fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
     let center = pos2(column.center().x, bottom - title.size().y / 2.0);
     ui.put(
         Rect::from_center_size(center, title.size()),
@@ -233,7 +233,7 @@ pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
 // ----------------------------- MARK: Frame drawing
 
 /// Paints a fading vertical split divider while the manta scene expands from Appearance into Get Started.
-pub fn paint_divider(ui: &Ui, frame: Rect, x: f32, opacity: f32, palette: &Palette) {
+pub(super) fn paint_divider(ui: &Ui, frame: Rect, x: f32, opacity: f32, palette: &Palette) {
     if opacity <= 0.002 || x <= frame.left() + 1.0 || x >= frame.right() - 1.0 {
         return;
     }
@@ -259,7 +259,7 @@ struct BorderKey {
 
 // Only the current outline survives a resize or a switch between split and full width.
 #[derive(Default)]
-pub struct Border {
+pub(super) struct Border {
     key: Option<BorderKey>,
     mesh: Arc<Mesh>,
 }

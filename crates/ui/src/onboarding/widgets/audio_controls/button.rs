@@ -8,7 +8,7 @@ use app_design::theme;
 
 /// The sides that are outer edges of the split button, and so rounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rounded {
+pub(super) enum Rounded {
     Both,
     Left,
     Right,
@@ -32,7 +32,7 @@ impl Rounded {
 }
 
 /// Registers a button in tab order so the cluster can decide its reveal before painting.
-pub fn interact(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> Response {
+pub(super) fn interact(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> Response {
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if response.hovered() {
@@ -42,7 +42,15 @@ pub fn interact(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> Response {
 }
 
 /// Paints a registered button. A focused button stays fully visible whatever `reveal` says.
-pub fn paint(ui: &Ui, clip: Rect, response: &Response, palette: &Palette, reveal: f32, glyph: Glyph, rounded: Rounded) {
+pub(super) fn paint(
+    ui: &Ui,
+    clip: Rect,
+    response: &Response,
+    palette: &Palette,
+    reveal: f32,
+    glyph: Glyph,
+    rounded: Rounded,
+) {
     let ppp = ui.pixels_per_point();
     // Whole pixels keep the gap between the halves even at fractional scales.
     let rect = response.rect.round_to_pixels(ppp);

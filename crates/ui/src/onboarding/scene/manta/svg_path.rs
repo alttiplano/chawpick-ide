@@ -6,7 +6,7 @@ const SUPERSAMPLE: usize = 4;
 // ----------------------------- MARK: Types
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogoError {
+pub(super) enum LogoError {
     MissingLogoPath,
     EmptyPath,
     UnsupportedCommand(char),
@@ -26,7 +26,7 @@ struct Edge {
 // ----------------------------- MARK: Extraction and rasterization
 
 /// Extracts the `d` attribute from `<path id="logo" ...>` without parsing unrelated icon elements.
-pub fn extract_logo_path(svg: &str) -> Result<&str, LogoError> {
+pub(super) fn extract_logo_path(svg: &str) -> Result<&str, LogoError> {
     let mut rest = svg;
     while let Some(start) = rest.find("<path") {
         let after = &rest[start..];
@@ -48,7 +48,7 @@ pub fn extract_logo_path(svg: &str) -> Result<&str, LogoError> {
 }
 
 /// Parses and rasterizes an SVG path in 100×100 logo coordinates using the even-odd fill rule.
-pub fn rasterize_path(d: &str, size: usize) -> Result<Vec<u8>, LogoError> {
+pub(super) fn rasterize_path(d: &str, size: usize) -> Result<Vec<u8>, LogoError> {
     if size == 0 {
         return Err(LogoError::EmptyMask);
     }

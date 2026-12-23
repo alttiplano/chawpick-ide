@@ -4,7 +4,7 @@ mod layout;
 
 use button::{ButtonVisual, paint_start_visual, start_button};
 use headline::paint_headline;
-pub use layout::Layout;
+pub(in crate::onboarding) use layout::Layout;
 
 use std::sync::Arc;
 
@@ -25,7 +25,7 @@ use crate::onboarding::{
 };
 use app_design::motion::{MotionPreference, ease_out_cubic};
 
-pub fn show(
+pub(in crate::onboarding) fn show(
     scene: &mut Scene,
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -104,7 +104,14 @@ fn show_content(
 }
 
 /// Paints the departing Get Started headline (0-300 ms) and controls (0-150 ms) without interactive widgets.
-pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, palette: &Palette, elapsed: f32) {
+pub(in crate::onboarding) fn paint_exit(
+    ui: &Ui,
+    layout: &Layout,
+    column: Rect,
+    language: Language,
+    palette: &Palette,
+    elapsed: f32,
+) {
     if let Some(headline) = &layout.headline
         && elapsed < style::START_EXIT_HEADLINE_END
     {

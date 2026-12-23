@@ -5,7 +5,7 @@ use super::math::{Rng, angle_diff, damp};
 
 // ----------------------------- MARK: Constants
 
-pub const TAIL_NODES: usize = 14;
+pub(super) const TAIL_NODES: usize = 14;
 const SPAN_SHARE: f64 = 0.52;
 const SPAN_MIN: f64 = 220.0;
 const SPAN_MAX: f64 = 420.0;
@@ -24,7 +24,7 @@ const CRUISE: f64 = 0.16;
 
 /// Manta body state: slow figure roaming, alternating wingbeats and glides, banking and trailing whip.
 #[derive(Clone, Debug)]
-pub struct Swimmer {
+pub(super) struct Swimmer {
     pub outline: Outline,
     pub presence: f64,
     pub x: f64,
@@ -53,7 +53,7 @@ pub struct Swimmer {
 }
 
 impl Swimmer {
-    pub fn new(outline: Outline, width: f64, height: f64, time: f64, rng: &mut Rng) -> Self {
+    pub(super) fn new(outline: Outline, width: f64, height: f64, time: f64, rng: &mut Rng) -> Self {
         let span = span_for(width, height);
         let mut swimmer = Self {
             outline,
@@ -89,12 +89,12 @@ impl Swimmer {
 
     /// Logical points per logo unit.
     #[inline]
-    pub fn unit(&self) -> f64 {
+    pub(super) fn unit(&self) -> f64 {
         self.span / (2.0 * self.outline.half_span)
     }
 
     /// Scales position and tail proportionally across panel resizes without sudden jumps.
-    pub fn resize(&mut self, previous_width: f64, previous_height: f64, width: f64, height: f64) {
+    pub(super) fn resize(&mut self, previous_width: f64, previous_height: f64, width: f64, height: f64) {
         if previous_width < 1.0 || previous_height < 1.0 || self.span <= 0.0 {
             return;
         }
@@ -112,7 +112,7 @@ impl Swimmer {
     }
 
     /// Shifts the swimmer rightward without teleporting when the split panel expands left into the full frame.
-    pub fn shift_origin_left(&mut self, shift_x: f64, previous_height: f64, height: f64) {
+    pub(super) fn shift_origin_left(&mut self, shift_x: f64, previous_height: f64, height: f64) {
         let sy = if previous_height >= 1.0 {
             height / previous_height
         } else {
@@ -131,7 +131,7 @@ impl Swimmer {
         self.pose();
     }
 
-    pub fn step(&mut self, dt: f64, time: f64, width: f64, height: f64, rng: &mut Rng) {
+    pub(super) fn step(&mut self, dt: f64, time: f64, width: f64, height: f64, rng: &mut Rng) {
         self.presence = (self.presence + dt / FADE_SECONDS).min(1.0);
         let target_span = span_for(width, height);
         if (self.span - target_span).abs() > 0.01 {
@@ -160,7 +160,7 @@ impl Swimmer {
         self.trail_tail();
     }
 
-    pub fn sway_whip(&mut self, time: f64) {
+    pub(super) fn sway_whip(&mut self, time: f64) {
         let unit = self.unit_px;
         for n in 0..TAIL_NODES {
             let a = n.saturating_sub(1);
@@ -248,7 +248,7 @@ impl Swimmer {
 }
 
 /// Effective wingspan in logical points: matches normal desktop proportions while scaling down in narrow water.
-pub fn span_for(width: f64, height: f64) -> f64 {
+pub(super) fn span_for(width: f64, height: f64) -> f64 {
     let min_side = width.min(height).max(0.0);
     let floor = (min_side * NARROW_SPAN_SHARE).clamp(ABSOLUTE_SPAN_MIN.min(min_side), SPAN_MIN);
     (min_side * SPAN_SHARE).clamp(floor, SPAN_MAX)

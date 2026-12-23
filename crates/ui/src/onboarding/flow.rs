@@ -1,16 +1,16 @@
 use app_preferences::Preferences;
 
-pub use app_preferences::OnboardingStep as Screen;
+pub(super) use app_preferences::OnboardingStep as Screen;
 
 /// What a screen asks for. The flow decides where it leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
+pub(super) enum Step {
     Back,
     Continue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Move {
+pub(super) enum Move {
     Opened(Screen),
     Finished,
 }
@@ -19,14 +19,14 @@ pub enum Move {
 // a double-click. Same limit as egui's, in seconds. Nothing else waits.
 const DOUBLE_CLICK: f64 = 0.3;
 
-pub struct Flow {
+pub(super) struct Flow {
     screen: Screen,
     // Time of the last Continue, even an ignored one, so a burst of clicks counts once.
     continued: f64,
 }
 
 impl Flow {
-    pub fn resume(saved: &Preferences) -> Self {
+    pub(super) fn resume(saved: &Preferences) -> Self {
         let screen = match (saved.language, saved.onboarding_step) {
             (None, _) => Screen::Language,
             (Some(language), step @ (Screen::Appearance | Screen::GetStarted)) => {
@@ -45,12 +45,12 @@ impl Flow {
         }
     }
 
-    pub fn screen(&self) -> Screen {
+    pub(super) fn screen(&self) -> Screen {
         self.screen
     }
 
     /// Takes one step at `now`, in seconds.
-    pub fn take(&mut self, step: Step, now: f64) -> Option<Move> {
+    pub(super) fn take(&mut self, step: Step, now: f64) -> Option<Move> {
         let repeated = step == Step::Continue && now - self.continued < DOUBLE_CLICK;
         self.continued = match step {
             Step::Back => f64::NEG_INFINITY,

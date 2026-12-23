@@ -13,7 +13,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn new(platform: &str, kokoro: bool) -> Option<Self> {
+    pub(super) fn new(platform: &str, kokoro: bool) -> Option<Self> {
         let mut layout = Self {
             reader: "reader",
             helper: "espeak/espeak-ng",
@@ -49,7 +49,7 @@ impl Layout {
         Some(layout)
     }
 
-    pub fn valid_files(&self, platform: &str, group: &str, files: &[Asset]) -> bool {
+    pub(super) fn valid_files(&self, platform: &str, group: &str, files: &[Asset]) -> bool {
         let mut required = HashSet::from([self.reader, self.library]);
         if group == "kokoro" {
             required.insert(self.sherpa);

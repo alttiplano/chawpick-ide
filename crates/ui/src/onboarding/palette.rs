@@ -1,7 +1,7 @@
 use app_design::theme;
 use eframe::egui::{Color32, Context, Theme};
 
-pub struct Palette {
+pub(super) struct Palette {
     pub base: &'static theme::Palette,
     /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
     pub faded: Color32,
@@ -70,7 +70,7 @@ const LIGHT: Palette = Palette {
 };
 
 impl Palette {
-    pub fn of(ctx: &Context) -> &'static Self {
+    pub(super) fn of(ctx: &Context) -> &'static Self {
         match ctx.theme() {
             Theme::Dark => &DARK,
             Theme::Light => &LIGHT,

@@ -1,6 +1,6 @@
 mod carousel;
 
-pub use carousel::{Ask, Carousel, Choices, Signals};
+pub(in crate::onboarding) use carousel::{Ask, Carousel, Choices, Signals};
 
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2, pos2, vec2};
@@ -12,7 +12,7 @@ use crate::onboarding::style;
 use crate::onboarding::widgets::navigation;
 use carousel::Layout;
 
-pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
+pub(in crate::onboarding) fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     let width = navigation::pair_width(ui, palette, language);
     let title = layout::title(ui, palette, language.text(Text::ChooseYourVoice), width);
     let carousel = Layout::min_height(ui, language) + style::PICKER_MIN_GAP;
@@ -20,7 +20,7 @@ pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
 }
 
 /// Centers the title and the carousel in the column, over Back and Continue.
-pub fn show(
+pub(in crate::onboarding) fn show(
     ui: &mut Ui,
     palette: &Palette,
     language: Language,

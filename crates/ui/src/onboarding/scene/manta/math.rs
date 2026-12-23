@@ -7,19 +7,19 @@ use std::time::SystemTime;
 
 /// Fraction of the distance to a target covered in `dt` seconds at rate `k`.
 #[inline]
-pub fn damp(k: f64, dt: f64) -> f64 {
+pub(super) fn damp(k: f64, dt: f64) -> f64 {
     1.0 - (-k * dt).exp()
 }
 
 #[inline]
-pub fn smoothstep(low: f64, high: f64, value: f64) -> f64 {
+pub(super) fn smoothstep(low: f64, high: f64, value: f64) -> f64 {
     let t = ((value - low) / (high - low)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// Signed shortest turn from angle `a` to angle `b`, in radians.
 #[inline]
-pub fn angle_diff(a: f64, b: f64) -> f64 {
+pub(super) fn angle_diff(a: f64, b: f64) -> f64 {
     let mut delta = (b - a) % TAU;
     if delta > PI {
         delta -= TAU;
@@ -30,7 +30,7 @@ pub fn angle_diff(a: f64, b: f64) -> f64 {
 }
 
 /// Evaluates `cubic-bezier(0.42, 0, 0.58, 1)` for `x` in `[0, 1]`.
-pub fn ease_in_out(x: f64) -> f64 {
+pub(super) fn ease_in_out(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
     let mut t = x;
     for _ in 0..5 {
@@ -50,16 +50,16 @@ pub fn ease_in_out(x: f64) -> f64 {
 
 /// Small SplitMix64 generator so visits vary while seeded tests stay repeatable.
 #[derive(Clone, Debug)]
-pub struct Rng {
+pub(super) struct Rng {
     state: u64,
 }
 
 impl Rng {
-    pub fn from_entropy() -> Self {
+    pub(super) fn from_entropy() -> Self {
         Self::new(RandomState::new().hash_one(SystemTime::now()))
     }
 
-    pub fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         Self {
             state: seed ^ 0x9E37_79B9_7F4A_7C15,
         }
@@ -73,11 +73,11 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    pub fn unit(&mut self) -> f64 {
+    pub(super) fn unit(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64))
     }
 
-    pub fn range(&mut self, low: f64, high: f64) -> f64 {
+    pub(super) fn range(&mut self, low: f64, high: f64) -> f64 {
         low + self.unit() * (high - low)
     }
 }

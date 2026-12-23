@@ -1,11 +1,11 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -22,7 +22,7 @@ const FORMAT: u64 = 1;
 const MAX_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Change {
+pub(super) enum Change {
     Language(Language),
     Voice(String),
     VoicePending(bool),
@@ -33,18 +33,24 @@ pub enum Change {
 }
 
 impl Change {
-    pub fn apply(&self, preferences: &mut Preferences) -> bool {
-        let before = preferences.clone();
-        match self {
-            Self::Language(language) => preferences.language = Some(*language),
-            Self::VoicePending(value) => preferences.voice_pending = *value,
-            Self::Voice(id) => preferences.voice = Some(id.clone()),
-            Self::Theme(theme) => preferences.theme = *theme,
-            Self::OnboardingStep(step) => preferences.onboarding_step = *step,
-            Self::AnimationPaused(paused) => preferences.animation_paused = *paused,
-            Self::MusicPaused(paused) => preferences.music_paused = *paused,
+    pub(super) fn apply(&self, preferences: &mut Preferences) -> bool {
+        fn replace<T: PartialEq>(field: &mut T, value: T) -> bool {
+            if *field == value {
+                return false;
+            }
+            *field = value;
+            true
         }
-        *preferences != before
+
+        match self {
+            Self::Language(language) => replace(&mut preferences.language, Some(*language)),
+            Self::VoicePending(value) => replace(&mut preferences.voice_pending, *value),
+            Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
+            Self::Theme(theme) => replace(&mut preferences.theme, *theme),
+            Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
+            Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
+            Self::MusicPaused(paused) => replace(&mut preferences.music_paused, *paused),
+        }
     }
 
     // These keys are part of the on-disk format.
@@ -64,7 +70,7 @@ impl Change {
 // ----------------------------- MARK: Loading preferences
 
 /// Only a missing file returns `None`. Unreadable files count as found with defaults.
-pub fn read(path: &Path) -> Option<Preferences> {
+pub(super) fn read(path: &Path) -> Option<Preferences> {
     match read_text(path) {
         Ok(Some(text)) => Some(parse(&text)),
         Ok(None) => None,
@@ -145,7 +151,7 @@ fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
 }
 
 // Merge only local changes into the latest file so concurrent windows keep each other's edits.
-fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
+fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -156,17 +162,25 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
         .create(true)
         .truncate(false)
         .open(path.with_extension("lock"))?;
-    lock.lock()?;
+    // Drop waits for the writer. Bound contention even if another window stalls.
+    let mut delays = [5, 10, 20, 40, 80, 160].into_iter();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) => {
+                let delay = delays.next().ok_or(io::ErrorKind::WouldBlock)?;
+                thread::sleep(Duration::from_millis(delay));
+            }
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
 
     // A read error must never cause existing preferences to be overwritten.
     let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
         return Err(io::Error::other("Unsupported settings format"));
     };
-    for change in changes {
-        let (name, value) = change.field();
-        fields.insert(name.to_owned(), value);
-    }
+    fields.extend(changes.clone());
     let saved = to_text(&fields).map_err(io::Error::other)?;
     // Preserved fields and pretty-printing can push a valid file past the read limit.
     check_size(&saved)?;
@@ -175,48 +189,59 @@ fn save(path: &Path, changes: &[Change]) -> io::Result<()> {
 
 // Rename a complete file so readers never see a partial write.
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temporary = path.with_extension(format!("{}.tmp", process::id()));
-    let written = write_new(&temporary, bytes).and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
-}
-
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create(path)?;
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(bytes)?;
-    // Flush the contents before publishing the new file.
-    file.sync_all()
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 // ----------------------------- MARK: Background writer
 
-pub struct Writer {
+enum Request {
+    Save(Change),
+    Retry,
+}
+
+pub(super) struct Writer {
     failed: Arc<AtomicBool>,
     outstanding: Arc<AtomicUsize>,
-    changes: Option<Sender<Change>>,
+    changes: Option<Sender<Request>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Writer {
-    pub fn start(path: PathBuf) -> Self {
+    pub(super) fn start(path: PathBuf) -> Self {
         let outstanding = Arc::new(AtomicUsize::new(0));
         let worker = outstanding.clone();
         let failed = Arc::new(AtomicBool::new(false));
         let failure = failed.clone();
-        let (changes, inbox) = mpsc::channel::<Change>();
+        let (changes, inbox) = mpsc::channel();
         // If the worker cannot start, preferences remain in memory.
         let thread = thread::Builder::new()
             .name("settings".to_owned())
             .spawn(move || {
+                // Keep only the latest local value per field across failed batches.
+                let mut pending = Map::new();
                 while let Ok(first) = inbox.recv() {
-                    let changes: Vec<Change> = std::iter::once(first).chain(inbox.try_iter()).collect();
-                    // A failed write leaves the UI unchanged. Later saves only include new changes.
-                    if save(&path, &changes).is_err() {
-                        failure.store(true, Ordering::Release);
+                    let mut count = 0;
+                    for request in std::iter::once(first).chain(inbox.try_iter()) {
+                        if let Request::Save(change) = request {
+                            let (key, value) = change.field();
+                            pending.insert(key.to_owned(), value);
+                        }
+                        count += 1;
                     }
-                    worker.fetch_sub(changes.len(), Ordering::Release);
+                    let saved = pending.is_empty() || save(&path, &pending).is_ok();
+                    if saved {
+                        pending.clear();
+                    }
+                    failure.store(!saved, Ordering::Release);
+                    worker.fetch_sub(count, Ordering::Release);
                 }
             })
             .ok();
@@ -228,23 +253,36 @@ impl Writer {
         }
     }
 
-    pub fn state(&self) -> crate::SaveState {
+    pub(super) fn state(&self) -> crate::SaveState {
         let pending = self.outstanding.load(Ordering::Acquire);
-        if self.failed.load(Ordering::Acquire) {
-            crate::SaveState::Failed
-        } else if pending > 0 {
+        if pending > 0 {
             crate::SaveState::Pending
+        } else if self.failed.load(Ordering::Acquire) {
+            crate::SaveState::Failed
         } else {
             crate::SaveState::Saved
         }
     }
 
-    pub fn save(&self, change: Change) {
+    pub(super) fn save(&self, change: Change) {
+        self.enqueue(Request::Save(change));
+    }
+
+    pub(super) fn retry_failed(&self) {
+        if self.state() == crate::SaveState::Failed {
+            self.enqueue(Request::Retry);
+        }
+    }
+
+    fn enqueue(&self, request: Request) {
         self.outstanding.fetch_add(1, Ordering::Relaxed);
-        if let Some(changes) = &self.changes
-            && changes.send(change).is_err()
+        if self
+            .changes
+            .as_ref()
+            .is_none_or(|changes| changes.send(request).is_err())
         {
             self.failed.store(true, Ordering::Release);
+            self.outstanding.fetch_sub(1, Ordering::Release);
         }
     }
 }

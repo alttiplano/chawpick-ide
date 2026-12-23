@@ -63,7 +63,7 @@ impl SystemAppearance {
             },
             pending_since: spawned.then(Instant::now),
         };
-        if spawned {
+        if spawned && needs_initial_theme(ctx) {
             match appearance.updates.recv_timeout(FIRST_ANSWER) {
                 Ok(update) => appearance.apply(ctx, update),
                 Err(RecvTimeoutError::Disconnected) => appearance.resolve_motion(false),
@@ -122,6 +122,11 @@ impl SystemAppearance {
         };
         self.pending_since = None;
     }
+}
+
+// Only a missing system theme can require a portal answer before the first frame.
+fn needs_initial_theme(ctx: &egui::Context) -> bool {
+    ctx.options(|options| options.theme_preference == egui::ThemePreference::System) && ctx.system_theme().is_none()
 }
 
 // On Linux, egui uses the fallback when the window system reports no theme.
@@ -240,6 +245,17 @@ fn kde_reduced_motion_of(value: &Value<'_>) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_explicit_theme_never_waits_for_the_portal() {
+        let ctx = egui::Context::default();
+        ctx.set_theme(egui::ThemePreference::System);
+        assert!(needs_initial_theme(&ctx));
+        for theme in [Theme::Light, Theme::Dark] {
+            ctx.set_theme(theme);
+            assert!(!needs_initial_theme(&ctx));
+        }
+    }
 
     #[test]
     fn color_schemes_map_to_themes() {

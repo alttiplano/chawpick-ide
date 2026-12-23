@@ -1,7 +1,7 @@
 use crate::Text;
 
 // Address the user as 你 and use full-width punctuation.
-pub fn text(text: Text) -> &'static str {
+pub(super) fn text(text: Text) -> &'static str {
     match text {
         Text::Minimize => "最小化",
         Text::Maximize => "最大化",

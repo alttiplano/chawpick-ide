@@ -169,10 +169,9 @@ mod tests {
         assert_eq!(session.profile_url(), format!("{origin}/@zorin_1"));
         assert!(session.is_saved());
         let debug = format!("{session:?}");
-        assert!(
-            debug.contains("zorin_1") && !debug.contains("access-1") && !debug.contains("refresh-1"),
-            "{debug}"
-        );
+        for private in ["zorin_1", "access-1", "refresh-1", &origin] {
+            assert!(!debug.contains(private));
+        }
         let saved = Saved {
             user_id: "u".to_owned(),
             username: "zorin_1".to_owned(),
@@ -268,6 +267,15 @@ mod tests {
         assert!(browser.join().unwrap().starts_with("HTTP/1.1 502 "));
         assert_eq!(news.recv_timeout(PATIENCE), Err(mpsc::RecvTimeoutError::Disconnected));
         assert_eq!(store::load(&origin).unwrap(), None);
+    }
+
+    #[test]
+    fn an_incomplete_callback_cannot_extend_the_attempt_deadline() {
+        let (sign_in, news) = start(&closed_origin(), Duration::from_millis(300));
+        let (port, _, _) = params(&sign_in);
+        let _idle_browser = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        news.recv_timeout(Duration::from_millis(1500)).unwrap();
+        assert_eq!(sign_in.poll().unwrap().unwrap_err(), Error::TimedOut);
     }
 
     #[test]

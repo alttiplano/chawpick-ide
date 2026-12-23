@@ -6,10 +6,11 @@ use ureq::http::Response;
 use crate::Error;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_RESPONSE: u64 = 64 * 1024;
 
 /// Each grant rotates the refresh token.
 #[derive(Deserialize)]
-pub struct Grant {
+pub(super) struct Grant {
     pub access_token: String,
     pub refresh_token: String,
     /// Access token expiry in Unix seconds.
@@ -18,7 +19,7 @@ pub struct Grant {
 }
 
 #[derive(Deserialize)]
-pub struct User {
+pub(super) struct User {
     pub id: String,
     pub username: String,
 }
@@ -37,7 +38,7 @@ struct Refusal {
 
 // ----------------------------- MARK: Session requests
 
-pub fn exchange(origin: &str, code: &str, verifier: &str) -> Result<Grant, Error> {
+pub(super) fn exchange(origin: &str, code: &str, verifier: &str) -> Result<Grant, Error> {
     token(
         origin,
         &TokenRequest::AuthorizationCode {
@@ -47,12 +48,12 @@ pub fn exchange(origin: &str, code: &str, verifier: &str) -> Result<Grant, Error
     )
 }
 
-pub fn refresh(origin: &str, refresh_token: &str) -> Result<Grant, Error> {
+pub(super) fn refresh(origin: &str, refresh_token: &str) -> Result<Grant, Error> {
     token(origin, &TokenRequest::RefreshToken { refresh_token })
 }
 
 /// Ends the desktop session while leaving the browser signed in.
-pub fn logout(origin: &str, access_token: &str) -> Result<(), Error> {
+pub(super) fn logout(origin: &str, access_token: &str) -> Result<(), Error> {
     let mut response = agent()
         .post(format!("{origin}/api/v1/auth/logout"))
         .header("Authorization", format!("Bearer {access_token}"))
@@ -68,9 +69,18 @@ fn token(origin: &str, request: &TokenRequest) -> Result<Grant, Error> {
         .map_err(|_| Error::Network)?;
     check(&mut response)?;
 
-    let grant: Grant = response.body_mut().read_json().map_err(|_| Error::Unexpected)?;
+    let grant: Grant = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE)
+        .read_json()
+        .map_err(|_| Error::Unexpected)?;
     // The username becomes a URL path segment.
-    if !is_username(&grant.user.username) {
+    if !is_username(&grant.user.username)
+        || grant.user.id.is_empty()
+        || grant.access_token.is_empty()
+        || grant.refresh_token.is_empty()
+    {
         return Err(Error::Unexpected);
     }
     Ok(grant)
@@ -78,6 +88,7 @@ fn token(origin: &str, request: &TokenRequest) -> Result<Grant, Error> {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .max_redirects(0)
         // Keep error responses available so we can distinguish a rejected grant from a transient failure.
         .http_status_as_error(false)
         .timeout_global(Some(TIMEOUT))
@@ -92,7 +103,12 @@ fn check(response: &mut Response<ureq::Body>) -> Result<(), Error> {
     if status == 200 {
         return Ok(());
     }
-    let refusal = response.body_mut().read_json::<Refusal>().ok();
+    let refusal = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE)
+        .read_json::<Refusal>()
+        .ok();
     Err(error_for(
         status,
         refusal.as_ref().map(|refusal| refusal.error.as_str()),
@@ -158,6 +174,9 @@ mod tests {
     #[test]
     fn refuses_answers_it_cannot_trust() {
         for answer in [
+            r#"{"access_token":"","refresh_token":"r","expires_at":1,"user":{"id":"u","username":"zorin"}}"#,
+            r#"{"access_token":"a","refresh_token":"","expires_at":1,"user":{"id":"u","username":"zorin"}}"#,
+            r#"{"access_token":"a","refresh_token":"r","expires_at":1,"user":{"id":"","username":"zorin"}}"#,
             r#"{"access_token":"a","refresh_token":"r","expires_at":1,"user":{"id":"u","username":"../admin"}}"#,
             r#"{"access_token":"a","refresh_token":"r","expires_at":1,"user":{"id":"u","username":"Zorin"}}"#,
             r#"{"access_token":"a","refresh_token":"r","user":{"id":"u","username":"zorin"}}"#,
@@ -168,6 +187,17 @@ mod tests {
             assert_eq!(exchange(&origin, "c", "v").err(), Some(Error::Unexpected), "{answer}");
             web.join().unwrap();
         }
+    }
+
+    #[test]
+    fn rejects_oversized_grants() {
+        let answer = format!(
+            r#"{{"access_token":"{}","refresh_token":"r","expires_at":1,"user":{{"id":"u","username":"test"}}}}"#,
+            "a".repeat(super::MAX_RESPONSE as usize)
+        );
+        let (origin, web) = fake_web(&[("200 OK", &answer)]);
+        assert_eq!(refresh(&origin, "r").err(), Some(Error::Unexpected));
+        web.join().unwrap();
     }
 
     #[test]

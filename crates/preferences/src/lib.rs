@@ -19,6 +19,7 @@ pub enum SaveState {
 /// Local preferences. Dropping the handle waits for pending writes.
 pub struct PreferenceStore {
     preferences: Preferences,
+    #[cfg(test)]
     found: bool,
     volatile: bool,
     // Without a settings directory, changes last only for this run.
@@ -40,6 +41,7 @@ impl PreferenceStore {
     fn open(path: Option<PathBuf>) -> Self {
         let saved = path.as_deref().and_then(file::read);
         Self {
+            #[cfg(test)]
             found: saved.is_some(),
             volatile: false,
             preferences: saved.unwrap_or_default(),
@@ -59,8 +61,16 @@ impl PreferenceStore {
         &self.preferences
     }
 
+    /// Retry only unsaved fields, without blocking the caller or making a clean profile dirty.
+    pub fn retry_failed_save(&self) {
+        if let Some(writer) = &self.writer {
+            writer.retry_failed();
+        }
+    }
+
     /// Reports whether a file existed at startup, including a damaged file.
-    pub fn was_found(&self) -> bool {
+    #[cfg(test)]
+    fn was_found(&self) -> bool {
         self.found
     }
 
@@ -150,17 +160,76 @@ mod tests {
         }
     }
 
+    fn settle(store: &PreferenceStore) -> SaveState {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while store.save_state() == SaveState::Pending {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+        store.save_state()
+    }
+
+    #[test]
+    fn a_failed_save_retries_local_fields_and_preserves_another_windows_edits() {
+        let folder = Folder::new();
+        let mut store = folder.open();
+        let lock = folder.file().with_extension("lock");
+        fs::create_dir_all(&lock).unwrap();
+        store.set_theme(ThemeChoice::Dark);
+        store.set_voice("es-1");
+        assert_eq!(settle(&store), SaveState::Failed);
+
+        fs::remove_dir(lock).unwrap();
+        folder.write(r#"{"language":"es"}"#);
+        store.set_voice("es-2");
+        assert_eq!(settle(&store), SaveState::Saved);
+        let disk = folder.open();
+        assert_eq!(disk.preferences().theme, ThemeChoice::Dark);
+        assert_eq!(disk.preferences().voice.as_deref(), Some("es-2"));
+        assert_eq!(disk.preferences().language, Some(Language::Spanish));
+    }
+
+    #[test]
+    fn retry_does_not_require_changing_another_preference() {
+        let folder = Folder::new();
+        let mut store = folder.open();
+        store.retry_failed_save();
+        assert!(!folder.0.exists());
+        folder.write(r#"{"format":999}"#);
+        store.set_music_paused(true);
+        assert_eq!(settle(&store), SaveState::Failed);
+        store.retry_failed_save();
+        assert_eq!(settle(&store), SaveState::Failed);
+        assert_eq!(fs::read_to_string(folder.file()).unwrap(), r#"{"format":999}"#);
+        folder.write("{}");
+        store.retry_failed_save();
+        assert_eq!(settle(&store), SaveState::Saved);
+        assert!(folder.open().preferences().music_paused);
+    }
+
+    #[test]
+    fn a_held_lock_cannot_block_shutdown_indefinitely() {
+        let folder = Folder::new();
+        folder.write("{}");
+        let lock = fs::File::create(folder.file().with_extension("lock")).unwrap();
+        lock.lock().unwrap();
+        let mut store = folder.open();
+        store.set_music_paused(true);
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            drop(store);
+            send.send(()).unwrap();
+        });
+        let result = receive.recv_timeout(std::time::Duration::from_secs(2));
+        drop(lock);
+        worker.join().unwrap();
+        result.unwrap();
+        assert_eq!(fs::read_to_string(folder.file()).unwrap(), "{}");
+    }
+
     #[test]
     fn pending_saves_and_read_only_formats_block_restart() {
         let folder = Folder::new();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let settle = |store: &PreferenceStore| {
-            while store.save_state() == SaveState::Pending {
-                assert!(std::time::Instant::now() < deadline);
-                thread::sleep(std::time::Duration::from_millis(5));
-            }
-            store.save_state()
-        };
         let mut store = folder.open();
         store.set_language(Language::Spanish);
         assert_eq!(settle(&store), SaveState::Saved);

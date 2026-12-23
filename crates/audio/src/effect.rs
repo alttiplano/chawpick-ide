@@ -2,21 +2,21 @@ use std::time::Duration;
 
 use crate::track::{CHANNELS, RATE};
 
-pub const LANGUAGE: &[u8] = include_bytes!("../../../assets/audio/notifications/language.ogg");
+pub(super) const LANGUAGE: &[u8] = include_bytes!("../../../assets/audio/notifications/language.ogg");
 // Twice the music's level, so a short sound stands out over it.
 const VOLUME: f32 = 0.3;
 // A request during playback fades the old sound out over 3 ms, so the restart never clicks.
 const RESTART_FRAMES: usize = RATE as usize * 3 / 1000;
 
 /// One voice: a new request restarts the sound instead of layering another copy over it.
-pub struct Effect {
+pub(super) struct Effect {
     samples: Box<[f32]>,
     position: usize,
     fade: usize,
 }
 
 impl Effect {
-    pub fn new(samples: Box<[f32]>) -> Self {
+    pub(super) fn new(samples: Box<[f32]>) -> Self {
         Self {
             position: samples.len(),
             samples,
@@ -25,12 +25,12 @@ impl Effect {
     }
 
     /// The longest a request can keep the effect playing.
-    pub fn length(&self) -> Duration {
+    pub(super) fn length(&self) -> Duration {
         Duration::from_secs_f64((self.samples.len() + RESTART_FRAMES) as f64 / f64::from(RATE))
     }
 
     /// Adds the mono sound to every channel. Runs on the device callback, so it never allocates.
-    pub fn mix(&mut self, out: &mut [f32], restart: bool) {
+    pub(super) fn mix(&mut self, out: &mut [f32], restart: bool) {
         let end = self.samples.len();
         if restart {
             if self.position >= end {

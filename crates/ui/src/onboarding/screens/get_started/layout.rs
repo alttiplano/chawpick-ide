@@ -17,7 +17,7 @@ struct HeroContext<'a> {
 }
 
 /// Measured two-line headline geometry shared by entrance, idle and exit rendering.
-pub struct HeadlineLayout {
+pub(super) struct HeadlineLayout {
     pub title: &'static str,
     pub lead: Arc<Galley>,
     pub emphasis: Option<Arc<Galley>>,
@@ -27,10 +27,10 @@ pub struct HeadlineLayout {
 }
 
 /// Complete stationary geometry of the Get Started central content and safe exclusion zones.
-pub struct Layout {
+pub(in crate::onboarding) struct Layout {
     pub scale: f32,
     pub mark: Option<(Pos2, f32)>,
-    pub headline: Option<HeadlineLayout>,
+    pub(super) headline: Option<HeadlineLayout>,
     pub button_center: Pos2,
     pub button_size: Vec2,
     pub show_back: bool,
@@ -39,7 +39,13 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn compute(ui: &Ui, frame: Rect, column: Rect, language: Language, palette: &Palette) -> Self {
+    pub(in crate::onboarding) fn compute(
+        ui: &Ui,
+        frame: Rect,
+        column: Rect,
+        language: Language,
+        palette: &Palette,
+    ) -> Self {
         let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
         let show_back = column.height() >= style::START_HEIGHT + theme::BUTTON_GAP + navigation::HEIGHT
             && column.width() >= style::PICKER_MIN_WIDTH;
@@ -122,7 +128,7 @@ impl Layout {
         }
     }
 
-    pub fn safe_zones(&self) -> &[Rect] {
+    pub(in crate::onboarding) fn safe_zones(&self) -> &[Rect] {
         &self.safe_zones[..self.safe_zone_count]
     }
 }

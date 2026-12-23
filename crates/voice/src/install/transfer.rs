@@ -5,6 +5,7 @@ use super::{
     manifest::Object,
     store::{regular, verified},
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},
@@ -45,13 +46,13 @@ pub(super) fn fetch(ctx: &Context<'_>, obj: &Object) -> Result<PathBuf> {
         let result = request(ctx, obj, &part, &tag, resume);
         match result {
             Ok(()) => {
-                if !verified(ctx, &part, obj.bytes, &obj.sha256)? {
-                    clear(&tag)?;
-                    clear(&part)?;
-                    return Err(Integrity);
-                }
                 clear(&tag)?;
                 return Ok(part);
+            }
+            Err(Integrity) => {
+                clear(&tag)?;
+                clear(&part)?;
+                return Err(Integrity);
             }
             Err(InvalidResponse | InstallError::Http(416)) if resume.is_some() && attempt < ATTEMPTS => {
                 clear(&tag)?;
@@ -104,6 +105,8 @@ fn request(ctx: &Context<'_>, obj: &Object, part: &Path, tag: &Path, resume: Opt
     let mut body = response.body_mut().as_reader();
     let mut buf = [0u8; 64 * 1024];
     let mut remaining = obj.bytes - offset;
+    // Fresh transfers can be checked as they arrive. A resumed transfer also needs its prefix.
+    let mut digest = (offset == 0).then(Sha256::new);
     loop {
         ctx.check()?;
         let count = body.read(&mut buf).map_err(|_| Network)?;
@@ -112,6 +115,9 @@ fn request(ctx: &Context<'_>, obj: &Object, part: &Path, tag: &Path, resume: Opt
         }
         remaining = remaining.checked_sub(count as u64).ok_or(InvalidResponse)?;
         file.write_all(&buf[..count])?;
+        if let Some(digest) = &mut digest {
+            digest.update(&buf[..count]);
+        }
         let (done, total) = ctx.payload.get();
         let received = done + obj.bytes - remaining;
         if let Some(percent) = (received * 100).checked_div(total) {
@@ -120,6 +126,17 @@ fn request(ctx: &Context<'_>, obj: &Object, part: &Path, tag: &Path, resume: Opt
     }
     if remaining != 0 {
         return Err(Network);
+    }
+    drop(file);
+    ctx.check()?;
+    let valid = match digest {
+        Some(digest) => {
+            regular(part)?.is_some_and(|m| m.len() == obj.bytes) && super::hex(&digest.finalize()) == obj.sha256
+        }
+        None => verified(ctx, part, obj.bytes, &obj.sha256)?,
+    };
+    if !valid {
+        return Err(Integrity);
     }
     Ok(())
 }

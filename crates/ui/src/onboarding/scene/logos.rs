@@ -31,7 +31,7 @@ const _: () = assert!(
 const _: () = assert!(RETURN_DURATION >= 0.55); // The returning button finishes last among the controls.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DepthLayer {
+pub(in crate::onboarding) enum DepthLayer {
     Background,
     Middle,
     Foreground,
@@ -106,7 +106,7 @@ const LOGOS: [LogoSpec; 12] = [
 
 /// Synchronized choreography state produced once per frame for the Get Started scene.
 #[derive(Clone, Copy, Debug)]
-pub struct IntroState {
+pub(in crate::onboarding) struct IntroState {
     pub reveal_left: f32,
     pub divider_alpha: f32,
     pub veil_opacity: f32,
@@ -120,7 +120,7 @@ pub struct IntroState {
 }
 
 impl IntroState {
-    pub fn settled(frame: Rect) -> Self {
+    pub(in crate::onboarding) fn settled(frame: Rect) -> Self {
         Self {
             reveal_left: frame.left(),
             divider_alpha: 0.0,
@@ -144,7 +144,7 @@ struct SettledLogos {
     parallax: Vec2,
 }
 
-pub struct Logos {
+pub(in crate::onboarding) struct Logos {
     cached: Option<SettledLogos>,
     safe_zones: Vec<Rect>,
     icons: Option<TextureHandle>,
@@ -160,7 +160,7 @@ pub struct Logos {
 }
 
 impl Logos {
-    pub fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
+    pub(in crate::onboarding) fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
         let icons = eframe::icon_data::from_png_bytes(ICONS).ok().map(|sheet| {
             let mut image =
                 ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
@@ -184,7 +184,7 @@ impl Logos {
     }
 
     /// Re-enters Get Started gracefully after cancelling sign-in without reloading the texture atlas.
-    pub fn return_from_waiting(&mut self) {
+    pub(in crate::onboarding) fn return_from_waiting(&mut self) {
         self.elapsed = 0.0;
         self.last_frame = None;
         self.settled = false;
@@ -196,7 +196,7 @@ impl Logos {
     }
 
     /// Advances the entrance timeline and mouse-driven parallax spring, scheduling repaints only while moving.
-    pub fn update(&mut self, ui: &Ui, frame: Rect, animate: bool) -> IntroState {
+    pub(in crate::onboarding) fn update(&mut self, ui: &Ui, frame: Rect, animate: bool) -> IntroState {
         if !animate {
             self.last_frame = None;
             self.settled = true;
@@ -245,7 +245,14 @@ impl Logos {
     }
 
     /// Paints the three depth layers of AI logos and the central Chawpick mark in a single mesh draw call.
-    pub fn paint(&mut self, ui: &Ui, frame: Rect, palette: &Palette, mark: Option<(Pos2, f32)>, safe_zones: &[Rect]) {
+    pub(in crate::onboarding) fn paint(
+        &mut self,
+        ui: &Ui,
+        frame: Rect,
+        palette: &Palette,
+        mark: Option<(Pos2, f32)>,
+        safe_zones: &[Rect],
+    ) {
         if !frame::is_visible(ui) || !ui.is_rect_visible(frame) {
             return;
         }
@@ -302,7 +309,7 @@ impl Logos {
         }
     }
 
-    pub fn mark(&self, painter: &Painter, center: Pos2, side: f32, ink: Color32) {
+    pub(in crate::onboarding) fn mark(&self, painter: &Painter, center: Pos2, side: f32, ink: Color32) {
         let Some(icons) = &self.icons else {
             return;
         };
@@ -312,7 +319,7 @@ impl Logos {
     }
 
     /// Animates the decorative AI logos gently outward while fading out during the Waiting handoff.
-    pub fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
+    pub(in crate::onboarding) fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
         self.cached = None;
         let exit = progress.clamp(0.0, 1.0);
         if exit >= 0.999 {
@@ -493,17 +500,21 @@ impl Logos {
     }
 
     #[cfg(test)]
-    pub fn parallax_offset(&self) -> Vec2 {
+    pub(in crate::onboarding) fn parallax_offset(&self) -> Vec2 {
         self.parallax
     }
 
     #[cfg(test)]
-    pub fn is_settled(&self) -> bool {
+    pub(in crate::onboarding) fn is_settled(&self) -> bool {
         self.settled
     }
 
     #[cfg(test)]
-    pub fn logo_placements(&self, frame: Rect, safe_zones: &[Rect]) -> Vec<(usize, DepthLayer, Pos2, f32, f32)> {
+    pub(in crate::onboarding) fn logo_placements(
+        &self,
+        frame: Rect,
+        safe_zones: &[Rect],
+    ) -> Vec<(usize, DepthLayer, Pos2, f32, f32)> {
         if frame.width() < 420.0 || frame.height() < 260.0 {
             return Vec::new();
         }
@@ -539,7 +550,7 @@ impl Logos {
     }
 }
 
-pub fn frame_scale(frame: Rect) -> f32 {
+pub(in crate::onboarding) fn frame_scale(frame: Rect) -> f32 {
     (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5)
 }
 

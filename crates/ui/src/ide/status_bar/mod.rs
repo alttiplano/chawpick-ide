@@ -2,14 +2,14 @@ use app_account::Session;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-pub enum Clicked {
+pub(crate) enum Clicked {
     CheckForUpdates,
     SignOut,
 }
 
 struct Account<'a> {
     username: &'a str,
-    profile_url: String,
+    profile_url: &'a str,
     offline: bool,
 }
 
@@ -31,7 +31,9 @@ fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, upd
 
 fn contents(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
     ui.horizontal_centered(|ui| {
-        ui.label(format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
+        static VERSION: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
+        ui.label(VERSION.as_str());
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut clicked = None;
@@ -92,7 +94,7 @@ mod tests {
         window.frame(Vec::new(), |ui| {
             let account = Account {
                 username,
-                profile_url: String::new(),
+                profile_url: "",
                 offline: true,
             };
             draw(ui, Some(account), language, true);

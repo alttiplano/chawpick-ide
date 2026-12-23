@@ -6,7 +6,7 @@ use crate::onboarding::style;
 
 /// What the pointer can act on. Directions are -1 to the left and 1 to the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub(super) enum Target {
     Center,
     Side(i32),
     Arrow(i32),
@@ -15,7 +15,7 @@ pub enum Target {
 
 /// A centered line of text. `top` is the middle of its top edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Line {
+pub(super) struct Line {
     pub top: Vec2,
     pub size: f32,
     /// The text is truncated past this width.
@@ -24,7 +24,7 @@ pub struct Line {
 
 /// Where a voice is drawn. `presence` fades it in and out past the sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
+pub(super) struct Pose {
     pub center: Vec2,
     pub size: f32,
     pub name: Line,
@@ -33,7 +33,7 @@ pub struct Pose {
 
 /// Everything at rest. Distances start at `top`.
 #[derive(Debug)]
-pub struct Layout {
+pub(in super::super) struct Layout {
     /// The middle of the carousel's top edge. The screen sets it.
     pub top: Pos2,
     /// Between the title and the carousel.
@@ -54,13 +54,13 @@ pub struct Layout {
 
 impl Layout {
     /// The least height, with the gap under the title.
-    pub fn min_height(ui: &Ui, language: Language) -> f32 {
+    pub(in super::super) fn min_height(ui: &Ui, language: Language) -> f32 {
         let texts = Texts::new(ui, language, 0.0);
         texts.fixed_height() + style::ORB_MIN
     }
 
     /// Fits the carousel and the gap over it in `room`.
-    pub fn new(ui: &Ui, language: Language, room: Vec2) -> Self {
+    pub(in super::super) fn new(ui: &Ui, language: Language, room: Vec2) -> Self {
         let width = room.x.min(style::CAROUSEL_WIDTH);
         let texts = Texts::new(ui, language, width.min(room.y * style::CAROUSEL_ASPECT));
         let orb = (style::ORB_SHARE * width)
@@ -184,13 +184,13 @@ impl Texts {
 // ----------------------------- MARK: Positions
 
 impl Layout {
-    pub fn rect(&self) -> Rect {
+    pub(super) fn rect(&self) -> Rect {
         let size = vec2(2.0 * self.half_width, self.height);
         Rect::from_min_size(self.top - vec2(self.half_width, 0.0), size)
     }
 
     /// A voice `place` steps away from the center, also on its way between two resting places.
-    pub fn pose(&self, place: f32) -> Pose {
+    pub(super) fn pose(&self, place: f32) -> Pose {
         let aside = place.abs().min(1.0);
         // Past the sides a voice drifts outward while it fades and shrinks.
         let away = (place.abs() - 1.0).clamp(0.0, 1.0);
@@ -210,18 +210,18 @@ impl Layout {
     }
 
     /// The middle of a chevron.
-    pub fn arrow(&self, direction: i32) -> Pos2 {
+    pub(super) fn arrow(&self, direction: i32) -> Pos2 {
         self.top + vec2(direction as f32 * self.arrow, self.selected.center.y)
     }
 
     /// The clickable cell around a mark.
-    pub fn mark(&self, index: usize) -> Rect {
+    pub(super) fn mark(&self, index: usize) -> Rect {
         let left = (index as f32 - self.count as f32 / 2.0) * style::MARK_CELL;
         let size = vec2(style::MARK_CELL, self.height - self.marks);
         Rect::from_min_size(self.top + vec2(left, self.marks), size)
     }
 
-    pub fn target(&self, pos: Pos2) -> Option<Target> {
+    pub(super) fn target(&self, pos: Pos2) -> Option<Target> {
         let at = pos - self.top;
         if at.y >= self.marks {
             return (0..self.count)

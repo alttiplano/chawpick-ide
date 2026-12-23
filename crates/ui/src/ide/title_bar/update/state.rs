@@ -64,7 +64,7 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         let scenario = match std::env::var("APP_UPDATE_PREVIEW").as_deref() {
             Ok("deb") => Scenario::Deb,
             Ok("slow") => Scenario::Slow,
@@ -85,7 +85,7 @@ impl Preview {
         self.step = step;
     }
 
-    pub fn title_action(&self) -> Option<Text> {
+    pub(super) fn title_action(&self) -> Option<Text> {
         match self.step {
             Step::Checking if self.refreshing_offer => Some(Text::Update),
             Step::Idle | Step::Checking | Step::Offline | Step::Current => None,
@@ -95,7 +95,7 @@ impl Preview {
         }
     }
 
-    pub fn act(&mut self, action: Action, now: f64) {
+    pub(super) fn act(&mut self, action: Action, now: f64) {
         use Step::*;
         match (action, self.step) {
             (Action::Hide, _) => self.open = false,
@@ -137,12 +137,12 @@ impl Preview {
         }
     }
 
-    pub fn progress(&self, now: f64) -> f32 {
+    pub(super) fn progress(&self, now: f64) -> f32 {
         ((now - self.started) / self.duration().unwrap_or(1.0)).clamp(0.0, 1.0) as f32
     }
 
     /// Deadlines use the editor clock. A wake after several missed checks starts only one.
-    pub fn tick(&mut self, now: f64) -> Option<f64> {
+    pub(super) fn tick(&mut self, now: f64) -> Option<f64> {
         use Step::*;
         if self.notice_until.is_some_and(|end| now >= end) {
             self.notice_until = None;

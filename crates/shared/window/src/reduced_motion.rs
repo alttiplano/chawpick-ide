@@ -1,5 +1,5 @@
 #[cfg(not(target_os = "linux"))]
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 #[cfg(not(target_os = "linux"))]
 use std::thread;
 #[cfg(not(target_os = "linux"))]
@@ -11,8 +11,6 @@ use eframe::egui;
 #[cfg(not(target_os = "linux"))]
 use app_design::motion::MotionPreference;
 
-#[cfg(not(target_os = "linux"))]
-const FIRST_ANSWER: Duration = Duration::from_millis(100);
 #[cfg(not(target_os = "linux"))]
 const MAX_PENDING: Duration = Duration::from_secs(2);
 
@@ -40,29 +38,14 @@ impl SystemAppearance {
                 }
             })
             .is_ok();
-        if !spawned {
-            return Self {
-                answers: None,
-                motion: MotionPreference::Normal,
-                pending_since: None,
-            };
-        }
-        match answers.recv_timeout(FIRST_ANSWER) {
-            Ok(reduced) => Self {
-                answers: None,
-                motion: motion_from(reduced.unwrap_or(false)),
-                pending_since: None,
+        Self {
+            answers: spawned.then_some(answers),
+            motion: if spawned {
+                MotionPreference::Pending
+            } else {
+                MotionPreference::Normal
             },
-            Err(RecvTimeoutError::Disconnected) => Self {
-                answers: None,
-                motion: MotionPreference::Normal,
-                pending_since: None,
-            },
-            Err(RecvTimeoutError::Timeout) => Self {
-                answers: Some(answers),
-                motion: MotionPreference::Pending,
-                pending_since: Some(Instant::now()),
-            },
+            pending_since: spawned.then(Instant::now),
         }
     }
 
@@ -157,7 +140,7 @@ fn parse_windows_user_preferences_mask(stdout: &str) -> Option<bool> {
         .lines()
         .find(|line| line.contains("UserPreferencesMask") && line.contains("REG_BINARY"))?;
     let hex = line.split_whitespace().last()?;
-    if hex.len() < 10 || !hex.len().is_multiple_of(2) {
+    if hex.len() < 10 || !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let byte3 = u8::from_str_radix(&hex[6..8], 16).ok()?;
@@ -189,5 +172,9 @@ mod tests {
         assert_eq!(parse_windows_user_preferences_mask(disabled), Some(true));
         assert_eq!(parse_windows_user_preferences_mask(ui_off), Some(true));
         assert_eq!(parse_windows_user_preferences_mask("short"), None);
+        assert_eq!(
+            parse_windows_user_preferences_mask("UserPreferencesMask REG_BINARY 00000中00"),
+            None
+        );
     }
 }

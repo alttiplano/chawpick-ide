@@ -27,18 +27,18 @@ use layout::{Line, Target};
 use orbs::{Orb, Orbs};
 use pulse::Pulse;
 
-pub use layout::Layout;
+pub(super) use layout::Layout;
 
 /// What to do with the preview of a voice.
 #[derive(Clone, Copy)]
-pub enum Ask {
+pub(in crate::onboarding) enum Ask {
     Play(&'static Voice),
     Stop,
 }
 
 /// What the carousel needs to know from outside in a frame.
 #[derive(Clone, Copy)]
-pub struct Signals {
+pub(in crate::onboarding) struct Signals {
     /// How loud the preview sounds, while one plays.
     pub voice: Option<Loudness>,
     pub animation_paused: bool,
@@ -46,7 +46,7 @@ pub struct Signals {
 }
 
 /// Chooses a voice. Each language keeps its own choice while the onboarding lasts.
-pub struct Carousel {
+pub(in crate::onboarding) struct Carousel {
     chosen: Choices,
     language: Option<Language>,
     slide: Option<Slide>,
@@ -83,16 +83,16 @@ impl Default for Carousel {
 }
 
 #[derive(Default)]
-pub struct Choices {
+pub(in crate::onboarding) struct Choices {
     indices: [usize; Language::ALL.len()],
 }
 
 impl Choices {
-    pub fn voice(&self, language: Language) -> &'static Voice {
+    pub(in crate::onboarding) fn voice(&self, language: Language) -> &'static Voice {
         &app_voice::voices(language)[self.indices[language as usize]]
     }
 
-    pub fn resume(self) -> Carousel {
+    pub(in crate::onboarding) fn resume(self) -> Carousel {
         Carousel {
             chosen: self,
             ..Carousel::default()
@@ -102,7 +102,7 @@ impl Choices {
 
 impl Carousel {
     /// Starts from a saved voice, or from the first one if the catalog no longer has it.
-    pub fn new(saved: Option<&str>) -> Self {
+    pub(in crate::onboarding) fn new(saved: Option<&str>) -> Self {
         let mut carousel = Self::default();
         if let Some(saved) = saved.and_then(app_voice::find) {
             let voices = app_voice::voices(saved.language);
@@ -112,23 +112,23 @@ impl Carousel {
         carousel
     }
 
-    pub fn into_choices(self) -> Choices {
+    pub(in crate::onboarding) fn into_choices(self) -> Choices {
         self.chosen
     }
 
-    pub fn voice(&self, language: Language) -> &'static Voice {
+    pub(in crate::onboarding) fn voice(&self, language: Language) -> &'static Voice {
         self.chosen.voice(language)
     }
 
     /// The selected voice speaks as soon as its screen opens.
-    pub fn open(&mut self) {
+    pub(in crate::onboarding) fn open(&mut self) {
         self.slide = None;
         self.stepped = f64::NEG_INFINITY;
         self.unheard = true;
         self.pulse = Pulse::default();
     }
 
-    pub fn show(
+    pub(super) fn show(
         &mut self,
         ui: &mut Ui,
         layout: &Layout,

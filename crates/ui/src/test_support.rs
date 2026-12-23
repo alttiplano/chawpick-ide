@@ -1,9 +1,9 @@
 use app_audio::Loudness;
-pub use app_window::test_support::{Output, Widget, Window, find, press};
+pub(crate) use app_window::test_support::{Output, Widget, Window, find, press};
 use eframe::egui::{Color32, Rgba};
 
 /// Stands in for `app_audio::Sound`, so tests never open a device and can see what was asked.
-pub struct Sound {
+pub(crate) struct Sound {
     pub music_paused: bool,
     pub language_changes: usize,
     /// Every preview asked for, in order.
@@ -13,7 +13,7 @@ pub struct Sound {
 }
 
 impl Sound {
-    pub fn new(music_paused: bool) -> Self {
+    pub(crate) fn new(music_paused: bool) -> Self {
         Self {
             music_paused,
             language_changes: 0,
@@ -22,34 +22,34 @@ impl Sound {
         }
     }
 
-    pub fn set_music_paused(&mut self, paused: bool) {
+    pub(crate) fn set_music_paused(&mut self, paused: bool) {
         self.music_paused = paused;
     }
 
-    pub fn fade_out(&mut self) {
+    pub(crate) fn fade_out(&mut self) {
         self.music_paused = true;
     }
 
-    pub fn play_language_change(&mut self) {
+    pub(crate) fn play_language_change(&mut self) {
         self.language_changes += 1;
     }
 
-    pub fn play_preview(&mut self, sound: &'static [u8]) {
+    pub(crate) fn play_preview(&mut self, sound: &'static [u8]) {
         self.played.push(sound);
         self.loudness = Some(Loudness::default());
     }
 
-    pub fn stop_preview(&mut self) {
+    pub(crate) fn stop_preview(&mut self) {
         self.loudness = None;
     }
 
-    pub fn preview(&self) -> Option<Loudness> {
+    pub(crate) fn preview(&self) -> Option<Loudness> {
         self.loudness
     }
 }
 
 // WCAG contrast ratio from relative luminance.
-pub fn contrast(a: Color32, b: Color32) -> f32 {
+pub(crate) fn contrast(a: Color32, b: Color32) -> f32 {
     let luminance = |color: Color32| {
         let linear = Rgba::from(color);
         0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()

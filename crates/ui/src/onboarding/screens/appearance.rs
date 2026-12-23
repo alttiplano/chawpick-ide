@@ -26,7 +26,7 @@ fn caption_height(ui: &Ui) -> f32 {
     style::SWATCH_CAPTION_GAP + ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(theme::TEXT_SIZE)))
 }
 
-pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
+pub(in crate::onboarding) fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     let width = navigation::pair_width(ui, palette, language).max(3.0 * (style::SWATCH_MIN_WIDTH + 2.0 * INSET));
     let title = layout::title(ui, palette, language.text(Text::ChooseYourTheme), width);
     let row = style::SWATCH_MIN_WIDTH / style::SWATCH_ASPECT + caption_height(ui);
@@ -36,7 +36,12 @@ pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     )
 }
 
-pub fn show(ui: &mut Ui, palette: &Palette, language: Language, animate: bool) -> (Option<Step>, Option<ThemeChoice>) {
+pub(in crate::onboarding) fn show(
+    ui: &mut Ui,
+    palette: &Palette,
+    language: Language,
+    animate: bool,
+) -> (Option<Step>, Option<ThemeChoice>) {
     let column = ui.max_rect();
     let title = layout::title(ui, palette, language.text(Text::ChooseYourTheme), column.width());
     let bottom = navigation::top(column) - 2.0 * INSET;

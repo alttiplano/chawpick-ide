@@ -2,7 +2,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub fn settings_file(app_id: &str) -> Option<PathBuf> {
+pub(super) fn settings_file(app_id: &str) -> Option<PathBuf> {
     settings_folder().map(|folder| folder.join(app_id).join("settings.json"))
 }
 

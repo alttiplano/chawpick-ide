@@ -80,8 +80,9 @@ impl Updates {
     ) -> bool {
         let Some(client) = &mut self.client else { return false };
         self.restart.unsaved = saves == app_preferences::SaveState::Failed;
-        let ready = ready && saves == app_preferences::SaveState::Saved;
-        self.restart.busy = !ready || session.is_none_or(|s| s.renewal_in_progress());
+        let waiting_for_background =
+            saves == app_preferences::SaveState::Pending || session.is_some_and(|s| s.renewal_in_progress());
+        self.restart.busy = !ready || self.restart.unsaved || session.is_none() || waiting_for_background;
         client.set_can_install(!self.restart.busy);
         self.poll_live(ctx);
         let Some(client) = &mut self.client else { return false };
@@ -113,7 +114,13 @@ impl Updates {
             }
             _ => {
                 self.restart.guard = None;
-                if self.restart.busy && !self.restart.unsaved && self.preview.step == Step::Busy && session.is_some() {
+                // Onboarding and sign-in already wake the UI on completion.
+                if ready
+                    && waiting_for_background
+                    && !self.restart.unsaved
+                    && self.preview.step == Step::Busy
+                    && session.is_some()
+                {
                     ctx.request_repaint_after(Duration::from_millis(500));
                 }
                 false

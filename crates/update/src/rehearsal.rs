@@ -15,7 +15,7 @@ pub(crate) struct Release {
 }
 
 impl Release {
-    pub fn load(format: Format) -> Self {
+    pub(crate) fn load(format: Format) -> Self {
         let folder = PathBuf::from(std::env::var_os("TEST_RELEASE_DIR").unwrap());
         let version = std::env::var("TEST_REPLACEMENT_VERSION").unwrap();
         let ext = match format {

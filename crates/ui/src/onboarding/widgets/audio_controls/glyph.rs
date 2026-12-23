@@ -7,7 +7,7 @@ use crate::onboarding::style;
 
 /// Play and pause show the action; the speaker shows whether the music is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Glyph {
+pub(super) enum Glyph {
     Play,
     Pause,
     SoundOn,
@@ -28,7 +28,7 @@ const MARK_WIDTH: f32 = 2.2;
 const SLASH_END: f32 = 9.5;
 const SLASH_GAP: f32 = 1.5;
 
-pub fn paint(painter: &Painter, center: Pos2, glyph: Glyph, scale: f32, color: Color32, ppp: f32) {
+pub(super) fn paint(painter: &Painter, center: Pos2, glyph: Glyph, scale: f32, color: Color32, ppp: f32) {
     let unit = (style::PLAYBACK_ICON_SIZE / 24.0) * scale;
     let at = |point: Vec2| center + point * unit;
     match glyph {

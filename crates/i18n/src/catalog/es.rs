@@ -1,7 +1,7 @@
 use crate::Text;
 
 // Use tú consistently across Spanish-speaking regions.
-pub fn text(text: Text) -> &'static str {
+pub(super) fn text(text: Text) -> &'static str {
     match text {
         Text::Minimize => "Minimizar",
         Text::Maximize => "Maximizar",

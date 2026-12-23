@@ -14,7 +14,7 @@ use app_design::motion::MotionPreference;
 use app_window::frame;
 
 #[derive(Default)]
-pub struct Picker {
+pub(in crate::onboarding) struct Picker {
     pub selected: Option<Language>,
     transition: Option<(f64, i32)>,
     scroll: f32,

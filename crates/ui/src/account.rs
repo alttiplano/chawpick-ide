@@ -41,19 +41,19 @@ impl Failure {
 
 // ----------------------------- MARK: Account
 
-pub struct Account {
+pub(super) struct Account {
     web: String,
     step: Step,
 }
 
 impl Account {
-    pub fn new(web: String, ctx: &egui::Context) -> Self {
+    pub(super) fn new(web: String, ctx: &egui::Context) -> Self {
         let step = Step::Restoring(Restore::start(&web, repaint(ctx)));
         Self { web, step }
     }
 
     /// Poll before drawing, even while the sign-in screen is hidden.
-    pub fn update(&mut self) {
+    pub(super) fn update(&mut self) {
         let next = match &mut self.step {
             Step::Restoring(restore) => restore.poll().map(|found| match found {
                 Some(session) => Step::SignedIn(session),
@@ -71,47 +71,47 @@ impl Account {
         }
     }
 
-    pub fn needs_onboarding(&self) -> bool {
+    pub(super) fn needs_onboarding(&self) -> bool {
         matches!(self.step, Step::SignedOut | Step::Expired)
     }
 
-    pub fn session_ended(&self) -> bool {
+    pub(super) fn session_ended(&self) -> bool {
         matches!(self.step, Step::Expired)
     }
 
-    pub fn start_sign_in(&mut self, ctx: &egui::Context) {
+    pub(super) fn start_sign_in(&mut self, ctx: &egui::Context) {
         if self.needs_onboarding() || matches!(self.step, Step::Failed(_)) {
             self.step = start(&self.web, ctx);
             ctx.request_repaint();
         }
     }
 
-    pub fn session(&self) -> Option<&Session> {
+    pub(super) fn session(&self) -> Option<&Session> {
         match &self.step {
             Step::SignedIn(session) => Some(session),
             _ => None,
         }
     }
 
-    pub fn sign_out(&mut self) {
+    pub(super) fn sign_out(&mut self) {
         if let Step::SignedIn(session) = std::mem::replace(&mut self.step, Step::SignedOut) {
             session.sign_out();
         }
     }
 
-    pub fn waiting(&self) -> bool {
+    pub(super) fn waiting(&self) -> bool {
         matches!(self.step, Step::Waiting(_))
     }
 
     /// Reopens the active sign-in URL in the browser without restarting the callback listener.
-    pub fn reopen_browser(&self, ctx: &egui::Context) {
+    pub(super) fn reopen_browser(&self, ctx: &egui::Context) {
         if let Step::Waiting(sign_in) = &self.step {
             ctx.open_url(egui::OpenUrl::new_tab(sign_in.url()));
         }
     }
 
     /// Handle the browser shortcuts here so the URL stays inside account.
-    pub fn waiting_input(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn waiting_input(&mut self, ctx: &egui::Context) -> bool {
         let Step::Waiting(sign_in) = &self.step else {
             return false;
         };
@@ -125,7 +125,7 @@ impl Account {
         false
     }
 
-    pub fn show_pending(&mut self, ui: &mut egui::Ui, language: Language) {
+    pub(super) fn show_pending(&mut self, ui: &mut egui::Ui, language: Language) {
         let mut cancel = false;
         let mut retry = false;
         ui.vertical_centered(|ui| {

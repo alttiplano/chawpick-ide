@@ -4,7 +4,7 @@ mod zh_cn;
 
 use crate::{Language, Text};
 
-pub fn text(language: Language, text: Text) -> &'static str {
+pub(super) fn text(language: Language, text: Text) -> &'static str {
     match language {
         Language::English => en::text(text),
         Language::Spanish => es::text(text),

@@ -1,7 +1,7 @@
 mod flags;
 mod picker;
 
-pub use picker::Picker;
+pub(in crate::onboarding) use picker::Picker;
 
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2};
@@ -12,13 +12,13 @@ use crate::onboarding::palette::Palette;
 use crate::onboarding::widgets::navigation;
 use app_design::motion::MotionPreference;
 
-pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
+pub(in crate::onboarding) fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     let button = navigation::single_width(ui, palette, language);
     layout::column_needs(ui, palette, language.text(Text::ChooseYourLanguage), button)
 }
 
 /// Centers the title and the wheel in the column, and puts Continue in its bottom-right corner.
-pub fn show(
+pub(in crate::onboarding) fn show(
     ui: &mut Ui,
     palette: &Palette,
     language: Language,

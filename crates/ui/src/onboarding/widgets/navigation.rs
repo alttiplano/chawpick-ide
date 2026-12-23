@@ -15,32 +15,32 @@ use app_design::theme;
 const RING: f32 = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
 
 /// The height the buttons take at the bottom of a column.
-pub const HEIGHT: f32 = theme::BUTTON_HEIGHT + RING;
+pub(in crate::onboarding) const HEIGHT: f32 = theme::BUTTON_HEIGHT + RING;
 
 /// The top edge of the buttons.
-pub fn top(column: Rect) -> f32 {
+pub(in crate::onboarding) fn top(column: Rect) -> f32 {
     column.bottom() - RING - theme::BUTTON_HEIGHT
 }
 
 /// The width Continue takes without truncating its label.
-pub fn continue_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn continue_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     button_width(ui, palette, language.text(Text::Continue))
 }
 
 /// The column width Continue needs on its own.
-pub fn single_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn single_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     continue_width(ui, palette, language) + RING
 }
 
 /// The column width Back and Continue need side by side.
-pub fn pair_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn pair_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     let back = button_width(ui, palette, language.text(Text::Back));
     RING + back + theme::BUTTON_GAP + single_width(ui, palette, language)
 }
 
 /// True once per press of Enter, unless a control other than `home` has focus. Auto-repeat
 /// from a held key is ignored, so holding Enter never skips a screen.
-pub fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
+pub(in crate::onboarding) fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
     if !ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == home)) {
         return false;
     }
@@ -59,7 +59,12 @@ pub fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
 // ----------------------------- MARK: Buttons
 
 /// Continue, in the column's bottom-right corner.
-pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
+pub(in crate::onboarding) fn continue_button(
+    ui: &mut Ui,
+    column: Rect,
+    palette: &Palette,
+    language: Language,
+) -> Response {
     let label = language.text(Text::Continue);
     let right = column.right() - RING;
     let width = button_width(ui, palette, label).min(right - column.left());
@@ -102,7 +107,7 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
 }
 
 /// Back, in the column's bottom-left corner. Quieter than Continue: it has no fill at rest.
-pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
+pub(in crate::onboarding) fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
     let label = language.text(Text::Back);
     let rect = back_rect(ui, column, palette, label);
     let (response, visible) = button(ui, rect, label);
@@ -127,12 +132,18 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
 }
 
 /// Bounds of the Back button in `column`, used for safe-zone clearance on full-width screens.
-pub fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
+pub(in crate::onboarding) fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
     back_rect(ui, column, palette, language.text(Text::Back))
 }
 
 /// Non-interactive resting Back button painted at `opacity` during exit transitions.
-pub fn paint_back_faded(ui: &Ui, column: Rect, palette: &Palette, language: Language, opacity: f32) {
+pub(in crate::onboarding) fn paint_back_faded(
+    ui: &Ui,
+    column: Rect,
+    palette: &Palette,
+    language: Language,
+    opacity: f32,
+) {
     if opacity <= 0.002 {
         return;
     }

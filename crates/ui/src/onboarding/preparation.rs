@@ -27,19 +27,19 @@ pub(super) enum Preparation<J = VoiceInstall> {
 }
 
 impl<J: Transfer> Preparation<J> {
-    pub fn interrupt(&mut self) {
+    pub(super) fn interrupt(&mut self) {
         if matches!(self, Self::Running(_)) {
             *self = Self::Idle;
         }
     }
 
-    pub fn retry(&mut self) {
+    pub(super) fn retry(&mut self) {
         if matches!(self, Self::Failed(_)) {
             *self = Self::Idle;
         }
     }
 
-    pub fn update(
+    pub(super) fn update(
         &mut self,
         signed_in: bool,
         copied: bool,

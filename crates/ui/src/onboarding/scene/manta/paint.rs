@@ -64,7 +64,7 @@ const COMPACT_Y_TOLERANCE: f32 = 0.03;
 // ----------------------------- MARK: Radial glow texture
 
 /// Generates the shared radial falloff image (`alpha = clamp(1 - r, 0, 1)`) for surface glow and shafts.
-pub fn radial_glow_image() -> ColorImage {
+pub(super) fn radial_glow_image() -> ColorImage {
     let mut pixels = Vec::with_capacity(GLOW_TEX_W * GLOW_TEX_H);
     let half_w = (GLOW_TEX_W - 1) as f32 * 0.5;
     let max_h = (GLOW_TEX_H - 1) as f32;
@@ -91,7 +91,7 @@ struct RowPoint {
 }
 
 /// Reusable scratch and mesh buffers kept across frames to avoid per-frame allocations.
-pub struct PaintBuffers {
+pub(super) struct PaintBuffers {
     glow_mesh: Arc<Mesh>,
     foreground_mesh: Arc<Mesh>,
     intervals: Vec<(f32, f32)>,
@@ -101,7 +101,7 @@ pub struct PaintBuffers {
 }
 
 impl PaintBuffers {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             glow_mesh: Arc::new(Mesh::default()),
             foreground_mesh: Arc::new(Mesh::default()),
@@ -112,7 +112,7 @@ impl PaintBuffers {
         }
     }
 
-    pub fn rebuild(
+    pub(super) fn rebuild(
         &mut self,
         sim: &Simulation,
         water: Rect,
@@ -149,7 +149,7 @@ impl PaintBuffers {
         );
     }
 
-    pub fn paint_clipped(&self, ui: &Ui, water: Rect, clip: Rect, palette: &Palette) {
+    pub(super) fn paint_clipped(&self, ui: &Ui, water: Rect, clip: Rect, palette: &Palette) {
         let clip = clip.intersect(water);
         if !clip.is_positive() {
             return;
@@ -165,7 +165,7 @@ impl PaintBuffers {
     }
 
     #[cfg(test)]
-    pub fn meshes(&self) -> (&Mesh, &Mesh) {
+    pub(in crate::onboarding) fn meshes(&self) -> (&Mesh, &Mesh) {
         (&self.glow_mesh, &self.foreground_mesh)
     }
 }
