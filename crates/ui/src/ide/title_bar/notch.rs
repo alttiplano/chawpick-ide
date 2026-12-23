@@ -51,9 +51,9 @@ impl Preview {
                 let caster = body.shrink2(vec2(notch::FLARE * 0.5, 0.0));
                 ui.painter().add(shadow.as_shape(caster, body.height() / 2.0));
                 let band = outline(body, Palette::of(ctx).background);
-                let colors = notch::accents(ctx.theme());
-                let glow = gradient(&band, colors, progress);
-                let edge = border(&band, colors, progress);
+                let blue = notch::accent(ctx.theme());
+                let glow = gradient(&band, blue, progress);
+                let edge = border(&band, blue, progress);
                 ui.painter().add(band);
                 ui.painter().add(glow);
                 ui.painter().add(edge);
@@ -89,17 +89,14 @@ fn outline(body: Rect, fill: Color32) -> BandShape {
     band
 }
 
-fn gradient(band: &BandShape, [violet, blue, green]: [Color32; 3], progress: f32) -> Mesh {
+fn gradient(band: &BandShape, blue: Color32, progress: f32) -> Mesh {
     let mut mesh = Mesh::default();
-    let colors = [Color32::TRANSPARENT, violet, blue, green, Color32::TRANSPARENT];
+    let colors = [Color32::TRANSPARENT, blue, blue, blue, Color32::TRANSPARENT];
     let start = band.points[0].x;
     let height = notch::SIZE.y * progress;
     for (row, point) in band.points.iter().enumerate() {
-        let distance = point.x - start;
-        let depth = (distance / height).clamp(0.0, 1.0);
-        let glow = notch::GLOW_ALPHA * (1.0 - depth).powi(2);
-        let rim = (1.0 - distance / notch::BORDER).max(0.0);
-        let intensity = progress * egui::lerp(glow..=notch::RIM_ALPHA, rim);
+        let depth = ((point.x - start) / height).clamp(0.0, 1.0);
+        let intensity = progress * notch::GLOW_ALPHA * depth.powi(6);
         for (column, color) in colors.iter().enumerate() {
             let x = -point.y.max + point.y.span() * column as f32 / (colors.len() - 1) as f32;
             let index = mesh.vertices.len() as u32;
@@ -114,18 +111,21 @@ fn gradient(band: &BandShape, [violet, blue, green]: [Color32; 3], progress: f32
     mesh
 }
 
-fn border(band: &BandShape, [violet, blue, green]: [Color32; 3], progress: f32) -> egui::Shape {
-    let left = band.points.iter().map(|p| pos2(-p.y.max, p.x));
-    let right = band.points.iter().rev().map(|p| pos2(-p.y.min, p.x));
-    let bottom = band.points.last().unwrap();
-    let middle = pos2(-bottom.y.center(), bottom.x);
-    let radius = bottom.y.span() / 2.0;
-    let path = left.chain([middle]).chain(right).collect();
-    let stroke = PathStroke::new_uv(notch::BORDER, move |bounds, pos| {
-        let t = ((pos.x - middle.x) / radius).clamp(-1.0, 1.0);
-        let color = blue.lerp_to_gamma(if t < 0.0 { violet } else { green }, t.abs());
-        let fade = ((pos.y - bounds.top()) / notch::SIZE.y).clamp(0.0, 1.0);
-        color.gamma_multiply(progress * egui::lerp(notch::EDGE_ALPHA, fade))
+fn border(band: &BandShape, blue: Color32, progress: f32) -> egui::Shape {
+    // The fading tips are decorative and do not enlarge the hover target.
+    let top = band.points[0];
+    // Keep the full stroke below the clip edge while leaving the base anchored.
+    let bottom = top.x + notch::SIZE.y * progress;
+    let inset = |y: f32| y + (bottom - y) * notch::BORDER * 0.5 / notch::SIZE.y;
+    let start = pos2(-top.y.max - notch::EDGE_EXTENSION, inset(top.x));
+    let end = pos2(-top.y.min + notch::EDGE_EXTENSION, inset(top.x));
+    let left = band.points.iter().map(|p| pos2(-p.y.max, inset(p.x)));
+    let right = band.points.iter().rev().map(|p| pos2(-p.y.min, inset(p.x)));
+    let path = [start].into_iter().chain(left).chain(right).chain([end]).collect();
+    let stroke = PathStroke::new_uv(notch::BORDER, move |_, pos| {
+        let distance = (pos.x - start.x).min(end.x - pos.x);
+        let fade = (distance / (2.0 * notch::EDGE_EXTENSION)).clamp(0.0, 1.0);
+        blue.gamma_multiply(progress * notch::EDGE_ALPHA * fade)
     });
     egui::Shape::line(path, stroke)
 }
@@ -195,26 +195,41 @@ mod tests {
     }
 
     #[test]
-    fn colored_rim_fades_into_the_panel_and_hover_follows_the_curves() {
-        let panel = Rect::from_min_size(pos2(80.0, 32.0), notch::SIZE);
+    fn blue_glow_stays_at_the_base_and_fading_tips_do_not_extend_hover() {
+        let panel = Rect::from_min_size(pos2(160.0, 32.0), notch::SIZE);
         let band = outline(panel, Color32::BLACK);
         let side = panel.right() + notch::FLARE / 2.0;
         assert!(contains(panel, pos2(side, panel.top() + 2.0)));
         assert!(!contains(panel, pos2(side, panel.bottom() - 2.0)));
         for theme in [Theme::Dark, Theme::Light] {
-            let colors = notch::accents(theme);
-            let mesh = gradient(&band, colors, 1.0);
+            let blue = notch::accent(theme);
+            let mesh = gradient(&band, blue, 1.0);
             assert!(mesh.is_valid());
-            for (vertex, color) in mesh.vertices[1..4].iter().zip(colors) {
-                assert_eq!(vertex.color, color.gamma_multiply(notch::RIM_ALPHA));
-            }
-            assert!(
-                mesh.vertices
-                    .iter()
-                    .rev()
-                    .take(5)
-                    .all(|v| v.color == Color32::TRANSPARENT)
+            assert!(mesh.vertices.iter().take(5).all(|v| v.color == Color32::TRANSPARENT));
+            assert_eq!(
+                mesh.vertices.iter().rev().nth(2).unwrap().color,
+                blue.gamma_multiply(notch::GLOW_ALPHA)
             );
+
+            let Shape::Path(edge) = border(&band, blue, 1.0) else {
+                panic!("expected an open path")
+            };
+            assert!(!edge.closed);
+            let start = edge.points[0];
+            let end = *edge.points.last().unwrap();
+            assert_eq!(start.x, panel.left() - notch::FLARE - notch::EDGE_EXTENSION);
+            assert_eq!(end.x, panel.right() + notch::FLARE + notch::EDGE_EXTENSION);
+            assert!(!contains(panel, start));
+            assert!(!contains(panel, end));
+            let egui::epaint::ColorMode::UV(color) = edge.stroke.color else {
+                panic!("expected a fading stroke")
+            };
+            assert_eq!(color(panel, start), Color32::TRANSPARENT);
+            assert_eq!(color(panel, end), Color32::TRANSPARENT);
+            let shoulder = color(panel, edge.points[1]);
+            let base = color(panel, panel.center_bottom());
+            assert!(shoulder.a() > 0 && shoulder.a() < base.a());
+            assert_eq!(base, blue.gamma_multiply(notch::EDGE_ALPHA));
         }
     }
 

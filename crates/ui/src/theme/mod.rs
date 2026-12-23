@@ -444,23 +444,15 @@ pub mod notch {
     pub const SIZE: Vec2 = vec2(312.0, 52.0);
     pub const FLARE: f32 = 44.0;
     pub const BORDER: f32 = 1.25;
-    pub const GLOW_ALPHA: f32 = 0.28;
-    pub const RIM_ALPHA: f32 = 0.90;
-    pub const EDGE_ALPHA: std::ops::RangeInclusive<f32> = 0.30..=0.70;
+    pub const EDGE_EXTENSION: f32 = 64.0;
+    pub const EDGE_ALPHA: f32 = 0.82;
+    pub const GLOW_ALPHA: f32 = 0.18;
     pub const DURATION: f32 = 0.20;
 
-    pub fn accents(theme: Theme) -> [Color32; 3] {
+    pub fn accent(theme: Theme) -> Color32 {
         match theme {
-            Theme::Dark => [
-                Color32::from_rgb(165, 104, 255),
-                Color32::from_rgb(100, 154, 255),
-                Color32::from_rgb(68, 218, 133),
-            ],
-            Theme::Light => [
-                Color32::from_rgb(119, 55, 204),
-                Color32::from_rgb(46, 110, 206),
-                Color32::from_rgb(18, 143, 82),
-            ],
+            Theme::Dark => Color32::from_rgb(0, 150, 255),
+            Theme::Light => Color32::from_rgb(0, 112, 204),
         }
     }
 
