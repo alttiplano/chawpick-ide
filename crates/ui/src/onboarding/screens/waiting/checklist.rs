@@ -9,7 +9,9 @@ use eframe::egui::{
 };
 
 use super::{Progress, reveal, smooth};
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::theme;
 
 pub(super) struct Metrics {
     pub(super) top: f32,
@@ -25,15 +27,15 @@ impl Metrics {
         let logo = column.height() >= 228.0;
         let height = if logo { 330.0 } else { 246.0 };
         let scale = (column.width() / 530.0).min(column.height() / height).clamp(0.54, 1.0);
-        let list_gap = if logo { theme::WAITING_LIST_GAP } else { 56.0 };
-        let gap = egui::lerp(theme::WAITING_SPINNER_GAP..=list_gap, expand);
+        let list_gap = if logo { style::WAITING_LIST_GAP } else { 56.0 };
+        let gap = egui::lerp(style::WAITING_SPINNER_GAP..=list_gap, expand);
         let offset = if logo { 16.0..=98.0 } else { 42.0..=111.0 };
         let top = column.center().y - egui::lerp(offset, expand) * scale;
         Self {
             top,
             first_row: top + (40.0 + gap) * scale,
             center: column.center().x,
-            width: (theme::WAITING_WIDTH * scale).min(column.width()),
+            width: (style::WAITING_WIDTH * scale).min(column.width()),
             scale,
             logo,
         }
@@ -91,15 +93,15 @@ impl Status {
         let header_opacity = if self.progress.signed_in() {
             reveal(elapsed, 0.14)
         } else {
-            smooth((elapsed - theme::START_EXIT_WAITING_START) / 0.27)
+            smooth((elapsed - style::START_EXIT_WAITING_START) / 0.27)
         };
         painter.set_opacity(header_opacity);
         let title_rect = painter.text(
             pos2(m.center, m.top),
             Align2::CENTER_CENTER,
             text(title),
-            FontId::proportional(theme::WAITING_TITLE * scale),
-            palette.foreground,
+            FontId::proportional(style::WAITING_TITLE * scale),
+            palette.base.foreground,
         );
         ui.interact(title_rect, ui.scope_id().with("waiting_title"), Sense::hover())
             .widget_info(|| WidgetInfo::labeled(Role::Heading, true, text(title)));
@@ -109,7 +111,7 @@ impl Status {
             pos2(m.center, m.top + 40.0 * scale),
             Align2::CENTER_CENTER,
             &subtitle,
-            FontId::proportional(theme::WAITING_TEXT * scale),
+            FontId::proportional(style::WAITING_TEXT * scale),
             palette.hover,
         );
         ui.interact(subtitle_rect, ui.scope_id().with("waiting_subtitle"), Sense::hover())
@@ -117,16 +119,20 @@ impl Status {
 
         if !self.progress.signed_in() {
             let label = text(Text::SessionPending);
-            let font = FontId::proportional(theme::WAITING_TEXT * scale);
-            let galley = painter.layout_no_wrap(label.to_owned(), font, palette.muted);
-            let radius = theme::WAITING_ICON * scale / 2.0;
+            let font = FontId::proportional(style::WAITING_TEXT * scale);
+            let galley = painter.layout_no_wrap(label.to_owned(), font, palette.base.muted);
+            let radius = style::WAITING_ICON * scale / 2.0;
             let gap = 12.0 * scale;
             let width = radius * 2.0 + gap + galley.size().x;
             let rect = Rect::from_center_size(pos2(m.center, m.first_row), vec2(width, galley.size().y));
-            let spinner_opacity = smooth((elapsed - (theme::START_EXIT_WAITING_START + 0.10)) / 0.25);
+            let spinner_opacity = smooth((elapsed - (style::START_EXIT_WAITING_START + 0.10)) / 0.25);
             painter.set_opacity(spinner_opacity);
             Icon::Spinner(spin).paint(&painter, pos2(rect.left() + radius, m.first_row), radius, palette);
-            painter.galley(rect.right_top() - vec2(galley.size().x, 0.0), galley, palette.muted);
+            painter.galley(
+                rect.right_top() - vec2(galley.size().x, 0.0),
+                galley,
+                palette.base.muted,
+            );
             ui.interact(rect, ui.scope_id().with("pending_session"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
             return match self.reopen {
@@ -146,8 +152,8 @@ impl Status {
                 .text_with(Text::VoiceDownloading, &[("percent", &percent.to_string())])
         });
         let check = |index: usize| {
-            let age = elapsed - theme::WAITING_REVEAL[index] - theme::WAITING_CHECK_DELAY;
-            Icon::Check((age / theme::WAITING_CHECK_DRAW).clamp(0.0, 1.0))
+            let age = elapsed - style::WAITING_REVEAL[index] - style::WAITING_CHECK_DELAY;
+            Icon::Check((age / style::WAITING_CHECK_DRAW).clamp(0.0, 1.0))
         };
         let rows = [
             (text(Text::SetupSession), text(Text::SessionReady), check(0)),
@@ -168,12 +174,12 @@ impl Status {
             ),
         ];
         let left = m.center - m.width / 2.0;
-        let font = FontId::proportional(theme::WAITING_TEXT * scale);
+        let font = FontId::proportional(style::WAITING_TEXT * scale);
         for (i, (label, value, icon)) in rows.into_iter().enumerate() {
-            let age = elapsed - theme::WAITING_REVEAL[i];
-            let progress = smooth(age / theme::WAITING_ROW_FADE);
-            let y = m.first_row + i as f32 * theme::WAITING_ROW * scale;
-            let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, theme::WAITING_ROW * scale));
+            let age = elapsed - style::WAITING_REVEAL[i];
+            let progress = smooth(age / style::WAITING_ROW_FADE);
+            let y = m.first_row + i as f32 * style::WAITING_ROW * scale;
+            let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, style::WAITING_ROW * scale));
             ui.interact(rect, ui.scope_id().with(("setup", i)), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} · {value}")));
             if progress <= 0.0 {
@@ -181,8 +187,8 @@ impl Status {
             }
             let mut row = ui.painter().clone();
             row.set_opacity(progress);
-            let y = y + (1.0 - progress) * theme::WAITING_ROW_RISE * scale;
-            let radius = theme::WAITING_ICON * scale / 2.0;
+            let y = y + (1.0 - progress) * style::WAITING_ROW_RISE * scale;
+            let radius = style::WAITING_ICON * scale / 2.0;
             let failed = i == 3 && matches!(self.progress, Progress::Failed(_));
             if failed {
                 row.text(
@@ -190,7 +196,7 @@ impl Status {
                     Align2::CENTER_CENTER,
                     "!",
                     font.clone(),
-                    palette.foreground,
+                    palette.base.foreground,
                 );
                 if progress >= 1.0 {
                     let button =
@@ -212,9 +218,9 @@ impl Status {
                 if failed && anchor == Align2::RIGHT_CENTER {
                     continue;
                 }
-                let galley = row.layout_no_wrap(text.to_owned(), font.clone(), palette.foreground);
+                let galley = row.layout_no_wrap(text.to_owned(), font.clone(), palette.base.foreground);
                 let origin = anchor.anchor_size(pos2(x, y), galley.size()).min;
-                let shape = TextShape::new(origin, galley, palette.foreground);
+                let shape = TextShape::new(origin, galley, palette.base.foreground);
                 fade_text(ui.painter(), shape, progress, scale);
             }
         }
@@ -232,17 +238,17 @@ impl Status {
         let scale = m.scale;
         let ppp = ui.pixels_per_point();
         let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
-        let height = (theme::WAITING_REOPEN_HEIGHT * scale).round_to_pixels(ppp);
+        let height = (style::WAITING_REOPEN_HEIGHT * scale).round_to_pixels(ppp);
         let font = FontId::proportional(theme::TEXT_SIZE * scale);
         let ready_text = self.language.text(Text::ReopenBrowser);
         let busy_text = self.language.text(Text::OpeningBrowser);
 
-        let pad = theme::WAITING_REOPEN_PADDING * scale;
-        let icon = theme::WAITING_REOPEN_ICON * scale;
-        let icon_gap = theme::WAITING_REOPEN_ICON_GAP * scale;
+        let pad = style::WAITING_REOPEN_PADDING * scale;
+        let icon = style::WAITING_REOPEN_ICON * scale;
+        let icon_gap = style::WAITING_REOPEN_ICON_GAP * scale;
         let measure = |text: &str| {
             ui.painter()
-                .layout_no_wrap(text.to_owned(), font.clone(), palette.foreground)
+                .layout_no_wrap(text.to_owned(), font.clone(), palette.base.foreground)
                 .size()
                 .x
         };
@@ -251,10 +257,10 @@ impl Status {
         let max_width = (column.width() - 2.0 * ring).max(1.0);
         let width = (open_inner + 2.0 * pad).min(max_width);
 
-        let rise = (1.0 - reopen.progress) * theme::WAITING_REOPEN_RISE * scale;
+        let rise = (1.0 - reopen.progress) * style::WAITING_REOPEN_RISE * scale;
         let max_y = column.bottom() - height / 2.0 - ring;
-        let min_y = m.first_row + theme::WAITING_ICON * scale / 2.0 + height / 2.0 + 10.0 * scale;
-        let y = (m.first_row + theme::WAITING_REOPEN_GAP * scale).clamp(min_y.min(max_y), max_y) + rise;
+        let min_y = m.first_row + style::WAITING_ICON * scale / 2.0 + height / 2.0 + 10.0 * scale;
+        let y = (m.first_row + style::WAITING_REOPEN_GAP * scale).clamp(min_y.min(max_y), max_y) + rise;
         let rect = Rect::from_center_size(pos2(m.center, y), vec2(width, height)).round_to_pixels(ppp);
 
         let enabled = reopen.cooldown_age.is_none();
@@ -288,27 +294,35 @@ impl Status {
             )
         } else if pressed {
             (
-                palette.background.blend(palette.control_pressed).gamma_multiply(alpha),
-                palette.muted.gamma_multiply(0.55 * alpha),
-                palette.foreground.gamma_multiply(alpha),
+                palette
+                    .base
+                    .background
+                    .blend(palette.base.control_pressed)
+                    .gamma_multiply(alpha),
+                palette.base.muted.gamma_multiply(0.55 * alpha),
+                palette.base.foreground.gamma_multiply(alpha),
             )
         } else if hovered || response.has_focus() {
             (
-                palette.background.blend(palette.control_hover).gamma_multiply(alpha),
-                palette.muted.gamma_multiply(0.45 * alpha),
-                palette.foreground.gamma_multiply(alpha),
+                palette
+                    .base
+                    .background
+                    .blend(palette.base.control_hover)
+                    .gamma_multiply(alpha),
+                palette.base.muted.gamma_multiply(0.45 * alpha),
+                palette.base.foreground.gamma_multiply(alpha),
             )
         } else {
             (
                 palette.playback_fill.gamma_multiply(alpha),
                 palette.dash.gamma_multiply(alpha),
-                palette.muted.gamma_multiply(alpha),
+                palette.base.muted.gamma_multiply(alpha),
             )
         };
 
         let painter = ui.painter();
         let radius = rect.height() * 0.5;
-        let border_width = (theme::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
+        let border_width = (style::PLAYBACK_BORDER_WIDTH * ppp).round().max(1.0) / ppp;
         painter.rect(
             rect,
             radius,
@@ -320,7 +334,7 @@ impl Status {
             painter.rect_stroke(
                 rect.expand(theme::FOCUS_RING_OFFSET),
                 radius + theme::FOCUS_RING_OFFSET,
-                Stroke::new(theme::FOCUS_RING, palette.foreground),
+                Stroke::new(theme::FOCUS_RING, palette.base.foreground),
                 StrokeKind::Outside,
             );
         }
@@ -342,7 +356,7 @@ impl Status {
             let icon_center = pos2(start_x + icon / 2.0, rect.center().y);
             let lift = if reopen.animate {
                 ui.ctx()
-                    .animate_bool_with_time(id.with("hover"), hovered, theme::START_ARROW_SECONDS)
+                    .animate_bool_with_time(id.with("hover"), hovered, style::START_ARROW_SECONDS)
             } else {
                 f32::from(hovered)
             };
@@ -378,7 +392,7 @@ impl Status {
 /// Sweeps a soft diagonal light/glass band left-to-right clipped cleanly to the rounded pill.
 /// Returns the beam center X and half-width so the label sheen stays aligned with it.
 fn paint_glass_sweep(painter: &Painter, rect: Rect, radius: f32, dark: bool, age: f32, alpha: f32) -> (f32, f32) {
-    let phase = (age / theme::WAITING_GLASS_PERIOD).fract();
+    let phase = (age / style::WAITING_GLASS_PERIOD).fract();
     let half_band = (rect.width() * 0.24).clamp(24.0, 48.0);
     let slant = rect.height() * 0.42;
     let cx = egui::lerp(
@@ -448,11 +462,11 @@ fn paint_text_sheen(
     alpha: f32,
 ) {
     let bounds = Rect::from_min_size(origin, galley.size());
-    let strips = theme::UPDATE_SHINE_ALPHA.len();
+    let strips = theme::PROGRESS_SHINE_ALPHA.len();
     let width = half_band * 1.4;
     let left = cx - width / 2.0;
     let strip = width / strips as f32;
-    for (i, &weight) in theme::UPDATE_SHINE_ALPHA.iter().enumerate() {
+    for (i, &weight) in theme::PROGRESS_SHINE_ALPHA.iter().enumerate() {
         let clip = Rect::from_min_size(
             pos2(left + i as f32 * strip, bounds.top()),
             vec2(strip, bounds.height()),
@@ -461,7 +475,7 @@ fn paint_text_sheen(
             painter.with_clip_rect(clip).galley_with_override_text_color(
                 origin,
                 galley.clone(),
-                palette.foreground.gamma_multiply(weight * 0.5 * alpha),
+                palette.base.foreground.gamma_multiply(weight * 0.5 * alpha),
             );
         }
     }
@@ -469,7 +483,7 @@ fn paint_text_sheen(
 
 fn paint_external_icon(painter: &Painter, center: Pos2, side: f32, nudge: f32, color: Color32, ppp: f32) {
     let side = (side * ppp).round().max(6.0) / ppp;
-    let stroke_w = (1.35 * (side / theme::WAITING_REOPEN_ICON) * ppp).round().max(1.0) / ppp;
+    let stroke_w = (1.35 * (side / style::WAITING_REOPEN_ICON) * ppp).round().max(1.0) / ppp;
     let stroke = Stroke::new(stroke_w, color);
     let box_rect = Rect::from_center_size(center, Vec2::splat(side)).round_to_pixels(ppp);
 
@@ -501,7 +515,7 @@ fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {
     // Share the glyph mesh across four faint samples, then draw only the sharp text at rest.
     let blur = progress * (1.0 - progress) * 0.75;
     if blur > 0.0 {
-        let r = theme::WAITING_ROW_BLUR * scale;
+        let r = style::WAITING_ROW_BLUR * scale;
         for offset in [vec2(-r, 0.0), vec2(r, 0.0), vec2(0.0, -r), vec2(0.0, r)] {
             let mut sample = text.clone();
             sample.pos += offset;
@@ -525,7 +539,7 @@ impl Icon {
         match self {
             Self::Check(draw) => {
                 let ring = smooth(draw / 0.6);
-                let stroke = Stroke::new(width, palette.success);
+                let stroke = Stroke::new(width, palette.base.success);
                 if ring >= 1.0 {
                     painter.circle_stroke(center, radius, stroke);
                 } else if ring > 0.0 {
@@ -551,11 +565,11 @@ impl Icon {
                 }
             }
             Self::Spinner(angle) => {
-                painter.circle_stroke(center, radius, Stroke::new(width, palette.control_pressed));
+                painter.circle_stroke(center, radius, Stroke::new(width, palette.base.control_pressed));
                 let points = (0..=24)
                     .map(|i| center + egui::Vec2::angled(angle + i as f32 * 0.18) * radius)
                     .collect();
-                painter.add(Shape::line(points, Stroke::new(width, palette.muted)));
+                painter.add(Shape::line(points, Stroke::new(width, palette.base.muted)));
             }
         }
     }

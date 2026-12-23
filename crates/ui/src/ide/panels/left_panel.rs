@@ -3,12 +3,12 @@ use eframe::egui;
 const ITEMS: &[&str] = &["First item", "Second item", "Third item", "Fourth item"];
 
 #[derive(Default)]
-pub struct LeftPanel {
+pub(super) struct LeftPanel {
     selected: Option<usize>,
 }
 
 impl LeftPanel {
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Left panel");
         ui.separator();
 
@@ -21,7 +21,7 @@ impl LeftPanel {
         });
     }
 
-    pub fn selected(&self) -> Option<&'static str> {
+    pub(super) fn selected(&self) -> Option<&'static str> {
         self.selected.map(|index| ITEMS[index])
     }
 }

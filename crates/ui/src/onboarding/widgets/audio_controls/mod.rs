@@ -4,8 +4,10 @@ mod glyph;
 use app_i18n::{Language, Text};
 use eframe::egui::{Id, Rect, Ui, Vec2, vec2};
 
-use crate::components::window_frame;
-use crate::theme::{self, MotionPreference, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::components::BarButton;
+use app_design::motion::MotionPreference;
 use button::Rounded;
 use glyph::Glyph;
 
@@ -47,7 +49,7 @@ pub fn show(
     let (water, corner_only) = match spot? {
         Spot::Water(water) => (water, false),
         Spot::Corner(water) => (water, true),
-        Spot::TitleBar(slot) => return title_bar_toggle(ui, slot, language, playback.music_paused),
+        Spot::TitleBar(slot) => return title_bar_toggle(ui, slot, language, playback.music_paused, palette),
     };
     let water = Some(water).filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0)?;
     let (corner, beside) = button_rects(water);
@@ -81,7 +83,7 @@ pub fn show(
     let reveal = ui.ctx().animate_bool_with_time(
         Id::unique("onboarding_playback_reveal"),
         panel_hovered || engaged,
-        theme::PLAYBACK_FADE_SECONDS,
+        style::PLAYBACK_FADE_SECONDS,
     );
 
     let paired = music.is_some() && animation.is_some();
@@ -109,16 +111,22 @@ pub fn show(
 }
 
 // Styled like the window buttons beside it, always visible and never animated.
-fn title_bar_toggle(ui: &mut Ui, slot: Rect, language: Language, music_paused: bool) -> Option<Toggled> {
+fn title_bar_toggle(
+    ui: &mut Ui,
+    slot: Rect,
+    language: Language,
+    music_paused: bool,
+    palette: &Palette,
+) -> Option<Toggled> {
     let label = music_label(language, music_paused);
-    let (response, color) = window_frame::bar_button(ui, slot, Id::unique(MUSIC_ID), label);
+    let (response, color) = BarButton::Standard.show(ui, slot, Id::unique(MUSIC_ID), label, palette.base);
     if let Some(color) = color {
         let (painter, ppp) = (ui.painter(), ui.pixels_per_point());
         glyph::paint(
             painter,
             slot.center(),
             music_glyph(music_paused),
-            theme::TITLE_BAR_GLYPH_SCALE,
+            style::TITLE_BAR_GLYPH_SCALE,
             color,
             ppp,
         );
@@ -141,18 +149,18 @@ fn music_glyph(paused: bool) -> Glyph {
 
 /// The corner slot and the slot to its left.
 fn button_rects(water: Rect) -> (Rect, Rect) {
-    let size = theme::PLAYBACK_BUTTON_SIZE;
-    let inset = theme::PLAYBACK_BUTTON_INSET;
+    let size = style::PLAYBACK_BUTTON_SIZE;
+    let inset = style::PLAYBACK_BUTTON_INSET;
     let corner = Rect::from_min_size(water.right_bottom() - Vec2::splat(inset) - size, size);
-    let beside = corner.translate(vec2(-(size.x + theme::PLAYBACK_BUTTON_GAP), 0.0));
+    let beside = corner.translate(vec2(-(size.x + style::PLAYBACK_BUTTON_GAP), 0.0));
     (corner, beside)
 }
 
 fn corner_reveal_rect(water: Rect, corner: Rect, music: Rect) -> Rect {
     let cluster = corner.union(music);
     let pad = vec2(
-        ((water.width() - 180.0) * 0.25).clamp(12.0, theme::PLAYBACK_CORNER_PROXIMITY),
-        ((water.height() - 120.0) * 0.25).clamp(12.0, theme::PLAYBACK_CORNER_PROXIMITY),
+        ((water.width() - 180.0) * 0.25).clamp(12.0, style::PLAYBACK_CORNER_PROXIMITY),
+        ((water.height() - 120.0) * 0.25).clamp(12.0, style::PLAYBACK_CORNER_PROXIMITY),
     );
     Rect::from_min_max(cluster.min - pad, water.max).intersect(water)
 }
@@ -232,14 +240,14 @@ mod tests {
             let music = find(&widgets, language.text(Text::MuteMusic)).rect;
             let animation = find(&widgets, language.text(Text::PauseAnimation)).rect;
 
-            let inset = theme::PLAYBACK_BUTTON_INSET;
+            let inset = style::PLAYBACK_BUTTON_INSET;
             assert_eq!(
                 animation.right_bottom(),
                 WATER.right_bottom() - Vec2::splat(inset),
                 "{language:?}"
             );
             assert_eq!(music.bottom(), animation.bottom());
-            assert_eq!(animation.left() - music.right(), theme::PLAYBACK_BUTTON_GAP);
+            assert_eq!(animation.left() - music.right(), style::PLAYBACK_BUTTON_GAP);
             assert!(WATER.contains_rect(music) && WATER.contains_rect(animation));
         }
     }
@@ -269,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_pair_is_one_split_button_rounded_only_on_its_outer_sides() {
-        let radius = theme::PLAYBACK_BUTTON_RADIUS;
+        let radius = style::PLAYBACK_BUTTON_RADIUS;
         let corners = |left, right| CornerRadius {
             nw: left,
             ne: right,
@@ -303,7 +311,7 @@ mod tests {
                     .shapes
                     .into_iter()
                     .filter_map(|clipped| match clipped.shape {
-                        Shape::Rect(shape) if shape.rect.size() == theme::PLAYBACK_BUTTON_SIZE => Some(shape),
+                        Shape::Rect(shape) if shape.rect.size() == style::PLAYBACK_BUTTON_SIZE => Some(shape),
                         _ => None,
                     })
                     .collect();
@@ -375,7 +383,7 @@ mod tests {
                 .filter(|clipped| {
                     matches!(
                         &clipped.shape,
-                        Shape::Rect(shape) if shape.rect.size() == theme::PLAYBACK_BUTTON_SIZE
+                        Shape::Rect(shape) if shape.rect.size() == style::PLAYBACK_BUTTON_SIZE
                     )
                 })
                 .count()

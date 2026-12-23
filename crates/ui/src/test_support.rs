@@ -4,8 +4,8 @@ use std::time::Duration;
 use app_audio::Loudness;
 use eframe::egui::epaint::ClippedShape;
 use eframe::egui::{
-    self, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Theme, Ui, Vec2, ViewportCommand, ViewportId,
-    ViewportInfo, accesskit,
+    self, Color32, CursorIcon, Event, Key, Modifiers, Pos2, RawInput, Rect, Rgba, Theme, Ui, Vec2, ViewportCommand,
+    ViewportId, ViewportInfo, accesskit,
 };
 
 pub struct Window {
@@ -224,4 +224,14 @@ pub fn press(key: Key) -> Vec<Event> {
         repeat: false,
         modifiers: Modifiers::NONE,
     }]
+}
+
+// WCAG contrast ratio from relative luminance.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color: Color32| {
+        let linear = Rgba::from(color);
+        0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

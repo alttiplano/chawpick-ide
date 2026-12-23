@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use super::*;
+use crate::onboarding::style;
 use crate::test_support::{Widget, Window, find, press};
-use crate::theme;
+use app_design::theme;
 use app_i18n::Text;
 use eframe::egui::{Key, Modifiers, Rect, Vec2, accesskit, pos2, vec2};
 use widgets::navigation;
@@ -209,11 +210,11 @@ fn continue_sits_in_the_bottom_right_corner_of_the_left_column() {
             .rect;
         // The column ends at the middle of the window, inside the padding and the focus ring.
         let ring = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
-        let corner = pos2(600.0, 736.0) - Vec2::splat(theme::COLUMN_PADDING + ring);
+        let corner = pos2(600.0, 736.0) - Vec2::splat(style::COLUMN_PADDING + ring);
         assert_eq!(button.right_bottom(), corner, "{language:?}");
         assert_eq!(button.size(), vec2(whole, theme::BUTTON_HEIGHT), "{language:?}");
         assert!(
-            wheel.bottom() + theme::TITLE_GAP <= button.top(),
+            wheel.bottom() + style::TITLE_GAP <= button.top(),
             "{language:?}: {wheel:?}"
         );
     }
@@ -246,7 +247,7 @@ fn continue_stays_whole_and_on_screen_in_small_or_zoomed_windows() {
 }
 
 fn window_buttons(widgets: &[Widget], language: Language) -> Vec<&Widget> {
-    if crate::components::window_frame::NATIVE_TITLE_BAR {
+    if crate::NATIVE_TITLE_BAR {
         return Vec::new();
     }
     assert!(
@@ -283,7 +284,7 @@ fn the_close_icon_lines_up_with_the_corner_above_the_frame() {
                 // At 125% a 45-pixel target has its center between pixels.
                 let offset = close.rect.center().x - (size.x - theme::FRAME_MARGIN);
                 assert!(offset.abs() * scale <= 0.501);
-                assert!(close.rect.right() <= size.x - theme::RESIZE_EDGE);
+                assert!(close.rect.right() <= size.x - crate::window::frame::RESIZE_EDGE);
             }
         }
     }
@@ -328,7 +329,7 @@ fn tab_order_is_picker_then_continue_then_music_then_animation_then_window_butto
         }
     );
     // Without window buttons Tab wraps to the picker, where Enter continues.
-    if crate::components::window_frame::NATIVE_TITLE_BAR {
+    if crate::NATIVE_TITLE_BAR {
         return;
     }
 
@@ -369,7 +370,7 @@ fn hidden_toggles_never_intercept_tab_in_compact_or_reduced_motion() {
         assert!(!shown(Text::PauseAnimation) && !shown(Text::PlayAnimation), "{at}");
         assert!(shown(Text::MuteMusic), "{at}");
         // Without window buttons Tab wraps to the picker, where Enter continues.
-        if crate::components::window_frame::NATIVE_TITLE_BAR {
+        if crate::NATIVE_TITLE_BAR {
             continue;
         }
 
@@ -656,7 +657,7 @@ impl Walk {
         let output = self.window.run_at(self.time, events, |ui| {
             outcome = self.onboarding.show(ui, self.language, self.playback, self.motion);
             if let Some(choice) = outcome.theme {
-                ui.ctx().set_theme(theme::preference(choice));
+                ui.ctx().set_theme(crate::window::theme_preference(choice));
             }
         });
         self.playback.animation_paused = outcome.animation_paused.unwrap_or(self.playback.animation_paused);
@@ -723,11 +724,7 @@ fn language_leads_to_voice_and_back_with_the_choice_kept() {
     let (widgets, _) = walk.frame(Vec::new());
     find(&widgets, "Elige tu voz");
     // Only the title, the carousel, the two buttons and the controls every screen has.
-    let controls = if crate::components::window_frame::NATIVE_TITLE_BAR {
-        2
-    } else {
-        4
-    };
+    let controls = if crate::NATIVE_TITLE_BAR { 2 } else { 4 };
     assert_eq!(widgets.len(), 4 + controls, "{widgets:#?}");
 
     assert_eq!(walk.click(Text::Back).moved, Some(Move::Opened(Screen::Language)));
@@ -1160,7 +1157,7 @@ fn voice_repaints_for_its_sphere_and_rests_once_paused_and_silent() {
         let speaking = delay(&mut walk);
         assert!(walk.plays());
         assert!(
-            speaking <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+            speaking <= Duration::from_secs_f64(style::ORB_VOICE_INTERVAL),
             "{speaking:?}"
         );
         walk.onboarding.scene.sound.loudness = None;
@@ -1169,7 +1166,7 @@ fn voice_repaints_for_its_sphere_and_rests_once_paused_and_silent() {
         walk.playback.animation_paused = false;
         let silent = delay(&mut walk);
         assert!(
-            silent <= Duration::from_secs_f64(theme::ORB_CALM_INTERVAL),
+            silent <= Duration::from_secs_f64(style::ORB_CALM_INTERVAL),
             "{silent:?}"
         );
     }
@@ -1556,7 +1553,7 @@ fn get_started_logos_never_overlap_content_across_languages_and_window_sizes() {
                 pos2(theme::FRAME_MARGIN, theme::WINDOW_BAR_HEIGHT),
                 pos2(size.x - theme::FRAME_MARGIN, size.y - theme::FRAME_MARGIN),
             );
-            let column = frame_rect.shrink(theme::COLUMN_PADDING);
+            let column = frame_rect.shrink(style::COLUMN_PADDING);
             let mut safe = Vec::new();
             walk.window.run_at(walk.time + 0.1, Vec::new(), |ui| {
                 let hero =

@@ -12,6 +12,8 @@ use app_i18n::Language;
 use eframe::egui::epaint::TextShape;
 use eframe::egui::{self, Key, Rect, Ui, vec2};
 
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::{
     flow::Step,
     layout as onboarding_layout,
@@ -21,7 +23,7 @@ use crate::onboarding::{
         navigation,
     },
 };
-use crate::theme::{self, MotionPreference, Palette};
+use app_design::motion::{MotionPreference, ease_out_cubic};
 
 pub fn show(
     scene: &mut Scene,
@@ -104,29 +106,30 @@ fn show_content(
 /// Paints the departing Get Started headline (0-300 ms) and controls (0-150 ms) without interactive widgets.
 pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, palette: &Palette, elapsed: f32) {
     if let Some(headline) = &layout.headline
-        && elapsed < theme::START_EXIT_HEADLINE_END
+        && elapsed < style::START_EXIT_HEADLINE_END
     {
-        let p = theme::ease_out_cubic((elapsed / theme::START_EXIT_HEADLINE_END).clamp(0.0, 1.0));
+        let p = ease_out_cubic((elapsed / style::START_EXIT_HEADLINE_END).clamp(0.0, 1.0));
         let alpha = 1.0 - p;
-        let lift = -theme::START_EXIT_HEADLINE_RISE * layout.scale * p;
+        let lift = -style::START_EXIT_HEADLINE_RISE * layout.scale * p;
         let painter = ui.painter();
         let lead_origin = Rect::from_center_size(headline.lead_center, headline.lead.size()).min + vec2(0.0, lift);
         painter.add(
             TextShape::new(
                 lead_origin,
                 Arc::clone(&headline.lead),
-                palette.foreground.gamma_multiply(theme::START_LEAD_OPACITY),
+                palette.base.foreground.gamma_multiply(style::START_LEAD_OPACITY),
             )
             .with_opacity_factor(alpha),
         );
         if let (Some(emphasis), Some(center)) = (&headline.emphasis, headline.emphasis_center) {
             let origin = Rect::from_center_size(center, emphasis.size()).min + vec2(0.0, lift);
-            painter.add(TextShape::new(origin, Arc::clone(emphasis), palette.foreground).with_opacity_factor(alpha));
+            painter
+                .add(TextShape::new(origin, Arc::clone(emphasis), palette.base.foreground).with_opacity_factor(alpha));
         }
     }
 
-    if elapsed < theme::START_EXIT_CONTROLS_END {
-        let p = theme::ease_out_cubic((elapsed / theme::START_EXIT_CONTROLS_END).clamp(0.0, 1.0));
+    if elapsed < style::START_EXIT_CONTROLS_END {
+        let p = ease_out_cubic((elapsed / style::START_EXIT_CONTROLS_END).clamp(0.0, 1.0));
         let alpha = 1.0 - p;
         let rect = Rect::from_center_size(layout.button_center, layout.button_size);
         paint_start_visual(

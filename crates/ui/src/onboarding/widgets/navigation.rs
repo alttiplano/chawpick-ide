@@ -8,7 +8,8 @@ use eframe::egui::{
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use app_design::theme;
 
 // The focus ring stays inside the column.
 const RING: f32 = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
@@ -73,7 +74,7 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
     let fill = if response.hovered() || response.is_pointer_button_down_on() {
         palette.hover
     } else {
-        palette.foreground
+        palette.base.foreground
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
@@ -82,16 +83,21 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
     // label must be truncated.
     let icon = theme::BUTTON_ICON;
     let room = rect.width() - 2.0 * theme::BUTTON_PADDING - theme::BUTTON_ICON_GAP - icon.x;
-    let text = button_label(ui, palette.background, label, TextWrapping::truncate_at_width(room));
+    let text = button_label(
+        ui,
+        palette.base.background,
+        label,
+        TextWrapping::truncate_at_width(room),
+    );
     let start = rect.center().x - (text.size().x + theme::BUTTON_ICON_GAP + icon.x) / 2.0;
     let icon_left = start + text.size().x + theme::BUTTON_ICON_GAP;
     painter.galley(
         pos2(start, rect.center().y - text.size().y / 2.0),
         text,
-        palette.background,
+        palette.base.background,
     );
     let glyph = Rect::from_min_size(pos2(icon_left, rect.center().y - icon.y / 2.0), icon);
-    enter_glyph(painter, glyph, palette.background);
+    enter_glyph(painter, glyph, palette.base.background);
     response
 }
 
@@ -106,13 +112,13 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
 
     let painter = ui.painter();
     let (fill, color) = if response.is_pointer_button_down_on() {
-        (palette.control_pressed, palette.foreground)
+        (palette.base.control_pressed, palette.base.foreground)
     } else if response.hovered() {
-        (palette.control_hover, palette.foreground)
+        (palette.base.control_hover, palette.base.foreground)
     } else if response.has_focus() {
-        (Color32::TRANSPARENT, palette.foreground)
+        (Color32::TRANSPARENT, palette.base.foreground)
     } else {
-        (Color32::TRANSPARENT, palette.muted)
+        (Color32::TRANSPARENT, palette.base.muted)
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
@@ -132,7 +138,7 @@ pub fn paint_back_faded(ui: &Ui, column: Rect, palette: &Palette, language: Lang
     }
     let label = language.text(Text::Back);
     let rect = back_rect(ui, column, palette, label);
-    let color = palette.muted.gamma_multiply(opacity);
+    let color = palette.base.muted.gamma_multiply(opacity);
     paint_back_contents(ui, ui.painter(), rect, label, color);
 }
 
@@ -175,7 +181,7 @@ fn focus_ring(painter: &Painter, response: &Response, rect: Rect, palette: &Pale
         painter.rect_stroke(
             rect.expand(theme::FOCUS_RING_OFFSET),
             theme::BUTTON_RADIUS + theme::FOCUS_RING_OFFSET,
-            Stroke::new(theme::FOCUS_RING, palette.foreground),
+            Stroke::new(theme::FOCUS_RING, palette.base.foreground),
             StrokeKind::Outside,
         );
     }
@@ -188,7 +194,7 @@ fn button_label(ui: &Ui, color: Color32, label: &str, wrap: TextWrapping) -> Arc
 }
 
 fn button_width(ui: &Ui, palette: &Palette, label: &str) -> f32 {
-    let text = button_label(ui, palette.background, label, TextWrapping::no_max_width());
+    let text = button_label(ui, palette.base.background, label, TextWrapping::no_max_width());
     text.size().x + theme::BUTTON_ICON_GAP + theme::BUTTON_ICON.x + 2.0 * theme::BUTTON_PADDING
 }
 

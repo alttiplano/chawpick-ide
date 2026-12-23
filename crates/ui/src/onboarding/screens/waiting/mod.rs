@@ -9,12 +9,14 @@ use app_settings::Preferences;
 use eframe::egui::{self, Rect, Ui, pos2};
 
 use super::get_started;
-use crate::components::window_frame;
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::{
     Onboarding, Resume, layout,
     scene::{Logos, Scene},
 };
-use crate::theme::{self, MotionPreference, Palette};
+use crate::window::frame;
+use app_design::motion::{MotionPreference, ease_out_cubic};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Progress {
@@ -96,7 +98,7 @@ impl Waiting {
     /// Only an active voice transfer supplies a percentage.
     pub fn show(&mut self, ui: &mut Ui, saved: &Preferences, motion: MotionPreference, progress: Progress) -> Outcome {
         let now = ui.input(|i| i.time);
-        let visible = window_frame::is_visible(ui);
+        let visible = frame::is_visible(ui);
         let animate = visible && motion == MotionPreference::Normal && !saved.animation_paused;
         let Some(Timing {
             elapsed,
@@ -121,13 +123,13 @@ impl Waiting {
             theme: saved.theme,
             voice: self.resume.voices.voice(language).name,
             progress,
-            voice_check: (exit / theme::WAITING_CONFIRM).min(1.0),
+            voice_check: (exit / style::WAITING_CONFIRM).min(1.0),
             notice,
             reopen,
         };
         let mut action = Action::None;
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(palette.background))
+            .frame(egui::Frame::NONE.fill(palette.base.background))
             .show(ui, |ui| {
                 layout::full(
                     ui,
@@ -143,8 +145,8 @@ impl Waiting {
                             1.0
                         } else {
                             smooth(
-                                (elapsed - theme::START_EXIT_WAITING_START)
-                                    / (theme::START_EXIT_WAITING_END - theme::START_EXIT_WAITING_START),
+                                (elapsed - style::START_EXIT_WAITING_START)
+                                    / (style::START_EXIT_WAITING_END - style::START_EXIT_WAITING_START),
                             )
                         };
                         let painter = ui.painter_at(frame);
@@ -152,8 +154,9 @@ impl Waiting {
                             frame,
                             0.0,
                             palette
+                                .base
                                 .background
-                                .gamma_multiply(theme::WAITING_OVERLAY_OPACITY * bg_reveal),
+                                .gamma_multiply(style::WAITING_OVERLAY_OPACITY * bg_reveal),
                         );
                         let expand = if signed_in { reveal(elapsed, 0.0) } else { 0.0 };
                         let metrics = Metrics::new(column, expand);
@@ -162,8 +165,8 @@ impl Waiting {
                         }
                         action = status.draw(ui, column, palette, &metrics, elapsed, spin);
                         if exit > 0.0 {
-                            let fade = exit / theme::WAITING_EXIT;
-                            painter.rect_filled(frame, 0.0, palette.background.gamma_multiply(fade * fade * fade));
+                            let fade = exit / style::WAITING_EXIT;
+                            painter.rect_filled(frame, 0.0, palette.base.background.gamma_multiply(fade * fade * fade));
                         }
                     },
                     |_, _, _| (),
@@ -180,7 +183,7 @@ impl Waiting {
                 self.reopen_clicked_at = Some(now);
                 if visible {
                     ui.ctx()
-                        .request_repaint_after(Duration::from_secs_f64(theme::WAITING_REOPEN_COOLDOWN));
+                        .request_repaint_after(Duration::from_secs_f64(style::WAITING_REOPEN_COOLDOWN));
                 }
                 ui.ctx().request_repaint();
                 Outcome::ReopenBrowser
@@ -204,11 +207,11 @@ impl Waiting {
         };
         // Only finish a voice row the user has already seen. Never wait for the checklist to play.
         let exit = if matches!(progress, Progress::SignedIn { voice_percent: None }) {
-            if !animate || self.checklist_started.is_none() || elapsed <= theme::WAITING_REVEAL[3] {
+            if !animate || self.checklist_started.is_none() || elapsed <= style::WAITING_REVEAL[3] {
                 return None;
             }
             let age = (now - *self.completed.get_or_insert(now)) as f32;
-            if age >= theme::WAITING_EXIT {
+            if age >= style::WAITING_EXIT {
                 return None;
             }
             age
@@ -216,7 +219,7 @@ impl Waiting {
             0.0
         };
         if matches!(progress, Progress::Browser { copied: true }) {
-            self.copied_until = now + theme::WAITING_COPY_SECONDS;
+            self.copied_until = now + style::WAITING_COPY_SECONDS;
         }
         let notice = !progress.signed_in() && now < self.copied_until;
         if visible && notice {
@@ -226,7 +229,7 @@ impl Waiting {
         let reopen = if progress.signed_in() {
             None
         } else {
-            let reveal_at = self.started + theme::WAITING_REOPEN_DELAY;
+            let reveal_at = self.started + style::WAITING_REOPEN_DELAY;
             if now < reveal_at {
                 if visible {
                     ui.ctx().request_repaint_after(Duration::from_secs_f64(reveal_at - now));
@@ -234,12 +237,12 @@ impl Waiting {
                 None
             } else {
                 let progress = if animate {
-                    theme::ease_out_cubic(((now - reveal_at) as f32 / theme::WAITING_REOPEN_FADE).clamp(0.0, 1.0))
+                    ease_out_cubic(((now - reveal_at) as f32 / style::WAITING_REOPEN_FADE).clamp(0.0, 1.0))
                 } else {
                     1.0
                 };
                 let cooldown_age = self.reopen_clicked_at.and_then(|clicked| {
-                    let until = clicked + theme::WAITING_REOPEN_COOLDOWN;
+                    let until = clicked + style::WAITING_REOPEN_COOLDOWN;
                     if now < until {
                         if visible {
                             ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
@@ -258,9 +261,9 @@ impl Waiting {
         };
         if animate {
             let intro_end = if progress.signed_in() {
-                theme::WAITING_REVEAL[3] + theme::WAITING_ROW_FADE
+                style::WAITING_REVEAL[3] + style::WAITING_ROW_FADE
             } else {
-                theme::START_EXIT_WAITING_END
+                style::START_EXIT_WAITING_END
             };
             if matches!(progress, Progress::Failed(_)) && elapsed >= intro_end {
                 return Some(Timing {
@@ -273,9 +276,9 @@ impl Waiting {
             }
             let smooth_reopen = reopen.is_some_and(|r| r.progress < 1.0 || r.cooldown_age.is_some());
             let interval = if elapsed < intro_end || smooth_reopen || self.completed.is_some() {
-                theme::START_INTRO_INTERVAL
+                style::START_INTRO_INTERVAL
             } else {
-                theme::WAITING_SPINNER_INTERVAL
+                style::WAITING_SPINNER_INTERVAL
             };
             ui.ctx().request_repaint_after(Duration::from_secs_f64(interval));
         }
@@ -300,15 +303,15 @@ impl Status {
         let language = self.language;
         let palette = Palette::of(ui.ctx());
         let painter = ui.painter_at(frame);
-        let hero = (!signed_in && elapsed < theme::START_EXIT_MARK_END)
+        let hero = (!signed_in && elapsed < style::START_EXIT_MARK_END)
             .then(|| get_started::Layout::compute(ui, frame, column, language, palette));
 
         if let Some(hero) = &hero {
-            if elapsed < theme::START_EXIT_LOGOS_END {
-                let logo_exit = theme::ease_out_cubic((elapsed / theme::START_EXIT_LOGOS_END).clamp(0.0, 1.0));
+            if elapsed < style::START_EXIT_LOGOS_END {
+                let logo_exit = ease_out_cubic((elapsed / style::START_EXIT_LOGOS_END).clamp(0.0, 1.0));
                 logos.depart(ui, frame, hero.safe_zones(), logo_exit);
             }
-            if elapsed < theme::START_EXIT_HEADLINE_END {
+            if elapsed < style::START_EXIT_HEADLINE_END {
                 get_started::paint_exit(ui, hero, column, language, palette, elapsed);
             }
         }
@@ -316,19 +319,19 @@ impl Status {
             1.0
         } else {
             smooth(
-                (elapsed - theme::START_EXIT_MARK_START) / (theme::START_EXIT_MARK_END - theme::START_EXIT_MARK_START),
+                (elapsed - style::START_EXIT_MARK_START) / (style::START_EXIT_MARK_END - style::START_EXIT_MARK_START),
             )
         };
         if metrics.logo {
             let target_pos = pos2(
                 frame.center().x,
-                metrics.top - theme::WAITING_MARK_OFFSET * metrics.scale,
+                metrics.top - style::WAITING_MARK_OFFSET * metrics.scale,
             );
-            let target_side = theme::WAITING_MARK_SIZE * metrics.scale;
+            let target_side = style::WAITING_MARK_SIZE * metrics.scale;
             let (from_pos, from_side) = hero.as_ref().and_then(|h| h.mark).unwrap_or((target_pos, target_side));
             let pos = from_pos.lerp(target_pos, mark_t);
             let side = egui::lerp(from_side..=target_side, mark_t);
-            logos.mark(&painter, pos, side, palette.foreground);
+            logos.mark(&painter, pos, side, palette.base.foreground);
         } else if let Some((from_pos, from_side)) = hero.as_ref().and_then(|h| h.mark)
             && mark_t < 0.999
         {
@@ -336,14 +339,14 @@ impl Status {
                 &painter,
                 from_pos,
                 from_side,
-                palette.foreground.gamma_multiply(1.0 - mark_t),
+                palette.base.foreground.gamma_multiply(1.0 - mark_t),
             );
         }
     }
 }
 
 fn reveal(elapsed: f32, delay: f32) -> f32 {
-    smooth((elapsed - delay) / theme::WAITING_FADE)
+    smooth((elapsed - delay) / style::WAITING_FADE)
 }
 
 fn smooth(t: f32) -> f32 {

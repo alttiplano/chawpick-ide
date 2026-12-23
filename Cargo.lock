@@ -259,6 +259,13 @@ name = "app-brand"
 version = "0.0.3"
 
 [[package]]
+name = "app-design"
+version = "0.0.3"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "app-i18n"
 version = "0.0.3"
 dependencies = [
@@ -281,6 +288,7 @@ dependencies = [
  "app-account",
  "app-audio",
  "app-brand",
+ "app-design",
  "app-i18n",
  "app-settings",
  "app-update",

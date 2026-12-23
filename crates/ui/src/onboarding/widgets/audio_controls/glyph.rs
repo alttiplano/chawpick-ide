@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
 
-use crate::theme;
+use crate::onboarding::style;
 
 /// Play and pause show the action; the speaker shows whether the music is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ const SLASH_END: f32 = 9.5;
 const SLASH_GAP: f32 = 1.5;
 
 pub fn paint(painter: &Painter, center: Pos2, glyph: Glyph, scale: f32, color: Color32, ppp: f32) {
-    let unit = (theme::PLAYBACK_ICON_SIZE / 24.0) * scale;
+    let unit = (style::PLAYBACK_ICON_SIZE / 24.0) * scale;
     let at = |point: Vec2| center + point * unit;
     match glyph {
         Glyph::Play => {

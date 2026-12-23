@@ -1,5 +1,6 @@
 mod live;
 mod state;
+mod style;
 
 use std::time::Duration;
 
@@ -8,8 +9,9 @@ use eframe::egui::{
     self, Align, Align2, Button, ColorImage, Context, Frame, Id, Layout, RichText, TextureHandle, Ui, vec2,
 };
 
-use crate::components::window_frame;
-use crate::theme::{self, MotionPreference, Palette};
+use crate::window::frame;
+use app_design::motion::MotionPreference;
+use app_design::theme::{self, Palette};
 use state::{Action, Preview, Step};
 
 const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
@@ -95,21 +97,22 @@ impl Updates {
 
     pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
         if let Some(key) = self.preview.title_action() {
-            let palette = Palette::of(ui.ctx());
-            let label = egui::WidgetText::from(RichText::new(language.text(key)).color(palette.update).strong())
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Extend),
-                    f32::INFINITY,
-                    egui::TextStyle::Button,
-                );
+            let theme = ui.ctx().theme();
+            let palette = Palette::for_theme(theme);
+            let accent = style::accent(theme);
+            let label = egui::WidgetText::from(RichText::new(language.text(key)).color(accent).strong()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            );
             let button = Button::new(label.clone())
-                .fill(palette.update.gamma_multiply(0.12))
+                .fill(accent.gamma_multiply(0.12))
                 .corner_radius(theme::BUTTON_RADIUS)
                 .min_size(theme::WINDOW_BUTTON_SIZE);
             borderless(ui);
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
-            show_focus(ui, &response, palette.update);
+            show_focus(ui, &response, accent);
             self.trigger = Some(response.rect);
             if matches!(
                 self.preview.step,
@@ -121,7 +124,7 @@ impl Updates {
                 if key == Text::Updating
                     && !self.is_open()
                     && motion == MotionPreference::Normal
-                    && window_frame::is_visible(ui)
+                    && frame::is_visible(ui)
                 {
                     let elapsed = ui.input(|i| i.time) - self.hidden_since;
                     shimmer(ui, response.rect, &label, elapsed, palette);
@@ -136,7 +139,7 @@ impl Updates {
                 if self.is_open()
                     && self
                         .first_click
-                        .is_some_and(|first| now - first >= theme::UPDATE_CLICK_DELAY)
+                        .is_some_and(|first| now - first >= style::UPDATE_CLICK_DELAY)
                 {
                     self.dispatch(ui.ctx(), Action::Hide);
                 } else {
@@ -167,7 +170,7 @@ impl Updates {
         }
         if let Some(deadline) = deadline {
             let mut delay = deadline - now;
-            if self.is_open() && self.preview.step == Step::Downloading && window_frame::is_visible(ui) {
+            if self.is_open() && self.preview.step == Step::Downloading && frame::is_visible(ui) {
                 delay = delay.min(if motion == MotionPreference::Normal {
                     1.0 / 30.0
                 } else {
@@ -190,7 +193,7 @@ impl Updates {
         } else if self.client.is_none() && self.preview.notice_until.is_some() {
             self.notice(ctx, language);
         }
-        window_frame::resize_edges(ui);
+        frame::resize_edges(ui);
     }
 
     fn should_hide(&mut self, ctx: &Context, panel: egui::Rect) -> bool {
@@ -221,7 +224,7 @@ impl Updates {
             self.leave_at = None;
             return false;
         }
-        let deadline = *self.leave_at.get_or_insert(now + theme::UPDATE_LEAVE_DELAY);
+        let deadline = *self.leave_at.get_or_insert(now + style::UPDATE_LEAVE_DELAY);
         if now >= deadline {
             return true;
         }
@@ -247,9 +250,9 @@ impl Updates {
             .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -42.0))
             .show(ctx, |ui| {
                 let background = ui.painter().add(egui::Shape::Noop);
-                let row = Frame::NONE.inner_margin(theme::NOTICE_INSET).show(ui, |ui| {
+                let row = Frame::NONE.inner_margin(style::NOTICE_INSET).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let size = theme::NOTICE_ICON_SIZE;
+                        let size = style::NOTICE_ICON_SIZE;
                         let (icon, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
                         let center = icon.center();
                         let stroke = egui::Stroke::new(1.5, palette.success);
@@ -278,10 +281,10 @@ impl Updates {
                     .inner
                 });
                 let rect = row.response.rect;
-                let radius = theme::NOTICE_RADIUS;
+                let radius = style::NOTICE_RADIUS;
                 let uv = egui::Rect::from_min_max(egui::pos2(0.25, 0.), egui::pos2(0.75, 1.));
                 let tint =
-                    egui::epaint::RectShape::filled(rect, radius, palette.success.gamma_multiply(theme::NOTICE_TINT))
+                    egui::epaint::RectShape::filled(rect, radius, palette.success.gamma_multiply(style::NOTICE_TINT))
                         .with_texture(fade, uv);
                 ui.painter().set(
                     background,
@@ -316,19 +319,19 @@ impl Updates {
     ) -> egui::InnerResponse<Option<Action>> {
         let palette = Palette::of(ctx);
         let frame = Frame::popup(&ctx.style_of(ctx.theme()))
-            .inner_margin(theme::UPDATE_INSET)
-            .corner_radius(theme::UPDATE_RADIUS)
+            .inner_margin(style::UPDATE_INSET)
+            .corner_radius(style::UPDATE_RADIUS)
             .fill(palette.background);
-        let width = theme::UPDATE_WIDTH.min((ctx.content_rect().width() - 56.0).max(1.0));
+        let width = style::UPDATE_WIDTH.min((ctx.content_rect().width() - 56.0).max(1.0));
         let anchor = self.trigger.map_or_else(
-            || ctx.content_rect().right_top() + vec2(-12.0, window_frame::BAR_HEIGHT),
-            |rect| rect.right_bottom() + vec2(0.0, theme::UPDATE_GAP),
+            || ctx.content_rect().right_top() + vec2(-12.0, frame::BAR_HEIGHT),
+            |rect| rect.right_bottom() + vec2(0.0, style::UPDATE_GAP),
         );
         egui::Area::new(Id::unique("update_panel"))
             .order(egui::Order::Foreground)
             .pivot(Align2::RIGHT_TOP)
             .fixed_pos(anchor)
-            .default_width(width + 2.0 * f32::from(theme::UPDATE_INSET))
+            .default_width(width + 2.0 * f32::from(style::UPDATE_INSET))
             .fade_in(motion == MotionPreference::Normal)
             .sense(egui::Sense::hover())
             .show(ctx, |ui| {
@@ -377,7 +380,9 @@ impl Updates {
 
     fn body(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference, temporary: bool) {
         let step = self.preview.step;
-        let palette = Palette::of(ui.ctx());
+        let theme = ui.ctx().theme();
+        let palette = Palette::for_theme(theme);
+        let accent = style::accent(theme);
         if self.preview.title_action().is_some() {
             ui.horizontal(|ui| {
                 ui.label(
@@ -396,7 +401,7 @@ impl Updates {
                     ))
                     .monospace()
                     .strong()
-                    .color(palette.update),
+                    .color(accent),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(url) = self.client.as_ref().and_then(app_update::Client::notes) {
@@ -437,18 +442,19 @@ impl Updates {
             // Keep the status in the same space as the download label and progress bar.
             ui.add_space(4.0);
             ui.spacing_mut().interact_size.y = ui.text_style_height(&egui::TextStyle::Body)
-                + theme::UPDATE_PROGRESS_GAP
-                + theme::UPDATE_PROGRESS_HEIGHT;
+                + style::UPDATE_PROGRESS_GAP
+                + style::UPDATE_PROGRESS_HEIGHT;
         }
         ui.horizontal_wrapped(|ui| {
-            if in_progress && motion == MotionPreference::Normal && window_frame::is_visible(ui) {
-                ui.add(egui::Spinner::new().size(15.0).color(palette.update));
+            if in_progress && motion == MotionPreference::Normal && frame::is_visible(ui) {
+                ui.add(egui::Spinner::new().size(15.0).color(accent));
             }
             ui.label(language.text(message));
         });
     }
 
     fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
+        let accent = style::accent(ui.ctx().theme());
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
@@ -481,12 +487,12 @@ impl Updates {
                     let progress = self.preview.progress(ui.input(|i| i.time));
                     (progress, (progress * 100.0).floor() as u32)
                 };
-                ui.spacing_mut().item_spacing.y = theme::UPDATE_PROGRESS_GAP;
+                ui.spacing_mut().item_spacing.y = style::UPDATE_PROGRESS_GAP;
                 ui.label(language.text_with(Text::UpdateDownload, &[("percent", &percent.to_string())]));
                 ui.add(
                     egui::ProgressBar::new(progress)
-                        .desired_height(theme::UPDATE_PROGRESS_HEIGHT)
-                        .fill(palette.update),
+                        .desired_height(style::UPDATE_PROGRESS_HEIGHT)
+                        .fill(accent),
                 );
                 return None;
             }
@@ -514,7 +520,7 @@ impl Updates {
             let secondary_button = ui
                 .button(language.text(secondary.0))
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            show_focus(ui, &secondary_button, palette.update);
+            show_focus(ui, &secondary_button, accent);
             if secondary_button.clicked() {
                 choice = Some(secondary.1);
             }
@@ -528,13 +534,13 @@ impl Updates {
                         ui.add(
                             Button::new(RichText::new(label).strong().color(palette.background))
                                 .corner_radius(theme::BUTTON_RADIUS)
-                                .fill(palette.update),
+                                .fill(accent),
                         )
                     };
                     show_focus(
                         ui,
                         &response,
-                        if white { theme::INSTALL_TEXT } else { palette.background },
+                        if white { style::INSTALL_TEXT } else { palette.background },
                     );
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         choice = Some(action);
@@ -548,12 +554,12 @@ impl Updates {
 
 fn shimmer(ui: &Ui, button: egui::Rect, label: &std::sync::Arc<egui::Galley>, elapsed: f64, palette: &Palette) {
     let bounds = egui::Rect::from_center_size(button.center(), label.size());
-    let phase = (elapsed / theme::UPDATE_SHINE_PERIOD).fract() as f32;
-    let width = theme::UPDATE_SHINE_WIDTH;
+    let phase = (elapsed / style::UPDATE_SHINE_PERIOD).fract() as f32;
+    let width = style::UPDATE_SHINE_WIDTH;
     let left = bounds.left() - width + (bounds.width() + width) * phase;
     // Clip the highlight to the glyphs, leaving the button background untouched.
-    for (i, alpha) in theme::UPDATE_SHINE_ALPHA.iter().enumerate() {
-        let strip = width / theme::UPDATE_SHINE_ALPHA.len() as f32;
+    for (i, alpha) in theme::PROGRESS_SHINE_ALPHA.iter().enumerate() {
+        let strip = width / theme::PROGRESS_SHINE_ALPHA.len() as f32;
         let start = left + i as f32 * strip;
         let clip = egui::Rect::from_min_size(egui::pos2(start, bounds.top()), vec2(strip, bounds.height()));
         if bounds.intersects(clip) {
@@ -569,10 +575,10 @@ fn shimmer(ui: &Ui, button: egui::Rect, label: &std::sync::Arc<egui::Galley>, el
 
 fn white_button(ui: &mut Ui, label: &str) -> egui::Response {
     let widgets = &mut ui.visuals_mut().widgets;
-    widgets.inactive.weak_bg_fill = theme::INSTALL_FILL;
-    widgets.hovered.weak_bg_fill = theme::INSTALL_HOVER;
-    widgets.active.weak_bg_fill = theme::INSTALL_ACTIVE;
-    let button = Button::new(RichText::new(label).color(theme::INSTALL_TEXT)).corner_radius(theme::BUTTON_RADIUS);
+    widgets.inactive.weak_bg_fill = style::INSTALL_FILL;
+    widgets.hovered.weak_bg_fill = style::INSTALL_HOVER;
+    widgets.active.weak_bg_fill = style::INSTALL_ACTIVE;
+    let button = Button::new(RichText::new(label).color(style::INSTALL_TEXT)).corner_radius(theme::BUTTON_RADIUS);
     ui.add(button)
 }
 

@@ -1,6 +1,6 @@
 use super::{Move, Onboarding, Playback, screens::waiting::Waiting};
-use crate::components::window_frame;
-use crate::theme::{self, MotionPreference};
+use crate::window::frame;
+use app_design::motion::MotionPreference;
 use app_i18n::Language;
 use app_settings::Settings;
 use eframe::egui;
@@ -54,10 +54,10 @@ impl Stage {
         }
         if let Some(choice) = outcome.theme {
             settings.set_theme(choice);
-            ui.ctx().set_theme(theme::preference(choice));
+            ui.ctx().set_theme(crate::window::theme_preference(choice));
             ui.ctx().request_repaint();
         }
-        window_frame::resize_edges(ui);
+        frame::resize_edges(ui);
         match outcome.moved {
             Some(Move::Opened(screen)) => settings.set_onboarding_step(screen),
             Some(Move::Finished) => {

@@ -13,7 +13,7 @@ struct Account<'a> {
     offline: bool,
 }
 
-pub fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language, updates: bool) -> Option<Clicked> {
+pub(super) fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language, updates: bool) -> Option<Clicked> {
     let account = session.map(|session| Account {
         username: session.username(),
         profile_url: session.profile_url(),
@@ -23,6 +23,13 @@ pub fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language, up
 }
 
 fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
+    egui::Panel::bottom("status_bar")
+        .exact_size(26.0)
+        .show(ui, |ui| contents(ui, account, language, updates))
+        .inner
+}
+
+fn contents(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
     ui.horizontal_centered(|ui| {
         ui.label(format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
 
@@ -83,14 +90,12 @@ mod tests {
     fn bar(language: Language, width: f32, username: &str) -> Vec<Widget> {
         let window = Window::new(vec2(width, 400.0), 1.0, 1.0);
         window.frame(Vec::new(), |ui| {
-            egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
-                let account = Account {
-                    username,
-                    profile_url: String::new(),
-                    offline: true,
-                };
-                draw(ui, Some(account), language, true);
-            });
+            let account = Account {
+                username,
+                profile_url: String::new(),
+                offline: true,
+            };
+            draw(ui, Some(account), language, true);
         })
     }
 

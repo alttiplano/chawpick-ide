@@ -1,13 +1,17 @@
+use app_design::components::BarButton;
+use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
-    Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
-    ViewportCommand, WidgetInfo, pos2,
+    Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    ViewportCommand, pos2,
 };
 
-use crate::theme::{self, Palette};
+pub(crate) const RESIZE_EDGE: f32 = 5.0;
+const RESIZE_CORNER: f32 = 12.0;
+const WINDOW_ICON: f32 = 10.0;
 
 pub const NATIVE_TITLE_BAR: bool = cfg!(target_os = "macos");
 
@@ -137,7 +141,7 @@ pub fn resize_edges(ui: &mut Ui) {
         return;
     }
     let window = ui.ctx().viewport_rect();
-    let edge = theme::RESIZE_EDGE;
+    let edge = RESIZE_EDGE;
     let bands = [
         (Side::Top, window.with_max_y(window.top() + edge)),
         (Side::Bottom, window.with_min_y(window.bottom() - edge)),
@@ -180,7 +184,7 @@ enum Side {
 
 fn direction_at(window: Rect, side: Side, pointer: Pos2) -> ResizeDirection {
     use ResizeDirection::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
-    let corner = theme::RESIZE_CORNER;
+    let corner = RESIZE_CORNER;
     let west = pointer.x < window.left() + corner;
     let east = pointer.x > window.right() - corner;
     let north = pointer.y < window.top() + corner;
@@ -255,57 +259,16 @@ impl Button {
 
 fn window_button(ui: &mut Ui, rect: Rect, button: Button, palette: &Palette, language: Language) -> Response {
     let label = language.text(button.label());
-    let close = button == Button::Close;
-    let (response, color) = frame_button(ui, rect, button.id(), label, palette, close);
+    let style = if button == Button::Close {
+        BarButton::Close
+    } else {
+        BarButton::Standard
+    };
+    let (response, color) = style.show(ui, rect, button.id(), label, palette);
     if let Some(color) = color {
         icon(ui.painter(), rect.center(), button, color, ui.pixels_per_point());
     }
     response
-}
-
-/// Another title bar button in the window buttons' style. Returns the icon color while visible.
-pub fn bar_button(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> (Response, Option<Color32>) {
-    frame_button(ui, rect, id, label, Palette::of(ui.ctx()), false)
-}
-
-fn frame_button(
-    ui: &mut Ui,
-    rect: Rect,
-    id: Id,
-    label: &str,
-    palette: &Palette,
-    close: bool,
-) -> (Response, Option<Color32>) {
-    // Capture drags so the window stays put when a drag starts on a button.
-    let response = ui.interact(rect, id, Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-    if !ui.is_rect_visible(rect) {
-        return (response, None);
-    }
-
-    let pressed = response.is_pointer_button_down_on();
-    let lit = pressed || response.hovered();
-    let painter = ui.painter();
-    let shape = rect.shrink2(theme::WINDOW_BUTTON_INSET);
-    if lit {
-        let fill = match (close, pressed) {
-            (true, true) => palette.close_pressed,
-            (true, false) => palette.close,
-            (false, true) => palette.control_pressed,
-            (false, false) => palette.control_hover,
-        };
-        painter.rect_filled(shape, theme::WINDOW_BUTTON_ROUNDING, fill);
-    }
-    if response.has_focus() {
-        let stroke = Stroke::new(theme::FOCUS_RING, palette.foreground);
-        painter.rect_stroke(shape, theme::WINDOW_BUTTON_ROUNDING, stroke, StrokeKind::Inside);
-    }
-    let color = match (close && lit, lit || response.has_focus()) {
-        (true, _) => palette.on_close,
-        (false, true) => palette.foreground,
-        (false, false) => palette.muted,
-    };
-    (response, Some(color))
 }
 
 // Snap strokes to physical pixels to keep thin icons sharp at fractional scales.
@@ -344,7 +307,7 @@ fn icon(painter: &Painter, center: Pos2, button: Button, color: Color32, ppp: f3
 }
 
 fn icon_square(center: Pos2, ppp: f32) -> Rect {
-    let side = (theme::WINDOW_ICON * ppp).round() / ppp;
+    let side = (WINDOW_ICON * ppp).round() / ppp;
     Rect::from_min_size(
         (center - Vec2::splat(side / 2.0)).round_to_pixels(ppp),
         Vec2::splat(side),
@@ -496,6 +459,7 @@ mod tests {
     #[test]
     fn the_update_panel_leaves_window_controls_and_edges_active() {
         use crate::update::Updates;
+        use app_design::motion::MotionPreference;
 
         let window = Window::new(SIZE, 1.0, 1.0);
         let mut updates = Updates::new();
@@ -506,10 +470,10 @@ mod tests {
                         updates.check(ui.ctx());
                     }
                     editor_bar(ui, Language::English, |ui| {
-                        updates.title(ui, Language::English, theme::MotionPreference::Reduced)
+                        updates.title(ui, Language::English, MotionPreference::Reduced)
                     });
                     egui::CentralPanel::default().show(ui, |_| {});
-                    updates.overlay(ui, Language::English, theme::MotionPreference::Reduced, false);
+                    updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
                 })
                 .commands
         };
@@ -629,7 +593,7 @@ mod tests {
                 let pixels = value * ppp;
                 assert!((pixels - pixels.round()).abs() < 1e-3, "{value} at {ppp}");
             }
-            assert!((square.width() - theme::WINDOW_ICON).abs() <= 0.5 / ppp, "at {ppp}");
+            assert!((square.width() - WINDOW_ICON).abs() <= 0.5 / ppp, "at {ppp}");
         }
     }
 }

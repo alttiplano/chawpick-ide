@@ -4,7 +4,7 @@ use app_audio::Loudness;
 use eframe::egui::{lerp, vec2};
 
 use super::gesture::Gesture;
-use crate::theme;
+use crate::onboarding::style;
 
 /// Keeps the selected sphere alive: it follows the voice that speaks and, in silence, moves slowly
 /// on its own. At rest until the first step.
@@ -51,31 +51,31 @@ impl Pulse {
         };
 
         let (heard, time) = match voice {
-            Some(voice) => (voice, theme::ORB_FOLLOW_SECONDS),
-            None => (Loudness::default(), theme::ORB_SETTLE_SECONDS),
+            Some(voice) => (voice, style::ORB_FOLLOW_SECONDS),
+            None => (Loudness::default(), style::ORB_SETTLE_SECONDS),
         };
         approach(&mut self.voice.level, heard.level, time);
         approach(&mut self.voice.low, heard.low, time);
         approach(&mut self.voice.high, heard.high, time);
         if voice.is_some() {
-            approach(&mut self.pace, 1.0, theme::ORB_WAKE_SECONDS);
-            approach(&mut self.calm, 0.0, theme::ORB_WAKE_SECONDS);
+            approach(&mut self.pace, 1.0, style::ORB_WAKE_SECONDS);
+            approach(&mut self.calm, 0.0, style::ORB_WAKE_SECONDS);
         } else {
-            approach(&mut self.pace, 0.0, theme::ORB_SLOW_SECONDS);
+            approach(&mut self.pace, 0.0, style::ORB_SLOW_SECONDS);
             if awake {
-                approach(&mut self.calm, 1.0, theme::ORB_CALM_SECONDS);
+                approach(&mut self.calm, 1.0, style::ORB_CALM_SECONDS);
             }
         }
 
-        let slow = if awake { theme::ORB_CALM_PACE } else { 0.0 };
+        let slow = if awake { style::ORB_CALM_PACE } else { 0.0 };
         self.lived += if awake { seconds } else { 0.0 };
         self.ripple = (self.ripple + seconds as f32 * lerp(slow..=pace, self.pace)) % TAU;
         self.stray = (self.stray + seconds as f32 * STRAY_PACE * self.pace) % TAU;
 
         self.interval = if voice.is_some() || self.voice != Loudness::default() {
-            Some(theme::ORB_VOICE_INTERVAL)
+            Some(style::ORB_VOICE_INTERVAL)
         } else {
-            awake.then_some(theme::ORB_CALM_INTERVAL)
+            awake.then_some(style::ORB_CALM_INTERVAL)
         };
         self.interval
     }
@@ -105,15 +105,15 @@ impl Pulse {
             calm,
             ripple: self.ripple,
             stray: self.stray,
-            breath: calm * theme::ORB_BREATH * breath(self.lived),
-            gaze: calm * theme::ORB_GAZE * gaze,
+            breath: calm * style::ORB_BREATH * breath(self.lived),
+            gaze: calm * style::ORB_GAZE * gaze,
         }
     }
 }
 
 /// From -1 to 1. Air comes in and out smoothly and rests a little before the next breath.
 fn breath(seconds: f64) -> f32 {
-    let turn = seconds * std::f64::consts::TAU / theme::ORB_BREATH_SECONDS;
+    let turn = seconds * std::f64::consts::TAU / style::ORB_BREATH_SECONDS;
     let (least, most) = ((-1.0_f64).exp(), 1.0_f64.exp());
     (2.0 * (turn.sin().exp() - least) / (most - least) - 1.0) as f32
 }
@@ -165,7 +165,7 @@ mod tests {
     fn it_follows_a_voice_and_settles_when_it_ends() {
         let mut life = Life::default();
         assert_eq!(life.frame(1.0, None), None);
-        assert_eq!(life.live(0.2, Some(VOICE)), Some(theme::ORB_VOICE_INTERVAL));
+        assert_eq!(life.live(0.2, Some(VOICE)), Some(style::ORB_VOICE_INTERVAL));
         let voice = life.gesture().voice;
         assert!((voice.level - 0.9).abs() < 0.01 && (voice.high - 0.5).abs() < 0.01);
         // On its way out it follows less, and only the sphere of that voice does.
@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(before.calm, 1.0);
         life.live(1.0, None);
         let turned = (life.gesture().ripple - before.ripple).rem_euclid(TAU);
-        assert!((turned - theme::ORB_CALM_PACE).abs() < 0.05, "{turned}");
+        assert!((turned - style::ORB_CALM_PACE).abs() < 0.05, "{turned}");
 
         life.live(1.0, Some(VOICE));
         assert_eq!(life.gesture().calm, 0.0);
@@ -233,8 +233,8 @@ mod tests {
     #[test]
     fn it_moves_only_on_the_frames_it_needs() {
         for (voice, interval) in [
-            (None, theme::ORB_CALM_INTERVAL),
-            (Some(VOICE), theme::ORB_VOICE_INTERVAL),
+            (None, style::ORB_CALM_INTERVAL),
+            (Some(VOICE), style::ORB_VOICE_INTERVAL),
         ] {
             let mut life = Life::awake();
             life.live(1.0, voice);
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn a_breath_goes_all_the_way_in_and_out() {
         let breaths: Vec<f32> = (0..1000)
-            .map(|step| breath(f64::from(step) * theme::ORB_BREATH_SECONDS / 1000.0))
+            .map(|step| breath(f64::from(step) * style::ORB_BREATH_SECONDS / 1000.0))
             .collect();
         let most = breaths.iter().copied().fold(f32::MIN, f32::max);
         let least = breaths.iter().copied().fold(f32::MAX, f32::min);

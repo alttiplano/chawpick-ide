@@ -6,7 +6,7 @@ const EDITOR_KEY: &str = "editor_before_onboarding";
 const RESTORE_GRACE_SECONDS: f64 = 0.5;
 
 #[derive(Default)]
-pub(super) struct WindowState {
+pub(crate) struct WindowState {
     // eframe persists the visible window. Keep the editor separately while onboarding owns it.
     saved_editor: Option<(Vec2, bool)>,
     normal_size: Option<Vec2>,
@@ -16,7 +16,7 @@ pub(super) struct WindowState {
 }
 
 impl WindowState {
-    pub(super) fn load(storage: Option<&dyn eframe::Storage>) -> Self {
+    pub(crate) fn load(storage: Option<&dyn eframe::Storage>) -> Self {
         let saved_editor = storage
             .and_then(|storage| eframe::get_value::<(Vec2, bool)>(storage, EDITOR_KEY))
             .filter(|(size, _)| size.is_finite() && size.x >= MIN_SIZE.x && size.y >= MIN_SIZE.y);
@@ -26,7 +26,7 @@ impl WindowState {
         }
     }
 
-    pub(super) fn save(&self, storage: &mut dyn eframe::Storage) {
+    pub(crate) fn save(&self, storage: &mut dyn eframe::Storage) {
         if let Some(editor) = self.saved_editor {
             eframe::set_value(storage, EDITOR_KEY, &editor);
         } else if storage.get_string(EDITOR_KEY).is_some() {
@@ -34,7 +34,7 @@ impl WindowState {
         }
     }
 
-    pub(super) fn onboarding(&mut self, ctx: &Context) {
+    pub(crate) fn onboarding(&mut self, ctx: &Context) {
         let (size, maximized, minimized, monitor, now) = ctx.input(|i| {
             let v = i.viewport();
             (
@@ -96,7 +96,7 @@ impl WindowState {
         }
     }
 
-    pub(super) fn editor(&mut self, ctx: &Context) {
+    pub(crate) fn editor(&mut self, ctx: &Context) {
         if let Some((size, maximized)) = self.saved_editor.take() {
             self.onboarding_active = false;
             self.awaiting_unmaximize = false;

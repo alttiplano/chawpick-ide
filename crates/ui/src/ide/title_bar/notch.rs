@@ -3,9 +3,10 @@ use std::f32::consts::FRAC_PI_2;
 use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
 use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
-use super::Wordmark;
-use crate::components::window_frame;
-use crate::theme::{MotionPreference, Palette, notch};
+use super::{Wordmark, style};
+use crate::window::frame;
+use app_design::motion::MotionPreference;
+use app_design::theme::Palette;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum State {
@@ -58,18 +59,18 @@ impl Wordmark {
         let ctx = ui.ctx();
         let id = Id::unique("title_bar_notch");
         let top = ui.available_rect_before_wrap().top();
-        let Some(logo) = self.trigger.take().filter(|_| !blocked && window_frame::is_visible(ui)) else {
+        let Some(logo) = self.trigger.take().filter(|_| !blocked && frame::is_visible(ui)) else {
             if self.state != State::Pinned || ui.input(|i| i.pointer.primary_clicked()) {
                 self.state = State::Closed;
             }
             ctx.animate_bool_with_time(id, false, 0.0);
             return;
         };
-        let panel = Rect::from_min_size(pos2(logo.center().x - notch::SIZE.x / 2.0, top), notch::SIZE);
+        let panel = Rect::from_min_size(pos2(logo.center().x - style::SIZE.x / 2.0, top), style::SIZE);
         ui.input(|input| self.state.update(logo, panel, &input.pointer));
         let open = matches!(self.state, State::Hover | State::Pinned);
         let duration = if motion == MotionPreference::Normal {
-            notch::DURATION
+            style::DURATION
         } else {
             0.0
         };
@@ -87,12 +88,12 @@ impl Wordmark {
             .show(ctx, |ui| {
                 ui.set_min_size(body.size());
                 ui.shrink_clip_rect(ctx.content_rect().with_min_y(top));
-                let mut shadow = notch::shadow(ctx.theme());
+                let mut shadow = style::shadow(ctx.theme());
                 shadow.color = shadow.color.gamma_multiply(progress);
-                let caster = body.shrink2(vec2(notch::FLARE * 0.5, 0.0));
+                let caster = body.shrink2(vec2(style::FLARE * 0.5, 0.0));
                 ui.painter().add(shadow.as_shape(caster, body.height() / 2.0));
                 let band = outline(body, Palette::of(ctx).background);
-                let blue = notch::accent(ctx.theme());
+                let blue = style::accent(ctx.theme());
                 let glow = gradient(&band, blue, progress);
                 let edge = border(&band, blue, progress);
                 ui.painter().add(band);
@@ -105,7 +106,7 @@ impl Wordmark {
 fn half_width(depth: f32) -> f32 {
     // Horizontal tangents at both ends let the shoulders flow into the flat base.
     let curve = ((1.0 - depth).sqrt() - depth.sqrt()) * (1.0 - depth * (1.0 - depth));
-    notch::SIZE.x / 2.0 + notch::FLARE * curve
+    style::SIZE.x / 2.0 + style::FLARE * curve
 }
 
 fn contains(panel: Rect, pos: egui::Pos2) -> bool {
@@ -134,10 +135,10 @@ fn gradient(band: &BandShape, blue: Color32, progress: f32) -> Mesh {
     let mut mesh = Mesh::default();
     let colors = [Color32::TRANSPARENT, blue, blue, blue, Color32::TRANSPARENT];
     let start = band.points[0].x;
-    let height = notch::SIZE.y * progress;
+    let height = style::SIZE.y * progress;
     for (row, point) in band.points.iter().enumerate() {
         let depth = ((point.x - start) / height).clamp(0.0, 1.0);
-        let intensity = progress * notch::GLOW_ALPHA * depth.powi(6);
+        let intensity = progress * style::GLOW_ALPHA * depth.powi(6);
         for (column, color) in colors.iter().enumerate() {
             let x = -point.y.max + point.y.span() * column as f32 / (colors.len() - 1) as f32;
             let index = mesh.vertices.len() as u32;
@@ -156,17 +157,17 @@ fn border(band: &BandShape, blue: Color32, progress: f32) -> egui::Shape {
     // The fading tips are decorative and do not enlarge the hover target.
     let top = band.points[0];
     // Keep the full stroke below the clip edge while leaving the base anchored.
-    let bottom = top.x + notch::SIZE.y * progress;
-    let inset = |y: f32| y + (bottom - y) * notch::BORDER * 0.5 / notch::SIZE.y;
-    let start = pos2(-top.y.max - notch::EDGE_EXTENSION, inset(top.x));
-    let end = pos2(-top.y.min + notch::EDGE_EXTENSION, inset(top.x));
+    let bottom = top.x + style::SIZE.y * progress;
+    let inset = |y: f32| y + (bottom - y) * style::BORDER * 0.5 / style::SIZE.y;
+    let start = pos2(-top.y.max - style::EDGE_EXTENSION, inset(top.x));
+    let end = pos2(-top.y.min + style::EDGE_EXTENSION, inset(top.x));
     let left = band.points.iter().map(|p| pos2(-p.y.max, inset(p.x)));
     let right = band.points.iter().rev().map(|p| pos2(-p.y.min, inset(p.x)));
     let path = [start].into_iter().chain(left).chain(right).chain([end]).collect();
-    let stroke = PathStroke::new_uv(notch::BORDER, move |_, pos| {
+    let stroke = PathStroke::new_uv(style::BORDER, move |_, pos| {
         let distance = (pos.x - start.x).min(end.x - pos.x);
-        let fade = (distance / (2.0 * notch::EDGE_EXTENSION)).clamp(0.0, 1.0);
-        blue.gamma_multiply(progress * notch::EDGE_ALPHA * fade)
+        let fade = (distance / (2.0 * style::EDGE_EXTENSION)).clamp(0.0, 1.0);
+        blue.gamma_multiply(progress * style::EDGE_ALPHA * fade)
     });
     egui::Shape::line(path, stroke)
 }
@@ -175,7 +176,7 @@ fn border(band: &BandShape, blue: Color32, progress: f32) -> egui::Shape {
 mod tests {
     use super::*;
     use crate::test_support::Window;
-    use crate::theme;
+    use app_design::theme;
     use egui::{Event, Shape, Theme};
 
     fn frame(
@@ -188,12 +189,12 @@ mod tests {
     ) -> Option<BandShape> {
         let output = window.run_at(time, vec![event], |ui| {
             let center = ui.max_rect().center().x;
-            if window_frame::NATIVE_TITLE_BAR {
+            if frame::NATIVE_TITLE_BAR {
                 egui::Panel::top("update_action")
                     .exact_size(theme::WINDOW_BAR_HEIGHT)
                     .show(ui, |ui| wordmark.show(ui, center));
             } else {
-                window_frame::editor_bar(ui, app_i18n::Language::English, |ui| wordmark.show(ui, center));
+                frame::editor_bar(ui, app_i18n::Language::English, |ui| wordmark.show(ui, center));
             }
             let editor = ui.available_rect_before_wrap();
             wordmark.overlay(ui, motion, blocked);
@@ -224,10 +225,10 @@ mod tests {
             let first = band.points.first().unwrap();
             let last = band.points.last().unwrap();
             assert_eq!(first.x, theme::WINDOW_BAR_HEIGHT);
-            assert_eq!(last.x - first.x, notch::SIZE.y);
+            assert_eq!(last.x - first.x, style::SIZE.y);
             assert_eq!(-first.y.center(), center);
-            assert_eq!(first.y.span(), notch::SIZE.x + 2.0 * notch::FLARE);
-            assert_eq!(last.y.span(), notch::SIZE.x - 2.0 * notch::FLARE);
+            assert_eq!(first.y.span(), style::SIZE.x + 2.0 * style::FLARE);
+            assert_eq!(last.y.span(), style::SIZE.x - 2.0 * style::FLARE);
             assert!(draw(65., 60., false).is_some());
             assert!(draw(130., 60., false).is_some());
             assert!(draw(210., 60., false).is_none());
@@ -288,19 +289,19 @@ mod tests {
 
     #[test]
     fn blue_glow_stays_at_the_base_and_fading_tips_do_not_extend_hover() {
-        let panel = Rect::from_min_size(pos2(160.0, 32.0), notch::SIZE);
+        let panel = Rect::from_min_size(pos2(160.0, 32.0), style::SIZE);
         let band = outline(panel, Color32::BLACK);
-        let side = panel.right() + notch::FLARE / 2.0;
+        let side = panel.right() + style::FLARE / 2.0;
         assert!(contains(panel, pos2(side, panel.top() + 2.0)));
         assert!(!contains(panel, pos2(side, panel.bottom() - 2.0)));
         for theme in [Theme::Dark, Theme::Light] {
-            let blue = notch::accent(theme);
+            let blue = style::accent(theme);
             let mesh = gradient(&band, blue, 1.0);
             assert!(mesh.is_valid());
             assert!(mesh.vertices.iter().take(5).all(|v| v.color == Color32::TRANSPARENT));
             assert_eq!(
                 mesh.vertices.iter().rev().nth(2).unwrap().color,
-                blue.gamma_multiply(notch::GLOW_ALPHA)
+                blue.gamma_multiply(style::GLOW_ALPHA)
             );
 
             let Shape::Path(edge) = border(&band, blue, 1.0) else {
@@ -309,8 +310,8 @@ mod tests {
             assert!(!edge.closed);
             let start = edge.points[0];
             let end = *edge.points.last().unwrap();
-            assert_eq!(start.x, panel.left() - notch::FLARE - notch::EDGE_EXTENSION);
-            assert_eq!(end.x, panel.right() + notch::FLARE + notch::EDGE_EXTENSION);
+            assert_eq!(start.x, panel.left() - style::FLARE - style::EDGE_EXTENSION);
+            assert_eq!(end.x, panel.right() + style::FLARE + style::EDGE_EXTENSION);
             assert!(!contains(panel, start));
             assert!(!contains(panel, end));
             let egui::epaint::ColorMode::UV(color) = edge.stroke.color else {
@@ -321,7 +322,7 @@ mod tests {
             let shoulder = color(panel, edge.points[1]);
             let base = color(panel, panel.center_bottom());
             assert!(shoulder.a() > 0 && shoulder.a() < base.a());
-            assert_eq!(base, blue.gamma_multiply(notch::EDGE_ALPHA));
+            assert_eq!(base, blue.gamma_multiply(style::EDGE_ALPHA));
         }
     }
 
@@ -346,7 +347,7 @@ mod tests {
             height(tick, hover());
         }
         let mid = height(6, hover());
-        assert!(mid > 0.0 && mid < notch::SIZE.y);
+        assert!(mid > 0.0 && mid < style::SIZE.y);
         let closing = height(7, Event::PointerGone);
         assert!(closing > 0.0 && closing < mid);
         assert!(height(8, hover()) > closing);

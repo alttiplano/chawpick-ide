@@ -377,7 +377,7 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
         let mut settings = Settings::load_from(profile.file());
         let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::new(settings.preferences()))));
         let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-        let initial = theme::preference(settings.preferences().theme);
+        let initial = crate::window::theme_preference(settings.preferences().theme);
         let widgets = window.frame(Vec::new(), |ui| {
             ui.ctx().set_theme(initial);
             ui.ctx().options_mut(|o| o.fallback_theme = system);
@@ -399,7 +399,10 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
                 MotionPreference::Reduced,
             );
             assert_eq!(ui.ctx().theme(), expected);
-            assert_eq!(ui.ctx().options(|o| o.theme_preference), theme::preference(choice));
+            assert_eq!(
+                ui.ctx().options(|o| o.theme_preference),
+                crate::window::theme_preference(choice)
+            );
         });
         drop(settings);
         let restored = Settings::load_from(profile.file());

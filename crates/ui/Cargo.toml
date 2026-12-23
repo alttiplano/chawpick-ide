@@ -13,6 +13,7 @@ xml-rs.workspace = true
 app-account.workspace = true
 app-audio.workspace = true
 app-brand.workspace = true
+app-design.workspace = true
 app-update.workspace = true
 app-i18n.workspace = true
 app-settings.workspace = true

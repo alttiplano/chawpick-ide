@@ -1,6 +1,8 @@
 use super::{IntroState, Layout};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::widgets::navigation;
-use crate::theme::{self, Palette};
+use app_design::theme;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, FontId, Mesh, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
@@ -22,12 +24,12 @@ pub(super) fn start_button(
 ) -> bool {
     let label = language.text(Text::GetStarted);
     let progress = intro.button;
-    let rise = (1.0 - progress) * theme::START_BUTTON_RISE * layout.scale.min(1.0);
+    let rise = (1.0 - progress) * style::START_BUTTON_RISE * layout.scale.min(1.0);
     let base = Rect::from_center_size(layout.button_center, layout.button_size).translate(vec2(0.0, rise));
     let hop = intro.button_hop * layout.scale.min(1.0);
     let button = base
-        .expand2(layout.button_size * (0.5 * theme::START_BUTTON_GROWTH * hop))
-        .translate(vec2(0.0, -theme::START_BUTTON_HOP_HEIGHT * hop));
+        .expand2(layout.button_size * (0.5 * style::START_BUTTON_GROWTH * hop))
+        .translate(vec2(0.0, -style::START_BUTTON_HOP_HEIGHT * hop));
     let enter = ui.is_enabled() && navigation::enter_pressed(ui, None);
     let id = ui.scope_id().with("get_started");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -56,7 +58,7 @@ pub(super) fn start_button(
     let hovered = start.hovered() || start.is_pointer_button_down_on();
     let arrow = if animate {
         ui.ctx()
-            .animate_bool_with_time(start.id.with("arrow"), start.hovered(), theme::START_ARROW_SECONDS)
+            .animate_bool_with_time(start.id.with("arrow"), start.hovered(), style::START_ARROW_SECONDS)
     } else {
         f32::from(start.hovered())
     };
@@ -87,8 +89,12 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
     if alpha <= 0.001 {
         return;
     }
-    let fill = if hovered { palette.hover } else { palette.foreground };
-    let ink = palette.background.gamma_multiply(alpha);
+    let fill = if hovered {
+        palette.hover
+    } else {
+        palette.base.foreground
+    };
+    let ink = palette.base.background.gamma_multiply(alpha);
     let label = language.text(Text::GetStarted);
     let text = ui
         .painter()
@@ -98,7 +104,7 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
     let radius = button.height() * 0.5;
     if let Some(t) = reflection {
         // A cool tint gives the white button enough contrast for a white reflection.
-        let tint = theme::START_REFLECTION_TINT * egui::emath::ease_in_ease_out(t.min(1.0 - t) * 5.0);
+        let tint = style::START_REFLECTION_TINT * egui::emath::ease_in_ease_out(t.min(1.0 - t) * 5.0);
         painter.rect_filled(
             button,
             radius,
@@ -116,7 +122,7 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
         painter.rect_stroke(
             button.expand(theme::FOCUS_RING_OFFSET),
             radius + theme::FOCUS_RING_OFFSET,
-            Stroke::new(theme::FOCUS_RING, palette.foreground),
+            Stroke::new(theme::FOCUS_RING, palette.base.foreground),
             StrokeKind::Outside,
         );
     }

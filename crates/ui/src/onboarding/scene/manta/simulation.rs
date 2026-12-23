@@ -1,7 +1,7 @@
 use std::f32::consts::TAU as TAU_F32;
 use std::sync::LazyLock;
 
-use crate::theme;
+use crate::onboarding::style;
 
 use super::assets::{HeightGrid, LogoAssets, StaticAssets};
 use super::math::{Rng, smoothstep};
@@ -287,8 +287,8 @@ impl Simulation {
     }
 
     pub fn spacing(&self) -> f32 {
-        (self.height as f32 * theme::CONTOUR_SPACING_SHARE)
-            .clamp(theme::CONTOUR_SPACING_MIN, theme::CONTOUR_SPACING_MAX)
+        (self.height as f32 * style::CONTOUR_SPACING_SHARE)
+            .clamp(style::CONTOUR_SPACING_MIN, style::CONTOUR_SPACING_MAX)
     }
 
     pub fn swell(&self) -> &[f32] {

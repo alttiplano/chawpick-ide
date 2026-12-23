@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 #[cfg(not(target_os = "linux"))]
-use super::MotionPreference;
+use app_design::motion::MotionPreference;
 
 #[cfg(not(target_os = "linux"))]
 const FIRST_ANSWER: Duration = Duration::from_millis(100);

@@ -1,6 +1,6 @@
 use eframe::egui;
 
-pub fn show(ui: &mut egui::Ui, selected: Option<&str>) {
+pub(super) fn show(ui: &mut egui::Ui, selected: Option<&str>) {
     ui.heading("Right panel");
     ui.separator();
 

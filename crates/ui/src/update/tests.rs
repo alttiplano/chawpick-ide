@@ -1,6 +1,6 @@
 use super::state::Scenario;
 use super::*;
-use crate::test_support::{Window, find, press};
+use crate::test_support::{Window, contrast, find, press};
 use egui::{Event, Key, Theme};
 
 fn offer(scenario: Scenario) -> Preview {
@@ -219,7 +219,7 @@ fn update_progress_stays_compact_and_only_shimmers_while_hidden() {
         let mut panel = None;
         let out = window.run_at(time, events, |ui| {
             updates.tick(ui, motion);
-            window_frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English, motion));
+            frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English, motion));
             egui::CentralPanel::default().show(ui, |_| {});
             updates.overlay(ui, Language::English, motion, false);
             panel = ui.memory(|m| m.area_rect(Id::unique("update_panel")));
@@ -296,7 +296,7 @@ fn title_hover_and_clicks_share_one_panel() {
     let mut render = |time, events| {
         let out = window.run_at(time, events, |ui| {
             updates.tick(ui, MotionPreference::Reduced);
-            window_frame::editor_bar(ui, Language::English, |ui| {
+            frame::editor_bar(ui, Language::English, |ui| {
                 updates.title(ui, Language::English, MotionPreference::Reduced)
             });
             egui::CentralPanel::default().show(ui, |_| {});
@@ -466,5 +466,16 @@ fn live_offer_uses_the_same_primary_action_for_every_native_package() {
         find(&out.widgets, "Update and restart");
         find(&out.widgets, "Later");
         assert!(!out.widgets.iter().any(|widget| widget.text.contains("Simulation")));
+    }
+}
+
+#[test]
+fn update_button_text_stays_readable_in_both_themes() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let palette = Palette::for_theme(theme);
+        assert!(contrast(style::accent(theme), palette.background) >= 4.5);
+    }
+    for fill in [style::INSTALL_FILL, style::INSTALL_HOVER, style::INSTALL_ACTIVE] {
+        assert!(contrast(fill, style::INSTALL_TEXT) >= 4.5, "{fill:?}");
     }
 }

@@ -8,8 +8,9 @@ use eframe::egui::{Ui, Vec2};
 
 use crate::onboarding::flow::Step;
 use crate::onboarding::layout;
+use crate::onboarding::palette::Palette;
 use crate::onboarding::widgets::navigation;
-use crate::theme::{MotionPreference, Palette};
+use app_design::motion::MotionPreference;
 
 pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     let button = navigation::single_width(ui, palette, language);

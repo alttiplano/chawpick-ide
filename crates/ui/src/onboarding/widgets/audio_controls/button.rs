@@ -2,7 +2,9 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::{CornerRadius, CursorIcon, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use super::glyph::{self, Glyph};
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::theme;
 
 /// The sides that are outer edges of the split button, and so rounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +16,7 @@ pub enum Rounded {
 
 impl Rounded {
     fn corners(self) -> CornerRadius {
-        let radius = theme::PLAYBACK_BUTTON_RADIUS;
+        let radius = style::PLAYBACK_BUTTON_RADIUS;
         let (left, right) = match self {
             Self::Both => (radius, radius),
             Self::Left => (radius, 0),
@@ -53,22 +55,22 @@ pub fn paint(ui: &Ui, clip: Rect, response: &Response, palette: &Palette, reveal
     let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered();
     let fill = if hovered || pressed {
-        palette.background
+        palette.base.background
     } else {
         palette.playback_fill
     }
     .gamma_multiply(alpha);
     // The focus ring replaces the border inside the shape, so it never covers the other half.
     let stroke = if focused {
-        Stroke::new(theme::FOCUS_RING, palette.foreground)
+        Stroke::new(theme::FOCUS_RING, palette.base.foreground)
     } else {
         Stroke::new(
-            theme::PLAYBACK_BORDER_WIDTH,
+            style::PLAYBACK_BORDER_WIDTH,
             palette.playback_border.gamma_multiply(alpha),
         )
     };
     let icon_color = if hovered || pressed || focused {
-        palette.foreground
+        palette.base.foreground
     } else {
         palette.playback_icon
     }
@@ -77,6 +79,6 @@ pub fn paint(ui: &Ui, clip: Rect, response: &Response, palette: &Palette, reveal
     let painter = ui.painter().with_clip_rect(clip);
     painter.rect(rect, rounded.corners(), fill, stroke, StrokeKind::Inside);
     // Only the glyph shrinks on press, so the two halves stay joined.
-    let scale = if pressed { theme::PLAYBACK_PRESSED_SCALE } else { 1.0 };
+    let scale = if pressed { style::PLAYBACK_PRESSED_SCALE } else { 1.0 };
     glyph::paint(&painter, rect.center(), glyph, scale, icon_color, ppp);
 }
