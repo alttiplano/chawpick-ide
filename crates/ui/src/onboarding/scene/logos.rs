@@ -11,7 +11,7 @@ use crate::theme::{self, Palette};
 
 const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
 const MARK_CELL: usize = 14;
-const SHEET_SIDE: f32 = 256.0;
+const SHEET_SIDE: f32 = 1024.0;
 const HALF_TEXEL: f32 = 0.5 / SHEET_SIDE;
 
 const LOGO_ENTRANCE_DURATION: f32 = 0.48;
@@ -30,9 +30,10 @@ pub enum DepthLayer {
 impl DepthLayer {
     const fn size(self) -> f32 {
         match self {
-            Self::Background => 24.0,
-            Self::Middle => 32.0,
-            Self::Foreground => 42.0,
+            // The 3D glass block occupies about 70% of its cell, leaving room for its raytraced shadow.
+            Self::Background => 52.0,
+            Self::Middle => 74.0,
+            Self::Foreground => 96.0,
         }
     }
 
@@ -74,7 +75,6 @@ struct LogoSpec {
     cell: usize,
     pos: (f32, f32),
     layer: DepthLayer,
-    mono: bool,
     angle_deg: f32,
     delay: f32,
     opacity: f32,
@@ -84,23 +84,23 @@ struct LogoSpec {
 // Cell indices match scripts/assets/model-logos.py.
 #[rustfmt::skip]
 const LOGOS: [LogoSpec; 12] = [
-    // Background: ~24 px, <=3 px parallax, 55-75% opacity
-    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, mono: true,  angle_deg: -3.5, delay: 0.50, opacity: 0.68 }, // OpenCode
-    LogoSpec { cell: 11, pos: (0.760, 0.345), layer: DepthLayer::Background, mono: true,  angle_deg:  5.5, delay: 0.55, opacity: 0.65 }, // Kimi
-    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, mono: true,  angle_deg: -6.5, delay: 0.59, opacity: 0.66 }, // Grok
-    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, mono: true,  angle_deg:  4.0, delay: 0.63, opacity: 0.67 }, // Kilo Code
+    // Background: ~38 px tile, <=3 px parallax, 55-75% opacity
+    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, angle_deg: -3.5, delay: 0.50, opacity: 0.72 }, // OpenCode
+    LogoSpec { cell: 11, pos: (0.790, 0.345), layer: DepthLayer::Background, angle_deg:  5.5, delay: 0.55, opacity: 0.70 }, // Kimi
+    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, angle_deg: -6.5, delay: 0.59, opacity: 0.71 }, // Grok
+    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, angle_deg:  4.0, delay: 0.63, opacity: 0.72 }, // Kilo Code
 
-    // Middle: ~32 px, <=6 px parallax, 75-90% opacity
-    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     mono: false, angle_deg:  4.5, delay: 0.60, opacity: 0.86 }, // Antigravity
-    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     mono: true,  angle_deg: -7.0, delay: 0.65, opacity: 0.82 }, // Copilot
-    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     mono: false, angle_deg: -4.5, delay: 0.70, opacity: 0.85 }, // Codex
-    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     mono: false, angle_deg:  6.0, delay: 0.74, opacity: 0.86 }, // Qwen
+    // Middle: ~52 px tile, <=6 px parallax, 75-90% opacity
+    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     angle_deg:  4.5, delay: 0.60, opacity: 0.88 }, // Antigravity
+    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     angle_deg: -7.0, delay: 0.65, opacity: 0.86 }, // Copilot
+    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     angle_deg: -4.5, delay: 0.70, opacity: 0.88 }, // Codex
+    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     angle_deg:  6.0, delay: 0.74, opacity: 0.88 }, // Qwen
 
-    // Foreground: ~42 px, <=10 px parallax, 90-100% opacity
-    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, mono: false, angle_deg: -5.5, delay: 0.68, opacity: 0.96 }, // Claude Code
-    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, mono: true,  angle_deg:  6.5, delay: 0.73, opacity: 0.95 }, // Cursor
-    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, mono: false, angle_deg: -6.0, delay: 0.78, opacity: 0.96 }, // DeepSeek
-    LogoSpec { cell: 7,  pos: (0.820, 0.695), layer: DepthLayer::Foreground, mono: false, angle_deg:  5.0, delay: 0.82, opacity: 0.94 }, // Kiro
+    // Foreground: ~70 px tile, <=10 px parallax, 90-100% opacity
+    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, angle_deg: -5.5, delay: 0.68, opacity: 0.98 }, // Claude Code
+    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, angle_deg:  6.5, delay: 0.73, opacity: 0.98 }, // Cursor
+    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, angle_deg: -6.0, delay: 0.78, opacity: 0.98 }, // DeepSeek
+    LogoSpec { cell: 7,  pos: (0.820, 0.675), layer: DepthLayer::Foreground, angle_deg:  5.0, delay: 0.82, opacity: 0.96 }, // Kiro
 ];
 
 /// Synchronized choreography state produced once per frame for the Get Started scene.
@@ -268,7 +268,7 @@ impl Logos {
         mesh.indices.clear();
         mesh.texture_id = texture_id;
 
-        self.build_logos(frame, palette, safe_zones, 0.0);
+        self.build_logos(frame, safe_zones, 0.0);
 
         if let Some((center, base_side)) = mark
             && intro.mark > 0.001
@@ -297,7 +297,7 @@ impl Logos {
     }
 
     /// Animates the decorative AI logos gently outward while fading out during the Waiting handoff.
-    pub fn depart(&mut self, ui: &Ui, frame: Rect, palette: &Palette, safe_zones: &[Rect], progress: f32) {
+    pub fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
         self.cached = None;
         let exit = progress.clamp(0.0, 1.0);
         if exit >= 0.999 {
@@ -311,7 +311,7 @@ impl Logos {
         mesh.indices.clear();
         mesh.texture_id = texture_id;
 
-        self.build_logos(frame, palette, safe_zones, exit);
+        self.build_logos(frame, safe_zones, exit);
         self.paint_mesh(ui, frame);
     }
 
@@ -398,12 +398,12 @@ impl Logos {
         }
     }
 
-    fn build_logos(&mut self, frame: Rect, palette: &Palette, safe_zones: &[Rect], exit: f32) {
+    fn build_logos(&mut self, frame: Rect, safe_zones: &[Rect], exit: f32) {
         if frame.width() < 420.0 || frame.height() < 260.0 {
             return;
         }
         let raw_scale = frame_scale(frame);
-        let logo_scale = raw_scale.clamp(0.60, 1.35);
+        let logo_scale = raw_scale.clamp(0.46, 1.35);
         let parallax_scale = raw_scale.min(1.0);
         let (settled, return_mode, elapsed, parallax) =
             (self.settled, self.return_mode, self.elapsed as f32, self.parallax);
@@ -440,20 +440,26 @@ impl Logos {
             if alpha <= 0.002 {
                 continue;
             }
-            let base_color = if spec.mono { palette.foreground } else { Color32::WHITE };
 
             // Lightweight 4-tap soft-focus approximation while entering, vanishing completely once sharp.
             let blur = (1.0 - p) * (1.0 - p);
             if blur > 0.02 && exit <= 0.001 {
                 let r = spec.layer.blur_radius() * logo_scale * blur;
-                let halo = base_color.gamma_multiply(alpha * blur * 0.16);
+                let halo = Color32::WHITE.gamma_multiply(alpha * blur * 0.16);
                 for offset in [vec2(-r, 0.0), vec2(r, 0.0), vec2(0.0, -r), vec2(0.0, r)] {
                     push_rotated_cell(mesh, spec.cell, center + offset, side, angle, halo);
                 }
-                let core = base_color.gamma_multiply(alpha * (1.0 - blur * 0.42));
+                let core = Color32::WHITE.gamma_multiply(alpha * (1.0 - blur * 0.42));
                 push_rotated_cell(mesh, spec.cell, center, side, angle, core);
             } else {
-                push_rotated_cell(mesh, spec.cell, center, side, angle, base_color.gamma_multiply(alpha));
+                push_rotated_cell(
+                    mesh,
+                    spec.cell,
+                    center,
+                    side,
+                    angle,
+                    Color32::WHITE.gamma_multiply(alpha),
+                );
             }
         }
     }
@@ -474,7 +480,7 @@ impl Logos {
             return Vec::new();
         }
         let raw_scale = frame_scale(frame);
-        let logo_scale = raw_scale.clamp(0.60, 1.35);
+        let logo_scale = raw_scale.clamp(0.46, 1.35);
         let parallax_scale = raw_scale.min(1.0);
         let mut out = Vec::with_capacity(LOGOS.len());
         for spec in &LOGOS {

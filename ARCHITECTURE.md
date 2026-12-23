@@ -226,9 +226,10 @@ the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/g
 in the same window. Back returns to appearance.
 
 Get Started expands the same contour scene, with the version label hidden. The decorative
-models and the Chawpick mark share a single texture. Run `python3 scripts/assets/model-logos.py`
-with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
-build needs only the PNG and the existing eframe decoder.
+models and the Chawpick mark share a single 1024 × 1024 texture. Run
+`python3 scripts/assets/model-logos.py` with PyGObject, librsvg and Pycairo to pack the
+256 px PNGs from `assets/icons/ai-logos/glass` and the SVG mark. Only the generated sheet
+is embedded.
 
 Keep the same window across transitions. The first launch uses 1200 × 760 logical points
 with a 640 × 400 minimum. eframe saves the window size and maximized state in the user's

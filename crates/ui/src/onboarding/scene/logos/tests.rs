@@ -7,12 +7,15 @@ const FRAME: Rect = Rect::from_min_max(pos2(24.0, 32.0), pos2(1176.0, 736.0));
 #[test]
 fn model_and_app_cells_have_ink_and_transparent_margins() {
     let sheet = eframe::icon_data::from_png_bytes(ICONS).unwrap();
-    assert_eq!((sheet.width, sheet.height), (256, 256));
+    let width = SHEET_SIDE as usize;
+    let cell = width / 4;
+    assert_eq!((sheet.width, sheet.height), (width as u32, width as u32));
     for index in (0..LOGOS.len()).chain([MARK_CELL]) {
-        let offset = index / 4 * 64 * 256 + index % 4 * 64;
-        let alpha = |x: usize, y: usize| sheet.rgba[(offset + y * 256 + x) * 4 + 3];
-        assert!((0..64).any(|y| (0..64).any(|x| alpha(x, y) > 128)), "cell {index}");
-        assert!((0..64).all(|i| alpha(i, 0) == 0 && alpha(i, 63) == 0 && alpha(0, i) == 0 && alpha(63, i) == 0));
+        let offset = index / 4 * cell * width + index % 4 * cell;
+        let alpha = |x: usize, y: usize| sheet.rgba[(offset + y * width + x) * 4 + 3];
+        assert!((0..cell).any(|y| (0..cell).any(|x| alpha(x, y) > 128)), "cell {index}");
+        let last = cell - 1;
+        assert!((0..cell).all(|i| alpha(i, 0) == 0 && alpha(i, last) == 0 && alpha(0, i) == 0 && alpha(last, i) == 0));
     }
 }
 
@@ -89,7 +92,7 @@ fn a_settled_logo_mesh_tracks_content_exclusions_and_the_exit() {
                 let scene = models.get_or_insert_with(|| Logos::new(ui.ctx(), None));
                 scene.update(ui, FRAME, false);
                 if exit {
-                    scene.depart(ui, FRAME, Palette::of(ui.ctx()), zones, 0.5);
+                    scene.depart(ui, FRAME, zones, 0.5);
                 } else {
                     scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, zones);
                 }
@@ -300,4 +303,36 @@ fn return_from_waiting_skips_expansion_and_wave() {
     assert!(r0.wave_progress.is_none());
     advance_models(&window, &mut models, &mut time, 14);
     assert!(models.as_ref().unwrap().is_settled());
+}
+
+#[test]
+fn glass_tiles_stay_untinted_in_light_and_dark_while_mark_follows_foreground() {
+    for pref in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut models = None;
+        let out = window.run(Vec::new(), |ui| {
+            ui.ctx().set_theme(pref);
+            let palette = Palette::of(ui.ctx());
+            let scene = models.get_or_insert_with(|| Logos::new(ui.ctx(), None));
+            scene.update(ui, FRAME, false);
+            scene.paint(ui, FRAME, palette, Some((FRAME.center(), 52.0)), &[]);
+        });
+        let Shape::Mesh(mesh) = &out.shapes[0].shape else {
+            panic!("expected single logo mesh");
+        };
+        assert_eq!(mesh.vertices.len(), 13 * 4);
+        for (i, spec) in LOGOS.iter().enumerate() {
+            assert_eq!(
+                mesh.vertices[i * 4].color,
+                Color32::WHITE.gamma_multiply(spec.opacity),
+                "{pref:?} logo {i}"
+            );
+        }
+        let expected_mark = if pref == egui::ThemePreference::Dark {
+            Color32::from_rgb(0xff, 0xff, 0xff)
+        } else {
+            Color32::from_rgb(0x3c, 0x3c, 0x40)
+        };
+        assert_eq!(mesh.vertices[12 * 4].color, expected_mark, "{pref:?} mark");
+    }
 }
