@@ -1,8 +1,9 @@
 use super::checklist::Icon;
 use super::*;
 use crate::test_support::{Window, find, press};
+use app_design::theme;
 use app_i18n::Text;
-use app_settings::ThemeChoice;
+use app_preferences::ThemeChoice;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Role, Shape, vec2};
 
 fn setup(language: Language, muted: bool) -> (Waiting, Preferences) {
@@ -10,7 +11,7 @@ fn setup(language: Language, muted: bool) -> (Waiting, Preferences) {
         language: Some(language),
         voice: Some(app_voice::voices(language)[1].id.to_owned()),
         theme: ThemeChoice::Dark,
-        onboarding_step: app_settings::OnboardingStep::GetStarted,
+        onboarding_step: app_preferences::OnboardingStep::GetStarted,
         music_paused: muted,
         ..Preferences::default()
     };
@@ -78,7 +79,7 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
     let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
     let draw = |time| {
         let out = window.run_at(time, vec![], |ui| {
-            let check = (((time - 1.0) as f32) / theme::WAITING_CONFIRM).clamp(0.0, 1.0);
+            let check = (((time - 1.0) as f32) / style::WAITING_CONFIRM).clamp(0.0, 1.0);
             Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()));
         });
         let mut counts = [0; 3];
@@ -198,8 +199,8 @@ fn both_stages_fit_without_idle_repaints_with_reduced_motion() {
                 frame(0.0, false);
                 frame(0.5, false);
                 let early = frame(1.0, false);
-                assert!(early.repaint_delay >= Duration::from_secs_f64(theme::WAITING_REOPEN_DELAY - 2.0));
-                assert!(early.repaint_delay <= Duration::from_secs_f64(theme::WAITING_REOPEN_DELAY));
+                assert!(early.repaint_delay >= Duration::from_secs_f64(style::WAITING_REOPEN_DELAY - 2.0));
+                assert!(early.repaint_delay <= Duration::from_secs_f64(style::WAITING_REOPEN_DELAY));
                 assert!(
                     early
                         .widgets
@@ -208,7 +209,7 @@ fn both_stages_fit_without_idle_repaints_with_reduced_motion() {
                 );
 
                 // After the reveal delay: Open browser appears, fits cleanly, and rests without idle repaints.
-                let after = theme::WAITING_REOPEN_DELAY + 0.5;
+                let after = style::WAITING_REOPEN_DELAY + 0.5;
                 frame(after, false);
                 frame(after + 0.25, false);
                 let browser = frame(after + 0.5, false);
@@ -269,11 +270,11 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         assert_eq!(hidden.repaint_delay, Duration::MAX);
         window.set_occluded(false);
 
-        let (before, _) = run(theme::WAITING_REOPEN_DELAY - 0.1, vec![], browser);
+        let (before, _) = run(style::WAITING_REOPEN_DELAY - 0.1, vec![], browser);
         assert!(before.widgets.iter().all(|w| w.text != "Open browser"));
 
         // Appears centered after the delay without a Cancel button.
-        let shown_at = theme::WAITING_REOPEN_DELAY + f64::from(theme::WAITING_REOPEN_FADE) + 0.1;
+        let shown_at = style::WAITING_REOPEN_DELAY + f64::from(style::WAITING_REOPEN_FADE) + 0.1;
         let (shown, _) = run(shown_at, vec![], browser);
         assert!(shown.widgets.iter().all(|w| w.text != "Cancel"));
         let rect = find(&shown.widgets, "Open browser").rect;
@@ -313,7 +314,7 @@ fn reopen_browser_waits_for_delay_throttles_clicks_and_hides_after_sign_in() {
         assert_eq!(ignored, Outcome::Stay, "{motion:?}");
 
         // After cooldown ends, Tab activates Open browser and reduced motion rests cleanly.
-        let ready_at = shown_at + 0.15 + theme::WAITING_REOPEN_COOLDOWN + 0.05;
+        let ready_at = shown_at + 0.15 + style::WAITING_REOPEN_COOLDOWN + 0.05;
         run(ready_at, vec![Event::PointerMoved(pos2(10.0, 10.0))], browser);
         run(ready_at + 0.02, vec![], browser);
         let (ready, _) = run(ready_at + 0.04, vec![], browser);
@@ -349,7 +350,7 @@ fn cancel_restores_only_music_that_was_playing() {
         assert!(waiting.scene.sound.music_paused);
         let resumed = waiting.resume(muted);
         assert_eq!(resumed.scene.sound.music_paused, muted);
-        assert_eq!(resumed.flow.screen(), app_settings::OnboardingStep::GetStarted);
+        assert_eq!(resumed.flow.screen(), app_preferences::OnboardingStep::GetStarted);
     }
 }
 
@@ -360,7 +361,7 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
         language: Some(Language::English),
         voice: Some(app_voice::voices(Language::English)[0].id.to_owned()),
         theme: ThemeChoice::Dark,
-        onboarding_step: app_settings::OnboardingStep::GetStarted,
+        onboarding_step: app_preferences::OnboardingStep::GetStarted,
         music_paused: true,
         ..Preferences::default()
     };
@@ -404,7 +405,7 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
     assert!(has_text(&early, "Get started"));
     assert!(has_text(&early, "Improving the"));
     assert!(!has_text(&early, "Sign in using your browser"));
-    assert!(early.repaint_delay <= Duration::from_secs_f64(theme::START_INTRO_INTERVAL + 0.002));
+    assert!(early.repaint_delay <= Duration::from_secs_f64(style::START_INTRO_INTERVAL + 0.002));
 
     // 150-300 ms: controls gone, headline still fading upward, waiting text still hidden before 250 ms.
     let mid_controls = run(&mut waiting, 10.20);
@@ -420,7 +421,7 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
     // After 600 ms: exit choreography complete and repaint rate settles to spinner interval.
     let steady = run(&mut waiting, 10.70);
     assert!(has_text(&steady, "Sign in using your browser"));
-    assert!(steady.repaint_delay >= Duration::from_secs_f64(theme::WAITING_SPINNER_INTERVAL - 0.002));
+    assert!(steady.repaint_delay >= Duration::from_secs_f64(style::WAITING_SPINNER_INTERVAL - 0.002));
 
     // Cancelling returns to Get Started while reusing the loaded artwork texture.
     let resumed = waiting.resume(true);

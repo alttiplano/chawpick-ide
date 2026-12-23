@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use app_i18n::{Language, Text};
-use app_settings::ThemeChoice;
+use app_preferences::ThemeChoice;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
@@ -9,8 +9,10 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::{flow::Step, layout, widgets::navigation};
-use crate::theme::{self, Palette};
+use app_design::theme;
 
 const OPTIONS: [(ThemeChoice, Text); 3] = [
     (ThemeChoice::System, Text::SystemTheme),
@@ -21,16 +23,16 @@ const OPTIONS: [(ThemeChoice, Text); 3] = [
 const INSET: f32 = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
 
 fn caption_height(ui: &Ui) -> f32 {
-    theme::SWATCH_CAPTION_GAP + ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(theme::TEXT_SIZE)))
+    style::SWATCH_CAPTION_GAP + ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(theme::TEXT_SIZE)))
 }
 
 pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
-    let width = navigation::pair_width(ui, palette, language).max(3.0 * (theme::SWATCH_MIN_WIDTH + 2.0 * INSET));
+    let width = navigation::pair_width(ui, palette, language).max(3.0 * (style::SWATCH_MIN_WIDTH + 2.0 * INSET));
     let title = layout::title(ui, palette, language.text(Text::ChooseYourTheme), width);
-    let row = theme::SWATCH_MIN_WIDTH / theme::SWATCH_ASPECT + caption_height(ui);
+    let row = style::SWATCH_MIN_WIDTH / style::SWATCH_ASPECT + caption_height(ui);
     vec2(
         width,
-        title.size().y + theme::TITLE_GAP + row + 2.0 * INSET + navigation::HEIGHT,
+        title.size().y + style::TITLE_GAP + row + 2.0 * INSET + navigation::HEIGHT,
     )
 }
 
@@ -38,15 +40,15 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language, animate: bool) -
     let column = ui.max_rect();
     let title = layout::title(ui, palette, language.text(Text::ChooseYourTheme), column.width());
     let bottom = navigation::top(column) - 2.0 * INSET;
-    let header = title.size().y + theme::TITLE_GAP;
+    let header = title.size().y + style::TITLE_GAP;
     let caption = caption_height(ui);
-    let gap = (column.width() / 22.0).clamp(2.0 * INSET, theme::SWATCH_GAP);
-    let width = ((column.width() - 2.0 * (gap + INSET)) / 3.0).min(theme::SWATCH_WIDTH);
-    let height = (width / theme::SWATCH_ASPECT).min(bottom - column.top() - header - caption);
+    let gap = (column.width() / 22.0).clamp(2.0 * INSET, style::SWATCH_GAP);
+    let width = ((column.width() - 2.0 * (gap + INSET)) / 3.0).min(style::SWATCH_WIDTH);
+    let height = (width / style::SWATCH_ASPECT).min(bottom - column.top() - header - caption);
     let total = header + height + caption;
     let top = (column.center().y - total / 2.0).min(bottom - total).max(column.top());
 
-    let options = OPTIONS.map(|(choice, _)| theme::preference(choice));
+    let options = OPTIONS.map(|(choice, _)| crate::theme_preference(choice));
     let current = ui.ctx().options(|options| options.theme_preference);
     let selected = options.iter().position(|&mode| mode == current).unwrap_or_default();
     let buttons: [Response; 3] = std::array::from_fn(|i| {
@@ -76,7 +78,7 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language, animate: bool) -
                 let t = ui.ctx().animate_bool_with_time(
                     button.id.with("code"),
                     target == Some(i),
-                    theme::SWATCH_REVEAL_SECONDS,
+                    style::SWATCH_REVEAL_SECONDS,
                 );
                 t * t * (3.0 - 2.0 * t)
             } else {
@@ -123,16 +125,20 @@ fn select(ui: &Ui, buttons: &[Response; 3], selected: usize) -> Option<usize> {
 
 fn paint_option(painter: &Painter, button: &Response, palette: &Palette, rect: Rect, label: &str, active: bool) {
     let bright = active || button.hovered() || button.has_focus();
-    let ink = if bright { palette.foreground } else { palette.muted };
+    let ink = if bright {
+        palette.base.foreground
+    } else {
+        palette.base.muted
+    };
     if active || button.hovered() {
         let stroke = if active {
             Stroke::new(theme::FOCUS_RING, ink)
         } else {
-            Stroke::new(1.0, palette.muted)
+            Stroke::new(1.0, palette.base.muted)
         };
         painter.rect_stroke(
             rect.expand(theme::FOCUS_RING_OFFSET),
-            theme::SWATCH_RADIUS + theme::FOCUS_RING_OFFSET,
+            style::SWATCH_RADIUS + theme::FOCUS_RING_OFFSET,
             stroke,
             StrokeKind::Outside,
         );
@@ -147,7 +153,7 @@ fn paint_option(painter: &Painter, button: &Response, palette: &Palette, rect: R
     if button.has_focus() {
         let mark = button.rect.center_bottom() + vec2(0.0, theme::FOCUS_RING_OFFSET);
         painter.rect_filled(
-            Rect::from_center_size(mark, vec2(theme::MARK_WIDTH, theme::FOCUS_RING)),
+            Rect::from_center_size(mark, vec2(style::MARK_WIDTH, theme::FOCUS_RING)),
             1.0,
             ink,
         );
@@ -169,17 +175,17 @@ static WAVES: LazyLock<[[Vec2; 33]; 7]> = LazyLock::new(|| {
 fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice, reveal: f32) {
     let split = choice == ThemeChoice::System;
     let center = rect.center().x;
-    let radius = theme::SWATCH_RADIUS.min(rect.height() * 0.13);
+    let radius = style::SWATCH_RADIUS.min(rect.height() * 0.13);
     for night in [false, true] {
         if !split && night != (choice == ThemeChoice::Dark) {
             continue;
         }
         let (sky, ink) = if night {
-            (theme::NIGHT_SKY, theme::NIGHT_INK)
+            (style::NIGHT_SKY, style::NIGHT_INK)
         } else {
-            (theme::DAY_SKY, theme::DAY_INK)
+            (style::DAY_SKY, style::DAY_INK)
         };
-        let syntax = if night { &theme::NIGHT_CODE } else { &theme::DAY_CODE };
+        let syntax = if night { &style::NIGHT_CODE } else { &style::DAY_CODE };
         let sky = sky.lerp_to_gamma(syntax.background, reveal);
         let half = if !split {
             rect
@@ -233,9 +239,9 @@ fn preview(painter: &Painter, rect: Rect, choice: ThemeChoice, reveal: f32) {
     }
 }
 
-fn paint_code(painter: &Painter, rect: Rect, syntax: &theme::Syntax, reveal: f32) {
-    let scale = (rect.width() / theme::SWATCH_WIDTH).min(rect.height() * theme::SWATCH_ASPECT / theme::SWATCH_WIDTH);
-    let font = FontId::monospace(theme::SWATCH_CODE_SIZE * scale);
+fn paint_code(painter: &Painter, rect: Rect, syntax: &style::Syntax, reveal: f32) {
+    let scale = (rect.width() / style::SWATCH_WIDTH).min(rect.height() * style::SWATCH_ASPECT / style::SWATCH_WIDTH);
+    let font = FontId::monospace(style::SWATCH_CODE_SIZE * scale);
     let gutter = syntax.text.gamma_multiply(0.44);
     let mut job = LayoutJob::default();
     for (text, color) in [

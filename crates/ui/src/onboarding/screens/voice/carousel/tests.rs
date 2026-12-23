@@ -248,7 +248,7 @@ fn quick_presses_all_count_and_a_held_key_waits_for_each_voice() {
     assert!((4..=5).contains(&changes.len()), "{changes:?}");
     let calm = changes
         .windows(2)
-        .all(|pair| pair[1] - pair[0] >= theme::CAROUSEL_SECONDS - 1e-9);
+        .all(|pair| pair[1] - pair[0] >= style::CAROUSEL_SECONDS - 1e-9);
     assert!(calm, "{changes:?}");
     // A new press never waits.
     stage.release(Key::ArrowRight);
@@ -308,7 +308,7 @@ fn each_notch_moves_a_voice_and_a_trackpad_gesture_only_one() {
     assert_eq!(stage.scroll(line, vec2(-1.0, 0.0), none), SPANISH[2]);
     // Another event of the same notch.
     assert_eq!(stage.scroll(line, vec2(0.0, -1.0), none), SPANISH[2]);
-    stage.time += theme::CAROUSEL_WHEEL_PAUSE;
+    stage.time += style::CAROUSEL_WHEEL_PAUSE;
     assert_eq!(stage.scroll(line, vec2(0.0, 1.0), none), SPANISH[1]);
     stage.settle();
     assert_eq!(stage.scroll(line, vec2(0.0, -1.0), Modifiers::CTRL), SPANISH[1]);
@@ -550,7 +550,7 @@ fn without_motion_a_voice_speaks_with_no_repaint() {
     // After a change the screen wakes up just to let the new voice speak.
     stage.tap(Key::ArrowRight);
     let delay = stage.frame(Vec::new()).repaint_delay;
-    assert!(delay <= Duration::from_secs_f64(theme::VOICE_SPEAK_DELAY), "{delay:?}");
+    assert!(delay <= Duration::from_secs_f64(style::VOICE_SPEAK_DELAY), "{delay:?}");
     stage.settle();
     assert!(stage.plays());
     assert_eq!(stage.frame(Vec::new()).repaint_delay, Duration::MAX);
@@ -571,7 +571,7 @@ fn a_hidden_slide_only_wakes_for_audio_and_skips_the_particle_meshes() {
         }
         let output = stage.frame(Vec::new());
         assert!(output.repaint_delay > Duration::from_millis(100));
-        assert!(output.repaint_delay <= Duration::from_secs_f64(theme::VOICE_SPEAK_DELAY));
+        assert!(output.repaint_delay <= Duration::from_secs_f64(style::VOICE_SPEAK_DELAY));
         assert!(output.shapes.is_empty());
         assert!(Arc::ptr_eq(&held[1], &stage.meshes()[1]));
         stage.settle();
@@ -610,7 +610,7 @@ fn only_the_selected_sphere_follows_the_voice_and_it_rests_at_the_end() {
     stage.sound.loudness = Some(LOUD);
     for _ in 0..30 {
         let delay = stage.frame(Vec::new()).repaint_delay;
-        assert!(delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL), "{delay:?}");
+        assert!(delay <= Duration::from_secs_f64(style::ORB_VOICE_INTERVAL), "{delay:?}");
     }
     let [same, moved] = stage.meshes();
     assert!(Arc::ptr_eq(&same, &behind));
@@ -630,7 +630,7 @@ fn paused_ambient_animation_still_wakes_the_sphere_for_delayed_playback() {
         assert_ne!(delay, Duration::MAX, "stopped repainting before the sphere woke up");
         // Real OS timers wake up on or slightly past their deadline, never attoseconds early.
         let dt = if delay.is_zero() {
-            theme::ORB_VOICE_INTERVAL
+            style::ORB_VOICE_INTERVAL
         } else {
             delay.as_secs_f64() + 0.001
         };
@@ -650,14 +650,14 @@ fn paused_ambient_animation_still_wakes_the_sphere_for_delayed_playback() {
     let mut waited = 0.0;
     while !stage.plays() {
         assert!(waited < 1.0, "delayed preview never started");
-        let dt = output.repaint_delay.as_secs_f64().max(theme::ORB_VOICE_INTERVAL);
+        let dt = output.repaint_delay.as_secs_f64().max(style::ORB_VOICE_INTERVAL);
         output = step_scheduled(&mut stage, output.repaint_delay);
         waited += dt;
     }
     let still = stage.meshes()[1].clone();
     // The frame that triggers playback must schedule a follow-up frame while paused.
     assert!(
-        output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+        output.repaint_delay <= Duration::from_secs_f64(style::ORB_VOICE_INTERVAL),
         "{:?}",
         output.repaint_delay
     );
@@ -667,7 +667,7 @@ fn paused_ambient_animation_still_wakes_the_sphere_for_delayed_playback() {
     for _ in 0..20 {
         output = step_scheduled(&mut stage, output.repaint_delay);
         assert!(
-            output.repaint_delay <= Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL),
+            output.repaint_delay <= Duration::from_secs_f64(style::ORB_VOICE_INTERVAL),
             "{:?}",
             output.repaint_delay
         );
@@ -733,7 +733,7 @@ fn silence_moves_the_selected_sphere_only_while_it_can_be_seen() {
     stage.paused = false;
     for _ in 0..300 {
         let delay = stage.frame(Vec::new()).repaint_delay;
-        assert!(delay <= Duration::from_secs_f64(theme::ORB_CALM_INTERVAL), "{delay:?}");
+        assert!(delay <= Duration::from_secs_f64(style::ORB_CALM_INTERVAL), "{delay:?}");
     }
     let [same, moved] = stage.meshes();
     assert!(Arc::ptr_eq(&same, &behind) && moved.vertices != still.vertices);

@@ -259,6 +259,13 @@ name = "app-brand"
 version = "0.0.3"
 
 [[package]]
+name = "app-design"
+version = "0.0.3"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "app-i18n"
 version = "0.0.3"
 dependencies = [
@@ -266,7 +273,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-settings"
+name = "app-preferences"
 version = "0.0.3"
 dependencies = [
  "app-i18n",
@@ -281,14 +288,15 @@ dependencies = [
  "app-account",
  "app-audio",
  "app-brand",
+ "app-design",
  "app-i18n",
- "app-settings",
+ "app-preferences",
  "app-update",
  "app-voice",
+ "app-window",
  "eframe",
  "vello_cpu",
  "xml-rs",
- "zbus",
 ]
 
 [[package]]
@@ -318,6 +326,16 @@ dependencies = [
  "tempfile",
  "ureq",
  "zstd",
+]
+
+[[package]]
+name = "app-window"
+version = "0.0.3"
+dependencies = [
+ "app-design",
+ "app-i18n",
+ "eframe",
+ "zbus",
 ]
 
 [[package]]

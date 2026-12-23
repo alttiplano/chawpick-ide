@@ -1,0 +1,87 @@
+use egui::{Color32, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+
+use crate::theme::{self, Palette};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BarButton {
+    Standard,
+    Close,
+}
+
+impl BarButton {
+    /// Registers the button and paints its background and focus ring.
+    /// The caller draws the icon with the returned color when the button is visible.
+    pub fn show(self, ui: &mut Ui, rect: Rect, id: Id, label: &str, palette: &Palette) -> (Response, Option<Color32>) {
+        let close = self == Self::Close;
+        // Capture drags so the window stays put when a drag starts on a button.
+        let response = ui.interact(rect, id, Sense::click_and_drag());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
+        if !ui.is_rect_visible(rect) {
+            return (response, None);
+        }
+
+        let pressed = response.is_pointer_button_down_on();
+        let lit = pressed || response.hovered();
+        let painter = ui.painter();
+        let shape = rect.shrink2(theme::WINDOW_BUTTON_INSET);
+        if lit {
+            let fill = match (close, pressed) {
+                (true, true) => palette.close_pressed,
+                (true, false) => palette.close,
+                (false, true) => palette.control_pressed,
+                (false, false) => palette.control_hover,
+            };
+            painter.rect_filled(shape, theme::WINDOW_BUTTON_ROUNDING, fill);
+        }
+        if response.has_focus() {
+            let stroke = Stroke::new(theme::FOCUS_RING, palette.foreground);
+            painter.rect_stroke(shape, theme::WINDOW_BUTTON_ROUNDING, stroke, StrokeKind::Inside);
+        }
+        let color = match (close && lit, lit || response.has_focus()) {
+            (true, _) => palette.on_close,
+            (false, true) => palette.foreground,
+            (false, false) => palette.muted,
+        };
+        (response, Some(color))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Event, RawInput, Theme, pos2};
+
+    #[test]
+    fn hovered_buttons_choose_their_icon_color_and_skip_clipped_icons() {
+        for theme in [Theme::Dark, Theme::Light] {
+            let ctx = Context::default();
+            ctx.set_theme(theme);
+            let palette = Palette::for_theme(theme);
+            let rect = Rect::from_min_size(pos2(12., 12.), theme::WINDOW_BUTTON_SIZE);
+            for kind in [BarButton::Standard, BarButton::Close] {
+                let input = RawInput {
+                    events: vec![Event::PointerMoved(rect.center())],
+                    ..Default::default()
+                };
+                // egui hit-tests against the previous frame.
+                for pass in 0..2 {
+                    let output = ctx.run_ui(input.clone(), |ui| {
+                        let (_, icon) = kind.show(ui, rect, Id::unique("visible"), "Visible", palette);
+                        if pass == 1 {
+                            let expected = if kind == BarButton::Close {
+                                palette.on_close
+                            } else {
+                                palette.foreground
+                            };
+                            assert_eq!(icon, Some(expected));
+                        }
+                        ui.set_clip_rect(Rect::NOTHING);
+                        let (_, icon) = kind.show(ui, rect, Id::unique("clipped"), "Clipped", palette);
+                        assert!(icon.is_none());
+                    });
+                    output.drop_without_applying_deltas();
+                }
+            }
+        }
+    }
+}

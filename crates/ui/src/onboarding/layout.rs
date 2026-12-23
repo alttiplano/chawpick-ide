@@ -8,8 +8,10 @@ use eframe::egui::{
 
 use super::flow::Screen;
 use super::widgets::navigation;
-use crate::components::window_frame;
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::theme;
+use app_window::frame;
 
 // ----------------------------- MARK: Split layout
 
@@ -53,10 +55,10 @@ pub fn split<R, O>(
         frame,
         middle,
         content: room,
-    } = arrange(area, needs, window_frame::BAR_HEIGHT, ppp);
+    } = arrange(area, needs, frame::BAR_HEIGHT, ppp);
 
     let (bar, slot) = title_bar(area, frame, ppp);
-    window_frame::drag_area(ui, bar);
+    frame::drag_area(ui, bar);
 
     let water = middle.map(|x| Rect::from_min_max(pos2(x, frame.top()), frame.max));
     water_background(ui, water);
@@ -82,7 +84,7 @@ pub fn split<R, O>(
 
     border.paint(ui, frame, middle, palette, ppp);
     let right_output = water_controls(ui, water, slot.filter(|_| water.is_none()));
-    window_frame::controls(ui, bar, language);
+    frame::controls(ui, bar, language);
     (inner, right_output)
 }
 
@@ -100,13 +102,13 @@ pub fn full<R, O>(
     let (margin, padding, top) = if roomy {
         (
             theme::FRAME_MARGIN,
-            theme::COLUMN_PADDING,
-            theme::FRAME_MARGIN.max(window_frame::BAR_HEIGHT),
+            style::COLUMN_PADDING,
+            theme::FRAME_MARGIN.max(frame::BAR_HEIGHT),
         )
     } else {
         (
-            theme::COMPACT_FRAME_MARGIN,
-            theme::COMPACT_COLUMN_PADDING,
+            style::COMPACT_FRAME_MARGIN,
+            style::COMPACT_COLUMN_PADDING,
             theme::WINDOW_BAR_HEIGHT,
         )
     };
@@ -115,11 +117,11 @@ pub fn full<R, O>(
         .shrink2(Vec2::splat(padding).min(frame.size() / 2.0))
         .round_to_pixels(ppp);
     let (bar, slot) = title_bar(area, frame, ppp);
-    window_frame::drag_area(ui, bar);
+    frame::drag_area(ui, bar);
     let result = content(ui, frame, column);
     border.paint(ui, frame, None, palette, ppp);
     let toggled = controls(ui, frame, slot);
-    window_frame::controls(ui, bar, language);
+    frame::controls(ui, bar, language);
     (result, toggled)
 }
 
@@ -127,11 +129,11 @@ fn title_bar(area: Rect, frame: Rect, ppp: f32) -> (Rect, Option<Rect>) {
     let bar = Rect::from_min_max(area.min, pos2(area.right(), frame.top()));
     let size = theme::WINDOW_BUTTON_SIZE;
     let slot = Rect::from_min_size(
-        pos2(window_frame::controls_left(bar) - size.x, bar.center().y - size.y / 2.0),
+        pos2(frame::controls_left(bar) - size.x, bar.center().y - size.y / 2.0),
         size,
     )
     .round_to_pixels(ppp);
-    let fits = bar.height() >= size.y && slot.left() >= area.left() + theme::RESIZE_EDGE;
+    let fits = bar.height() >= size.y && slot.left() >= area.left() + frame::RESIZE_EDGE;
     (bar, fits.then_some(slot))
 }
 
@@ -144,12 +146,12 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
         .shrink(theme::FRAME_MARGIN)
         .with_min_y(area.top() + theme::FRAME_MARGIN.max(bar))
         .round_to_pixels(ppp);
-    let padding = theme::COLUMN_PADDING;
+    let padding = style::COLUMN_PADDING;
     if frame.height() - 2.0 * padding >= needs.y {
         let even = (frame.left() + frame.width() * LEFT_SHARE).round_to_pixels(ppp);
         let enough = ceil_to_pixel(frame.left() + needs.x + 2.0 * padding, ppp);
         let middle = even.max(enough);
-        if frame.right() - middle >= theme::MIN_WATER_WIDTH {
+        if frame.right() - middle >= style::MIN_WATER_WIDTH {
             let left = Rect::from_min_max(frame.min, pos2(middle, frame.bottom()));
             return Arrangement {
                 frame,
@@ -159,10 +161,10 @@ fn arrange(area: Rect, needs: Vec2, bar: f32, ppp: f32) -> Arrangement {
         }
     }
     // Shrink compact margins independently on each axis before enabling scroll.
-    let full = theme::COMPACT_FRAME_MARGIN + theme::COMPACT_COLUMN_PADDING;
+    let full = style::COMPACT_FRAME_MARGIN + style::COMPACT_COLUMN_PADDING;
     let bar = bar.max(theme::WINDOW_BAR_HEIGHT);
     let inset = ((area.size() - vec2(0.0, bar) - needs) / 2.0).clamp(Vec2::ZERO, Vec2::splat(full));
-    let margin = inset * (theme::COMPACT_FRAME_MARGIN / full);
+    let margin = inset * (style::COMPACT_FRAME_MARGIN / full);
     let frame = Rect::from_min_max(
         pos2(area.left() + margin.x, area.top() + margin.y.max(bar)),
         area.max - margin,
@@ -182,9 +184,9 @@ fn ceil_to_pixel(points: f32, ppp: f32) -> f32 {
 
 /// Minimum size for a title wrapped to the width of the buttons, and a selector of three rows.
 pub fn column_needs(ui: &Ui, palette: &Palette, text: &str, buttons: f32) -> Vec2 {
-    let width = buttons.max(theme::PICKER_MIN_WIDTH);
+    let width = buttons.max(style::PICKER_MIN_WIDTH);
     let title = title(ui, palette, text, width);
-    let selector = 2.0 * theme::PICKER_MIN_GAP + 3.0 * theme::PICKER_MIN_ROW;
+    let selector = 2.0 * style::PICKER_MIN_GAP + 3.0 * style::PICKER_MIN_ROW;
     vec2(width, title.size().y + selector + navigation::HEIGHT)
 }
 
@@ -195,16 +197,16 @@ pub struct Group {
 
 /// Centers the title and a selector of three rows in the column.
 pub fn group(column: Rect, title_height: f32) -> Group {
-    let above = navigation::top(column) - theme::PICKER_MIN_GAP;
+    let above = navigation::top(column) - style::PICKER_MIN_GAP;
     let space = above - column.top() - title_height;
-    let row = ((space - theme::PICKER_MIN_GAP) / 3.0).clamp(theme::PICKER_MIN_ROW, theme::PICKER_ROW);
-    let gap = (space - 3.0 * row).clamp(theme::PICKER_MIN_GAP, theme::TITLE_GAP);
+    let row = ((space - style::PICKER_MIN_GAP) / 3.0).clamp(style::PICKER_MIN_ROW, style::PICKER_ROW);
+    let gap = (space - 3.0 * row).clamp(style::PICKER_MIN_GAP, style::TITLE_GAP);
     // Rise above the center only when the group would crowd the buttons.
     let height = title_height + gap + 3.0 * row;
     let top = (column.center().y - height / 2.0).min(above - height).max(column.top());
     let width = column
         .width()
-        .min(theme::PICKER_WIDTH + 2.0 * theme::PICKER_ARROW_WIDTH);
+        .min(style::PICKER_WIDTH + 2.0 * style::PICKER_ARROW_WIDTH);
     let selector = Rect::from_min_size(
         pos2(column.center().x - width / 2.0, top + title_height + gap),
         vec2(width, 3.0 * row),
@@ -217,7 +219,7 @@ pub fn group(column: Rect, title_height: f32) -> Group {
 
 pub fn title(ui: &Ui, palette: &Palette, text: &str, width: f32) -> Arc<Galley> {
     let font = FontId::proportional(theme::TEXT_SIZE);
-    ui.painter().layout(text.to_owned(), font, palette.muted, width)
+    ui.painter().layout(text.to_owned(), font, palette.base.muted, width)
 }
 
 pub fn show_title(ui: &mut Ui, column: Rect, bottom: f32, title: Arc<Galley>) {
@@ -316,19 +318,19 @@ fn dashes(mesh: &mut Mesh, line: Rect, color: Color32, ppp: f32) {
     };
     let mut from = start;
     while from < end {
-        let to = (from + theme::DASH).min(end);
+        let to = (from + style::DASH).min(end);
         let dash = if across {
             Rect::from_x_y_ranges(from..=to, line.y_range())
         } else {
             Rect::from_x_y_ranges(line.x_range(), from..=to)
         };
         mesh.add_colored_rect(dash.round_to_pixels(ppp), color);
-        from += 2.0 * theme::DASH;
+        from += 2.0 * style::DASH;
     }
 }
 
 fn square(mesh: &mut Mesh, center: Pos2, color: Color32, ppp: f32) {
-    let square = Rect::from_center_size(center, Vec2::splat(theme::CORNER_SQUARE));
+    let square = Rect::from_center_size(center, Vec2::splat(style::CORNER_SQUARE));
     mesh.add_colored_rect(square.round_to_pixels(ppp), color);
 }
 

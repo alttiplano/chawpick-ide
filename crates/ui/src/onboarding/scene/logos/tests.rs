@@ -70,7 +70,7 @@ fn logos_come_into_focus_without_moving_the_two_layers_apart() {
     let soft = soft_uv(first).min;
     let sharp = cell_uv(first).min;
     let mut draw = |fraction: f32| {
-        scene.elapsed = (theme::START_LOGOS_START + fraction * theme::START_LOGO_DURATION) as f64;
+        scene.elapsed = (style::START_LOGOS_START + fraction * style::START_LOGO_DURATION) as f64;
         Arc::make_mut(&mut scene.mesh).clear();
         scene.build_logos(FRAME, &[], 0.0);
         scene.mesh.vertices.clone()

@@ -1,6 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
+members = [
+    "apps/chawpick-ide",
+    "crates/account",
+    "crates/audio",
+    "crates/brand",
+    "crates/i18n",
+    "crates/preferences",
+    "crates/shared/design",
+    "crates/shared/window",
+    "crates/ui",
+    "crates/update",
+    "crates/voice",
+]
 default-members = ["apps/chawpick-ide"]
 
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
@@ -16,13 +28,16 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 app-account = { path = "crates/account" }
 app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
+app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
-app-settings = { path = "crates/settings" }
+app-preferences = { path = "crates/preferences" }
 app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
 app-voice = { path = "crates/voice" }
+app-window = { path = "crates/shared/window" }
 eframe = { version = "0.38.1", features = ["persistence"] }
+egui = { version = "0.38.1", default-features = false } # Shared controls only need egui.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 xml-rs = "0.8.29"
 # Shared PCM queue and Ogg/Vorbis decoder. Windows uses WASAPI without C bindings.
@@ -48,7 +63,7 @@ zstd = { version = "0.13", default-features = false } # streaming voice package 
 tempfile = "3.27" # same-volume staging and cleanup
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
 
-# The desktop's light or dark mode on Linux (app-ui), from the XDG portal. egui's accessibility and
+# The desktop's light or dark mode on Linux (app-window), from the XDG portal. egui's accessibility and
 # the keychain already build zbus with these features.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 

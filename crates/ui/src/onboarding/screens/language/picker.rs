@@ -8,8 +8,10 @@ use eframe::egui::{
     Role, Sense, Shape, Stroke, Ui, WidgetInfo, lerp, pos2, vec2,
 };
 
-use crate::components::window_frame;
-use crate::theme::{self, MotionPreference, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::motion::MotionPreference;
+use app_window::frame;
 
 #[derive(Default)]
 pub struct Picker {
@@ -31,7 +33,7 @@ fn offset(language: Language, steps: i32) -> Language {
 
 fn pointer_step(rect: Rect, pos: Pos2) -> i32 {
     let dy = pos.y - rect.center().y;
-    if pos.x <= rect.right() - theme::PICKER_ARROW_WIDTH && dy.abs() <= rect.height() / 6.0 {
+    if pos.x <= rect.right() - style::PICKER_ARROW_WIDTH && dy.abs() <= rect.height() / 6.0 {
         return 0;
     }
     if dy < 0.0 { -1 } else { 1 }
@@ -72,12 +74,12 @@ impl Picker {
             info
         });
 
-        if !window_frame::is_visible(ui) || !ui.is_rect_visible(rect) {
+        if !frame::is_visible(ui) || !ui.is_rect_visible(rect) {
             return (selected, response);
         }
         let mut shift = 0.0;
         if let Some((start, direction)) = self.transition {
-            let remaining = 1.0 - (now - start) / theme::PICKER_SECONDS;
+            let remaining = 1.0 - (now - start) / style::PICKER_SECONDS;
             if motion == MotionPreference::Normal && remaining > 0.0 {
                 shift = direction as f32 * (remaining * remaining) as f32;
                 ui.ctx().request_repaint();
@@ -132,7 +134,7 @@ impl Picker {
             for event in &input.events {
                 if let Event::MouseWheel { unit, delta, .. } = event {
                     self.scroll -= match unit {
-                        MouseWheelUnit::Point => delta.y / theme::PICKER_ROW,
+                        MouseWheelUnit::Point => delta.y / style::PICKER_ROW,
                         _ => delta.y,
                     };
                 }
@@ -155,18 +157,18 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
     let row = rect.height() / 3.0;
     let center = rect.center();
     let painter = ui.painter_at(rect);
-    let arrow = theme::PICKER_ARROW_WIDTH;
+    let arrow = style::PICKER_ARROW_WIDTH;
     let inset = arrow.min((rect.width() - 108.0).max(0.0) / 2.0);
     let selection = rect.shrink2(vec2(inset, row));
-    painter.add(band(selection, palette.control_hover, theme::PICKER_BAND_FADE));
+    painter.add(band(selection, palette.base.control_hover, style::PICKER_BAND_FADE));
     // One-pixel lines border the band from inside. A longer fade than the band's keeps them
     // fine and shows no corners. Keyboard focus brightens them.
     let ppp = ui.pixels_per_point();
     let pixel = 1.0 / ppp;
     let opacity = if keyboard_focus {
-        theme::PICKER_LINE_FOCUS_OPACITY
+        style::PICKER_LINE_FOCUS_OPACITY
     } else {
-        theme::PICKER_LINE_OPACITY
+        style::PICKER_LINE_OPACITY
     };
     let (top, bottom) = (
         selection.top().round_to_pixels(ppp),
@@ -176,8 +178,8 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
         let line = Rect::from_x_y_ranges(selection.x_range(), edge);
         painter.add(band(
             line,
-            palette.foreground.gamma_multiply(opacity),
-            theme::PICKER_LINE_FADE,
+            palette.base.foreground.gamma_multiply(opacity),
+            style::PICKER_LINE_FADE,
         ));
     }
 
@@ -188,7 +190,7 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
         }
         let weight = 1.0 - distance.abs().min(1.0);
         let language = offset(selected, index);
-        let size = (theme::PICKER_TEXT + weight * (theme::PICKER_SELECTED_TEXT - theme::PICKER_TEXT))
+        let size = (style::PICKER_TEXT + weight * (style::PICKER_SELECTED_TEXT - style::PICKER_TEXT))
             .min(row * 0.65)
             .min(rect.width() / 8.0)
             .round();
@@ -214,7 +216,11 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
         let x = rect.right() - arrow.min(rect.width() * 0.18) / 2.0;
         let y = center.y + direction * row * 0.4;
         let hovered = pointer.is_some_and(|p| p.x > rect.right() - arrow && (p.y - center.y) * direction > 0.0);
-        let color = if hovered { palette.foreground } else { palette.muted };
+        let color = if hovered {
+            palette.base.foreground
+        } else {
+            palette.base.muted
+        };
         painter.add(Shape::line(
             vec![pos2(x - 4.5, y), pos2(x, y + 4.0 * direction), pos2(x + 4.5, y)],
             Stroke::new(1.5, color),
@@ -226,12 +232,13 @@ fn draw(ui: &Ui, response: &Response, palette: &Palette, selected: Language, shi
 fn row_look(palette: &Palette, distance: f32) -> (Color32, f32) {
     let near = distance.abs().min(1.0);
     // Rows beyond the neighbors keep fading.
-    let far = lerp(1.0..=theme::PICKER_FAR_OPACITY, (distance.abs() - 1.0).clamp(0.0, 1.0));
+    let far = lerp(1.0..=style::PICKER_FAR_OPACITY, (distance.abs() - 1.0).clamp(0.0, 1.0));
     let text = palette
+        .base
         .foreground
         .lerp_to_gamma(palette.faded, near)
         .gamma_multiply(far);
-    (text, lerp(1.0..=theme::PICKER_FLAG_OPACITY, near) * far)
+    (text, lerp(1.0..=style::PICKER_FLAG_OPACITY, near) * far)
 }
 
 /// Solid in the middle and fading out over `share` of the width on each side instead of showing corners.
@@ -272,18 +279,18 @@ mod tests {
             let ctx = egui::Context::default();
             ctx.set_theme(mode);
             let palette = Palette::of(&ctx);
-            assert_eq!(row_look(palette, 0.0), (palette.foreground, 1.0));
+            assert_eq!(row_look(palette, 0.0), (palette.base.foreground, 1.0));
             for side in [-1.0, 1.0] {
-                assert_eq!(row_look(palette, side), (palette.faded, theme::PICKER_FLAG_OPACITY));
+                assert_eq!(row_look(palette, side), (palette.faded, style::PICKER_FLAG_OPACITY));
             }
             let flags: Vec<f32> = (0..20).map(|step| row_look(palette, step as f32 / 10.0).1).collect();
             assert!(flags.windows(2).all(|pair| pair[1] < pair[0]), "{mode:?}: {flags:?}");
             // Two rows out, both the text and the flag reach the far opacity.
             let (text, flag) = row_look(palette, 1.99);
-            let far = theme::PICKER_FAR_OPACITY;
+            let far = style::PICKER_FAR_OPACITY;
             assert!((f32::from(text.a()) / 255.0 - far).abs() < 0.02, "{mode:?}: {text:?}");
             assert!(
-                (flag - theme::PICKER_FLAG_OPACITY * far).abs() < 0.01,
+                (flag - style::PICKER_FLAG_OPACITY * far).abs() < 0.01,
                 "{mode:?}: {flag}"
             );
         }
@@ -293,7 +300,7 @@ mod tests {
     fn the_band_and_its_lines_fade_out_at_both_sides_and_stay_solid_between() {
         let rect = Rect::from_min_max(pos2(10.0, 0.0), pos2(310.0, 42.0));
         let color = Color32::from_rgba_unmultiplied(255, 255, 255, 20);
-        for share in [theme::PICKER_BAND_FADE, theme::PICKER_LINE_FADE] {
+        for share in [style::PICKER_BAND_FADE, style::PICKER_LINE_FADE] {
             let mesh = band(rect, color, share);
             assert!(mesh.is_valid());
             assert_eq!(mesh.calc_bounds(), rect);
@@ -334,7 +341,7 @@ mod tests {
                 let output = window.run(events, |ui| {
                     let initial = picker.selected.unwrap_or(Language::English);
                     let palette = Palette::of(ui.ctx());
-                    color = palette.foreground.gamma_multiply(theme::PICKER_LINE_FOCUS_OPACITY);
+                    color = palette.base.foreground.gamma_multiply(style::PICKER_LINE_FOCUS_OPACITY);
                     picker.show(ui, rect, palette, initial, MotionPreference::Reduced);
                 });
                 let thin = |mesh: &Mesh| (mesh.calc_bounds().height() * scale - 1.0).abs() < 1e-3;

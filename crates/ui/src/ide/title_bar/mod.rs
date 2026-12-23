@@ -1,9 +1,12 @@
 mod notch;
+mod style;
 mod svg;
+mod update;
 
 use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 
-use crate::theme::{self, Palette};
+use app_design::theme::{self, Palette};
+pub(crate) use update::Updates;
 
 const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
 

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::{Color32, ColorImage, Pos2, Rect, Shape, TextureId, Theme, Ui, pos2, vec2};
 
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 
 use super::math::ease_in_out;
 use super::simulation::{CONTOUR_STEP, LIFT_IN_SPACINGS, RowMask, Simulation};
@@ -296,7 +297,7 @@ struct RibbonStyle {
 impl RibbonStyle {
     fn for_ppp(ppp: f32) -> Self {
         let feather = 1.0 / ppp.max(0.5);
-        let stroke_width = theme::CONTOUR_LINE_WIDTH;
+        let stroke_width = style::CONTOUR_LINE_WIDTH;
         let inner_rad = 0.5 * (stroke_width - feather);
         let outer_rad = 0.5 * (stroke_width + feather);
         Self {

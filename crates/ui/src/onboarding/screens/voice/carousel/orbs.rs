@@ -5,7 +5,7 @@ use eframe::egui::{Mesh, Pos2, Shape, TextureHandle, TextureOptions, Theme, Ui};
 
 use super::form::{self, Dot, Form};
 use super::gesture::{Flow, Gesture};
-use crate::theme::Palette;
+use crate::onboarding::palette::Palette;
 
 const CENTER_DOTS: usize = 1500;
 const SIDE_DOTS: usize = 500;
@@ -120,7 +120,7 @@ fn push_orb(mesh: &mut Mesh, orb: &Orb, dots: &[Dot], palette: &Palette, ppp: f3
         let opacity = (REST_OPACITY + GLOW_OPACITY * palette.orb_glow * dot.glow).clamp(0.0, 1.0);
         let shade = (opacity * SHADES).round() / SHADES;
         let opacity = (shade * carried.shine + flow.light).clamp(0.0, 1.0);
-        let color = palette.foreground.gamma_multiply(opacity * orb.opacity);
+        let color = palette.base.foreground.gamma_multiply(opacity * orb.opacity);
         let center = orb.center + carried.place * REACH * orb.size;
 
         let radius = dot.radius * carried.growth * orb.size * ppp;

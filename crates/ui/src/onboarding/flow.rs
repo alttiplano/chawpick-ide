@@ -1,6 +1,6 @@
-use app_settings::Preferences;
+use app_preferences::Preferences;
 
-pub use app_settings::OnboardingStep as Screen;
+pub use app_preferences::OnboardingStep as Screen;
 
 /// What a screen asks for. The flow decides where it leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

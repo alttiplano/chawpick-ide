@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui, pos2, vec2};
 
-use crate::components::window_frame;
-use crate::theme::{MotionPreference, Palette};
+use crate::onboarding::palette::Palette;
+use app_design::motion::MotionPreference;
+use app_window::frame;
 
 use paint::PaintBuffers;
 use simulation::{EntrancePulse, FIXED_STEP, MotionMode, Simulation, UpdateResult};
@@ -132,7 +133,7 @@ impl MantaPanel {
         motion: MotionPreference,
         options: Option<FullSceneOptions>,
     ) {
-        let visible = window_frame::is_visible(ui);
+        let visible = frame::is_visible(ui);
         let Some(water_rect) = water.filter(|rect| visible && rect.width() >= 1.0 && rect.height() >= 1.0) else {
             self.simulation.suspend();
             self.simulation.set_pulse(None);

@@ -1,6 +1,7 @@
 use super::layout::HeadlineLayout;
+use crate::onboarding::palette::Palette;
 use crate::onboarding::scene::IntroState;
-use crate::theme::{self, Palette};
+use crate::onboarding::style;
 use eframe::egui::{Color32, Galley, Painter, Pos2, Rect, Role, Sense, Ui, WidgetInfo, epaint::TextShape, vec2};
 use std::sync::Arc;
 
@@ -10,13 +11,13 @@ pub(super) fn paint_headline(ui: &mut Ui, headline: &HeadlineLayout, palette: &P
 
     let painter = ui.painter();
     if intro.headline_line1 > 0.001 {
-        let rise = (1.0 - intro.headline_line1) * theme::START_HEADLINE_RISE * scale;
+        let rise = (1.0 - intro.headline_line1) * style::START_HEADLINE_RISE * scale;
         let origin = Rect::from_center_size(headline.lead_center, headline.lead.size()).min + vec2(0.0, rise);
         paint_focus_text(
             painter,
             Arc::clone(&headline.lead),
             origin,
-            palette.foreground.gamma_multiply(theme::START_LEAD_OPACITY),
+            palette.base.foreground.gamma_multiply(style::START_LEAD_OPACITY),
             intro.headline_line1,
             scale,
         );
@@ -24,13 +25,13 @@ pub(super) fn paint_headline(ui: &mut Ui, headline: &HeadlineLayout, palette: &P
     if let (Some(emphasis), Some(center)) = (&headline.emphasis, headline.emphasis_center)
         && intro.headline_line2 > 0.001
     {
-        let rise = (1.0 - intro.headline_line2) * theme::START_HEADLINE_RISE * scale;
+        let rise = (1.0 - intro.headline_line2) * style::START_HEADLINE_RISE * scale;
         let origin = Rect::from_center_size(center, emphasis.size()).min + vec2(0.0, rise);
         paint_focus_text(
             painter,
             Arc::clone(emphasis),
             origin,
-            palette.foreground,
+            palette.base.foreground,
             intro.headline_line2,
             scale,
         );
