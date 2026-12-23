@@ -284,7 +284,7 @@ fn the_close_icon_lines_up_with_the_corner_above_the_frame() {
                 // At 125% a 45-pixel target has its center between pixels.
                 let offset = close.rect.center().x - (size.x - theme::FRAME_MARGIN);
                 assert!(offset.abs() * scale <= 0.501);
-                assert!(close.rect.right() <= size.x - crate::window::frame::RESIZE_EDGE);
+                assert!(close.rect.right() <= size.x - app_window::frame::RESIZE_EDGE);
             }
         }
     }
@@ -657,7 +657,7 @@ impl Walk {
         let output = self.window.run_at(self.time, events, |ui| {
             outcome = self.onboarding.show(ui, self.language, self.playback, self.motion);
             if let Some(choice) = outcome.theme {
-                ui.ctx().set_theme(crate::window::theme_preference(choice));
+                ui.ctx().set_theme(crate::theme_preference(choice));
             }
         });
         self.playback.animation_paused = outcome.animation_paused.unwrap_or(self.playback.animation_paused);

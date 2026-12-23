@@ -1,22 +1,21 @@
 mod account;
 mod ide;
 mod onboarding;
-mod window;
 
 #[cfg(test)]
 mod test_support;
 
 use app_design::motion::MotionPreference;
 use app_i18n::Language;
-use app_preferences::PreferenceStore;
+use app_preferences::{PreferenceStore, ThemeChoice};
+use app_window::{SystemAppearance, WindowState, frame};
 use eframe::egui;
 
 use account::Account;
 use ide::{Clicked, Ide, Updates};
 use onboarding::Stage;
-use window::{SystemAppearance, WindowState, frame};
 
-pub use window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};
+pub use app_window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};
 
 pub struct App {
     launch: app_update::Launcher,
@@ -44,7 +43,7 @@ impl App {
         // Start restoration first so it can overlap the desktop appearance query.
         let system = SystemAppearance::follow(ctx);
         let preferences = preference_store.preferences();
-        ctx.set_theme(window::theme_preference(preferences.theme));
+        ctx.set_theme(theme_preference(preferences.theme));
         Self {
             launch,
             ide: Ide::default(),
@@ -78,7 +77,7 @@ impl App {
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
-        self.window.editor(ui.ctx());
+        self.window.apply_main_layout(ui.ctx());
         if cfg!(debug_assertions) {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
@@ -145,7 +144,7 @@ impl eframe::App for App {
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
         if self.account.needs_onboarding() || matches!(self.onboarding, Some(Stage::Waiting(_))) {
-            self.window.onboarding(ui.ctx());
+            self.window.apply_temporary_layout(ui.ctx());
         }
         if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.interrupt();
@@ -178,7 +177,7 @@ impl eframe::App for App {
             }
             self.show_onboarding(ui, motion);
         } else {
-            frame::account_bar(ui, self.language);
+            frame::simple_bar(ui, self.language);
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             frame::resize_edges(ui);
         }
@@ -187,5 +186,13 @@ impl eframe::App for App {
         {
             updates.usable_frame(ui.ctx(), self.language);
         }
+    }
+}
+
+fn theme_preference(choice: ThemeChoice) -> egui::ThemePreference {
+    match choice {
+        ThemeChoice::System => egui::ThemePreference::System,
+        ThemeChoice::Dark => egui::ThemePreference::Dark,
+        ThemeChoice::Light => egui::ThemePreference::Light,
     }
 }

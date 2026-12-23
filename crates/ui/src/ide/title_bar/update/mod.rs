@@ -9,9 +9,9 @@ use eframe::egui::{
     self, Align, Align2, Button, ColorImage, Context, Frame, Id, Layout, RichText, TextureHandle, Ui, vec2,
 };
 
-use crate::window::frame;
 use app_design::motion::MotionPreference;
 use app_design::theme::{self, Palette};
+use app_window::frame;
 use state::{Action, Preview, Step};
 
 const ICON: &[u8] = include_bytes!(concat!(

@@ -219,7 +219,7 @@ fn update_progress_stays_compact_and_only_shimmers_while_hidden() {
         let mut panel = None;
         let out = window.run_at(time, events, |ui| {
             updates.tick(ui, motion);
-            frame::editor_bar(ui, Language::English, |ui| updates.title(ui, Language::English, motion));
+            frame::main_bar(ui, Language::English, |ui| updates.title(ui, Language::English, motion));
             egui::CentralPanel::default().show(ui, |_| {});
             updates.overlay(ui, Language::English, motion, false);
             panel = ui.memory(|m| m.area_rect(Id::unique("update_panel")));
@@ -296,7 +296,7 @@ fn title_hover_and_clicks_share_one_panel() {
     let mut render = |time, events| {
         let out = window.run_at(time, events, |ui| {
             updates.tick(ui, MotionPreference::Reduced);
-            frame::editor_bar(ui, Language::English, |ui| {
+            frame::main_bar(ui, Language::English, |ui| {
                 updates.title(ui, Language::English, MotionPreference::Reduced)
             });
             egui::CentralPanel::default().show(ui, |_| {});
@@ -477,5 +477,51 @@ fn update_button_text_stays_readable_in_both_themes() {
     }
     for fill in [style::INSTALL_FILL, style::INSTALL_HOVER, style::INSTALL_ACTIVE] {
         assert!(contrast(fill, style::INSTALL_TEXT) >= 4.5, "{fill:?}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_update_panel_leaves_window_controls_and_edges_active() {
+    use app_window::test_support::pointer;
+    use egui::viewport::ResizeDirection;
+    use egui::{ViewportCommand, pos2};
+
+    let window = Window::new(crate::INITIAL_SIZE, 1.0, 1.0);
+    let mut updates = Updates::new();
+    let mut render = |events| {
+        window
+            .run(events, |ui| {
+                if !updates.is_open() {
+                    updates.check(ui.ctx());
+                }
+                frame::main_bar(ui, Language::English, |ui| {
+                    updates.title(ui, Language::English, MotionPreference::Reduced)
+                });
+                egui::CentralPanel::default().show(ui, |_| {});
+                updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+            })
+            .commands
+    };
+    let bar = pos2(400.0, 16.0);
+    let cases = [
+        (pos2(1104.0, 16.0), ViewportCommand::Minimized(true)),
+        (pos2(1140.0, 16.0), ViewportCommand::Maximized(true)),
+        (pos2(1176.0, 16.0), ViewportCommand::Close),
+        (pos2(1.0, 200.0), ViewportCommand::BeginResize(ResizeDirection::West)),
+        (bar, ViewportCommand::StartDrag),
+    ];
+    for (pos, expected) in cases {
+        let end = if pos == bar { pos + vec2(40.0, 20.0) } else { pos };
+        let mut commands = Vec::new();
+        for events in [
+            pointer(pos, None),
+            pointer(pos, Some(true)),
+            pointer(end, None),
+            pointer(end, Some(false)),
+        ] {
+            commands.extend(render(events));
+        }
+        assert_eq!(commands, [expected]);
     }
 }

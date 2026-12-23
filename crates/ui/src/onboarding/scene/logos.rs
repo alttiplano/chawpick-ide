@@ -8,8 +8,8 @@ use eframe::egui::{
 
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::window::frame;
 use app_design::motion::ease_out_cubic;
+use app_window::frame;
 
 const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
 const MARK_CELL: usize = 14;

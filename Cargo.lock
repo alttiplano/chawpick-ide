@@ -293,10 +293,10 @@ dependencies = [
  "app-preferences",
  "app-update",
  "app-voice",
+ "app-window",
  "eframe",
  "vello_cpu",
  "xml-rs",
- "zbus",
 ]
 
 [[package]]
@@ -326,6 +326,16 @@ dependencies = [
  "tempfile",
  "ureq",
  "zstd",
+]
+
+[[package]]
+name = "app-window"
+version = "0.0.3"
+dependencies = [
+ "app-design",
+ "app-i18n",
+ "eframe",
+ "zbus",
 ]
 
 [[package]]

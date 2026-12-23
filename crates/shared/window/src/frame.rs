@@ -9,7 +9,7 @@ use eframe::egui::{
     ViewportCommand, pos2,
 };
 
-pub(crate) const RESIZE_EDGE: f32 = 5.0;
+pub const RESIZE_EDGE: f32 = 5.0;
 const RESIZE_CORNER: f32 = 12.0;
 const WINDOW_ICON: f32 = 10.0;
 
@@ -21,7 +21,7 @@ pub const BAR_HEIGHT: f32 = if NATIVE_TITLE_BAR {
     theme::WINDOW_BAR_HEIGHT
 };
 
-/// Space between the Close button and the window's right edge, matching the onboarding frame corner.
+/// Space between the Close button and the window's right edge, aligned with the frame margin.
 const CONTROLS_RIGHT_INSET: f32 = if NATIVE_TITLE_BAR {
     0.0
 } else {
@@ -43,15 +43,17 @@ pub fn controls_left(bar: Rect) -> f32 {
 
 // ----------------------------- MARK: Title bar
 
-pub fn editor_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)) {
+/// Draw the full title bar with actions and window controls.
+pub fn main_bar(ui: &mut Ui, language: Language, actions: impl FnOnce(&mut Ui)) {
     title_bar(ui, language, true, actions);
 }
 
-pub fn account_bar(ui: &mut Ui, language: Language) {
+/// Draw only the minimize and close controls, without double-click maximization.
+pub fn simple_bar(ui: &mut Ui, language: Language) {
     title_bar(ui, language, false, |_| {});
 }
 
-fn title_bar(ui: &mut Ui, language: Language, editor: bool, actions: impl FnOnce(&mut Ui)) {
+fn title_bar(ui: &mut Ui, language: Language, allow_maximize: bool, actions: impl FnOnce(&mut Ui)) {
     if NATIVE_TITLE_BAR {
         return;
     }
@@ -61,7 +63,7 @@ fn title_bar(ui: &mut Ui, language: Language, editor: bool, actions: impl FnOnce
         .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(0))
         .show(ui, |ui| {
             let bar = ui.max_rect();
-            if !editor {
+            if !allow_maximize {
                 drag_area(ui, bar);
                 controls(ui, bar, language);
                 return;
@@ -319,13 +321,13 @@ fn icon_square(center: Pos2, ppp: f32) -> Rect {
 #[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
-    use crate::test_support::{Window, find, press};
-    use eframe::egui::{Event, Key, Modifiers, vec2};
+    use crate::test_support::{Window, find, pointer, press};
+    use eframe::egui::{Key, vec2};
 
     const SIZE: Vec2 = vec2(1200.0, 760.0);
 
     fn draw(ui: &mut Ui) {
-        editor_bar(ui, Language::English, |_| {});
+        main_bar(ui, Language::English, |_| {});
         resize_edges(ui);
     }
 
@@ -334,19 +336,6 @@ mod tests {
         drag_area(ui, bar);
         controls(ui, bar, Language::English);
         resize_edges(ui);
-    }
-
-    fn pointer(pos: Pos2, pressed: Option<bool>) -> Vec<Event> {
-        let mut events = vec![Event::PointerMoved(pos)];
-        if let Some(pressed) = pressed {
-            events.push(Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        events
     }
 
     // A click spans hover, press and release frames.
@@ -380,7 +369,7 @@ mod tests {
                 let window = Window::new(SIZE, 1.0, 1.0);
                 window.set_maximized(maximized);
                 let widgets = window.frame(Vec::new(), |ui| {
-                    editor_bar(ui, language, |_| {});
+                    main_bar(ui, language, |_| {});
                 });
                 let middle = if maximized { Text::Restore } else { Text::Maximize };
                 let names = [Text::Minimize, middle, Text::Close].map(|text| language.text(text));
@@ -454,50 +443,6 @@ mod tests {
             click(&window, find(&widgets, "Restore").rect.center()),
             [ViewportCommand::Maximized(false)]
         );
-    }
-
-    #[test]
-    fn the_update_panel_leaves_window_controls_and_edges_active() {
-        use crate::ide::Updates;
-        use app_design::motion::MotionPreference;
-
-        let window = Window::new(SIZE, 1.0, 1.0);
-        let mut updates = Updates::new();
-        let mut frame = |events| {
-            window
-                .run(events, |ui| {
-                    if !updates.is_open() {
-                        updates.check(ui.ctx());
-                    }
-                    editor_bar(ui, Language::English, |ui| {
-                        updates.title(ui, Language::English, MotionPreference::Reduced)
-                    });
-                    egui::CentralPanel::default().show(ui, |_| {});
-                    updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
-                })
-                .commands
-        };
-        let bar = pos2(400.0, 16.0);
-        let cases = [
-            (pos2(1104.0, 16.0), ViewportCommand::Minimized(true)),
-            (pos2(1140.0, 16.0), ViewportCommand::Maximized(true)),
-            (pos2(1176.0, 16.0), ViewportCommand::Close),
-            (pos2(1.0, 200.0), ViewportCommand::BeginResize(ResizeDirection::West)),
-            (bar, ViewportCommand::StartDrag),
-        ];
-        for (pos, expected) in cases {
-            let end = if pos == bar { pos + vec2(40.0, 20.0) } else { pos };
-            let mut commands = Vec::new();
-            for events in [
-                pointer(pos, None),
-                pointer(pos, Some(true)),
-                pointer(end, None),
-                pointer(end, Some(false)),
-            ] {
-                commands.extend(frame(events));
-            }
-            assert_eq!(commands, [expected]);
-        }
     }
 
     #[test]

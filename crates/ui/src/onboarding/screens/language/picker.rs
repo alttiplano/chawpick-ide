@@ -10,8 +10,8 @@ use eframe::egui::{
 
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::window::frame;
 use app_design::motion::MotionPreference;
+use app_window::frame;
 
 #[derive(Default)]
 pub struct Picker {

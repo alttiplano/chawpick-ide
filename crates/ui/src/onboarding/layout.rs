@@ -10,8 +10,8 @@ use super::flow::Screen;
 use super::widgets::navigation;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::window::frame;
 use app_design::theme;
+use app_window::frame;
 
 // ----------------------------- MARK: Split layout
 

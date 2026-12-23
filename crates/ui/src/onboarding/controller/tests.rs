@@ -365,7 +365,7 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
         let mut store = PreferenceStore::load_from(profile.file());
         let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::new(store.preferences()))));
         let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-        let initial = crate::window::theme_preference(store.preferences().theme);
+        let initial = crate::theme_preference(store.preferences().theme);
         let widgets = window.frame(Vec::new(), |ui| {
             ui.ctx().set_theme(initial);
             ui.ctx().options_mut(|o| o.fallback_theme = system);
@@ -389,7 +389,7 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
             assert_eq!(ui.ctx().theme(), expected);
             assert_eq!(
                 ui.ctx().options(|o| o.theme_preference),
-                crate::window::theme_preference(choice)
+                crate::theme_preference(choice)
             );
         });
         drop(store);

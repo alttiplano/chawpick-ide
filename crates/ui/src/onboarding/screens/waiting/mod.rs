@@ -15,8 +15,8 @@ use crate::onboarding::{
     Onboarding, Resume, layout,
     scene::{Logos, Scene},
 };
-use crate::window::frame;
 use app_design::motion::{MotionPreference, ease_out_cubic};
+use app_window::frame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Progress {

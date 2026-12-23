@@ -1,8 +1,8 @@
 use super::{Move, Onboarding, Playback, screens::waiting::Waiting};
-use crate::window::frame;
 use app_design::motion::MotionPreference;
 use app_i18n::Language;
 use app_preferences::PreferenceStore;
+use app_window::frame;
 use eframe::egui;
 
 pub(crate) enum Stage {
@@ -54,7 +54,7 @@ impl Stage {
         }
         if let Some(choice) = outcome.theme {
             store.set_theme(choice);
-            ui.ctx().set_theme(crate::window::theme_preference(choice));
+            ui.ctx().set_theme(crate::theme_preference(choice));
             ui.ctx().request_repaint();
         }
         frame::resize_edges(ui);

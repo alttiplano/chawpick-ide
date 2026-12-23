@@ -9,7 +9,7 @@ use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-use crate::window::frame;
+use app_window::frame;
 pub(super) use status_bar::Clicked;
 pub(super) use title_bar::Updates;
 
@@ -44,7 +44,7 @@ impl Ide {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
                 });
         } else {
-            frame::editor_bar(ui, language, actions);
+            frame::main_bar(ui, language, actions);
         }
         self.wordmark
             .overlay(ui, motion, updates.as_deref().is_some_and(Updates::is_open));

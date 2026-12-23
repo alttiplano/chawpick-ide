@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui, pos2, vec2};
 
 use crate::onboarding::palette::Palette;
-use crate::window::frame;
 use app_design::motion::MotionPreference;
+use app_window::frame;
 
 use paint::PaintBuffers;
 use simulation::{EntrancePulse, FIXED_STEP, MotionMode, Simulation, UpdateResult};

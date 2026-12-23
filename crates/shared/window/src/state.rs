@@ -2,39 +2,41 @@ use eframe::egui::{Context, Vec2, ViewportCommand, vec2};
 
 pub const INITIAL_SIZE: Vec2 = vec2(1200.0, 760.0);
 pub const MIN_SIZE: Vec2 = vec2(640.0, 400.0);
-const EDITOR_KEY: &str = "editor_before_onboarding";
+// Preserve the storage key used by existing installations.
+const MAIN_LAYOUT_KEY: &str = "editor_before_onboarding";
 const RESTORE_GRACE_SECONDS: f64 = 0.5;
 
 #[derive(Default)]
-pub(crate) struct WindowState {
-    // eframe persists the visible window. Keep the editor separately while onboarding owns it.
-    saved_editor: Option<(Vec2, bool)>,
+pub struct WindowState {
+    // eframe persists the visible window. Keep the main layout while a temporary view is active.
+    saved_main: Option<(Vec2, bool)>,
     normal_size: Option<Vec2>,
-    onboarding_active: bool,
+    temporary_active: bool,
     awaiting_unmaximize: bool,
     retry_minimum_until: f64,
 }
 
 impl WindowState {
-    pub(crate) fn load(storage: Option<&dyn eframe::Storage>) -> Self {
-        let saved_editor = storage
-            .and_then(|storage| eframe::get_value::<(Vec2, bool)>(storage, EDITOR_KEY))
+    pub fn load(storage: Option<&dyn eframe::Storage>) -> Self {
+        let saved_main = storage
+            .and_then(|storage| eframe::get_value::<(Vec2, bool)>(storage, MAIN_LAYOUT_KEY))
             .filter(|(size, _)| size.is_finite() && size.x >= MIN_SIZE.x && size.y >= MIN_SIZE.y);
         Self {
-            saved_editor,
+            saved_main,
             ..Self::default()
         }
     }
 
-    pub(crate) fn save(&self, storage: &mut dyn eframe::Storage) {
-        if let Some(editor) = self.saved_editor {
-            eframe::set_value(storage, EDITOR_KEY, &editor);
-        } else if storage.get_string(EDITOR_KEY).is_some() {
-            storage.remove_string(EDITOR_KEY);
+    pub fn save(&self, storage: &mut dyn eframe::Storage) {
+        if let Some(main) = self.saved_main {
+            eframe::set_value(storage, MAIN_LAYOUT_KEY, &main);
+        } else if storage.get_string(MAIN_LAYOUT_KEY).is_some() {
+            storage.remove_string(MAIN_LAYOUT_KEY);
         }
     }
 
-    pub(crate) fn onboarding(&mut self, ctx: &Context) {
+    /// Temporarily disable maximization and fit the initial size to the monitor.
+    pub fn apply_temporary_layout(&mut self, ctx: &Context) {
         let (size, maximized, minimized, monitor, now) = ctx.input(|i| {
             let v = i.viewport();
             (
@@ -48,15 +50,15 @@ impl WindowState {
         if minimized {
             return;
         }
-        let entering = !self.onboarding_active;
+        let entering = !self.temporary_active;
         if entering {
             let normal = if maximized {
                 self.normal_size.unwrap_or(INITIAL_SIZE)
             } else {
                 size.max(MIN_SIZE)
             };
-            self.saved_editor.get_or_insert((normal, maximized));
-            self.onboarding_active = true;
+            self.saved_main.get_or_insert((normal, maximized));
+            self.temporary_active = true;
             buttons(ctx, false);
         }
 
@@ -89,16 +91,17 @@ impl WindowState {
             self.retry_minimum_until = 0.0;
         }
 
-        let target = onboarding_size(monitor);
+        let target = temporary_size(monitor);
         if (target - size).length() > 1.0 {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(target));
             ctx.request_repaint();
         }
     }
 
-    pub(crate) fn editor(&mut self, ctx: &Context) {
-        if let Some((size, maximized)) = self.saved_editor.take() {
-            self.onboarding_active = false;
+    /// Restore the main layout on return and track subsequent manual resizes.
+    pub fn apply_main_layout(&mut self, ctx: &Context) {
+        if let Some((size, maximized)) = self.saved_main.take() {
+            self.temporary_active = false;
             self.awaiting_unmaximize = false;
             self.retry_minimum_until = 0.0;
             self.normal_size = Some(size);
@@ -126,7 +129,7 @@ fn valid_monitor(monitor: Option<Vec2>) -> Option<Vec2> {
     monitor.filter(|size| size.is_finite() && size.min_elem() > 0.0)
 }
 
-fn onboarding_size(monitor: Option<Vec2>) -> Vec2 {
+fn temporary_size(monitor: Option<Vec2>) -> Vec2 {
     // Monitor bounds include system panels. Leave a small margin on compact displays.
     valid_monitor(monitor).map_or(INITIAL_SIZE, |m| INITIAL_SIZE.min(m * 0.95).max(MIN_SIZE))
 }
@@ -151,43 +154,59 @@ mod tests {
 
     impl Storage for Memory {
         fn get_string(&self, key: &str) -> Option<String> {
-            assert_eq!(key, EDITOR_KEY);
+            assert_eq!(key, MAIN_LAYOUT_KEY);
             self.0.clone()
         }
 
         fn set_string(&mut self, key: &str, value: String) {
-            assert_eq!(key, EDITOR_KEY);
+            assert_eq!(key, MAIN_LAYOUT_KEY);
             self.0 = Some(value);
         }
 
         fn remove_string(&mut self, key: &str) {
-            assert_eq!(key, EDITOR_KEY);
+            assert_eq!(key, MAIN_LAYOUT_KEY);
             self.0 = None;
         }
 
         fn flush(&mut self) {}
     }
 
-    fn draw(window: &Window, state: &mut WindowState, editor: bool) -> Vec<ViewportCommand> {
+    fn draw(window: &Window, state: &mut WindowState, main: bool) -> Vec<ViewportCommand> {
         window
             .run(Vec::new(), |ui| {
-                if editor {
-                    state.editor(ui.ctx());
+                if main {
+                    state.apply_main_layout(ui.ctx());
                 } else {
-                    state.onboarding(ui.ctx());
+                    state.apply_temporary_layout(ui.ctx());
                 }
             })
             .commands
     }
 
     #[test]
-    fn onboarding_fits_compact_displays_without_shrinking_below_the_minimum() {
-        assert_eq!(onboarding_size(None), INITIAL_SIZE);
-        assert_eq!(onboarding_size(Some(Vec2::ZERO)), INITIAL_SIZE);
-        assert_eq!(onboarding_size(Some(vec2(1920., 0.))), INITIAL_SIZE);
-        assert_eq!(onboarding_size(Some(vec2(1920., 1080.))), INITIAL_SIZE);
-        assert_eq!(onboarding_size(Some(vec2(1000., 700.))), vec2(950., 665.));
-        assert_eq!(onboarding_size(Some(MIN_SIZE)), MIN_SIZE);
+    fn restores_the_layout_saved_before_the_window_crate_was_extracted() {
+        let mut storage = Memory::default();
+        let size = vec2(980., 680.);
+        eframe::set_value(&mut storage, "editor_before_onboarding", &(size, true));
+
+        let mut state = WindowState::load(Some(&storage));
+        let window = Window::new(INITIAL_SIZE, 1., 1.);
+        let commands = draw(&window, &mut state, true);
+        assert!(commands.contains(&InnerSize(size)));
+        assert!(commands.contains(&Maximized(true)));
+        assert!(draw(&window, &mut state, true).is_empty());
+        state.save(&mut storage);
+        assert!(storage.0.is_none());
+    }
+
+    #[test]
+    fn temporary_layout_fits_compact_displays_without_shrinking_below_the_minimum() {
+        assert_eq!(temporary_size(None), INITIAL_SIZE);
+        assert_eq!(temporary_size(Some(Vec2::ZERO)), INITIAL_SIZE);
+        assert_eq!(temporary_size(Some(vec2(1920., 0.))), INITIAL_SIZE);
+        assert_eq!(temporary_size(Some(vec2(1920., 1080.))), INITIAL_SIZE);
+        assert_eq!(temporary_size(Some(vec2(1000., 700.))), vec2(950., 665.));
+        assert_eq!(temporary_size(Some(MIN_SIZE)), MIN_SIZE);
     }
 
     #[test]
@@ -220,7 +239,7 @@ mod tests {
             pressed: true,
             modifiers: Modifiers::NONE,
         };
-        window.run(vec![press], |ui| state.onboarding(ui.ctx()));
+        window.run(vec![press], |ui| state.apply_temporary_layout(ui.ctx()));
         window.resize(MIN_SIZE, 1., 1.);
         assert!(draw(&window, &mut state, false).is_empty());
     }
@@ -235,12 +254,12 @@ mod tests {
         window.resize(INITIAL_SIZE, 1., 1.);
         draw(&window, &mut state, false);
         window.resize(MIN_SIZE, 1., 1.);
-        let output = window.run_at(2.0, Vec::new(), |ui| state.onboarding(ui.ctx()));
+        let output = window.run_at(2.0, Vec::new(), |ui| state.apply_temporary_layout(ui.ctx()));
         assert!(output.commands.is_empty());
     }
 
     #[test]
-    fn logout_waits_for_window_manager_and_preserves_editor_across_restarts() {
+    fn temporary_layout_waits_for_window_manager_and_preserves_main_layout_across_restarts() {
         let normal = vec2(1030.0, 660.0);
         let mut window = Window::new(normal * 1.5, 1.5, 1.0);
         let mut state = WindowState::default();
@@ -248,14 +267,14 @@ mod tests {
         window.set_maximized(true);
         window.resize(vec2(2400., 1500.), 1.5, 1.0);
         assert!(draw(&window, &mut state, true).is_empty());
-        let logout = draw(&window, &mut state, false);
-        assert!(logout.contains(&Maximized(false)));
-        assert!(logout.contains(&EnableButtons {
+        let commands = draw(&window, &mut state, false);
+        assert!(commands.contains(&Maximized(false)));
+        assert!(commands.contains(&EnableButtons {
             close: true,
             minimized: true,
             maximize: false
         }));
-        assert!(!logout.iter().any(|cmd| matches!(cmd, InnerSize(_))));
+        assert!(!commands.iter().any(|cmd| matches!(cmd, InnerSize(_))));
         assert!(draw(&window, &mut state, false).is_empty());
 
         window.set_maximized(false);
@@ -287,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_onboarding_resize_and_system_maximize_do_not_change_editor_size() {
+    fn temporary_resize_and_system_maximize_do_not_change_main_size() {
         let custom = vec2(1430., 820.);
         let mut window = Window::new(custom, 1., 1.);
         let mut state = WindowState::default();

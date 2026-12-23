@@ -8,6 +8,7 @@ members = [
     "crates/i18n",
     "crates/preferences",
     "crates/shared/design",
+    "crates/shared/window",
     "crates/ui",
     "crates/update",
     "crates/voice",
@@ -34,6 +35,7 @@ app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
 app-voice = { path = "crates/voice" }
+app-window = { path = "crates/shared/window" }
 eframe = { version = "0.38.1", features = ["persistence"] }
 egui = { version = "0.38.1", default-features = false } # Shared controls only need egui.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
@@ -61,7 +63,7 @@ zstd = { version = "0.13", default-features = false } # streaming voice package 
 tempfile = "3.27" # same-volume staging and cleanup
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
 
-# The desktop's light or dark mode on Linux (app-ui), from the XDG portal. egui's accessibility and
+# The desktop's light or dark mode on Linux (app-window), from the XDG portal. egui's accessibility and
 # the keychain already build zbus with these features.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 

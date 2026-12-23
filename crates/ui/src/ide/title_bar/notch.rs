@@ -4,9 +4,9 @@ use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
 use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
 use super::{Wordmark, style};
-use crate::window::frame;
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
+use app_window::frame;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum State {
@@ -194,7 +194,7 @@ mod tests {
                     .exact_size(theme::WINDOW_BAR_HEIGHT)
                     .show(ui, |ui| wordmark.show(ui, center));
             } else {
-                frame::editor_bar(ui, app_i18n::Language::English, |ui| wordmark.show(ui, center));
+                frame::main_bar(ui, app_i18n::Language::English, |ui| wordmark.show(ui, center));
             }
             let editor = ui.available_rect_before_wrap();
             wordmark.overlay(ui, motion, blocked);

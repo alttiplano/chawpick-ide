@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, palette: &Palette, language: Language, animate: bool) -
     let total = header + height + caption;
     let top = (column.center().y - total / 2.0).min(bottom - total).max(column.top());
 
-    let options = OPTIONS.map(|(choice, _)| crate::window::theme_preference(choice));
+    let options = OPTIONS.map(|(choice, _)| crate::theme_preference(choice));
     let current = ui.ctx().options(|options| options.theme_preference);
     let selected = options.iter().position(|&mode| mode == current).unwrap_or_default();
     let buttons: [Response; 3] = std::array::from_fn(|i| {
