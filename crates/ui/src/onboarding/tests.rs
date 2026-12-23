@@ -1473,7 +1473,7 @@ fn get_started_entrance_expands_manta_pulses_contours_and_keeps_central_ui_stati
     }
     assert!(!walk.onboarding.scene.manta.has_active_pulse());
 
-    // Wait for the button to land and the reflection to pass.
+    // Wait for the reflection to pass and the button to land.
     for _ in 0..105 {
         walk.frame(Vec::new());
     }

@@ -103,7 +103,7 @@ fn settled_models_stay_still_and_stop_requesting_repaints() {
             scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, &[]);
         })
     };
-    // Wait for the button reflection to finish before checking idle frames.
+    // Wait for the button to land before checking idle frames.
     for _ in 0..33 {
         step(0.1);
     }
@@ -308,15 +308,25 @@ fn entrance_timeline_follows_choreography() {
     assert_eq!(models.as_ref().unwrap().logo_placements(FRAME, &[]).len(), 12);
     assert!(s.headline_line2 > 0.0);
     assert_eq!(s.button, 0.0);
+}
+
+#[test]
+fn button_reflection_finishes_before_the_hop() {
+    let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+    let mut models = None;
+    let mut time = 0.0;
 
     // 1.70 s: mark settled, button rising in.
-    let (s, _) = advance_models(&window, &mut models, &mut time, 5);
+    let (s, _) = advance_models(&window, &mut models, &mut time, 35);
+    assert_eq!(s.button_hop, 0.0);
+    assert!(s.reflection.is_some_and(|t| t > 0.0 && t < 0.25));
     assert_eq!(s.mark, 1.0);
     assert!(s.button > 0.0 && s.button < 1.0);
 
     // Past 2.00 s: everything settled and sharp (12 logos + 1 mark = 13 quads).
-    let (s, out) = advance_models(&window, &mut models, &mut time, 9);
-    assert_eq!((s.button_hop, s.reflection), (0.0, None));
+    let (s, out) = advance_models(&window, &mut models, &mut time, 7);
+    assert_eq!(s.button_hop, 0.0);
+    assert!(s.reflection.is_some_and(|t| t > 0.5 && t < 0.75));
     assert_eq!(
         (s.mark, s.headline_line1, s.headline_line2, s.button),
         (1.0, 1.0, 1.0, 1.0)
@@ -328,17 +338,19 @@ fn entrance_timeline_follows_choreography() {
     assert_eq!(verts, 13 * 4);
 
     // Only the button moves while the settled logo mesh stays cached.
-    let (peak, during) = advance_models(&window, &mut models, &mut time, 6);
-    assert!(peak.button_hop > 0.99);
-    assert!(peak.reflection.is_some_and(|t| t > 0.0 && t < 0.5));
+    let (sweep, during) = advance_models(&window, &mut models, &mut time, 3);
+    assert_eq!(sweep.button_hop, 0.0);
+    assert!(sweep.reflection.is_some_and(|t| t > 0.75 && t < 1.0));
     assert!(matches!(
         (&out.shapes[0].shape, &during.shapes[0].shape),
         (Shape::Mesh(a), Shape::Mesh(b)) if Arc::ptr_eq(a, b)
     ));
-    let (landed, _) = advance_models(&window, &mut models, &mut time, 7);
-    assert_eq!(landed.button_hop, 0.0);
-    assert!(landed.reflection.is_some_and(|t| t > 0.5 && t < 1.0));
-    let (done, _) = advance_models(&window, &mut models, &mut time, 5);
+    let (pause, _) = advance_models(&window, &mut models, &mut time, 3);
+    assert_eq!((pause.button_hop, pause.reflection), (0.0, None));
+    let (peak, _) = advance_models(&window, &mut models, &mut time, 6);
+    assert!(peak.button_hop > 0.99);
+    assert_eq!(peak.reflection, None);
+    let (done, _) = advance_models(&window, &mut models, &mut time, 6);
     assert!(models.as_ref().unwrap().is_settled());
     assert_eq!((done.button_hop, done.reflection), (0.0, None));
 }

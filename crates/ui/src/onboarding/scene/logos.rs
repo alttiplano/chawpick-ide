@@ -403,9 +403,9 @@ impl Logos {
         );
         let hop = (t - theme::START_BUTTON_HOP_START) / theme::START_BUTTON_HOP_SECONDS;
         let button_hop = egui::emath::ease_in_ease_out(1.0 - (2.0 * hop - 1.0).abs());
-        let reflection = (t > theme::START_REFLECTION_START).then(|| {
-            (t - theme::START_REFLECTION_START) / (theme::START_INTRO_END as f32 - theme::START_REFLECTION_START)
-        });
+        let reflection = (theme::START_REFLECTION_START..theme::START_REFLECTION_END)
+            .contains(&t)
+            .then_some((t - theme::START_REFLECTION_START) / theme::START_REFLECTION_SECONDS);
         IntroState {
             reveal_left,
             divider_alpha,

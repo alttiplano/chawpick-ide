@@ -98,9 +98,17 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
     let radius = button.height() * 0.5;
     if let Some(t) = reflection {
         // A cool tint gives the white button enough contrast for a white reflection.
-        let tint = 0.26 * egui::emath::ease_in_ease_out(t.min(1.0 - t) * 5.0);
-        painter.rect_filled(button, radius, fill.lerp_to_gamma(palette.accent, tint));
-        painter.add(reflection_mesh(button, t, palette.start_reflection));
+        let tint = theme::START_REFLECTION_TINT * egui::emath::ease_in_ease_out(t.min(1.0 - t) * 5.0);
+        painter.rect_filled(
+            button,
+            radius,
+            fill.lerp_to_gamma(palette.accent, tint).gamma_multiply(alpha),
+        );
+        painter.add(reflection_mesh(
+            button,
+            t,
+            palette.start_reflection.gamma_multiply(alpha),
+        ));
     } else {
         painter.rect_filled(button, radius, fill.gamma_multiply(alpha));
     }
@@ -145,9 +153,10 @@ fn reflection_mesh(button: Rect, t: f32, color: Color32) -> Mesh {
             let offset = col as f32 / COLS as f32 * 2.0 - 1.0;
             let px = (x + radius * offset).clamp(button.left() + inset, button.right() - inset);
             let d = (px - x) / radius;
-            let main = egui::emath::ease_in_ease_out(1.0 - d.abs() / 0.68);
+            let halo = egui::emath::ease_in_ease_out(1.0 - d.abs());
+            let core = egui::emath::ease_in_ease_out(1.0 - d.abs() / 0.38);
             let glint = egui::emath::ease_in_ease_out(1.0 - (d + 0.79).abs() / 0.18);
-            let shade = color.gamma_multiply(main + 0.45 * glint);
+            let shade = color.gamma_multiply(0.55 * halo + 0.45 * core + 0.55 * glint);
             mesh.colored_vertex(pos2(px, button.center().y + dy), shade);
             if row > 0 && col > 0 {
                 let i = mesh.vertices.len() as u32 - 1;
