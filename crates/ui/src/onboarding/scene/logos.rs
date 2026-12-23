@@ -12,7 +12,11 @@ use crate::theme::{self, Palette};
 const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
 const MARK_CELL: usize = 14;
 const SHEET_SIDE: f32 = 1024.0;
-const HALF_TEXEL: f32 = 0.5 / SHEET_SIDE;
+const CELL_SIDE: usize = 256;
+const SOFT_GRID: usize = 16;
+const SOFT_STEP: usize = CELL_SIDE / SOFT_GRID;
+const SOFT_ROW: usize = 3 * CELL_SIDE;
+const _: () = assert!(LOGOS.len() * (SOFT_GRID + 1) <= CELL_SIDE);
 
 const LAST_LOGO: f32 = (LOGOS.len() - 1) as f32;
 const RETURN_DURATION: f64 = (LAST_LOGO * theme::RETURN_LOGO_STAGGER + theme::RETURN_LOGO_DURATION) as f64;
@@ -62,14 +66,6 @@ impl DepthLayer {
             Self::Background => 0.90,
             Self::Middle => 0.88,
             Self::Foreground => 0.86,
-        }
-    }
-
-    const fn blur_radius(self) -> f32 {
-        match self {
-            Self::Background => 2.2,
-            Self::Middle => 2.6,
-            Self::Foreground => 3.0,
         }
     }
 }
@@ -160,7 +156,9 @@ pub struct Logos {
 impl Logos {
     pub fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
         let icons = eframe::icon_data::from_png_bytes(ICONS).ok().map(|sheet| {
-            let image = ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
+            let mut image =
+                ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
+            add_soft_logos(&mut image);
             ctx.load_texture("models", image, TextureOptions::LINEAR)
         });
         Self {
@@ -278,7 +276,14 @@ impl Logos {
         {
             let side = base_side * (0.92 + 0.08 * intro.mark);
             let tint = palette.foreground.gamma_multiply(intro.mark);
-            push_rotated_cell(Arc::make_mut(&mut self.mesh), MARK_CELL, center, side, 0.0, tint);
+            push_rotated_cell(
+                Arc::make_mut(&mut self.mesh),
+                cell_uv(MARK_CELL),
+                center,
+                side,
+                0.0,
+                tint,
+            );
         }
 
         self.paint_mesh(ui, frame);
@@ -295,7 +300,7 @@ impl Logos {
             return;
         };
         let mut mesh = Mesh::with_texture(icons.id());
-        push_rotated_cell(&mut mesh, MARK_CELL, center, side, 0.0, ink);
+        push_rotated_cell(&mut mesh, cell_uv(MARK_CELL), center, side, 0.0, ink);
         painter.add(Shape::Mesh(Arc::new(mesh)));
     }
 
@@ -444,24 +449,28 @@ impl Logos {
                 continue;
             }
 
-            // Lightweight 4-tap soft-focus approximation while entering, vanishing completely once sharp.
-            let blur = (1.0 - p) * (1.0 - p);
-            if blur > 0.02 && exit <= 0.001 {
-                let r = spec.layer.blur_radius() * logo_scale * blur;
-                let halo = Color32::WHITE.gamma_multiply(alpha * blur * 0.16);
-                for offset in [vec2(-r, 0.0), vec2(r, 0.0), vec2(0.0, -r), vec2(0.0, r)] {
-                    push_rotated_cell(mesh, spec.cell, center + offset, side, angle, halo);
-                }
-                let core = Color32::WHITE.gamma_multiply(alpha * (1.0 - blur * 0.42));
-                push_rotated_cell(mesh, spec.cell, center, side, angle, core);
-            } else {
+            let focus = egui::emath::ease_in_ease_out((p - 0.18) / 0.70);
+            let sharp = alpha * focus;
+            if focus < 1.0 {
+                // The sharp layer covers part of the blurred layer during the crossfade.
+                let soft = (alpha - sharp) / (1.0 - sharp);
                 push_rotated_cell(
                     mesh,
-                    spec.cell,
+                    soft_uv(spec.cell),
                     center,
                     side,
                     angle,
-                    Color32::WHITE.gamma_multiply(alpha),
+                    Color32::WHITE.gamma_multiply(soft),
+                );
+            }
+            if sharp > 0.0 {
+                push_rotated_cell(
+                    mesh,
+                    cell_uv(spec.cell),
+                    center,
+                    side,
+                    angle,
+                    Color32::WHITE.gamma_multiply(sharp),
                 );
             }
         }
@@ -555,14 +564,46 @@ fn edge_direction(nx: f32, ny: f32) -> Vec2 {
     (nearest * 0.65 + radial * 0.35).normalized()
 }
 
-fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32, angle_rad: f32, color: Color32) {
-    let col = (cell_index % 4) as f32;
-    let row = (cell_index / 4) as f32;
-    let u0 = col * 0.25 + HALF_TEXEL;
-    let v0 = row * 0.25 + HALF_TEXEL;
-    let u1 = (col + 1.0) * 0.25 - HALF_TEXEL;
-    let v1 = (row + 1.0) * 0.25 - HALF_TEXEL;
+// Store a soft copy in the spare bottom-left atlas cell. Overlapping box filters
+// average premultiplied pixels once, leaving a transparent border for linear sampling.
+fn add_soft_logos(image: &mut ColorImage) {
+    for spec in &LOGOS {
+        let left = spec.cell % 4 * CELL_SIDE;
+        let top = spec.cell / 4 * CELL_SIDE;
+        for y in 1..SOFT_GRID {
+            for x in 1..SOFT_GRID {
+                let x0 = left + (x - 1) * SOFT_STEP;
+                let y0 = top + (y - 1) * SOFT_STEP;
+                image[(spec.cell * (SOFT_GRID + 1) + x, SOFT_ROW + y)] = soft_sample(image, x0, y0);
+            }
+        }
+    }
+}
 
+fn soft_sample(image: &ColorImage, x: usize, y: usize) -> Color32 {
+    let mut sum = [0u32; 4];
+    for row in (y..y + 2 * SOFT_STEP).step_by(2) {
+        for col in (x..x + 2 * SOFT_STEP).step_by(2) {
+            for (total, channel) in sum.iter_mut().zip(image[(col, row)].to_array()) {
+                *total += u32::from(channel);
+            }
+        }
+    }
+    let [r, g, b, a] = sum.map(|value| (value / (SOFT_STEP * SOFT_STEP) as u32) as u8);
+    Color32::from_rgba_premultiplied(r, g, b, a)
+}
+
+fn cell_uv(cell: usize) -> Rect {
+    let origin = pos2((cell % 4) as f32, (cell / 4) as f32) * 0.25;
+    Rect::from_min_size(origin, Vec2::splat(0.25)).shrink(0.5 / SHEET_SIDE)
+}
+
+fn soft_uv(cell: usize) -> Rect {
+    let origin = pos2((cell * (SOFT_GRID + 1)) as f32 + 0.5, SOFT_ROW as f32 + 0.5);
+    Rect::from_min_size(origin / SHEET_SIDE, Vec2::splat(SOFT_GRID as f32 / SHEET_SIDE))
+}
+
+fn push_rotated_cell(mesh: &mut Mesh, uv: Rect, center: Pos2, side: f32, angle_rad: f32, color: Color32) {
     let half = side * 0.5;
     let (sin_a, cos_a) = angle_rad.sin_cos();
     let corner = |dx: f32, dy: f32| center + vec2(dx * cos_a - dy * sin_a, dx * sin_a + dy * cos_a);
@@ -571,22 +612,22 @@ fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32
     mesh.vertices.extend_from_slice(&[
         Vertex {
             pos: corner(-half, -half),
-            uv: pos2(u0, v0),
+            uv: uv.left_top(),
             color,
         },
         Vertex {
             pos: corner(half, -half),
-            uv: pos2(u1, v0),
+            uv: uv.right_top(),
             color,
         },
         Vertex {
             pos: corner(half, half),
-            uv: pos2(u1, v1),
+            uv: uv.right_bottom(),
             color,
         },
         Vertex {
             pos: corner(-half, half),
-            uv: pos2(u0, v1),
+            uv: uv.left_bottom(),
             color,
         },
     ]);
@@ -608,7 +649,7 @@ fn logo_progress_at(settled: bool, return_mode: bool, t: f32, index: usize) -> f
         )
     };
     let delay = start + index as f32 * stagger;
-    theme::ease_out_cubic(((t - delay) / duration).clamp(0.0, 1.0))
+    egui::emath::ease_in_ease_out((t - delay) / duration)
 }
 
 #[cfg(test)]

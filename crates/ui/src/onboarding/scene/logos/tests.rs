@@ -64,6 +64,33 @@ fn logos_enter_one_at_a_time_on_start_and_return() {
 }
 
 #[test]
+fn logos_come_into_focus_without_moving_the_two_layers_apart() {
+    let mut scene = Logos::new(&Context::default(), None);
+    let first = LOGOS[0].cell;
+    let soft = soft_uv(first).min;
+    let sharp = cell_uv(first).min;
+    let mut draw = |fraction: f32| {
+        scene.elapsed = (theme::START_LOGOS_START + fraction * theme::START_LOGO_DURATION) as f64;
+        Arc::make_mut(&mut scene.mesh).clear();
+        scene.build_logos(FRAME, &[], 0.0);
+        scene.mesh.vertices.clone()
+    };
+
+    let early = draw(0.1);
+    assert_eq!(early.len(), 4);
+    assert_eq!(early[0].uv, soft);
+    let middle = draw(0.5);
+    assert_eq!(middle[0].uv, soft);
+    assert_eq!(middle[4].uv, sharp);
+    for i in 0..4 {
+        assert_eq!(middle[i].pos, middle[i + 4].pos);
+    }
+    let late = draw(0.9);
+    assert_eq!(late[0].uv, sharp);
+    assert_ne!(late[4].uv, soft);
+}
+
+#[test]
 fn settled_models_stay_still_and_stop_requesting_repaints() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
     let mut models = None;
