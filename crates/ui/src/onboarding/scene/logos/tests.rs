@@ -28,8 +28,6 @@ fn composition_uses_all_twelve_logos_across_three_balanced_depth_layers() {
         assert!(!cells[spec.cell], "duplicate cell {}", spec.cell);
         cells[spec.cell] = true;
         assert!((-8.0..=8.0).contains(&spec.angle_deg), "angle {}", spec.angle_deg);
-        assert!(spec.delay >= theme::START_LOGOS_START);
-        assert!(spec.delay + LOGO_ENTRANCE_DURATION <= theme::START_LOGOS_END + 1e-4);
         match spec.layer {
             DepthLayer::Background => {
                 counts[0] += 1;
@@ -47,6 +45,22 @@ fn composition_uses_all_twelve_logos_across_three_balanced_depth_layers() {
     }
     assert!(cells.into_iter().all(|seen| seen));
     assert_eq!(counts, [4, 4, 4]);
+}
+
+#[test]
+fn logos_enter_one_at_a_time_on_start_and_return() {
+    for returning in [false, true] {
+        let mut previous = 0;
+        for frame in 0..=120 {
+            let t = frame as f32 / 60.0;
+            let visible = (0..LOGOS.len())
+                .filter(|&i| logo_progress_at(false, returning, t, i) > 0.001)
+                .count();
+            assert!((previous..=previous + 1).contains(&visible));
+            previous = visible;
+        }
+        assert_eq!(previous, LOGOS.len());
+    }
 }
 
 #[test]
@@ -248,7 +262,7 @@ fn entrance_timeline_follows_choreography() {
     let (s, _) = advance_models(&window, &mut models, &mut time, 5);
     assert_eq!(s.reveal_left, FRAME.left());
     assert!(s.wave_progress.is_some());
-    assert!(!models.as_ref().unwrap().logo_placements(FRAME, &[]).is_empty());
+    assert_eq!(models.as_ref().unwrap().logo_placements(FRAME, &[]).len(), 3);
     assert_eq!(s.mark, 0.0);
 
     // 1.00 s: wave finished, mark revealing, headline hidden.

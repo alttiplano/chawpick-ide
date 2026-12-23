@@ -14,11 +14,15 @@ const MARK_CELL: usize = 14;
 const SHEET_SIDE: f32 = 1024.0;
 const HALF_TEXEL: f32 = 0.5 / SHEET_SIDE;
 
-const LOGO_ENTRANCE_DURATION: f32 = 0.48;
-const RETURN_DURATION: f64 = 0.55;
+const LAST_LOGO: f32 = (LOGOS.len() - 1) as f32;
+const RETURN_DURATION: f64 = (LAST_LOGO * theme::RETURN_LOGO_STAGGER + theme::RETURN_LOGO_DURATION) as f64;
 const PARALLAX_OMEGA: f32 = 6.5;
 
-const _: () = assert!(theme::START_LOGOS_END - theme::START_LOGOS_START >= LOGO_ENTRANCE_DURATION);
+const _: () = assert!(
+    theme::START_LOGOS_START + LAST_LOGO * theme::START_LOGO_STAGGER + theme::START_LOGO_DURATION
+        <= theme::START_INTRO_END as f32
+);
+const _: () = assert!(RETURN_DURATION >= 0.55); // The returning button finishes last among the controls.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DepthLayer {
@@ -76,31 +80,30 @@ struct LogoSpec {
     pos: (f32, f32),
     layer: DepthLayer,
     angle_deg: f32,
-    delay: f32,
     opacity: f32,
 }
 
-// Deterministic 3-layer organic composition ordered back-to-front (4 logos per layer).
+// The draw order doubles as the entrance order, from back to front.
 // Cell indices match scripts/assets/model-logos.py.
 #[rustfmt::skip]
 const LOGOS: [LogoSpec; 12] = [
     // Background: ~38 px tile, <=3 px parallax, 55-75% opacity
-    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, angle_deg: -3.5, delay: 0.50, opacity: 0.72 }, // OpenCode
-    LogoSpec { cell: 11, pos: (0.790, 0.345), layer: DepthLayer::Background, angle_deg:  5.5, delay: 0.55, opacity: 0.70 }, // Kimi
-    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, angle_deg: -6.5, delay: 0.59, opacity: 0.71 }, // Grok
-    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, angle_deg:  4.0, delay: 0.63, opacity: 0.72 }, // Kilo Code
+    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, angle_deg: -3.5, opacity: 0.72 }, // OpenCode
+    LogoSpec { cell: 11, pos: (0.790, 0.345), layer: DepthLayer::Background, angle_deg:  5.5, opacity: 0.70 }, // Kimi
+    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, angle_deg: -6.5, opacity: 0.71 }, // Grok
+    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, angle_deg:  4.0, opacity: 0.72 }, // Kilo Code
 
     // Middle: ~52 px tile, <=6 px parallax, 75-90% opacity
-    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     angle_deg:  4.5, delay: 0.60, opacity: 0.88 }, // Antigravity
-    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     angle_deg: -7.0, delay: 0.65, opacity: 0.86 }, // Copilot
-    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     angle_deg: -4.5, delay: 0.70, opacity: 0.88 }, // Codex
-    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     angle_deg:  6.0, delay: 0.74, opacity: 0.88 }, // Qwen
+    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     angle_deg:  4.5, opacity: 0.88 }, // Antigravity
+    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     angle_deg: -7.0, opacity: 0.86 }, // Copilot
+    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     angle_deg: -4.5, opacity: 0.88 }, // Codex
+    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     angle_deg:  6.0, opacity: 0.88 }, // Qwen
 
     // Foreground: ~70 px tile, <=10 px parallax, 90-100% opacity
-    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, angle_deg: -5.5, delay: 0.68, opacity: 0.98 }, // Claude Code
-    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, angle_deg:  6.5, delay: 0.73, opacity: 0.98 }, // Cursor
-    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, angle_deg: -6.0, delay: 0.78, opacity: 0.98 }, // DeepSeek
-    LogoSpec { cell: 7,  pos: (0.820, 0.675), layer: DepthLayer::Foreground, angle_deg:  5.0, delay: 0.82, opacity: 0.96 }, // Kiro
+    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, angle_deg: -5.5, opacity: 0.98 }, // Claude Code
+    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, angle_deg:  6.5, opacity: 0.98 }, // Cursor
+    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, angle_deg: -6.0, opacity: 0.98 }, // DeepSeek
+    LogoSpec { cell: 7,  pos: (0.820, 0.675), layer: DepthLayer::Foreground, angle_deg:  5.0, opacity: 0.96 }, // Kiro
 ];
 
 /// Synchronized choreography state produced once per frame for the Get Started scene.
@@ -409,8 +412,8 @@ impl Logos {
             (self.settled, self.return_mode, self.elapsed as f32, self.parallax);
         let mesh = Arc::make_mut(&mut self.mesh);
 
-        for spec in &LOGOS {
-            let p = logo_progress_at(settled, return_mode, elapsed, spec);
+        for (index, spec) in LOGOS.iter().enumerate() {
+            let p = logo_progress_at(settled, return_mode, elapsed, index);
             if p <= 0.001 {
                 continue;
             }
@@ -483,8 +486,8 @@ impl Logos {
         let logo_scale = raw_scale.clamp(0.46, 1.35);
         let parallax_scale = raw_scale.min(1.0);
         let mut out = Vec::with_capacity(LOGOS.len());
-        for spec in &LOGOS {
-            let p = logo_progress_at(self.settled, self.return_mode, self.elapsed as f32, spec);
+        for (index, spec) in LOGOS.iter().enumerate() {
+            let p = logo_progress_at(self.settled, self.return_mode, self.elapsed as f32, index);
             if p <= 0.001 {
                 continue;
             }
@@ -591,15 +594,21 @@ fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32
         .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
-fn logo_progress_at(settled: bool, return_mode: bool, t: f32, spec: &LogoSpec) -> f32 {
+fn logo_progress_at(settled: bool, return_mode: bool, t: f32, index: usize) -> f32 {
     if settled {
         return 1.0;
     }
-    if return_mode {
-        let stagger = (spec.delay - theme::START_LOGOS_START) * 0.35;
-        return theme::ease_out_cubic(((t - stagger) / 0.36).clamp(0.0, 1.0));
-    }
-    theme::ease_out_cubic(((t - spec.delay) / LOGO_ENTRANCE_DURATION).clamp(0.0, 1.0))
+    let (start, stagger, duration) = if return_mode {
+        (0.0, theme::RETURN_LOGO_STAGGER, theme::RETURN_LOGO_DURATION)
+    } else {
+        (
+            theme::START_LOGOS_START,
+            theme::START_LOGO_STAGGER,
+            theme::START_LOGO_DURATION,
+        )
+    };
+    let delay = start + index as f32 * stagger;
+    theme::ease_out_cubic(((t - delay) / duration).clamp(0.0, 1.0))
 }
 
 #[cfg(test)]
