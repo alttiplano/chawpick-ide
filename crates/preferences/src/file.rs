@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -150,11 +150,51 @@ fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
     serde_json::to_string_pretty(&Saved { format: FORMAT, fields }).map(|text| text + "\n")
 }
 
-// Merge only local changes into the latest file so concurrent windows keep each other's edits.
+// Drop joins the writer. Give slow saves time to finish without waiting indefinitely.
+const CONTENTION_LIMIT: Duration = Duration::from_secs(1);
+
 fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
+    let deadline = Instant::now() + CONTENTION_LIMIT;
+    let mut delay = Duration::from_millis(5);
+    loop {
+        let error = match try_save(path, changes) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || !is_contention(&error) {
+            #[cfg(test)]
+            eprintln!(
+                "Preferences save failed: {:?} (OS code {:?})",
+                error.kind(),
+                error.raw_os_error()
+            );
+            return Err(error);
+        }
+        thread::sleep(delay.min(remaining));
+        delay = (delay * 2).min(Duration::from_millis(40));
+    }
+}
+
+fn is_contention(error: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        const ERROR_LOCK_VIOLATION: i32 = 33;
+        if matches!(
+            error.raw_os_error(),
+            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+        ) {
+            return true;
+        }
+    }
+    error.kind() == io::ErrorKind::WouldBlock
+}
+
+fn try_save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
     // Keep the lock file in place. Recreating it could let two writers lock different files.
     let lock = File::options()
         .read(true)
@@ -162,19 +202,15 @@ fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
         .create(true)
         .truncate(false)
         .open(path.with_extension("lock"))?;
-    // Drop waits for the writer. Bound contention even if another window stalls.
-    let mut delays = [5, 10, 20, 40, 80, 160].into_iter();
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(fs::TryLockError::WouldBlock) => {
-                let delay = delays.next().ok_or(io::ErrorKind::WouldBlock)?;
-                thread::sleep(Duration::from_millis(delay));
-            }
-            Err(fs::TryLockError::Error(e)) => return Err(e),
-        }
-    }
+    lock.try_lock()?;
+    let result = merge_and_replace(path, changes);
+    // Release explicitly before another writer tries, even when the merge failed.
+    let _ = lock.unlock();
+    result
+}
 
+// Another writer may have committed during backoff. Always merge against the latest file.
+fn merge_and_replace(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
     // A read error must never cause existing preferences to be overwritten.
     let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
@@ -296,11 +332,30 @@ impl Drop for Writer {
     }
 }
 
-// ----------------------------- MARK: File format tests
+// ----------------------------- MARK: File tests
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn an_exclusive_reader_causes_retryable_contention() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        fs::write(&path, r#"{"language":"es"}"#).unwrap();
+        let reader = File::options().read(true).share_mode(0).open(&path).unwrap();
+        let changes = Map::from_iter([("music_paused".to_owned(), Value::Bool(true))]);
+        let error = try_save(&path, &changes).unwrap_err();
+        assert!(is_contention(&error), "{error:?}");
+        drop(reader);
+        save(&path, &changes).unwrap();
+        let saved = read(&path).unwrap();
+        assert_eq!(saved.language, Some(Language::Spanish));
+        assert!(saved.music_paused);
+    }
 
     fn saved_over(text: Option<&str>, changes: &[Change]) -> Option<String> {
         let mut fields = fields_to_keep(text)?;

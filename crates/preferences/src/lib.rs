@@ -208,6 +208,32 @@ mod tests {
     }
 
     #[test]
+    fn closing_during_a_slow_save_preserves_both_edits() {
+        let folder = Folder::new();
+        folder.write(r#"{"language":"zh-CN"}"#);
+        let lock = fs::File::create(folder.file().with_extension("lock")).unwrap();
+        lock.lock().unwrap();
+        let mut store = folder.open();
+        store.set_animation_paused(true);
+
+        // Another window finishes a slow save while this one is closing.
+        thread::scope(|scope| {
+            scope.spawn(move || drop(store));
+            thread::sleep(std::time::Duration::from_millis(450));
+            folder.write(r#"{"language":"zh-CN","music_paused":true}"#);
+            lock.unlock().unwrap();
+        });
+
+        let expected = Preferences {
+            language: Some(Language::SimplifiedChinese),
+            animation_paused: true,
+            music_paused: true,
+            ..Preferences::default()
+        };
+        assert_eq!(folder.open().preferences(), &expected);
+    }
+
+    #[test]
     fn a_held_lock_cannot_block_shutdown_indefinitely() {
         let folder = Folder::new();
         folder.write("{}");
