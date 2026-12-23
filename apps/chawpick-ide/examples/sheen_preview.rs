@@ -22,7 +22,7 @@ impl eframe::App for Preview {
                 let icon = egui::IconData {
                     width: w as u32,
                     height: h as u32,
-                    rgba: region.pixels.iter().flat_map(|p| p.to_array()).collect(),
+                    rgba: region.pixels().iter().flat_map(|p| p.to_array()).collect(),
                 };
                 std::fs::write(path, icon.to_png_bytes().unwrap()).unwrap();
             });
