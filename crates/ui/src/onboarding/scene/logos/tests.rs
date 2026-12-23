@@ -103,8 +103,8 @@ fn settled_models_stay_still_and_stop_requesting_repaints() {
             scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, &[]);
         })
     };
-    // Finish the 2.0 s staged entrance, then verify zero repaints and identical geometry thereafter.
-    for _ in 0..30 {
+    // Wait for the button reflection to finish before checking idle frames.
+    for _ in 0..33 {
         step(0.1);
     }
     let first = step(0.1);
@@ -316,7 +316,7 @@ fn entrance_timeline_follows_choreography() {
 
     // Past 2.00 s: everything settled and sharp (12 logos + 1 mark = 13 quads).
     let (s, out) = advance_models(&window, &mut models, &mut time, 9);
-    assert!(models.as_ref().unwrap().is_settled());
+    assert_eq!((s.button_hop, s.reflection), (0.0, None));
     assert_eq!(
         (s.mark, s.headline_line1, s.headline_line2, s.button),
         (1.0, 1.0, 1.0, 1.0)
@@ -326,6 +326,21 @@ fn entrance_timeline_follows_choreography() {
         other => panic!("expected single mesh, got {other:?}"),
     };
     assert_eq!(verts, 13 * 4);
+
+    // Only the button moves while the settled logo mesh stays cached.
+    let (peak, during) = advance_models(&window, &mut models, &mut time, 6);
+    assert!(peak.button_hop > 0.99);
+    assert!(peak.reflection.is_some_and(|t| t > 0.0 && t < 0.5));
+    assert!(matches!(
+        (&out.shapes[0].shape, &during.shapes[0].shape),
+        (Shape::Mesh(a), Shape::Mesh(b)) if Arc::ptr_eq(a, b)
+    ));
+    let (landed, _) = advance_models(&window, &mut models, &mut time, 7);
+    assert_eq!(landed.button_hop, 0.0);
+    assert!(landed.reflection.is_some_and(|t| t > 0.5 && t < 1.0));
+    let (done, _) = advance_models(&window, &mut models, &mut time, 5);
+    assert!(models.as_ref().unwrap().is_settled());
+    assert_eq!((done.button_hop, done.reflection), (0.0, None));
 }
 
 #[test]
@@ -333,7 +348,7 @@ fn return_from_waiting_skips_expansion_and_wave() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
     let mut models = None;
     let mut time = 0.0;
-    advance_models(&window, &mut models, &mut time, 45);
+    advance_models(&window, &mut models, &mut time, 65);
     assert!(models.as_ref().unwrap().is_settled());
 
     models.as_mut().unwrap().return_from_waiting();
@@ -342,6 +357,7 @@ fn return_from_waiting_skips_expansion_and_wave() {
     assert_eq!(r0.reveal_left, FRAME.left());
     assert_eq!(r0.divider_alpha, 0.0);
     assert!(r0.wave_progress.is_none());
+    assert_eq!((r0.button_hop, r0.reflection), (0.0, None));
     advance_models(&window, &mut models, &mut time, 14);
     assert!(models.as_ref().unwrap().is_settled());
 }

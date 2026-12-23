@@ -1473,8 +1473,8 @@ fn get_started_entrance_expands_manta_pulses_contours_and_keeps_central_ui_stati
     }
     assert!(!walk.onboarding.scene.manta.has_active_pulse());
 
-    // Finish the 2.0 s entrance.
-    for _ in 0..60 {
+    // Wait for the button to land and the reflection to pass.
+    for _ in 0..105 {
         walk.frame(Vec::new());
     }
     let settled_widgets = walk.frame(Vec::new()).0;

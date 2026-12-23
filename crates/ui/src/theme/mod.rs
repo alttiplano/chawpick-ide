@@ -40,6 +40,7 @@ pub struct Palette {
     /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
     pub faded: Color32,
     pub hover: Color32,
+    pub start_reflection: Color32,
     pub accent: Color32,
     pub update: Color32,
     pub success: Color32,
@@ -76,6 +77,7 @@ const DARK: Palette = Palette {
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
+    start_reflection:     Color32::WHITE,
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
     update:               Color32::from_rgb(0xff, 0x93, 0x54),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
@@ -110,6 +112,7 @@ const LIGHT: Palette = Palette {
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
+    start_reflection:     Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 34),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
     update:               Color32::from_rgb(0xac, 0x42, 0x08),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
@@ -177,7 +180,12 @@ pub const START_HEADLINE_START: f32 = 1.10;
 pub const START_HEADLINE_END: f32 = 1.80;
 pub const START_BUTTON_START: f32 = 1.50;
 pub const START_BUTTON_END: f32 = 2.00;
-pub const START_INTRO_END: f64 = 2.00;
+pub const START_BUTTON_HOP_START: f32 = 2.20;
+pub const START_BUTTON_HOP_SECONDS: f32 = 0.48;
+pub const START_BUTTON_HOP_HEIGHT: f32 = 4.0;
+pub const START_BUTTON_GROWTH: f32 = 0.025;
+pub const START_REFLECTION_START: f32 = 2.30;
+pub const START_INTRO_END: f64 = 3.00;
 pub const START_EXIT_CONTROLS_END: f32 = 0.15;
 pub const START_EXIT_HEADLINE_END: f32 = 0.30;
 pub const START_EXIT_LOGOS_END: f32 = 0.45;

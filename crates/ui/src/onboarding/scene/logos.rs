@@ -24,7 +24,7 @@ const PARALLAX_OMEGA: f32 = 6.5;
 
 const _: () = assert!(
     theme::START_LOGOS_START + LAST_LOGO * theme::START_LOGO_STAGGER + theme::START_LOGO_DURATION
-        <= theme::START_INTRO_END as f32
+        <= theme::START_BUTTON_END
 );
 const _: () = assert!(RETURN_DURATION >= 0.55); // The returning button finishes last among the controls.
 
@@ -113,6 +113,8 @@ pub struct IntroState {
     pub headline_line1: f32,
     pub headline_line2: f32,
     pub button: f32,
+    pub button_hop: f32,
+    pub reflection: Option<f32>,
 }
 
 impl IntroState {
@@ -126,6 +128,8 @@ impl IntroState {
             headline_line1: 1.0,
             headline_line2: 1.0,
             button: 1.0,
+            button_hop: 0.0,
+            reflection: None,
         }
     }
 }
@@ -248,7 +252,8 @@ impl Logos {
         };
 
         // The water keeps moving after the logo entrance and parallax have settled.
-        let key = (self.settled && self.last_parallax_frame.is_none()).then_some(SettledLogos {
+        let artwork_done = self.settled || self.elapsed >= f64::from(theme::START_BUTTON_END);
+        let key = (artwork_done && self.last_parallax_frame.is_none()).then_some(SettledLogos {
             frame,
             foreground: palette.foreground,
             mark,
@@ -371,6 +376,8 @@ impl Logos {
                 headline_line1: theme::ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
                 headline_line2: theme::ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
                 button: theme::ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
+                button_hop: 0.0,
+                reflection: None,
             };
         }
 
@@ -394,6 +401,11 @@ impl Logos {
         let button = theme::ease_out_cubic(
             ((t - theme::START_BUTTON_START) / (theme::START_BUTTON_END - theme::START_BUTTON_START)).clamp(0.0, 1.0),
         );
+        let hop = (t - theme::START_BUTTON_HOP_START) / theme::START_BUTTON_HOP_SECONDS;
+        let button_hop = egui::emath::ease_in_ease_out(1.0 - (2.0 * hop - 1.0).abs());
+        let reflection = (t > theme::START_REFLECTION_START).then(|| {
+            (t - theme::START_REFLECTION_START) / (theme::START_INTRO_END as f32 - theme::START_REFLECTION_START)
+        });
         IntroState {
             reveal_left,
             divider_alpha,
@@ -403,6 +415,8 @@ impl Logos {
             headline_line1,
             headline_line2,
             button,
+            button_hop,
+            reflection,
         }
     }
 
