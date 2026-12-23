@@ -80,6 +80,7 @@ impl App {
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
+        ui.visuals_mut().panel_fill = theme::Palette::of(ui.ctx()).background;
         self.window.editor(ui.ctx());
         let motion = self.system.motion_preference();
         if cfg!(debug_assertions) {
