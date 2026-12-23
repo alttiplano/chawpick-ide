@@ -4,16 +4,16 @@ use eframe::egui::{Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
 
 use crate::theme::{self, Palette};
 
-const WORDMARK: &str = include_str!("../../../../assets/icons/chawpick.svg");
+const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
 
 #[derive(Default)]
-pub(super) struct Preview {
+pub(crate) struct Preview {
     texture: Option<TextureHandle>,
     scale: f32,
 }
 
 impl Preview {
-    pub(super) fn show(&mut self, ui: &mut Ui, center: f32) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, center: f32) {
         let scale = ui.ctx().pixels_per_point();
         if self.scale != scale {
             self.scale = scale;

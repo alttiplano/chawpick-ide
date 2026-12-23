@@ -76,7 +76,15 @@ onboarding/
   widgets/
     audio_controls/            Ambient sound and motion controls
     navigation.rs              Back, Continue and the Enter key
-editor/                        Editor layout, panels and widgets
+ide/                           Main workspace after onboarding
+  mod.rs                       Entry point for workspace UI
+  title_bar/                   Workspace title bar content and wordmark
+  status_bar/                  Bottom status and account actions
+  sidebar/                     Navigation between workspace views
+  explorer/                    Project files and folders
+  editor/                      Code editing surface
+  terminal/                    Terminal view and input
+  chat/                        Agent conversations
 settings/                      Future preferences dialog and sections
 components/                    Controls reused across features
 theme/                         Colors, typography, spacing and motion
@@ -93,7 +101,15 @@ screens. The first three change the left column. Get Started expands the same ma
 the window and the browser handoff freezes it. When the window is too small for the water,
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
-Editor panels and the status bar belong to the editor.
+
+The [IDE module](crates/ui/src/ide/mod.rs) currently exposes only the debug
+[wordmark preview](crates/ui/src/ide/title_bar/mod.rs). Keep its SVG renderer private
+to the title bar. Place the Notch under `ide/title_bar/` when implemented.
+The [window controls](crates/ui/src/components/window_frame.rs) stay shared with
+onboarding. For now, `App::show_main` composes the workspace and
+[panels](crates/ui/src/panels) holds the existing panels and status bar.
+Move each view under `ide/` as it changes. Add the other modules above with their
+first working UI. Keep process management and agent execution in lower layers.
 
 In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs).
 The [state machine](crates/ui/src/update/state.rs) takes timestamps and user actions.

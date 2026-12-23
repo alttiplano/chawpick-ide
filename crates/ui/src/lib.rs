@@ -1,10 +1,9 @@
 mod account;
 mod components;
+mod ide;
 mod onboarding;
 mod panels;
 mod theme;
-#[cfg(debug_assertions)]
-mod title_bar;
 mod update;
 mod window_state;
 
@@ -32,7 +31,7 @@ pub struct App {
     launch: app_update::Launcher,
     left: LeftPanel,
     #[cfg(debug_assertions)]
-    wordmark: title_bar::Preview,
+    wordmark: ide::WordmarkPreview,
     updates: Option<Updates>,
     account: Account,
     settings: Settings,
@@ -61,7 +60,7 @@ impl App {
             launch,
             left: LeftPanel::default(),
             #[cfg(debug_assertions)]
-            wordmark: title_bar::Preview::default(),
+            wordmark: ide::WordmarkPreview::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
