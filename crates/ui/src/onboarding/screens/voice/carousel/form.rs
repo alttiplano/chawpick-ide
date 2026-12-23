@@ -6,7 +6,7 @@ use eframe::egui::{Vec2, vec2};
 
 /// The relief of a voice's sphere at rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
+pub(super) enum Form {
     Spiral,
     Tide,
     Fold,
@@ -14,10 +14,10 @@ pub enum Form {
 }
 
 impl Form {
-    pub const COUNT: usize = 4;
+    pub(super) const COUNT: usize = 4;
 
     /// Follows the voice's permanent ID, so it survives a new catalog order.
-    pub fn of(voice: &Voice) -> Self {
+    pub(super) fn of(voice: &Voice) -> Self {
         match voice.id {
             "es-2" | "en-2" | "zh-2" => Self::Tide,
             "es-3" | "en-3" | "zh-3" => Self::Fold,
@@ -27,7 +27,7 @@ impl Form {
     }
 
     /// A small turn, in radians, tells apart the same form in two languages.
-    pub fn turn(self, language: Language) -> f32 {
+    pub(super) fn turn(self, language: Language) -> f32 {
         let turn = match language {
             Language::Spanish => 0.0,
             Language::English => 0.17,
@@ -38,7 +38,7 @@ impl Form {
     }
 
     /// How fast its ripples run while the voice speaks, in radians per second.
-    pub fn pace(self, language: Language) -> f32 {
+    pub(super) fn pace(self, language: Language) -> f32 {
         let step = match language {
             Language::Spanish => 0.0,
             Language::English => 0.21,
@@ -108,7 +108,7 @@ impl Form {
 // ----------------------------- MARK: Dots
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Dot {
+pub(super) struct Dot {
     /// From the center of the sphere, whose farthest dot is at 1.
     pub x: f32,
     pub y: f32,
@@ -129,7 +129,7 @@ const GOLDEN_ANGLE: f64 = 2.399_963_229_73;
 const DOT_SIZE: f64 = 1.15 * 0.0059;
 
 /// Spreads `count` dots over the form, always the same ones. The brightest come last, on top.
-pub fn dots(form: Form, turn: f32, count: usize) -> Vec<Dot> {
+pub(super) fn dots(form: Form, turn: f32, count: usize) -> Vec<Dot> {
     let (roll, tilt, density) = form.pose();
     let (roll_sin, roll_cos) = roll.sin_cos();
     let (tilt_sin, tilt_cos) = tilt.sin_cos();

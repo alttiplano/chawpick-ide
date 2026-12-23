@@ -1,2 +1,2 @@
-pub mod audio_controls;
-pub mod navigation;
+pub(in crate::onboarding) mod audio_controls;
+pub(in crate::onboarding) mod navigation;

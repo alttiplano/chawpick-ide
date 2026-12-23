@@ -1,9 +1,12 @@
 mod notch;
+mod style;
 mod svg;
+mod update;
 
 use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 
-use crate::theme::{self, Palette};
+use app_design::theme::{self, Palette};
+pub(crate) use update::Updates;
 
 const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
 
@@ -26,7 +29,7 @@ impl Wordmark {
         }
         let Some(texture) = &self.texture else { return };
         let free = ui.available_rect_before_wrap();
-        let rect = Rect::from_center_size(pos2(center, free.center().y), texture.size_vec2() / scale);
+        let rect = Rect::from_center_size(pos2(center, free.center().y), texture.resolution_vec2() / scale);
         if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
             return;
         }
@@ -61,7 +64,7 @@ fn wordmark_renders_both_symbol_and_letters_at_display_scale() {
         for range in [0..split, split..image.width()] {
             assert!(
                 image
-                    .pixels
+                    .pixels()
                     .chunks_exact(image.width())
                     .any(|row| row[range.clone()].iter().any(|p| p.a() > 128))
             );

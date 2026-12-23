@@ -22,7 +22,7 @@ impl Loudness {
 }
 
 /// The loudness of a whole sound, 60 times a second.
-pub struct Curve(Box<[Loudness]>);
+pub(super) struct Curve(Box<[Loudness]>);
 
 // The approved animation follows curves measured like this: 12 kHz audio, whose peaks count 1 dB
 // under the loudest twentieth and whose silence starts 33 dB lower.
@@ -39,7 +39,7 @@ const FALL: f32 = 0.16;
 const FAINTEST: f32 = -60.0;
 
 impl Curve {
-    pub fn new(samples: &[f32]) -> Self {
+    pub(super) fn new(samples: &[f32]) -> Self {
         let (mut low, mut middle) = (0.0, 0.0);
         let mut bands = [const { Vec::new() }; 3];
         for start in (0..samples.len()).step_by(STEP) {
@@ -67,7 +67,7 @@ impl Curve {
     }
 
     /// The loudness at a sample, between the two nearest steps.
-    pub fn at(&self, sample: usize) -> Loudness {
+    pub(super) fn at(&self, sample: usize) -> Loudness {
         let Some(last) = self.0.len().checked_sub(1) else {
             return Loudness::default();
         };

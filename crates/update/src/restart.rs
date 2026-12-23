@@ -51,7 +51,7 @@ pub(super) struct Install {
 }
 
 impl Install {
-    pub fn begin(dir: Option<PathBuf>) -> Result<Self> {
+    pub(super) fn begin(dir: Option<PathBuf>) -> Result<Self> {
         let dir = dir.ok_or(Error::Storage)?;
         fs::DirBuilder::new()
             .mode(0o700)
@@ -68,7 +68,7 @@ impl Install {
         })
     }
 
-    pub fn finish(self, version: String, recovery: Option<appimage::Recovery>) -> Result<Box<Pending>> {
+    pub(super) fn finish(self, version: String, recovery: Option<appimage::Recovery>) -> Result<Box<Pending>> {
         let (format, path, error) = match &recovery {
             Some(image) => (Format::AppImage, image.path.clone(), Error::Recovery),
             None => (Format::Deb, deb::binary(), Error::Repair),
@@ -120,7 +120,7 @@ impl Pending {
         self.receipt.read_exact_at(&mut byte, 0).is_ok() && byte[0] == b'!'
     }
 
-    pub fn restart(self, launch: super::Launcher, stop: &AtomicBool) -> Result<super::Status> {
+    pub(super) fn restart(self, launch: super::Launcher, stop: &AtomicBool) -> Result<super::Status> {
         use super::Status;
         // A separate manual launch may have consumed the receipt and already exited.
         if self.confirmed() {

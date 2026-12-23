@@ -9,15 +9,16 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Rect, TextureHandle, TextureOptions, TextureWrapMode, Theme, Ui, pos2, vec2};
 
-use crate::components::window_frame;
-use crate::theme::{MotionPreference, Palette};
+use crate::onboarding::palette::Palette;
+use app_design::motion::MotionPreference;
+use app_window::frame;
 
 use paint::PaintBuffers;
 use simulation::{EntrancePulse, FIXED_STEP, MotionMode, Simulation, UpdateResult};
 
 /// Full-width Get Started scene controls for expanding from the split layout and pulsing the contours.
 #[derive(Clone, Copy, Debug)]
-pub struct FullSceneOptions {
+pub(in crate::onboarding) struct FullSceneOptions {
     pub reveal_left: f32,
     pub veil_opacity: f32,
     pub wave_progress: Option<f32>,
@@ -41,7 +42,7 @@ struct CacheKey {
 }
 
 /// Persistent animated manta panel owned by onboarding across resizes, zoom and theme changes.
-pub struct MantaPanel {
+pub(in crate::onboarding) struct MantaPanel {
     simulation: Simulation,
     buffers: PaintBuffers,
     glow_texture: Option<TextureHandle>,
@@ -53,17 +54,17 @@ pub struct MantaPanel {
 }
 
 impl MantaPanel {
-    pub fn new() -> Self {
+    pub(in crate::onboarding) fn new() -> Self {
         Self::from_simulation(Simulation::new())
     }
 
     #[cfg(test)]
-    pub fn with_seed(seed: u64) -> Self {
+    pub(in crate::onboarding) fn with_seed(seed: u64) -> Self {
         Self::from_simulation(Simulation::with_seed(seed))
     }
 
     #[cfg(test)]
-    pub fn without_logo(seed: u64) -> Self {
+    pub(in crate::onboarding) fn without_logo(seed: u64) -> Self {
         Self::from_simulation(Simulation::without_logo(seed))
     }
 
@@ -81,20 +82,20 @@ impl MantaPanel {
     }
 
     /// Shows or hides the embossed version label in the water contours.
-    pub fn set_show_label(&mut self, show: bool) {
+    pub(in crate::onboarding) fn set_show_label(&mut self, show: bool) {
         self.show_label = show;
         self.simulation.set_show_label(show);
     }
 
     /// Shifts the simulation origin when transitioning from the split right column to the full frame.
-    pub fn shift_origin_left(&mut self, delta_x: f32) {
+    pub(in crate::onboarding) fn shift_origin_left(&mut self, delta_x: f32) {
         self.simulation.shift_origin_left(delta_x as f64);
         self.cache_key = None;
     }
 
     /// Steps and paints the water, ambient light, specks and contour sheet inside `water`.
     /// Suspends simulation and timed repaints whenever paused, reduced, pending, hidden, minimized or collapsed.
-    pub fn paint_scene(
+    pub(in crate::onboarding) fn paint_scene(
         &mut self,
         ui: &mut Ui,
         water: Option<Rect>,
@@ -111,7 +112,7 @@ impl MantaPanel {
     }
 
     /// Paints the full-width scene with an optional expanding reveal edge and temporary contour wave.
-    pub fn paint_full_scene(
+    pub(in crate::onboarding) fn paint_full_scene(
         &mut self,
         ui: &mut Ui,
         frame: Rect,
@@ -132,7 +133,7 @@ impl MantaPanel {
         motion: MotionPreference,
         options: Option<FullSceneOptions>,
     ) {
-        let visible = window_frame::is_visible(ui);
+        let visible = frame::is_visible(ui);
         let Some(water_rect) = water.filter(|rect| visible && rect.width() >= 1.0 && rect.height() >= 1.0) else {
             self.simulation.suspend();
             self.simulation.set_pulse(None);
@@ -242,47 +243,47 @@ impl MantaPanel {
     }
 
     #[cfg(test)]
-    pub fn has_active_pulse(&self) -> bool {
+    pub(in crate::onboarding) fn has_active_pulse(&self) -> bool {
         self.simulation.has_pulse()
     }
 
     #[cfg(test)]
-    pub fn sim_time(&self) -> f64 {
+    pub(in crate::onboarding) fn sim_time(&self) -> f64 {
         self.simulation.sim_time()
     }
 
     #[cfg(test)]
-    pub fn ambient_time(&self) -> f64 {
+    pub(in crate::onboarding) fn ambient_time(&self) -> f64 {
         self.simulation.ambient_time()
     }
 
     #[cfg(test)]
-    pub fn swimmer_pos(&self) -> Option<(f64, f64)> {
+    pub(in crate::onboarding) fn swimmer_pos(&self) -> Option<(f64, f64)> {
         self.simulation.swimmer_pos()
     }
 
     #[cfg(test)]
-    pub fn swimmer_span(&self) -> Option<f64> {
+    pub(in crate::onboarding) fn swimmer_span(&self) -> Option<f64> {
         self.simulation.swimmer_span()
     }
 
     #[cfg(test)]
-    pub fn swimmer_presence(&self) -> f64 {
+    pub(in crate::onboarding) fn swimmer_presence(&self) -> f64 {
         self.simulation.swimmer_presence()
     }
 
     #[cfg(test)]
-    pub fn label_box(&self) -> [f32; 4] {
+    pub(in crate::onboarding) fn label_box(&self) -> [f32; 4] {
         self.simulation.label_box()
     }
 
     #[cfg(test)]
-    pub fn shows_label(&self) -> bool {
+    pub(in crate::onboarding) fn shows_label(&self) -> bool {
         self.show_label
     }
 
     #[cfg(test)]
-    pub fn meshes(&self) -> (&eframe::egui::Mesh, &eframe::egui::Mesh) {
+    pub(in crate::onboarding) fn meshes(&self) -> (&eframe::egui::Mesh, &eframe::egui::Mesh) {
         self.buffers.meshes()
     }
 }

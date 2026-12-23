@@ -1,17 +1,20 @@
 mod controller;
 mod flow;
 mod layout;
+mod palette;
 mod preparation;
 mod scene;
 mod screens;
+mod style;
 mod widgets;
 
 use app_i18n::Language;
-use app_settings::{Preferences, ThemeChoice};
+use app_preferences::{Preferences, ThemeChoice};
 use eframe::egui;
 
-use crate::theme::{MotionPreference, Palette};
+use app_design::motion::MotionPreference;
 pub(super) use controller::Stage;
+use palette::Palette;
 use scene::Scene;
 pub(super) use screens::waiting::{Outcome as WaitingOutcome, Progress};
 
@@ -179,7 +182,7 @@ impl Onboarding {
         let mut ask = None;
         let mut theme = None;
         let (step, toggled) = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(palette.background))
+            .frame(egui::Frame::NONE.fill(palette.base.background))
             .show(ui, |ui| {
                 let needs = match screen {
                     Screen::Language => screens::language::needs(ui, palette, language),

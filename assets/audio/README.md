@@ -2,12 +2,11 @@
 
 Every audio file uses Ogg Vorbis at 48 kHz.
 
-| Folder | What it holds | Channels | Bitrate |
+| File or folder | Use | Channels | Duration |
 |---|---|---|---|
-| `ambient/` | Onboarding background music, played in a loop | Stereo | ~128 kbps |
-| `previews/<language>/` | Onboarding voice samples (2.52–4.31 s) | Mono | ~64 kbps |
-| `notifications/` | IDE sounds | Mono or stereo | ~96 kbps |
-| `phrases/<language>/` | Recorded spoken lines, one folder per language (`en`, `es`, `zh-CN`) | Mono | ~64 kbps |
+| `ambient/melody.ogg` | Onboarding music loop | Stereo | 120 s |
+| `notifications/language.ogg` | Sound on language change | Mono | 0.18 s |
+| `previews/<language>/` | Four voice samples each for `en`, `es` and `zh-CN` | Mono | 2.52–4.31 s each |
 
 ## Voice preview sources
 
@@ -40,13 +39,13 @@ be read háng, which Kokoro's dictionary gets wrong.
 
 ## Preparing a file
 
-- Leave out silence and fades at the start and end: the app fades in by itself.
+- Trim silence and fades at both ends. The app handles the fade-in.
   A looping track must end exactly where it starts.
 - Keep peaks below −1 dBTP.
-- Use stable lowercase kebab-case names. The code refers to them.
-  A phrase keeps the same name in every language folder.
-- Convert from a lossless source:
-  `ffmpeg -i source.wav -ar 48000 -ac 2 -c:a libvorbis -q:a 4 ambient/onboarding.ogg`
+- Use stable lowercase kebab-case filenames. The [voice catalog](../../crates/voice/src/catalog.rs)
+  embeds each preview by path.
+- Convert from a lossless source with
+  `ffmpeg -i source.wav -ar 48000 -ac 2 -c:a libvorbis -q:a 4 output.ogg`
   (`-ac 1 -q:a 0` for mono voice).
 
 ## Licenses
@@ -55,4 +54,6 @@ Only original work, CC0 or CC-BY. Add a row before committing a file.
 
 | File | Author or source | License |
 |---|---|---|
+| `ambient/melody.ogg` | Unconfirmed | Unconfirmed |
+| `notifications/language.ogg` | Unconfirmed | Unconfirmed |
 | `previews/` | Greetings written for Chawpick IDE and generated with the models above | Original work |

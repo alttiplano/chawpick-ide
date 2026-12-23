@@ -2,11 +2,11 @@ use app_audio::Loudness;
 use eframe::egui::{Vec2, vec2};
 
 use super::form::{Dot, Form};
-use crate::theme;
+use crate::onboarding::style;
 
 /// How a sphere moves in a frame. By default it rests in its approved form.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Gesture {
+pub(super) struct Gesture {
     pub voice: Loudness,
     /// Share of the slow movement of a silent sphere.
     pub calm: f32,
@@ -20,7 +20,7 @@ pub struct Gesture {
 }
 
 /// A gesture prepared for every dot of a form.
-pub struct Flow {
+pub(super) struct Flow {
     form: Form,
     gaze: Vec2,
     // Sine and cosine of the phases.
@@ -37,7 +37,7 @@ pub struct Flow {
 }
 
 /// A dot in movement.
-pub struct Carried {
+pub(super) struct Carried {
     /// Like the dot's own place at rest.
     pub place: Vec2,
     /// Times its radius and its light at rest.
@@ -49,7 +49,7 @@ pub struct Carried {
 const FARTHEST: f32 = 1.107;
 
 impl Flow {
-    pub fn new(form: Form, gesture: &Gesture) -> Self {
+    pub(super) fn new(form: Form, gesture: &Gesture) -> Self {
         // The approved movement of a voice. Silence whispers the same ripples.
         let Loudness { level, low, high } = gesture.voice;
         let speech = 0.79 * level + 0.21 * low;
@@ -60,17 +60,17 @@ impl Flow {
             gaze: gesture.gaze,
             ripple: Vec2::from(gesture.ripple.sin_cos()),
             stray: Vec2::from(gesture.stray.sin_cos()),
-            strength: speech + theme::ORB_CALM_RIPPLE * gesture.calm,
+            strength: speech + style::ORB_CALM_RIPPLE * gesture.calm,
             scale: breath * vec2(1.0 + 0.088 * speech, 1.0 - squash * speech),
             scatter: 0.08 * level + 0.046 * high,
             flicker: 0.15 * high,
             growth: 1.0 + 0.07 * level,
-            shine: theme::ORB_CALM_SHINE * gesture.calm,
+            shine: style::ORB_CALM_SHINE * gesture.calm,
             light: 0.125 * speech,
         }
     }
 
-    pub fn carry(&self, dot: &Dot) -> Carried {
+    pub(super) fn carry(&self, dot: &Dot) -> Carried {
         let (sin, cos) = (self.ripple.x, self.ripple.y);
         let crest = dot.phase.x * cos + dot.phase.y * sin;
         let slope = dot.phase.y * cos - dot.phase.x * sin;

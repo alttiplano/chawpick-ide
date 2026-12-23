@@ -1,25 +1,26 @@
 mod carousel;
 
-pub use carousel::{Ask, Carousel, Choices, Signals};
+pub(in crate::onboarding) use carousel::{Ask, Carousel, Choices, Signals};
 
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2, pos2, vec2};
 
 use crate::onboarding::flow::Step;
 use crate::onboarding::layout;
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::widgets::navigation;
-use crate::theme::{self, Palette};
 use carousel::Layout;
 
-pub fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
+pub(in crate::onboarding) fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {
     let width = navigation::pair_width(ui, palette, language);
     let title = layout::title(ui, palette, language.text(Text::ChooseYourVoice), width);
-    let carousel = Layout::min_height(ui, language) + theme::PICKER_MIN_GAP;
+    let carousel = Layout::min_height(ui, language) + style::PICKER_MIN_GAP;
     vec2(width, title.size().y + carousel + navigation::HEIGHT)
 }
 
 /// Centers the title and the carousel in the column, over Back and Continue.
-pub fn show(
+pub(in crate::onboarding) fn show(
     ui: &mut Ui,
     palette: &Palette,
     language: Language,
@@ -28,7 +29,7 @@ pub fn show(
 ) -> (Option<Step>, Option<Ask>) {
     let column = ui.max_rect();
     let title = layout::title(ui, palette, language.text(Text::ChooseYourVoice), column.width());
-    let above = navigation::top(column) - theme::PICKER_MIN_GAP;
+    let above = navigation::top(column) - style::PICKER_MIN_GAP;
     let room = vec2(column.width(), above - column.top() - title.size().y);
     let mut layout = Layout::new(ui, language, room);
     // The gap over the marks raises the rest and leaves the marks in place, as if the group were

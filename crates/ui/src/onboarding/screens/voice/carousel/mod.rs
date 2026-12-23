@@ -17,25 +17,28 @@ use eframe::egui::{
     Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, lerp, pos2, vec2,
 };
 
-use crate::components::window_frame;
-use crate::theme::{self, MotionPreference, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::motion::MotionPreference;
+use app_design::theme;
+use app_window::frame;
 use form::Form;
 use layout::{Line, Target};
 use orbs::{Orb, Orbs};
 use pulse::Pulse;
 
-pub use layout::Layout;
+pub(super) use layout::Layout;
 
 /// What to do with the preview of a voice.
 #[derive(Clone, Copy)]
-pub enum Ask {
+pub(in crate::onboarding) enum Ask {
     Play(&'static Voice),
     Stop,
 }
 
 /// What the carousel needs to know from outside in a frame.
 #[derive(Clone, Copy)]
-pub struct Signals {
+pub(in crate::onboarding) struct Signals {
     /// How loud the preview sounds, while one plays.
     pub voice: Option<Loudness>,
     pub animation_paused: bool,
@@ -43,7 +46,7 @@ pub struct Signals {
 }
 
 /// Chooses a voice. Each language keeps its own choice while the onboarding lasts.
-pub struct Carousel {
+pub(in crate::onboarding) struct Carousel {
     chosen: Choices,
     language: Option<Language>,
     slide: Option<Slide>,
@@ -80,16 +83,16 @@ impl Default for Carousel {
 }
 
 #[derive(Default)]
-pub struct Choices {
+pub(in crate::onboarding) struct Choices {
     indices: [usize; Language::ALL.len()],
 }
 
 impl Choices {
-    pub fn voice(&self, language: Language) -> &'static Voice {
+    pub(in crate::onboarding) fn voice(&self, language: Language) -> &'static Voice {
         &app_voice::voices(language)[self.indices[language as usize]]
     }
 
-    pub fn resume(self) -> Carousel {
+    pub(in crate::onboarding) fn resume(self) -> Carousel {
         Carousel {
             chosen: self,
             ..Carousel::default()
@@ -99,7 +102,7 @@ impl Choices {
 
 impl Carousel {
     /// Starts from a saved voice, or from the first one if the catalog no longer has it.
-    pub fn new(saved: Option<&str>) -> Self {
+    pub(in crate::onboarding) fn new(saved: Option<&str>) -> Self {
         let mut carousel = Self::default();
         if let Some(saved) = saved.and_then(app_voice::find) {
             let voices = app_voice::voices(saved.language);
@@ -109,23 +112,23 @@ impl Carousel {
         carousel
     }
 
-    pub fn into_choices(self) -> Choices {
+    pub(in crate::onboarding) fn into_choices(self) -> Choices {
         self.chosen
     }
 
-    pub fn voice(&self, language: Language) -> &'static Voice {
+    pub(in crate::onboarding) fn voice(&self, language: Language) -> &'static Voice {
         self.chosen.voice(language)
     }
 
     /// The selected voice speaks as soon as its screen opens.
-    pub fn open(&mut self) {
+    pub(in crate::onboarding) fn open(&mut self) {
         self.slide = None;
         self.stepped = f64::NEG_INFINITY;
         self.unheard = true;
         self.pulse = Pulse::default();
     }
 
-    pub fn show(
+    pub(super) fn show(
         &mut self,
         ui: &mut Ui,
         layout: &Layout,
@@ -148,7 +151,7 @@ impl Carousel {
         }
         self.focused = focused;
 
-        let visible = window_frame::is_visible(ui) && ui.is_rect_visible(response.rect);
+        let visible = frame::is_visible(ui) && ui.is_rect_visible(response.rect);
         let mut shift = self.slide.as_ref().map_or(0.0, |slide| slide.shift(now));
         if step != 0 {
             let voices = app_voice::voices(language).len() as i32;
@@ -186,20 +189,20 @@ impl Carousel {
         let speaking = signals.voice.is_some();
         let ask = if step != 0 || (toggled && speaking) {
             speaking.then_some(Ask::Stop)
-        } else if toggled || (self.unheard && rested >= theme::VOICE_SPEAK_DELAY) {
+        } else if toggled || (self.unheard && rested >= style::VOICE_SPEAK_DELAY) {
             self.unheard = false;
             self.speaker = self.chosen.indices[language as usize];
             // Wake the next frame so `animate` picks up the new preview even when ambient motion is paused.
             if signals.motion == MotionPreference::Normal && visible {
                 ui.ctx()
-                    .request_repaint_after(Duration::from_secs_f64(theme::ORB_VOICE_INTERVAL));
+                    .request_repaint_after(Duration::from_secs_f64(style::ORB_VOICE_INTERVAL));
             }
             Some(Ask::Play(voice))
         } else {
             None
         };
         if self.unheard {
-            let left = (theme::VOICE_SPEAK_DELAY - rested).max(0.0);
+            let left = (style::VOICE_SPEAK_DELAY - rested).max(0.0);
             ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
         }
         (response, ask)
@@ -254,7 +257,7 @@ impl Carousel {
             return None;
         }
         // A held key waits for each voice to arrive.
-        let arrived = now - self.stepped >= theme::CAROUSEL_SECONDS;
+        let arrived = now - self.stepped >= style::CAROUSEL_SECONDS;
         let mut step = None;
         ui.input_mut(|input| {
             input.events.retain(|event| {
@@ -355,18 +358,18 @@ impl Wheel {
                 }
                 let fine = unit == MouseWheelUnit::Point;
                 if !fine && along.abs() >= 1.0 {
-                    if now - self.notched >= theme::CAROUSEL_WHEEL_PAUSE {
+                    if now - self.notched >= style::CAROUSEL_WHEEL_PAUSE {
                         self.notched = now;
                         step = along.signum() as i32;
                     }
                     continue;
                 }
-                if now - self.last >= theme::CAROUSEL_WHEEL_PAUSE || along * self.travel < 0.0 {
+                if now - self.last >= style::CAROUSEL_WHEEL_PAUSE || along * self.travel < 0.0 {
                     (self.travel, self.spent) = (0.0, false);
                 }
                 self.last = now;
                 self.travel += if fine {
-                    along / theme::CAROUSEL_WHEEL_TRAVEL
+                    along / style::CAROUSEL_WHEEL_TRAVEL
                 } else {
                     along
                 };
@@ -390,7 +393,7 @@ struct Slide {
 
 impl Slide {
     fn shift(&self, now: f64) -> f32 {
-        let progress = ((now - self.start) / theme::CAROUSEL_SECONDS) as f32;
+        let progress = ((now - self.start) / style::CAROUSEL_SECONDS) as f32;
         if progress < 1.0 {
             self.from * (1.0 - ease(progress.max(0.0)))
         } else {
@@ -479,13 +482,13 @@ impl Carousel {
             }
             // The names past the sides leave first, before another voice's pass over them.
             let words = (3.0 * pose.presence - 2.0).max(0.0);
-            let name = palette.foreground.lerp_to_gamma(palette.muted, aside);
+            let name = palette.base.foreground.lerp_to_gamma(palette.base.muted, aside);
             label(ui, layout.top, voice.name, pose.name, name.gamma_multiply(words));
 
             let side = if hovered == Some(Target::Side(place.signum() as i32)) {
-                theme::SIDE_ORB_HOVER_OPACITY
+                style::SIDE_ORB_HOVER_OPACITY
             } else {
-                theme::SIDE_ORB_OPACITY
+                style::SIDE_ORB_OPACITY
             };
             let form = Form::of(voice);
             orbs.push(Orb {
@@ -506,7 +509,11 @@ impl Carousel {
         // Lit chevrons are the only sign of keyboard focus.
         for direction in [-1, 1] {
             let lit = keyboard || hovered == Some(Target::Arrow(direction));
-            let color = if lit { palette.foreground } else { palette.muted };
+            let color = if lit {
+                palette.base.foreground
+            } else {
+                palette.base.muted
+            };
             chevron(ui.painter(), layout.arrow(direction), direction as f32, color);
         }
     }
@@ -524,18 +531,18 @@ fn label(ui: &Ui, top: Pos2, text: &str, line: Line, color: Color32) {
 
 // A dot that stretches into a pill as its voice reaches the center.
 fn mark(painter: &Painter, cell: Rect, palette: &Palette, aside: f32, hovered: bool) {
-    let width = lerp(theme::MARK_WIDTH..=theme::MARK_SIZE, aside);
+    let width = lerp(style::MARK_WIDTH..=style::MARK_SIZE, aside);
     let opacity = if hovered { 1.0 } else { palette.mark_opacity };
-    let rest = palette.muted.gamma_multiply(opacity);
+    let rest = palette.base.muted.gamma_multiply(opacity);
     painter.rect_filled(
-        Rect::from_center_size(cell.center(), vec2(width, theme::MARK_SIZE)),
-        theme::MARK_SIZE / 2.0,
-        palette.foreground.lerp_to_gamma(rest, aside),
+        Rect::from_center_size(cell.center(), vec2(width, style::MARK_SIZE)),
+        style::MARK_SIZE / 2.0,
+        palette.base.foreground.lerp_to_gamma(rest, aside),
     );
 }
 
 fn chevron(painter: &Painter, center: Pos2, direction: f32, color: Color32) {
-    let half = theme::CAROUSEL_CHEVRON / 2.0;
+    let half = style::CAROUSEL_CHEVRON / 2.0;
     let (tip, back) = (center.x + direction * half.x, center.x - direction * half.x);
     painter.add(Shape::line(
         vec![

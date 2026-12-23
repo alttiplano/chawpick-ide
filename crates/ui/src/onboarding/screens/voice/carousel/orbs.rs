@@ -5,12 +5,12 @@ use eframe::egui::{Mesh, Pos2, Shape, TextureHandle, TextureOptions, Theme, Ui};
 
 use super::form::{self, Dot, Form};
 use super::gesture::{Flow, Gesture};
-use crate::theme::Palette;
+use crate::onboarding::palette::Palette;
 
 const CENTER_DOTS: usize = 1500;
 const SIDE_DOTS: usize = 500;
 // The farthest dot, in widths of the sphere's box. The rest is room for the dots to move.
-pub const REACH: f32 = 0.437;
+pub(super) const REACH: f32 = 0.437;
 
 // Opacity of a dot at rest by its glow, in steps of 1 / SHADES.
 const REST_OPACITY: f32 = 0.228;
@@ -19,7 +19,7 @@ const SHADES: f32 = 11.0;
 
 /// One sphere as it looks in a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Orb {
+pub(super) struct Orb {
     pub form: Form,
     pub turn: f32,
     pub center: Pos2,
@@ -39,7 +39,7 @@ struct Surface {
 
 /// Every sphere on screen. The front one moves by itself, so the others keep their mesh.
 #[derive(Default)]
-pub struct Orbs {
+pub(super) struct Orbs {
     texture: Option<TextureHandle>,
     // By form, with the side and the center dots apart.
     clouds: [[Cloud; 2]; Form::COUNT],
@@ -64,7 +64,7 @@ struct Layer {
 
 impl Orbs {
     /// Paints the spheres from back to front.
-    pub fn paint(&mut self, ui: &Ui, palette: &Palette, orbs: &[Orb]) {
+    pub(super) fn paint(&mut self, ui: &Ui, palette: &Palette, orbs: &[Orb]) {
         let surface = Surface {
             theme: ui.ctx().theme(),
             ppp: ui.pixels_per_point(),
@@ -95,7 +95,7 @@ impl Orbs {
 
     /// The meshes behind and in front.
     #[cfg(test)]
-    pub fn meshes(&self) -> [&Arc<Mesh>; 2] {
+    pub(in crate::onboarding) fn meshes(&self) -> [&Arc<Mesh>; 2] {
         [&self.behind.mesh, &self.front.mesh]
     }
 }
@@ -120,7 +120,7 @@ fn push_orb(mesh: &mut Mesh, orb: &Orb, dots: &[Dot], palette: &Palette, ppp: f3
         let opacity = (REST_OPACITY + GLOW_OPACITY * palette.orb_glow * dot.glow).clamp(0.0, 1.0);
         let shade = (opacity * SHADES).round() / SHADES;
         let opacity = (shade * carried.shine + flow.light).clamp(0.0, 1.0);
-        let color = palette.foreground.gamma_multiply(opacity * orb.opacity);
+        let color = palette.base.foreground.gamma_multiply(opacity * orb.opacity);
         let center = orb.center + carried.place * REACH * orb.size;
 
         let radius = dot.radius * carried.growth * orb.size * ppp;

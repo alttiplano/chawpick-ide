@@ -1,7 +1,7 @@
 use std::f32::consts::TAU as TAU_F32;
 use std::sync::LazyLock;
 
-use crate::theme;
+use crate::onboarding::style;
 
 use super::assets::{HeightGrid, LogoAssets, StaticAssets};
 use super::math::{Rng, smoothstep};
@@ -9,14 +9,14 @@ use super::swimmer::{Swimmer, TAIL_NODES};
 
 // ----------------------------- MARK: Constants
 
-pub const FIXED_STEP: f64 = 1.0 / 60.0;
-pub const MAX_STEPS: u32 = 6;
+pub(super) const FIXED_STEP: f64 = 1.0 / 60.0;
+pub(super) const MAX_STEPS: u32 = 6;
 const MAX_DT: f64 = 0.1;
 const SETTLE_SECONDS: f64 = 2.0;
 const SETTLE_STEPS: u32 = 120;
 
-pub const CONTOUR_STEP: f32 = 4.0;
-pub const LIFT_IN_SPACINGS: f32 = 1.7;
+pub(super) const CONTOUR_STEP: f32 = 4.0;
+pub(super) const LIFT_IN_SPACINGS: f32 = 1.7;
 
 const RIPPLE_EVERY: f64 = 1.1;
 const RIPPLE_SPEED: f32 = 46.0;
@@ -46,7 +46,7 @@ const LABEL_LIFT: f32 = 0.3;
 
 /// Per-row feature bitflags returned alongside active X intervals to avoid redundant checks per column.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RowMask {
+pub(super) struct RowMask {
     pub waves: u8,
     pub pulse: bool,
     pub body: bool,
@@ -56,7 +56,7 @@ pub struct RowMask {
 
 /// Temporary outward contour wave triggered during the Get Started entrance.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EntrancePulse {
+pub(super) struct EntrancePulse {
     pub x: f32,
     pub y: f32,
     pub front: f32,
@@ -67,7 +67,7 @@ pub struct EntrancePulse {
 }
 
 impl EntrancePulse {
-    pub fn for_progress(width: f32, height: f32, progress: f32) -> Option<Self> {
+    pub(super) fn for_progress(width: f32, height: f32, progress: f32) -> Option<Self> {
         if !(0.0..1.0).contains(&progress) || width < 1.0 || height < 1.0 {
             return None;
         }
@@ -127,7 +127,7 @@ struct TailSegment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MotionMode {
+pub(super) enum MotionMode {
     Playing,
     /// Explicit user pause: freezes the exact current pose without altering fade-in presence.
     Paused,
@@ -136,7 +136,7 @@ pub enum MotionMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UpdateResult {
+pub(super) enum UpdateResult {
     Hidden,
     Visible { changed: bool },
 }
@@ -144,7 +144,7 @@ pub enum UpdateResult {
 // ----------------------------- MARK: Simulation
 
 /// Pure manta scene simulation decoupled from painting and egui widgets.
-pub struct Simulation {
+pub(super) struct Simulation {
     logo: Option<&'static LogoAssets>,
     label: Option<&'static HeightGrid>,
     show_label: bool,
@@ -190,19 +190,19 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         let assets = StaticAssets::shared();
         Self::from_parts(assets.logo.as_ref(), assets.label_map.as_ref(), Rng::from_entropy())
     }
 
     #[cfg(test)]
-    pub fn with_seed(seed: u64) -> Self {
+    pub(in crate::onboarding) fn with_seed(seed: u64) -> Self {
         let assets = StaticAssets::shared();
         Self::from_parts(assets.logo.as_ref(), assets.label_map.as_ref(), Rng::new(seed))
     }
 
     #[cfg(test)]
-    pub fn without_logo(seed: u64) -> Self {
+    pub(in crate::onboarding) fn without_logo(seed: u64) -> Self {
         let assets = StaticAssets::shared();
         Self::from_parts(None, assets.label_map.as_ref(), Rng::new(seed))
     }
@@ -252,16 +252,16 @@ impl Simulation {
         }
     }
 
-    pub fn set_show_label(&mut self, show: bool) {
+    pub(super) fn set_show_label(&mut self, show: bool) {
         self.show_label = show;
     }
 
     /// Preserves the swimmer's screen X coordinate on the next leftward expansion from the split layout.
-    pub fn shift_origin_left(&mut self, delta_x: f64) {
+    pub(super) fn shift_origin_left(&mut self, delta_x: f64) {
         self.pending_left_shift = delta_x.max(0.0);
     }
 
-    pub fn set_pulse(&mut self, pulse: Option<EntrancePulse>) -> bool {
+    pub(super) fn set_pulse(&mut self, pulse: Option<EntrancePulse>) -> bool {
         if self.pulse == pulse {
             return false;
         }
@@ -270,59 +270,59 @@ impl Simulation {
     }
 
     #[cfg(test)]
-    pub fn has_pulse(&self) -> bool {
+    pub(in crate::onboarding) fn has_pulse(&self) -> bool {
         self.pulse.is_some()
     }
 
-    pub fn sim_time(&self) -> f64 {
+    pub(super) fn sim_time(&self) -> f64 {
         self.sim_time
     }
 
-    pub fn ambient_time(&self) -> f64 {
+    pub(super) fn ambient_time(&self) -> f64 {
         self.ambient_time
     }
 
-    pub fn height(&self) -> f32 {
+    pub(super) fn height(&self) -> f32 {
         self.height as f32
     }
 
-    pub fn spacing(&self) -> f32 {
-        (self.height as f32 * theme::CONTOUR_SPACING_SHARE)
-            .clamp(theme::CONTOUR_SPACING_MIN, theme::CONTOUR_SPACING_MAX)
+    pub(super) fn spacing(&self) -> f32 {
+        (self.height as f32 * style::CONTOUR_SPACING_SHARE)
+            .clamp(style::CONTOUR_SPACING_MIN, style::CONTOUR_SPACING_MAX)
     }
 
-    pub fn swell(&self) -> &[f32] {
+    pub(super) fn swell(&self) -> &[f32] {
         &self.swell
     }
 
     #[cfg(test)]
-    pub fn swimmer_pos(&self) -> Option<(f64, f64)> {
+    pub(in crate::onboarding) fn swimmer_pos(&self) -> Option<(f64, f64)> {
         self.swimmer.as_ref().map(|s| (s.x, s.y))
     }
 
     #[cfg(test)]
-    pub fn swimmer_span(&self) -> Option<f64> {
+    pub(in crate::onboarding) fn swimmer_span(&self) -> Option<f64> {
         self.swimmer.as_ref().map(|s| s.span)
     }
 
     #[cfg(test)]
-    pub fn swimmer_presence(&self) -> f64 {
+    pub(in crate::onboarding) fn swimmer_presence(&self) -> f64 {
         self.swimmer.as_ref().map_or(0.0, |s| s.presence)
     }
 
     #[cfg(test)]
-    pub fn label_box(&self) -> [f32; 4] {
+    pub(in crate::onboarding) fn label_box(&self) -> [f32; 4] {
         self.label_box
     }
 
     /// Clears the real-time clock so resuming after pause, hide or minimize never jumps.
-    pub fn suspend(&mut self) {
+    pub(super) fn suspend(&mut self) {
         self.last_tick = None;
         self.pending = 0.0;
     }
 
     /// Advances or settles the simulation according to `mode`.
-    pub fn update(&mut self, width: f32, height: f32, now: f64, mode: MotionMode) -> UpdateResult {
+    pub(super) fn update(&mut self, width: f32, height: f32, now: f64, mode: MotionMode) -> UpdateResult {
         if width < 1.0 || height < 1.0 {
             self.suspend();
             return UpdateResult::Hidden;
@@ -580,7 +580,7 @@ impl Simulation {
 
     /// Populates merged `[x_min, x_max]` intervals where `height_at` differs from plain swell,
     /// returning which features and ripple indices intersect `base_y`.
-    pub fn row_active_intervals(&self, base_y: f32, out: &mut Vec<(f32, f32)>) -> RowMask {
+    pub(super) fn row_active_intervals(&self, base_y: f32, out: &mut Vec<(f32, f32)>) -> RowMask {
         out.clear();
         let pad = CONTOUR_STEP;
         let mut mask = RowMask::default();
@@ -662,7 +662,7 @@ impl Simulation {
 
     /// Evaluates the contour elevation at panel-local `(px, py)` using the row's active feature mask.
     #[inline]
-    pub fn height_at(&self, px: f32, py: f32, swell: f32, mask: RowMask) -> f32 {
+    pub(super) fn height_at(&self, px: f32, py: f32, swell: f32, mask: RowMask) -> f32 {
         let mut h = swell;
 
         if mask.body

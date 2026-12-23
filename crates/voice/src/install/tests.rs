@@ -289,6 +289,20 @@ fn interrupted_download_requires_a_matching_strong_validator_and_exact_range() {
 }
 
 #[test]
+fn resuming_also_checks_the_bytes_already_on_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("tmp");
+    fs::create_dir(&dir).unwrap();
+    let part = dir.join(format!("{}.part", sha(b"abcdef")));
+    let tag = part.with_extension("etag");
+    fs::write(&part, b"xyz").unwrap();
+    fs::write(&tag, b"\"one\"").unwrap();
+    let server = Server::new(|_, stream| reply(stream, 206, "ETag: \"one\"\r\nContent-Range: bytes 3-5/6\r\n", b"def"));
+    assert_eq!(fetch_test(tmp.path(), &server), Err(InstallError::Integrity));
+    assert!(!part.exists() && !tag.exists());
+}
+
+#[test]
 fn redirects_and_corruption_are_rejected_and_retries_stop() {
     for (status, body, error, count) in [
         (302, &b""[..], InstallError::InvalidResponse, 1),

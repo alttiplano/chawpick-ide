@@ -26,6 +26,7 @@ pub struct Session {
     origin: String,
     user_id: String,
     username: String,
+    profile: String,
     saved: bool,
     offline: bool,
     news: Receiver<News>,
@@ -36,6 +37,7 @@ pub struct Session {
 
 enum News {
     Username(String),
+    Saved(bool),
     Offline(bool),
     Ended,
 }
@@ -105,6 +107,7 @@ impl Session {
         let (user_id, username) = (user.id.clone(), user.username.clone());
         let renewal = Arc::default();
         let keeper = Keeper {
+            pending_from: None,
             renewal: Arc::clone(&renewal),
             origin: origin.to_owned(),
             user,
@@ -122,6 +125,7 @@ impl Session {
             .name("session".to_owned())
             .spawn(move || keeper.run(&inbox));
         Self {
+            profile: profile_url(origin, &username),
             origin: origin.to_owned(),
             user_id,
             username,
@@ -139,11 +143,11 @@ impl Session {
         &self.username
     }
 
-    pub fn profile_url(&self) -> String {
-        profile_url(&self.origin, &self.username)
+    pub fn profile_url(&self) -> &str {
+        &self.profile
     }
 
-    /// Whether the initial session was stored in the keychain.
+    /// Whether the keychain has a session usable after restart.
     pub fn is_saved(&self) -> bool {
         self.saved
     }
@@ -157,7 +161,11 @@ impl Session {
     pub fn has_ended(&mut self) -> bool {
         loop {
             match self.news.try_recv() {
-                Ok(News::Username(username)) => self.username = username,
+                Ok(News::Username(username)) => {
+                    self.profile = profile_url(&self.origin, &username);
+                    self.username = username;
+                }
+                Ok(News::Saved(saved)) => self.saved = saved,
                 Ok(News::Offline(offline)) => self.offline = offline,
                 Ok(News::Ended) | Err(TryRecvError::Disconnected) => return true,
                 Err(TryRecvError::Empty) => return false,
@@ -186,8 +194,6 @@ fn forget(origin: &str, user_id: &str, signed_out: &Mutex<bool>) {
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Session")
-            .field("origin", &self.origin)
-            .field("username", &self.username)
             .field("saved", &self.saved)
             .field("offline", &self.offline)
             .finish_non_exhaustive()
@@ -230,6 +236,8 @@ impl Restore {
 // ----------------------------- MARK: Renewal worker
 
 struct Keeper {
+    // A failed rotation must never replace the new in-memory token with its predecessor.
+    pending_from: Option<String>,
     origin: String,
     user: User,
     refresh_token: String,
@@ -297,7 +305,12 @@ impl Keeper {
         if self.saved {
             // Another window may have rotated the token or signed out.
             match store::load(&self.origin) {
-                Ok(Some(saved)) if saved.user_id == self.user.id => self.refresh_token = saved.refresh_token,
+                Ok(Some(saved)) if saved.user_id == self.user.id => {
+                    if self.pending_from.as_ref() != Some(&saved.refresh_token) {
+                        self.refresh_token = saved.refresh_token;
+                        self.set_pending(None);
+                    }
+                }
                 Ok(_) => return Err(Error::Rejected),
                 // A locked keychain leaves the in-memory token usable.
                 Err(NoKeychain) => {}
@@ -306,9 +319,17 @@ impl Keeper {
         let from = self.refresh_token.clone();
         match api::refresh(&self.origin, &from) {
             Ok(grant) => {
+                if grant.user.id != self.user.id {
+                    return Err(Error::Unexpected);
+                }
                 let renamed = grant.user.username != self.user.username;
                 self.take(grant);
-                self.save(&from)?;
+                let expected = self.pending_from.as_ref().unwrap_or(&from);
+                if self.save(expected)? {
+                    self.set_pending(None);
+                } else if self.pending_from.is_none() {
+                    self.set_pending(Some(from));
+                }
                 if renamed {
                     self.tell(News::Username(self.user.username.clone()));
                 }
@@ -316,7 +337,8 @@ impl Keeper {
             }
             Err(Error::Rejected) => {
                 // Preserve any replacement token saved while the request was in flight.
-                let _ = store::delete_if(&self.origin, |saved| saved.refresh_token == from);
+                let expected = self.pending_from.as_ref().unwrap_or(&from);
+                let _ = store::delete_if(&self.origin, |saved| &saved.refresh_token == expected);
                 Err(Error::Rejected)
             }
             Err(error) => Err(error),
@@ -344,11 +366,18 @@ impl Keeper {
         self.expires_at = grant.expires_at;
     }
 
+    fn set_pending(&mut self, from: Option<String>) {
+        if self.pending_from.is_some() != from.is_some() {
+            self.tell(News::Saved(from.is_none()));
+        }
+        self.pending_from = from;
+    }
+
     // Check the original token again to avoid overwriting another window's renewal.
-    fn save(&self, from: &str) -> Result<(), Error> {
+    fn save(&self, from: &str) -> Result<bool, Error> {
         let signed_out = lock(&self.signed_out);
         if !self.saved || *signed_out {
-            return Ok(());
+            return Ok(true);
         }
         match store::load(&self.origin) {
             Ok(Some(saved)) if saved.user_id == self.user.id => {
@@ -358,12 +387,12 @@ impl Keeper {
                         username: self.user.username.clone(),
                         refresh_token: self.refresh_token.clone(),
                     };
-                    let _ = store::save(&self.origin, &renewed);
+                    return Ok(store::save(&self.origin, &renewed).is_ok());
                 }
-                Ok(())
+                Ok(true)
             }
             Ok(_) => Err(Error::Rejected),
-            Err(NoKeychain) => Ok(()),
+            Err(NoKeychain) => Ok(false),
         }
     }
 
@@ -509,6 +538,7 @@ mod tests {
         news.recv_timeout(PATIENCE).unwrap();
         assert!(!session.has_ended());
         assert_eq!(session.username(), "renamed");
+        assert_eq!(session.profile_url(), format!("{origin}/@renamed"));
         assert!(!session.is_offline());
 
         let requests = web.join().unwrap();
@@ -549,6 +579,40 @@ mod tests {
         assert!(session.is_offline());
         assert_eq!(session.username(), "zorin");
         assert_eq!(store::load(&origin).unwrap(), Some(saved("r1")));
+    }
+
+    #[test]
+    fn a_failed_rotation_keeps_the_new_token_and_recovers_on_the_next_renewal() {
+        let (origin, web) = fake_web(&[("200 OK", RENEWED), ("200 OK", &RENEWED.replace("r2", "r3"))]);
+        store::save(&origin, &saved("r1")).unwrap();
+        let (notify, _) = notifier();
+        let (news, changes) = std::sync::mpsc::channel();
+        let mut keeper = super::Keeper {
+            origin: origin.clone(),
+            user: grant(LATER).user,
+            refresh_token: "r1".into(),
+            access_token: String::new(),
+            expires_at: 0,
+            saved: true,
+            offline: false,
+            pending_from: None,
+            renewal: Default::default(),
+            signed_out: Default::default(),
+            news,
+            notify,
+        };
+        keychain::fail_next_write(&origin);
+        keeper.renew().unwrap();
+        assert!(matches!(changes.try_recv(), Ok(super::News::Saved(false))));
+        assert_eq!(store::load(&origin).unwrap().unwrap().refresh_token, "r1");
+        keeper.renew().unwrap();
+        assert!(
+            changes
+                .try_iter()
+                .any(|event| matches!(event, super::News::Saved(true)))
+        );
+        assert_eq!(store::load(&origin).unwrap().unwrap().refresh_token, "r3");
+        assert_eq!(body(&web.join().unwrap()[1]), REFRESH_R1.replace("r1", "r2"));
     }
 
     #[test]

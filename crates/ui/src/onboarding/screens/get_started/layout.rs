@@ -1,5 +1,7 @@
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
 use crate::onboarding::widgets::navigation;
-use crate::theme::{self, Palette};
+use app_design::theme;
 use app_i18n::{Language, Text};
 use eframe::egui::{FontId, Galley, Pos2, Rect, Ui, Vec2, pos2, text::LayoutJob, vec2};
 use std::sync::Arc;
@@ -15,7 +17,7 @@ struct HeroContext<'a> {
 }
 
 /// Measured two-line headline geometry shared by entrance, idle and exit rendering.
-pub struct HeadlineLayout {
+pub(super) struct HeadlineLayout {
     pub title: &'static str,
     pub lead: Arc<Galley>,
     pub emphasis: Option<Arc<Galley>>,
@@ -25,10 +27,10 @@ pub struct HeadlineLayout {
 }
 
 /// Complete stationary geometry of the Get Started central content and safe exclusion zones.
-pub struct Layout {
+pub(in crate::onboarding) struct Layout {
     pub scale: f32,
     pub mark: Option<(Pos2, f32)>,
-    pub headline: Option<HeadlineLayout>,
+    pub(super) headline: Option<HeadlineLayout>,
     pub button_center: Pos2,
     pub button_size: Vec2,
     pub show_back: bool,
@@ -37,10 +39,16 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn compute(ui: &Ui, frame: Rect, column: Rect, language: Language, palette: &Palette) -> Self {
+    pub(in crate::onboarding) fn compute(
+        ui: &Ui,
+        frame: Rect,
+        column: Rect,
+        language: Language,
+        palette: &Palette,
+    ) -> Self {
         let scale = (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5);
-        let show_back = column.height() >= theme::START_HEIGHT + theme::BUTTON_GAP + navigation::HEIGHT
-            && column.width() >= theme::PICKER_MIN_WIDTH;
+        let show_back = column.height() >= style::START_HEIGHT + theme::BUTTON_GAP + navigation::HEIGHT
+            && column.width() >= style::PICKER_MIN_WIDTH;
         let compact = frame.height() < 140.0 || frame.width() < 260.0;
         let show_mark = !compact && frame.height() >= 240.0 && frame.width() >= 360.0;
 
@@ -53,18 +61,18 @@ impl Layout {
         let measure = ui.painter().layout_no_wrap(
             label.to_owned(),
             FontId::proportional(theme::TEXT_SIZE + 1.0),
-            palette.background,
+            palette.base.background,
         );
         let button_size = vec2(
             (measure.size().x + 74.0)
                 .max(146.0)
                 .min((frame.width() - 12.0).max(40.0)),
-            theme::START_HEIGHT,
+            style::START_HEIGHT,
         );
 
         let cx = frame.center().x;
         let (mark, headline, button_center) = if compact {
-            let max_button_y = above - theme::START_HEIGHT * 0.5;
+            let max_button_y = above - style::START_HEIGHT * 0.5;
             (None, None, pos2(cx, frame.center().y.min(max_button_y)))
         } else {
             compute_hero_stack(
@@ -101,8 +109,8 @@ impl Layout {
         }
         // Keep decorative logos clear of the bottom-right audio/animation split button.
         let corner_w =
-            2.0 * theme::PLAYBACK_BUTTON_SIZE.x + theme::PLAYBACK_BUTTON_GAP + 2.0 * theme::PLAYBACK_BUTTON_INSET;
-        let corner_h = theme::PLAYBACK_BUTTON_SIZE.y + 2.0 * theme::PLAYBACK_BUTTON_INSET;
+            2.0 * style::PLAYBACK_BUTTON_SIZE.x + style::PLAYBACK_BUTTON_GAP + 2.0 * style::PLAYBACK_BUTTON_INSET;
+        let corner_h = style::PLAYBACK_BUTTON_SIZE.y + 2.0 * style::PLAYBACK_BUTTON_INSET;
         push_zone(Rect::from_min_max(
             frame.right_bottom() - vec2(corner_w + 10.0, corner_h + 10.0),
             frame.right_bottom(),
@@ -120,7 +128,7 @@ impl Layout {
         }
     }
 
-    pub fn safe_zones(&self) -> &[Rect] {
+    pub(in crate::onboarding) fn safe_zones(&self) -> &[Rect] {
         &self.safe_zones[..self.safe_zone_count]
     }
 }
@@ -141,8 +149,8 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
         None => (title, None),
     };
 
-    let mut lead_size = (theme::START_TITLE_LEAD_SIZE * scale).max(15.0);
-    let mut emphasis_size = (theme::START_TITLE_EMPHASIS_SIZE * scale).max(19.0);
+    let mut lead_size = (style::START_TITLE_LEAD_SIZE * scale).max(15.0);
+    let mut emphasis_size = (style::START_TITLE_EMPHASIS_SIZE * scale).max(19.0);
     let max_width = (frame.width() - 32.0).max(80.0);
 
     let (mut lead, mut emphasis) =
@@ -162,18 +170,18 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
         0.0
     };
     let line_gap = if emphasis.is_some() {
-        (theme::START_TITLE_LINE_GAP * scale).max(2.0)
+        (style::START_TITLE_LINE_GAP * scale).max(2.0)
     } else {
         0.0
     };
     let mut button_gap = (24.0 * scale).clamp(12.0, 32.0);
 
-    let available = (above - column.top()).max(theme::START_HEIGHT);
+    let available = (above - column.top()).max(style::START_HEIGHT);
     let headline_height = |lead: &Galley, emphasis: &Option<Arc<Galley>>| {
         lead.size().y + emphasis.as_ref().map_or(0.0, |g| line_gap + g.size().y)
     };
     let mut text_h = headline_height(&lead, &emphasis);
-    let total = mark_side + mark_gap + text_h + button_gap + theme::START_HEIGHT;
+    let total = mark_side + mark_gap + text_h + button_gap + style::START_HEIGHT;
     if total > available {
         let excess = total - available;
         let spare_button = (button_gap - 10.0).max(0.0);
@@ -184,7 +192,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
             let spare_mark = (mark_gap - 8.0).max(0.0);
             mark_gap -= spare_mark.min(rem);
         }
-        let max_text_h = (available - mark_side - mark_gap - button_gap - theme::START_HEIGHT).max(24.0);
+        let max_text_h = (available - mark_side - mark_gap - button_gap - style::START_HEIGHT).max(24.0);
         if text_h > max_text_h {
             let shrink = (max_text_h / text_h).clamp(0.55, 1.0);
             lead_size = (lead_size * shrink).max(11.0);
@@ -194,7 +202,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
         }
     }
 
-    let stack_h = mark_side + mark_gap + text_h + button_gap + theme::START_HEIGHT;
+    let stack_h = mark_side + mark_gap + text_h + button_gap + style::START_HEIGHT;
     let cx = frame.center().x;
     let optical_center_y = frame.center().y - 24.0 * scale;
     let max_top = (above - stack_h).max(column.top());
@@ -212,7 +220,7 @@ fn compute_hero_stack(ui: &Ui, ctx: HeroContext<'_>) -> (Option<(Pos2, f32)>, Op
         _ => lead_rect,
     };
     let button_y =
-        (headline_top + text_h + button_gap + theme::START_HEIGHT * 0.5).min(above - theme::START_HEIGHT * 0.5);
+        (headline_top + text_h + button_gap + style::START_HEIGHT * 0.5).min(above - style::START_HEIGHT * 0.5);
 
     (
         mark,
@@ -236,12 +244,15 @@ fn layout_headline_pair(
     emphasis_size: f32,
     palette: &Palette,
 ) -> (Arc<Galley>, Option<Arc<Galley>>) {
-    let lead_color = palette.foreground.gamma_multiply(theme::START_LEAD_OPACITY);
+    let lead_color = palette.base.foreground.gamma_multiply(style::START_LEAD_OPACITY);
     let lead_job = LayoutJob::simple_singleline(lead_text.to_owned(), FontId::proportional(lead_size), lead_color);
     let lead = ui.painter().layout_job(lead_job);
     let emphasis = emphasis_text.map(|text| {
-        let mut job =
-            LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(emphasis_size), palette.foreground);
+        let mut job = LayoutJob::simple_singleline(
+            text.to_owned(),
+            FontId::proportional(emphasis_size),
+            palette.base.foreground,
+        );
         if let Some(section) = job.sections.first_mut() {
             section.format.italics = true;
         }

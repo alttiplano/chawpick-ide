@@ -1,6 +1,6 @@
 use crate::Text;
 
-pub fn text(text: Text) -> &'static str {
+pub(super) fn text(text: Text) -> &'static str {
     match text {
         Text::Minimize => "Minimize",
         Text::Maximize => "Maximize",

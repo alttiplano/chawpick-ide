@@ -8,38 +8,39 @@ use eframe::egui::{
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use app_design::theme;
 
 // The focus ring stays inside the column.
 const RING: f32 = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
 
 /// The height the buttons take at the bottom of a column.
-pub const HEIGHT: f32 = theme::BUTTON_HEIGHT + RING;
+pub(in crate::onboarding) const HEIGHT: f32 = theme::BUTTON_HEIGHT + RING;
 
 /// The top edge of the buttons.
-pub fn top(column: Rect) -> f32 {
+pub(in crate::onboarding) fn top(column: Rect) -> f32 {
     column.bottom() - RING - theme::BUTTON_HEIGHT
 }
 
 /// The width Continue takes without truncating its label.
-pub fn continue_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn continue_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     button_width(ui, palette, language.text(Text::Continue))
 }
 
 /// The column width Continue needs on its own.
-pub fn single_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn single_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     continue_width(ui, palette, language) + RING
 }
 
 /// The column width Back and Continue need side by side.
-pub fn pair_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
+pub(in crate::onboarding) fn pair_width(ui: &Ui, palette: &Palette, language: Language) -> f32 {
     let back = button_width(ui, palette, language.text(Text::Back));
     RING + back + theme::BUTTON_GAP + single_width(ui, palette, language)
 }
 
 /// True once per press of Enter, unless a control other than `home` has focus. Auto-repeat
 /// from a held key is ignored, so holding Enter never skips a screen.
-pub fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
+pub(in crate::onboarding) fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
     if !ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == home)) {
         return false;
     }
@@ -58,7 +59,12 @@ pub fn enter_pressed(ui: &Ui, home: Option<Id>) -> bool {
 // ----------------------------- MARK: Buttons
 
 /// Continue, in the column's bottom-right corner.
-pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
+pub(in crate::onboarding) fn continue_button(
+    ui: &mut Ui,
+    column: Rect,
+    palette: &Palette,
+    language: Language,
+) -> Response {
     let label = language.text(Text::Continue);
     let right = column.right() - RING;
     let width = button_width(ui, palette, label).min(right - column.left());
@@ -73,7 +79,7 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
     let fill = if response.hovered() || response.is_pointer_button_down_on() {
         palette.hover
     } else {
-        palette.foreground
+        palette.base.foreground
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
@@ -82,21 +88,26 @@ pub fn continue_button(ui: &mut Ui, column: Rect, palette: &Palette, language: L
     // label must be truncated.
     let icon = theme::BUTTON_ICON;
     let room = rect.width() - 2.0 * theme::BUTTON_PADDING - theme::BUTTON_ICON_GAP - icon.x;
-    let text = button_label(ui, palette.background, label, TextWrapping::truncate_at_width(room));
+    let text = button_label(
+        ui,
+        palette.base.background,
+        label,
+        TextWrapping::truncate_at_width(room),
+    );
     let start = rect.center().x - (text.size().x + theme::BUTTON_ICON_GAP + icon.x) / 2.0;
     let icon_left = start + text.size().x + theme::BUTTON_ICON_GAP;
     painter.galley(
         pos2(start, rect.center().y - text.size().y / 2.0),
         text,
-        palette.background,
+        palette.base.background,
     );
     let glyph = Rect::from_min_size(pos2(icon_left, rect.center().y - icon.y / 2.0), icon);
-    enter_glyph(painter, glyph, palette.background);
+    enter_glyph(painter, glyph, palette.base.background);
     response
 }
 
 /// Back, in the column's bottom-left corner. Quieter than Continue: it has no fill at rest.
-pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
+pub(in crate::onboarding) fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Language) -> Response {
     let label = language.text(Text::Back);
     let rect = back_rect(ui, column, palette, label);
     let (response, visible) = button(ui, rect, label);
@@ -106,13 +117,13 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
 
     let painter = ui.painter();
     let (fill, color) = if response.is_pointer_button_down_on() {
-        (palette.control_pressed, palette.foreground)
+        (palette.base.control_pressed, palette.base.foreground)
     } else if response.hovered() {
-        (palette.control_hover, palette.foreground)
+        (palette.base.control_hover, palette.base.foreground)
     } else if response.has_focus() {
-        (Color32::TRANSPARENT, palette.foreground)
+        (Color32::TRANSPARENT, palette.base.foreground)
     } else {
-        (Color32::TRANSPARENT, palette.muted)
+        (Color32::TRANSPARENT, palette.base.muted)
     };
     painter.rect_filled(rect, theme::BUTTON_RADIUS, fill);
     focus_ring(painter, &response, rect, palette);
@@ -121,18 +132,24 @@ pub fn back_button(ui: &mut Ui, column: Rect, palette: &Palette, language: Langu
 }
 
 /// Bounds of the Back button in `column`, used for safe-zone clearance on full-width screens.
-pub fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
+pub(in crate::onboarding) fn back_bounds(ui: &Ui, column: Rect, palette: &Palette, language: Language) -> Rect {
     back_rect(ui, column, palette, language.text(Text::Back))
 }
 
 /// Non-interactive resting Back button painted at `opacity` during exit transitions.
-pub fn paint_back_faded(ui: &Ui, column: Rect, palette: &Palette, language: Language, opacity: f32) {
+pub(in crate::onboarding) fn paint_back_faded(
+    ui: &Ui,
+    column: Rect,
+    palette: &Palette,
+    language: Language,
+    opacity: f32,
+) {
     if opacity <= 0.002 {
         return;
     }
     let label = language.text(Text::Back);
     let rect = back_rect(ui, column, palette, label);
-    let color = palette.muted.gamma_multiply(opacity);
+    let color = palette.base.muted.gamma_multiply(opacity);
     paint_back_contents(ui, ui.painter(), rect, label, color);
 }
 
@@ -175,7 +192,7 @@ fn focus_ring(painter: &Painter, response: &Response, rect: Rect, palette: &Pale
         painter.rect_stroke(
             rect.expand(theme::FOCUS_RING_OFFSET),
             theme::BUTTON_RADIUS + theme::FOCUS_RING_OFFSET,
-            Stroke::new(theme::FOCUS_RING, palette.foreground),
+            Stroke::new(theme::FOCUS_RING, palette.base.foreground),
             StrokeKind::Outside,
         );
     }
@@ -188,7 +205,7 @@ fn button_label(ui: &Ui, color: Color32, label: &str, wrap: TextWrapping) -> Arc
 }
 
 fn button_width(ui: &Ui, palette: &Palette, label: &str) -> f32 {
-    let text = button_label(ui, palette.background, label, TextWrapping::no_max_width());
+    let text = button_label(ui, palette.base.background, label, TextWrapping::no_max_width());
     text.size().x + theme::BUTTON_ICON_GAP + theme::BUTTON_ICON.x + 2.0 * theme::BUTTON_PADDING
 }
 

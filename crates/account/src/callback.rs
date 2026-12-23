@@ -14,7 +14,7 @@ const HTML: &str = "Content-Type: text/html; charset=utf-8\r\n";
 
 // ----------------------------- MARK: Callback listener
 
-pub enum Waited {
+pub(super) enum Waited {
     /// The open connection still needs a redirect or a failure page.
     Code {
         browser: TcpStream,
@@ -25,7 +25,7 @@ pub enum Waited {
 }
 
 /// Requires a nonblocking listener so cancellation can interrupt an idle wait.
-pub fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &AtomicBool) -> Waited {
+pub(super) fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &AtomicBool) -> Waited {
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Waited::Cancelled;
@@ -37,9 +37,12 @@ pub fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &Ato
             thread::sleep(POLL);
             continue;
         };
-        let Some(request) = read_request(&mut stream) else {
+        let Some(request) = read_request(&mut stream, deadline, cancel) else {
             continue;
         };
+        if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            continue;
+        }
         match parse(&request) {
             Request::Callback { code, state: returned } if returned == state => {
                 return Waited::Code {
@@ -56,11 +59,11 @@ pub fn wait(listener: &TcpListener, state: &str, deadline: Instant, cancel: &Ato
 
 // ----------------------------- MARK: Browser responses
 
-pub fn redirect(mut browser: TcpStream, location: &str) {
+pub(super) fn redirect(mut browser: TcpStream, location: &str) {
     reply(&mut browser, "303 See Other", &format!("Location: {location}\r\n"), "");
 }
 
-pub fn failure_page(mut browser: TcpStream) {
+pub(super) fn failure_page(mut browser: TcpStream) {
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n\
          <title>{name}</title>\n\
@@ -85,16 +88,24 @@ fn reply(stream: &mut TcpStream, status: &str, headers: &str, body: &str) {
 // ----------------------------- MARK: Request parsing
 
 // Consume all headers before closing to avoid a connection reset from unread data.
-fn read_request(stream: &mut TcpStream) -> Option<String> {
+fn read_request(stream: &mut TcpStream, deadline: Instant, cancel: &AtomicBool) -> Option<String> {
     // Accepted sockets can inherit nonblocking mode on some platforms.
     stream.set_nonblocking(false).ok()?;
-    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
+    let deadline = deadline.min(Instant::now() + IO_TIMEOUT);
 
     let mut request = Vec::new();
     let mut chunk = [0; 1024];
     while !request.ends_with(b"\r\n\r\n") {
-        let read = stream.read(&mut chunk).ok()?;
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let remaining = deadline.checked_duration_since(Instant::now())?;
+        stream.set_read_timeout(Some(remaining.min(POLL))).ok()?;
+        let read = match stream.read(&mut chunk) {
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => continue,
+            result => result.ok()?,
+        };
         if read == 0 || request.len() + read > MAX_REQUEST {
             return None;
         }
@@ -103,7 +114,7 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&request).into_owned())
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 enum Request<'a> {
     Callback { code: &'a str, state: &'a str },
     Malformed,

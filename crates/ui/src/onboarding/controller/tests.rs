@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::test_support::{Window, press};
-use app_settings::OnboardingStep;
+use app_preferences::OnboardingStep;
 use eframe::egui::{Key, vec2};
 
 const WINDOW_SIZE: egui::Vec2 = vec2(1200.0, 760.0);
@@ -43,21 +43,21 @@ impl Drop for TempProfile {
 fn fresh_profile_animates_without_writing_settings_until_user_toggles() {
     let profile = TempProfile::new();
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(101))));
 
-    assert!(!settings.preferences().animation_paused);
+    assert!(!store.preferences().animation_paused);
     let out = window.run_at(0.0, Vec::new(), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::English,
             MotionPreference::Normal,
         );
     });
     assert!(out.repaint_delay < Duration::from_millis(50));
-    drop(settings);
+    drop(store);
     assert!(!profile.file().exists());
 }
 
@@ -67,14 +67,14 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
     profile.write(r#"{"format":1,"language":"es","music_paused":true,"animation_paused":false,"custom_flag":"keep"}"#);
 
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(102))));
 
     // Tab -> picker, Continue, music toggle, animation toggle. Space -> Pause.
     window.run_at(0.0, Vec::new(), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::Spanish,
             MotionPreference::Normal,
@@ -84,7 +84,7 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
         window.run_at(time, press(Key::Tab), |ui| {
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::Spanish,
                 MotionPreference::Normal,
@@ -94,7 +94,7 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
     window.run_at(0.06, press(Key::Space), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::Spanish,
             MotionPreference::Normal,
@@ -104,10 +104,10 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
         matches!(onboarding, Some(Stage::Choosing(_))),
         "toggling pause must never leave onboarding"
     );
-    assert!(settings.preferences().animation_paused);
-    assert_eq!(settings.preferences().language, Some(Language::Spanish));
-    assert!(settings.preferences().music_paused);
-    drop(settings);
+    assert!(store.preferences().animation_paused);
+    assert_eq!(store.preferences().language, Some(Language::Spanish));
+    assert!(store.preferences().music_paused);
+    drop(store);
 
     let saved_raw = fs::read_to_string(profile.file()).unwrap();
     assert!(saved_raw.contains(r#""animation_paused": true"#), "{saved_raw}");
@@ -117,7 +117,7 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
 
     // Restarting honors saved pause from frame 0 without scheduling timed repaints.
     let window2 = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut reloaded = Settings::load_from(profile.file());
+    let mut reloaded = PreferenceStore::load_from(profile.file());
     let mut onboarding2 = Some(Stage::Choosing(Box::new(Onboarding::with_seed(102))));
     for t in [0.0, 0.5] {
         window2.run_at(t, Vec::new(), |ui| {
@@ -146,31 +146,25 @@ fn saved_pause_is_honored_before_first_animated_frame_and_preserves_other_fields
 fn the_music_toggle_is_saved_and_reaches_its_button_after_a_restart() {
     let profile = TempProfile::new();
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(107))));
-    let mut draw = |events, settings: &mut Settings| {
+    let mut draw = |events, store: &mut PreferenceStore| {
         window.frame(events, |ui| {
-            Stage::choose(
-                &mut onboarding,
-                settings,
-                ui,
-                Language::English,
-                MotionPreference::Reduced,
-            );
+            Stage::choose(&mut onboarding, store, ui, Language::English, MotionPreference::Reduced);
         })
     };
 
     // Picker, Continue, then the music toggle: reduced motion hides the animation toggle.
-    draw(Vec::new(), &mut settings);
+    draw(Vec::new(), &mut store);
     for _ in 0..3 {
-        draw(press(Key::Tab), &mut settings);
+        draw(press(Key::Tab), &mut store);
     }
-    draw(press(Key::Space), &mut settings);
-    assert!(settings.preferences().music_paused);
-    assert!(!settings.preferences().animation_paused);
-    drop(settings);
+    draw(press(Key::Space), &mut store);
+    assert!(store.preferences().music_paused);
+    assert!(!store.preferences().animation_paused);
+    drop(store);
 
-    let mut restored = Settings::load_from(profile.file());
+    let mut restored = PreferenceStore::load_from(profile.file());
     assert!(restored.preferences().music_paused);
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(107))));
     let widgets = Window::new(WINDOW_SIZE, 1.0, 1.0).frame(Vec::new(), |ui| {
@@ -191,15 +185,15 @@ fn damaged_settings_recover_and_reduced_motion_does_not_overwrite_preference() {
     profile.write("{not valid json");
 
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(103))));
-    assert!(!settings.preferences().animation_paused);
+    assert!(!store.preferences().animation_paused);
 
     for t in [0.0, 0.5] {
         window.run_at(t, Vec::new(), |ui| {
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::English,
                 MotionPreference::Reduced,
@@ -209,15 +203,15 @@ fn damaged_settings_recover_and_reduced_motion_does_not_overwrite_preference() {
     let reduced = window.run_at(1.0, Vec::new(), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::English,
             MotionPreference::Reduced,
         );
     });
     assert_eq!(reduced.repaint_delay, Duration::MAX);
-    assert!(!settings.preferences().animation_paused);
-    drop(settings);
+    assert!(!store.preferences().animation_paused);
+    drop(store);
     // Reduced motion override never rewrites the damaged file.
     assert_eq!(fs::read_to_string(profile.file()).unwrap(), "{not valid json");
 }
@@ -228,7 +222,7 @@ fn explicit_pause_preference_survives_system_reduced_motion_override() {
     profile.write(r#"{"format":1,"animation_paused":true}"#);
 
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(105))));
 
     for (t, motion) in [
@@ -237,54 +231,48 @@ fn explicit_pause_preference_survives_system_reduced_motion_override() {
         (1.0, MotionPreference::Normal),
     ] {
         window.run_at(t, Vec::new(), |ui| {
-            Stage::choose(&mut onboarding, &mut settings, ui, Language::English, motion);
+            Stage::choose(&mut onboarding, &mut store, ui, Language::English, motion);
         });
     }
     let steady = window.run_at(1.5, Vec::new(), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::English,
             MotionPreference::Normal,
         );
     });
     assert_eq!(steady.repaint_delay, Duration::MAX);
-    assert!(settings.preferences().animation_paused);
+    assert!(store.preferences().animation_paused);
 }
 
 #[test]
 fn language_preview_is_saved_only_on_continue() {
     let profile = TempProfile::new();
     profile.write(r#"{"format":1,"language":"es","music_paused":true}"#);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(106))));
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut draw = |events, settings: &mut Settings| {
+    let mut draw = |events, store: &mut PreferenceStore| {
         window.frame(events, |ui| {
-            Stage::choose(
-                &mut onboarding,
-                settings,
-                ui,
-                Language::Spanish,
-                MotionPreference::Reduced,
-            );
+            Stage::choose(&mut onboarding, store, ui, Language::Spanish, MotionPreference::Reduced);
         })
     };
-    draw(vec![], &mut settings);
-    let widgets = draw(press(Key::ArrowDown), &mut settings);
+    draw(vec![], &mut store);
+    let widgets = draw(press(Key::ArrowDown), &mut store);
     let chinese = Language::SimplifiedChinese;
     crate::test_support::find(&widgets, chinese.text(app_i18n::Text::Continue));
-    assert_eq!(settings.preferences().language, Some(Language::Spanish));
-    draw(press(Key::Tab), &mut settings);
-    let widgets = draw(press(Key::Enter), &mut settings);
-    assert_eq!(settings.preferences().language, Some(chinese));
+    assert_eq!(store.preferences().language, Some(Language::Spanish));
+    draw(press(Key::Tab), &mut store);
+    let widgets = draw(press(Key::Enter), &mut store);
+    assert_eq!(store.preferences().language, Some(chinese));
     crate::test_support::find(&widgets, chinese.text(app_i18n::Text::ChooseYourLanguage));
     // The voice screen is next, and closing the app there keeps the language.
-    let widgets = draw(vec![], &mut settings);
+    let widgets = draw(vec![], &mut store);
     crate::test_support::find(&widgets, chinese.text(app_i18n::Text::ChooseYourVoice));
-    drop(settings);
-    let restored = Settings::load_from(profile.file());
+    drop(store);
+    let restored = PreferenceStore::load_from(profile.file());
     assert_eq!(restored.preferences().language, Some(chinese));
     assert!(restored.preferences().music_paused);
 }
@@ -295,8 +283,8 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
     profile.write(r#"{"format":1,"language":"es","music_paused":true}"#);
     // Open or resume Voice and return the names before and after the key presses.
     let visit = |keys: &[Key], leave: bool| {
-        let mut settings = Settings::load_from(profile.file());
-        let mut saved = settings.preferences().clone();
+        let mut store = PreferenceStore::load_from(profile.file());
+        let mut saved = store.preferences().clone();
         if saved.onboarding_step == OnboardingStep::GetStarted {
             // Revisit the picker with the same saved preferences.
             saved.onboarding_step = OnboardingStep::Voice;
@@ -310,7 +298,7 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
             let output = window.run_at(time, events, |ui| {
                 let language = saved.language.unwrap();
                 let motion = MotionPreference::Reduced;
-                Stage::choose(&mut onboarding, &mut settings, ui, language, motion);
+                Stage::choose(&mut onboarding, &mut store, ui, language, motion);
             });
             let carousel = output.widgets.into_iter().find(|w| w.role == egui::Role::SpinButton);
             carousel.map(|carousel| carousel.text).unwrap_or_default()
@@ -347,10 +335,10 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
 
     // Closing the app before Continue saves nothing.
     assert_eq!(visit(&next, false), names("Caspio", "Nereo"));
-    assert_eq!(Settings::load_from(profile.file()).preferences().voice, None);
+    assert_eq!(PreferenceStore::load_from(profile.file()).preferences().voice, None);
 
     assert_eq!(visit(&next, true), names("Caspio", "Nereo"));
-    let saved = Settings::load_from(profile.file());
+    let saved = PreferenceStore::load_from(profile.file());
     assert_eq!(saved.preferences().voice.as_deref(), Some("es-4"));
     assert_eq!(saved.preferences().onboarding_step, OnboardingStep::GetStarted);
     assert!(saved.preferences().music_paused);
@@ -358,32 +346,32 @@ fn the_voice_is_saved_on_continue_and_selected_after_a_restart() {
     assert_eq!(visit(&[], true), names("Marina", "Marina"));
 
     // Another language starts at its first voice and replaces the saved one.
-    let mut settings = Settings::load_from(profile.file());
-    settings.set_language(Language::English);
-    drop(settings);
+    let mut store = PreferenceStore::load_from(profile.file());
+    store.set_language(Language::English);
+    drop(store);
     assert_eq!(visit(&[], true), names("Marlon", "Marlon"));
-    let saved = Settings::load_from(profile.file());
+    let saved = PreferenceStore::load_from(profile.file());
     assert_eq!(saved.preferences().voice.as_deref(), Some("en-2"));
 }
 
 #[test]
 fn theme_changes_apply_immediately_and_resume_without_continue() {
-    use app_settings::ThemeChoice;
+    use app_preferences::ThemeChoice;
     use egui::Theme;
 
     let profile = TempProfile::new();
     profile.write(r#"{"format":1,"language":"es","voice":"es-1","onboarding_step":"appearance","music_paused":true}"#);
     let change = |key, system, expected, choice| {
-        let mut settings = Settings::load_from(profile.file());
-        let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::new(settings.preferences()))));
+        let mut store = PreferenceStore::load_from(profile.file());
+        let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::new(store.preferences()))));
         let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-        let initial = theme::preference(settings.preferences().theme);
+        let initial = crate::theme_preference(store.preferences().theme);
         let widgets = window.frame(Vec::new(), |ui| {
             ui.ctx().set_theme(initial);
             ui.ctx().options_mut(|o| o.fallback_theme = system);
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::Spanish,
                 MotionPreference::Reduced,
@@ -393,16 +381,19 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
         window.frame(press(key), |ui| {
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::Spanish,
                 MotionPreference::Reduced,
             );
             assert_eq!(ui.ctx().theme(), expected);
-            assert_eq!(ui.ctx().options(|o| o.theme_preference), theme::preference(choice));
+            assert_eq!(
+                ui.ctx().options(|o| o.theme_preference),
+                crate::theme_preference(choice)
+            );
         });
-        drop(settings);
-        let restored = Settings::load_from(profile.file());
+        drop(store);
+        let restored = PreferenceStore::load_from(profile.file());
         let saved = restored.preferences();
         assert_eq!(saved.theme, choice);
         assert_eq!(saved.onboarding_step, OnboardingStep::Appearance);
@@ -418,13 +409,13 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
 fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
     let profile = TempProfile::new();
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::with_seed(104))));
 
     window.run_at(0.0, Vec::new(), |ui| {
         Stage::choose(
             &mut onboarding,
-            &mut settings,
+            &mut store,
             ui,
             Language::English,
             MotionPreference::Normal,
@@ -434,7 +425,7 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         window.run_at(time, press(Key::Tab), |ui| {
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::English,
                 MotionPreference::Normal,
@@ -462,7 +453,7 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         window.run_at(time, events, |ui| {
             Stage::choose(
                 &mut onboarding,
-                &mut settings,
+                &mut store,
                 ui,
                 Language::English,
                 MotionPreference::Normal,
@@ -472,12 +463,12 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
     let Some(Stage::Waiting(mut waiting)) = onboarding.take() else {
         panic!("expected browser sign-in")
     };
-    assert!(settings.preferences().voice_pending);
+    assert!(store.preferences().voice_pending);
     window.run_at(1.25, Vec::new(), |ui| {
         assert_eq!(
             waiting.show(
                 ui,
-                settings.preferences(),
+                store.preferences(),
                 MotionPreference::Normal,
                 crate::onboarding::Progress::SignedIn { voice_percent: None }
             ),
@@ -497,14 +488,14 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         egui::CentralPanel::default().show(ui, |_| {});
     });
     assert_eq!(after.repaint_delay, Duration::MAX);
-    assert_eq!(settings.preferences().language, Some(Language::English));
+    assert_eq!(store.preferences().language, Some(Language::English));
 }
 
 #[test]
 fn cancellation_returns_to_get_started_and_allows_a_new_attempt() {
     let profile = TempProfile::new();
     profile.write(r#"{"format":1,"language":"es","voice":"es-1","onboarding_step":"get_started","music_paused":true}"#);
-    let mut settings = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
     let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
     let mut stage = None;
     for (time, events, launch) in [
@@ -525,18 +516,12 @@ fn cancellation_returns_to_get_started_and_allows_a_new_attempt() {
     ] {
         window.run_at(time, events, |ui| {
             assert_eq!(
-                Stage::choose(
-                    &mut stage,
-                    &mut settings,
-                    ui,
-                    Language::Spanish,
-                    MotionPreference::Reduced
-                ),
+                Stage::choose(&mut stage, &mut store, ui, Language::Spanish, MotionPreference::Reduced),
                 launch
             );
         });
         assert_eq!(matches!(stage, Some(Stage::Waiting(_))), launch);
-        assert_eq!(settings.preferences().onboarding_step, OnboardingStep::GetStarted);
+        assert_eq!(store.preferences().onboarding_step, OnboardingStep::GetStarted);
         if let Some(Stage::Choosing(setup)) = &stage {
             assert_eq!(setup.flow.screen(), OnboardingStep::GetStarted);
             assert_eq!(setup.carousel.voice(Language::Spanish).id, "es-1");
@@ -549,11 +534,11 @@ fn cancellation_returns_to_get_started_and_allows_a_new_attempt() {
 fn only_an_unfinished_install_restores_waiting() {
     let profile = TempProfile::new();
     profile.write(r#"{"language":"es","voice":"es-3","onboarding_step":"get_started"}"#);
-    let mut settings = Settings::load_from(profile.file());
-    assert!(Stage::restore_pending(settings.preferences(), 1.0).is_none());
-    settings.set_voice_pending(true);
-    drop(settings);
-    let mut restored = Settings::load_from(profile.file());
+    let mut store = PreferenceStore::load_from(profile.file());
+    assert!(Stage::restore_pending(store.preferences(), 1.0).is_none());
+    store.set_voice_pending(true);
+    drop(store);
+    let mut restored = PreferenceStore::load_from(profile.file());
     assert!(matches!(
         Stage::restore_pending(restored.preferences(), 2.0),
         Some(Stage::Waiting(_))
@@ -562,5 +547,5 @@ fn only_an_unfinished_install_restores_waiting() {
     assert!(!restored.preferences().music_paused);
     restored.set_voice_pending(false);
     drop(restored);
-    assert!(Stage::restore_pending(Settings::load_from(profile.file()).preferences(), 3.0).is_none());
+    assert!(Stage::restore_pending(PreferenceStore::load_from(profile.file()).preferences(), 3.0).is_none());
 }

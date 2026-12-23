@@ -6,10 +6,10 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::default::{codecs::VorbisDecoder, formats::OggReader};
 
 const MUSIC: &[u8] = include_bytes!("../../../assets/audio/ambient/melody.ogg");
-pub const RATE: u32 = 48_000;
-pub const CHANNELS: usize = 2;
+pub(super) const RATE: u32 = 48_000;
+pub(super) const CHANNELS: usize = 2;
 
-pub struct Track {
+pub(super) struct Track {
     stream: OggReader<'static>,
     decoder: VorbisDecoder,
     packet: Vec<f32>,
@@ -25,7 +25,7 @@ fn reader(bytes: &'static [u8]) -> Option<(OggReader<'static>, VorbisDecoder)> {
 }
 
 /// Decodes a short mono sound whole, so it can play many times without decoding again.
-pub fn decode_mono(bytes: &'static [u8]) -> Option<Box<[f32]>> {
+pub(super) fn decode_mono(bytes: &'static [u8]) -> Option<Box<[f32]>> {
     let (mut stream, mut decoder) = reader(bytes)?;
     let mut samples = Vec::new();
     while let Some(packet) = stream.next_packet().ok()? {
@@ -41,7 +41,7 @@ pub fn decode_mono(bytes: &'static [u8]) -> Option<Box<[f32]>> {
 }
 
 impl Track {
-    pub fn open() -> Option<Self> {
+    pub(super) fn open() -> Option<Self> {
         let (stream, decoder) = reader(MUSIC)?;
         Some(Self {
             stream,
@@ -52,7 +52,7 @@ impl Track {
     }
 
     // Fill across packet and loop boundaries without ever caching the entire decoded track.
-    pub fn fill(&mut self, mut output: &mut [f32]) -> Option<()> {
+    pub(super) fn fill(&mut self, mut output: &mut [f32]) -> Option<()> {
         let mut restarted = false;
         while !output.is_empty() {
             if self.offset == self.packet.len() {

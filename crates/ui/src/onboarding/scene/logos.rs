@@ -6,8 +6,10 @@ use eframe::egui::{
     self, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 
-use crate::components::window_frame;
-use crate::theme::{self, Palette};
+use crate::onboarding::palette::Palette;
+use crate::onboarding::style;
+use app_design::motion::ease_out_cubic;
+use app_window::frame;
 
 const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
 const MARK_CELL: usize = 14;
@@ -19,17 +21,17 @@ const SOFT_ROW: usize = 3 * CELL_SIDE;
 const _: () = assert!(LOGOS.len() * (SOFT_GRID + 1) <= CELL_SIDE);
 
 const LAST_LOGO: f32 = (LOGOS.len() - 1) as f32;
-const RETURN_DURATION: f64 = (LAST_LOGO * theme::RETURN_LOGO_STAGGER + theme::RETURN_LOGO_DURATION) as f64;
+const RETURN_DURATION: f64 = (LAST_LOGO * style::RETURN_LOGO_STAGGER + style::RETURN_LOGO_DURATION) as f64;
 const PARALLAX_OMEGA: f32 = 6.5;
 
 const _: () = assert!(
-    theme::START_LOGOS_START + LAST_LOGO * theme::START_LOGO_STAGGER + theme::START_LOGO_DURATION
-        <= theme::START_BUTTON_END
+    style::START_LOGOS_START + LAST_LOGO * style::START_LOGO_STAGGER + style::START_LOGO_DURATION
+        <= style::START_BUTTON_END
 );
 const _: () = assert!(RETURN_DURATION >= 0.55); // The returning button finishes last among the controls.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DepthLayer {
+pub(in crate::onboarding) enum DepthLayer {
     Background,
     Middle,
     Foreground,
@@ -104,7 +106,7 @@ const LOGOS: [LogoSpec; 12] = [
 
 /// Synchronized choreography state produced once per frame for the Get Started scene.
 #[derive(Clone, Copy, Debug)]
-pub struct IntroState {
+pub(in crate::onboarding) struct IntroState {
     pub reveal_left: f32,
     pub divider_alpha: f32,
     pub veil_opacity: f32,
@@ -118,7 +120,7 @@ pub struct IntroState {
 }
 
 impl IntroState {
-    pub fn settled(frame: Rect) -> Self {
+    pub(in crate::onboarding) fn settled(frame: Rect) -> Self {
         Self {
             reveal_left: frame.left(),
             divider_alpha: 0.0,
@@ -142,7 +144,7 @@ struct SettledLogos {
     parallax: Vec2,
 }
 
-pub struct Logos {
+pub(in crate::onboarding) struct Logos {
     cached: Option<SettledLogos>,
     safe_zones: Vec<Rect>,
     icons: Option<TextureHandle>,
@@ -158,7 +160,7 @@ pub struct Logos {
 }
 
 impl Logos {
-    pub fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
+    pub(in crate::onboarding) fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
         let icons = eframe::icon_data::from_png_bytes(ICONS).ok().map(|sheet| {
             let mut image =
                 ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
@@ -182,7 +184,7 @@ impl Logos {
     }
 
     /// Re-enters Get Started gracefully after cancelling sign-in without reloading the texture atlas.
-    pub fn return_from_waiting(&mut self) {
+    pub(in crate::onboarding) fn return_from_waiting(&mut self) {
         self.elapsed = 0.0;
         self.last_frame = None;
         self.settled = false;
@@ -194,7 +196,7 @@ impl Logos {
     }
 
     /// Advances the entrance timeline and mouse-driven parallax spring, scheduling repaints only while moving.
-    pub fn update(&mut self, ui: &Ui, frame: Rect, animate: bool) -> IntroState {
+    pub(in crate::onboarding) fn update(&mut self, ui: &Ui, frame: Rect, animate: bool) -> IntroState {
         if !animate {
             self.last_frame = None;
             self.settled = true;
@@ -203,7 +205,7 @@ impl Logos {
             self.last_parallax_frame = None;
             return IntroState::settled(frame);
         }
-        if !window_frame::is_visible(ui) || !ui.is_rect_visible(frame) {
+        if !frame::is_visible(ui) || !ui.is_rect_visible(frame) {
             self.last_frame = None;
             self.last_parallax_frame = None;
             return self.intro_state(frame);
@@ -219,7 +221,7 @@ impl Logos {
             let end = if self.return_mode {
                 RETURN_DURATION
             } else {
-                theme::START_INTRO_END
+                style::START_INTRO_END
             };
             if self.elapsed >= end {
                 self.settled = true;
@@ -236,15 +238,22 @@ impl Logos {
 
         if needs_repaint {
             ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(theme::START_INTRO_INTERVAL));
+                .request_repaint_after(Duration::from_secs_f64(style::START_INTRO_INTERVAL));
         }
 
         self.intro_state(frame)
     }
 
     /// Paints the three depth layers of AI logos and the central Chawpick mark in a single mesh draw call.
-    pub fn paint(&mut self, ui: &Ui, frame: Rect, palette: &Palette, mark: Option<(Pos2, f32)>, safe_zones: &[Rect]) {
-        if !window_frame::is_visible(ui) || !ui.is_rect_visible(frame) {
+    pub(in crate::onboarding) fn paint(
+        &mut self,
+        ui: &Ui,
+        frame: Rect,
+        palette: &Palette,
+        mark: Option<(Pos2, f32)>,
+        safe_zones: &[Rect],
+    ) {
+        if !frame::is_visible(ui) || !ui.is_rect_visible(frame) {
             return;
         }
         let Some(texture_id) = self.icons.as_ref().map(TextureHandle::id) else {
@@ -252,10 +261,10 @@ impl Logos {
         };
 
         // The water keeps moving after the logo entrance and parallax have settled.
-        let artwork_done = self.settled || self.elapsed >= f64::from(theme::START_BUTTON_END);
+        let artwork_done = self.settled || self.elapsed >= f64::from(style::START_BUTTON_END);
         let key = (artwork_done && self.last_parallax_frame.is_none()).then_some(SettledLogos {
             frame,
-            foreground: palette.foreground,
+            foreground: palette.base.foreground,
             mark,
             parallax: self.parallax,
         });
@@ -280,7 +289,7 @@ impl Logos {
             && intro.mark > 0.001
         {
             let side = base_side * (0.92 + 0.08 * intro.mark);
-            let tint = palette.foreground.gamma_multiply(intro.mark);
+            let tint = palette.base.foreground.gamma_multiply(intro.mark);
             push_rotated_cell(
                 Arc::make_mut(&mut self.mesh),
                 cell_uv(MARK_CELL),
@@ -300,7 +309,7 @@ impl Logos {
         }
     }
 
-    pub fn mark(&self, painter: &Painter, center: Pos2, side: f32, ink: Color32) {
+    pub(in crate::onboarding) fn mark(&self, painter: &Painter, center: Pos2, side: f32, ink: Color32) {
         let Some(icons) = &self.icons else {
             return;
         };
@@ -310,7 +319,7 @@ impl Logos {
     }
 
     /// Animates the decorative AI logos gently outward while fading out during the Waiting handoff.
-    pub fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
+    pub(in crate::onboarding) fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
         self.cached = None;
         let exit = progress.clamp(0.0, 1.0);
         if exit >= 0.999 {
@@ -338,7 +347,7 @@ impl Logos {
         }
         let dt = match self.last_parallax_frame.replace(now) {
             Some(last) => ((now - last) as f32).clamp(0.0, 0.05),
-            None => theme::START_INTRO_INTERVAL as f32,
+            None => style::START_INTRO_INTERVAL as f32,
         };
         if dt <= 0.0 {
             return true;
@@ -372,40 +381,40 @@ impl Logos {
                 divider_alpha: 0.0,
                 veil_opacity: 1.0,
                 wave_progress: None,
-                mark: theme::ease_out_cubic((t / 0.35).clamp(0.0, 1.0)),
-                headline_line1: theme::ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
-                headline_line2: theme::ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
-                button: theme::ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
+                mark: ease_out_cubic((t / 0.35).clamp(0.0, 1.0)),
+                headline_line1: ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
+                headline_line2: ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
+                button: ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
                 button_hop: 0.0,
                 reflection: None,
             };
         }
 
-        let expand = theme::ease_out_cubic((t / theme::START_EXPAND_END).clamp(0.0, 1.0));
+        let expand = ease_out_cubic((t / style::START_EXPAND_END).clamp(0.0, 1.0));
         let (reveal_left, divider_alpha, veil_opacity) = match self.expand_from_fraction {
             Some(frac) => {
                 let start_left = frame.left() + frame.width() * frac;
                 let left = egui::lerp(start_left..=frame.left(), expand);
-                let divider = 1.0 - theme::ease_out_cubic((t / 0.45).clamp(0.0, 1.0));
+                let divider = 1.0 - ease_out_cubic((t / 0.45).clamp(0.0, 1.0));
                 (left, divider, expand)
             }
             None => (frame.left(), 0.0, 1.0),
         };
-        let wave_progress = (t > theme::START_WAVE_START && t < theme::START_WAVE_END)
-            .then_some((t - theme::START_WAVE_START) / (theme::START_WAVE_END - theme::START_WAVE_START));
-        let mark = theme::ease_out_cubic(
-            ((t - theme::START_MARK_START) / (theme::START_MARK_END - theme::START_MARK_START)).clamp(0.0, 1.0),
+        let wave_progress = (t > style::START_WAVE_START && t < style::START_WAVE_END)
+            .then_some((t - style::START_WAVE_START) / (style::START_WAVE_END - style::START_WAVE_START));
+        let mark = ease_out_cubic(
+            ((t - style::START_MARK_START) / (style::START_MARK_END - style::START_MARK_START)).clamp(0.0, 1.0),
         );
-        let headline_line1 = theme::ease_out_cubic(((t - theme::START_HEADLINE_START) / 0.45).clamp(0.0, 1.0));
-        let headline_line2 = theme::ease_out_cubic(((t - 1.32) / (theme::START_HEADLINE_END - 1.32)).clamp(0.0, 1.0));
-        let button = theme::ease_out_cubic(
-            ((t - theme::START_BUTTON_START) / (theme::START_BUTTON_END - theme::START_BUTTON_START)).clamp(0.0, 1.0),
+        let headline_line1 = ease_out_cubic(((t - style::START_HEADLINE_START) / 0.45).clamp(0.0, 1.0));
+        let headline_line2 = ease_out_cubic(((t - 1.32) / (style::START_HEADLINE_END - 1.32)).clamp(0.0, 1.0));
+        let button = ease_out_cubic(
+            ((t - style::START_BUTTON_START) / (style::START_BUTTON_END - style::START_BUTTON_START)).clamp(0.0, 1.0),
         );
-        let hop = (t - theme::START_BUTTON_HOP_START) / theme::START_BUTTON_HOP_SECONDS;
+        let hop = (t - style::START_BUTTON_HOP_START) / style::START_BUTTON_HOP_SECONDS;
         let button_hop = egui::emath::ease_in_ease_out(1.0 - (2.0 * hop - 1.0).abs());
-        let reflection = (theme::START_REFLECTION_START..theme::START_REFLECTION_END)
+        let reflection = (style::START_REFLECTION_START..style::START_REFLECTION_END)
             .contains(&t)
-            .then_some((t - theme::START_REFLECTION_START) / theme::START_REFLECTION_SECONDS);
+            .then_some((t - style::START_REFLECTION_START) / style::START_REFLECTION_SECONDS);
         IntroState {
             reveal_left,
             divider_alpha,
@@ -491,17 +500,21 @@ impl Logos {
     }
 
     #[cfg(test)]
-    pub fn parallax_offset(&self) -> Vec2 {
+    pub(in crate::onboarding) fn parallax_offset(&self) -> Vec2 {
         self.parallax
     }
 
     #[cfg(test)]
-    pub fn is_settled(&self) -> bool {
+    pub(in crate::onboarding) fn is_settled(&self) -> bool {
         self.settled
     }
 
     #[cfg(test)]
-    pub fn logo_placements(&self, frame: Rect, safe_zones: &[Rect]) -> Vec<(usize, DepthLayer, Pos2, f32, f32)> {
+    pub(in crate::onboarding) fn logo_placements(
+        &self,
+        frame: Rect,
+        safe_zones: &[Rect],
+    ) -> Vec<(usize, DepthLayer, Pos2, f32, f32)> {
         if frame.width() < 420.0 || frame.height() < 260.0 {
             return Vec::new();
         }
@@ -537,7 +550,7 @@ impl Logos {
     }
 }
 
-pub fn frame_scale(frame: Rect) -> f32 {
+pub(in crate::onboarding) fn frame_scale(frame: Rect) -> f32 {
     (frame.width() / 1152.0).min(frame.height() / 704.0).min(1.5)
 }
 
@@ -654,12 +667,12 @@ fn logo_progress_at(settled: bool, return_mode: bool, t: f32, index: usize) -> f
         return 1.0;
     }
     let (start, stagger, duration) = if return_mode {
-        (0.0, theme::RETURN_LOGO_STAGGER, theme::RETURN_LOGO_DURATION)
+        (0.0, style::RETURN_LOGO_STAGGER, style::RETURN_LOGO_DURATION)
     } else {
         (
-            theme::START_LOGOS_START,
-            theme::START_LOGO_STAGGER,
-            theme::START_LOGO_DURATION,
+            style::START_LOGOS_START,
+            style::START_LOGO_STAGGER,
+            style::START_LOGO_DURATION,
         )
     };
     let delay = start + index as f32 * stagger;

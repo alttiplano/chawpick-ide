@@ -3,7 +3,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 
 /// Per-attempt PKCE values using S256 (RFC 7636).
-pub struct Pkce {
+pub(super) struct Pkce {
     /// Send only in the token exchange. Keep it out of the browser URL.
     pub verifier: String,
     pub challenge: String,
@@ -12,7 +12,7 @@ pub struct Pkce {
 }
 
 impl Pkce {
-    pub fn new() -> Result<Self, getrandom::Error> {
+    pub(super) fn new() -> Result<Self, getrandom::Error> {
         let verifier = random::<32>()?;
         Ok(Self {
             challenge: challenge(&verifier),
@@ -32,7 +32,7 @@ fn encode(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-pub fn challenge(verifier: &str) -> String {
+pub(super) fn challenge(verifier: &str) -> String {
     encode(&Sha256::digest(verifier))
 }
 

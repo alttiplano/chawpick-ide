@@ -1,0 +1,495 @@
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use app_i18n::Language;
+
+use crate::{OnboardingStep, Preferences, ThemeChoice};
+
+// ----------------------------- MARK: File format
+
+// Bump the format for changes in meaning. Unknown fields survive a save.
+const FORMAT: u64 = 1;
+
+const MAX_BYTES: u64 = 64 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Change {
+    Language(Language),
+    Voice(String),
+    VoicePending(bool),
+    Theme(ThemeChoice),
+    OnboardingStep(OnboardingStep),
+    AnimationPaused(bool),
+    MusicPaused(bool),
+}
+
+impl Change {
+    pub(super) fn apply(&self, preferences: &mut Preferences) -> bool {
+        fn replace<T: PartialEq>(field: &mut T, value: T) -> bool {
+            if *field == value {
+                return false;
+            }
+            *field = value;
+            true
+        }
+
+        match self {
+            Self::Language(language) => replace(&mut preferences.language, Some(*language)),
+            Self::VoicePending(value) => replace(&mut preferences.voice_pending, *value),
+            Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
+            Self::Theme(theme) => replace(&mut preferences.theme, *theme),
+            Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
+            Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
+            Self::MusicPaused(paused) => replace(&mut preferences.music_paused, *paused),
+        }
+    }
+
+    // These keys are part of the on-disk format.
+    fn field(&self) -> (&'static str, Value) {
+        match self {
+            Self::Language(language) => ("language", language.tag().into()),
+            Self::VoicePending(value) => ("voice_pending", (*value).into()),
+            Self::Voice(id) => ("voice", id.as_str().into()),
+            Self::Theme(theme) => ("theme", serde_json::json!(theme)),
+            Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
+            Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
+            Self::MusicPaused(paused) => ("music_paused", (*paused).into()),
+        }
+    }
+}
+
+// ----------------------------- MARK: Loading preferences
+
+/// Only a missing file returns `None`. Unreadable files count as found with defaults.
+pub(super) fn read(path: &Path) -> Option<Preferences> {
+    match read_text(path) {
+        Ok(Some(text)) => Some(parse(&text)),
+        Ok(None) => None,
+        Err(_) => Some(Preferences::default()),
+    }
+}
+
+fn read_text(path: &Path) -> io::Result<Option<String>> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut text = String::new();
+    file.take(MAX_BYTES + 1).read_to_string(&mut text)?;
+    check_size(&text)?;
+    Ok(Some(text))
+}
+
+fn check_size(text: &str) -> io::Result<()> {
+    if text.len() as u64 > MAX_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "too big for a preferences file",
+        ));
+    }
+    Ok(())
+}
+
+// Recover known fields independently, even when the format version differs.
+fn parse(text: &str) -> Preferences {
+    let Ok(Value::Object(fields)) = serde_json::from_str(text) else {
+        return Preferences::default();
+    };
+    let flag = |name: &str| fields.get(name).and_then(Value::as_bool).unwrap_or_default();
+    Preferences {
+        language: fields
+            .get("language")
+            .and_then(Value::as_str)
+            .and_then(Language::from_tag),
+        voice_pending: flag("voice_pending"),
+        voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
+        theme: fields
+            .get("theme")
+            .and_then(|value| ThemeChoice::deserialize(value).ok())
+            .unwrap_or_default(),
+        onboarding_step: fields
+            .get("onboarding_step")
+            .and_then(|value| OnboardingStep::deserialize(value).ok())
+            .unwrap_or_default(),
+        animation_paused: flag("animation_paused"),
+        music_paused: flag("music_paused"),
+    }
+}
+
+// ----------------------------- MARK: Merging and saving
+
+// A newer or unrecognized format is read-only for this version.
+fn fields_to_keep(text: Option<&str>) -> Option<Map<String, Value>> {
+    let Some(Ok(Value::Object(mut fields))) = text.map(serde_json::from_str) else {
+        return Some(Map::new());
+    };
+    match fields.remove("format") {
+        None => Some(fields),
+        Some(format) if format.as_u64().is_some_and(|format| format <= FORMAT) => Some(fields),
+        Some(_) => None,
+    }
+}
+
+fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
+    #[derive(Serialize)]
+    struct Saved<'a> {
+        format: u64,
+        #[serde(flatten)]
+        fields: &'a Map<String, Value>,
+    }
+    serde_json::to_string_pretty(&Saved { format: FORMAT, fields }).map(|text| text + "\n")
+}
+
+// Drop joins the writer. Give slow saves time to finish without waiting indefinitely.
+const CONTENTION_LIMIT: Duration = Duration::from_secs(1);
+
+fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let deadline = Instant::now() + CONTENTION_LIMIT;
+    let mut delay = Duration::from_millis(5);
+    loop {
+        let error = match try_save(path, changes) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || !is_contention(&error) {
+            #[cfg(test)]
+            eprintln!(
+                "Preferences save failed: {:?} (OS code {:?})",
+                error.kind(),
+                error.raw_os_error()
+            );
+            return Err(error);
+        }
+        thread::sleep(delay.min(remaining));
+        delay = (delay * 2).min(Duration::from_millis(40));
+    }
+}
+
+fn is_contention(error: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        const ERROR_LOCK_VIOLATION: i32 = 33;
+        if matches!(
+            error.raw_os_error(),
+            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+        ) {
+            return true;
+        }
+    }
+    error.kind() == io::ErrorKind::WouldBlock
+}
+
+fn try_save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+    // Keep the lock file in place. Recreating it could let two writers lock different files.
+    let lock = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    lock.try_lock()?;
+    let result = merge_and_replace(path, changes);
+    // Release explicitly before another writer tries, even when the merge failed.
+    let _ = lock.unlock();
+    result
+}
+
+// Another writer may have committed during backoff. Always merge against the latest file.
+fn merge_and_replace(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+    // A read error must never cause existing preferences to be overwritten.
+    let text = read_text(path)?;
+    let Some(mut fields) = fields_to_keep(text.as_deref()) else {
+        return Err(io::Error::other("Unsupported settings format"));
+    };
+    fields.extend(changes.clone());
+    let saved = to_text(&fields).map_err(io::Error::other)?;
+    // Preserved fields and pretty-printing can push a valid file past the read limit.
+    check_size(&saved)?;
+    replace(path, saved.as_bytes())
+}
+
+// Rename a complete file so readers never see a partial write.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+// ----------------------------- MARK: Background writer
+
+enum Request {
+    Save(Change),
+    Retry,
+}
+
+pub(super) struct Writer {
+    failed: Arc<AtomicBool>,
+    outstanding: Arc<AtomicUsize>,
+    changes: Option<Sender<Request>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Writer {
+    pub(super) fn start(path: PathBuf) -> Self {
+        let outstanding = Arc::new(AtomicUsize::new(0));
+        let worker = outstanding.clone();
+        let failed = Arc::new(AtomicBool::new(false));
+        let failure = failed.clone();
+        let (changes, inbox) = mpsc::channel();
+        // If the worker cannot start, preferences remain in memory.
+        let thread = thread::Builder::new()
+            .name("settings".to_owned())
+            .spawn(move || {
+                // Keep only the latest local value per field across failed batches.
+                let mut pending = Map::new();
+                while let Ok(first) = inbox.recv() {
+                    let mut count = 0;
+                    for request in std::iter::once(first).chain(inbox.try_iter()) {
+                        if let Request::Save(change) = request {
+                            let (key, value) = change.field();
+                            pending.insert(key.to_owned(), value);
+                        }
+                        count += 1;
+                    }
+                    let saved = pending.is_empty() || save(&path, &pending).is_ok();
+                    if saved {
+                        pending.clear();
+                    }
+                    failure.store(!saved, Ordering::Release);
+                    worker.fetch_sub(count, Ordering::Release);
+                }
+            })
+            .ok();
+        Self {
+            failed,
+            outstanding,
+            changes: Some(changes),
+            thread,
+        }
+    }
+
+    pub(super) fn state(&self) -> crate::SaveState {
+        let pending = self.outstanding.load(Ordering::Acquire);
+        if pending > 0 {
+            crate::SaveState::Pending
+        } else if self.failed.load(Ordering::Acquire) {
+            crate::SaveState::Failed
+        } else {
+            crate::SaveState::Saved
+        }
+    }
+
+    pub(super) fn save(&self, change: Change) {
+        self.enqueue(Request::Save(change));
+    }
+
+    pub(super) fn retry_failed(&self) {
+        if self.state() == crate::SaveState::Failed {
+            self.enqueue(Request::Retry);
+        }
+    }
+
+    fn enqueue(&self, request: Request) {
+        self.outstanding.fetch_add(1, Ordering::Relaxed);
+        if self
+            .changes
+            .as_ref()
+            .is_none_or(|changes| changes.send(request).is_err())
+        {
+            self.failed.store(true, Ordering::Release);
+            self.outstanding.fetch_sub(1, Ordering::Release);
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.changes = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+// ----------------------------- MARK: File tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn an_exclusive_reader_causes_retryable_contention() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        fs::write(&path, r#"{"language":"es"}"#).unwrap();
+        let reader = File::options().read(true).share_mode(0).open(&path).unwrap();
+        let changes = Map::from_iter([("music_paused".to_owned(), Value::Bool(true))]);
+        let error = try_save(&path, &changes).unwrap_err();
+        assert!(is_contention(&error), "{error:?}");
+        drop(reader);
+        save(&path, &changes).unwrap();
+        let saved = read(&path).unwrap();
+        assert_eq!(saved.language, Some(Language::Spanish));
+        assert!(saved.music_paused);
+    }
+
+    fn saved_over(text: Option<&str>, changes: &[Change]) -> Option<String> {
+        let mut fields = fields_to_keep(text)?;
+        for change in changes {
+            let (name, value) = change.field();
+            fields.insert(name.to_owned(), value);
+        }
+        Some(to_text(&fields).unwrap())
+    }
+
+    #[test]
+    fn saved_choices_read_back() {
+        let changes = [
+            Change::Language(Language::SimplifiedChinese),
+            Change::Voice("zh-2".to_owned()),
+            Change::Theme(ThemeChoice::Dark),
+            Change::OnboardingStep(OnboardingStep::Appearance),
+            Change::AnimationPaused(true),
+            Change::MusicPaused(false),
+        ];
+        let expected = Preferences {
+            voice_pending: false,
+            language: Some(Language::SimplifiedChinese),
+            voice: Some("zh-2".to_owned()),
+            theme: ThemeChoice::Dark,
+            onboarding_step: OnboardingStep::Appearance,
+            animation_paused: true,
+            music_paused: false,
+        };
+        assert_eq!(parse(&saved_over(None, &changes).unwrap()), expected);
+    }
+
+    #[test]
+    fn the_file_starts_with_its_format() {
+        let text = saved_over(None, &[Change::MusicPaused(true)]).unwrap();
+        assert!(text.starts_with("{\n  \"format\": 1,"), "{text}");
+    }
+
+    #[test]
+    fn a_save_keeps_the_fields_it_did_not_change() {
+        let text = r#"{"format": 1, "language": "es", "music_paused": true, "added_later": {"a": [1]}}"#;
+        let saved: Value =
+            serde_json::from_str(&saved_over(Some(text), &[Change::AnimationPaused(true)]).unwrap()).unwrap();
+        let expected: Value = serde_json::json!({
+            "format": 1,
+            "language": "es",
+            "music_paused": true,
+            "animation_paused": true,
+            "added_later": {"a": [1]},
+        });
+        assert_eq!(saved, expected);
+    }
+
+    #[test]
+    fn later_changes_win_within_a_save() {
+        let changes = [Change::Language(Language::English), Change::Language(Language::Spanish)];
+        assert_eq!(
+            parse(&saved_over(None, &changes).unwrap()).language,
+            Some(Language::Spanish)
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_formats_gets_one() {
+        let saved = saved_over(Some(r#"{"language": "es"}"#), &[Change::MusicPaused(true)]).unwrap();
+        assert!(saved.starts_with("{\n  \"format\": 1,"), "{saved}");
+        assert_eq!(parse(&saved).language, Some(Language::Spanish));
+    }
+
+    #[test]
+    fn a_newer_or_unknown_format_is_left_alone() {
+        for text in [
+            r#"{"format": 2, "language": "es", "added_later": [1, 2]}"#,
+            r#"{"format": "two", "language": "es"}"#,
+            r#"{"format": -1}"#,
+            r#"{"format": 1.5}"#,
+        ] {
+            assert_eq!(saved_over(Some(text), &[Change::MusicPaused(true)]), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_is_saved_afresh() {
+        for text in ["", "{", "[]", "null", "\"es\""] {
+            let saved = saved_over(Some(text), &[Change::MusicPaused(true)]).unwrap();
+            assert!(parse(&saved).music_paused, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_field_keeps_the_others() {
+        let text = r#"{"format": 1, "language": "fr", "voice": 3, "theme": "blue", "onboarding_step": 99, "animation_paused": true, "music_paused": "yes"}"#;
+        let expected = Preferences {
+            animation_paused: true,
+            ..Preferences::default()
+        };
+        assert_eq!(parse(text), expected);
+    }
+
+    #[test]
+    fn missing_fields_take_their_defaults() {
+        let expected = Preferences {
+            music_paused: true,
+            ..Preferences::default()
+        };
+        assert_eq!(parse(r#"{"format": 1, "music_paused": true}"#), expected);
+    }
+
+    #[test]
+    fn older_and_newer_formats_keep_what_this_version_knows() {
+        let expected = Preferences {
+            language: Some(Language::Spanish),
+            ..Preferences::default()
+        };
+        assert_eq!(parse(r#"{"language": "es"}"#), expected);
+        assert_eq!(
+            parse(r#"{"format": 2, "language": "es", "added_later": [1, 2]}"#),
+            expected
+        );
+    }
+
+    #[test]
+    fn damaged_text_reads_as_nothing_chosen() {
+        for text in ["", "{", "[]", "null", "\"es\"", "1"] {
+            assert_eq!(parse(text), Preferences::default(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_reports_whether_it_changed_anything() {
+        let mut preferences = Preferences::default();
+        assert!(Change::Language(Language::Spanish).apply(&mut preferences));
+        assert!(!Change::Language(Language::Spanish).apply(&mut preferences));
+        assert!(!Change::MusicPaused(false).apply(&mut preferences));
+        assert!(Change::MusicPaused(true).apply(&mut preferences));
+    }
+}

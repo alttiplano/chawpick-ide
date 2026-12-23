@@ -1,5 +1,5 @@
-pub mod appearance;
-pub mod get_started;
-pub mod language;
-pub mod voice;
-pub mod waiting;
+pub(in crate::onboarding) mod appearance;
+pub(in crate::onboarding) mod get_started;
+pub(in crate::onboarding) mod language;
+pub(in crate::onboarding) mod voice;
+pub(in crate::onboarding) mod waiting;

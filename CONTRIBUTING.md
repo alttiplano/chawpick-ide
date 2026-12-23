@@ -30,8 +30,8 @@ Opening a PR doesn't guarantee it gets merged. Confirming the idea first gives y
 
 ## Getting started
 
-You need Rust installed with [rustup](https://rustup.rs). The `rust-toolchain.toml` file picks the
-exact version for you.
+Install Rust with [rustup](https://rustup.rs). This project follows the stable channel with
+rustfmt and Clippy. See [rust-toolchain.toml](rust-toolchain.toml).
 
 If you don't have Rust installed yet, run this on Linux or macOS:
 
@@ -53,9 +53,23 @@ git fetch upstream
 git checkout -b my-change upstream/dev
 ```
 
+### Check a change without signing in
+
+Run these from the workspace root. The UI tests use simulated input and audio. You can
+work on the title bar and panels without a desktop session, a web server or a voice catalog.
+
+```sh
+cargo test --locked -p app-ui --lib -- ide::
+cargo test --locked -p app-window -p app-design
+```
+
+See [the module map](ARCHITECTURE.md) and [shared controls](crates/shared/README.md).
+Account and voice tests in the full suite need local loopback sockets. They use test data.
+
 ### Run
 
-**Linux**, the first time and after changing the name or the icon:
+On Linux, you can optionally install the local dock entry or refresh it after a name
+or icon change:
 
 ```sh
 scripts/linux/install-desktop.sh
@@ -64,10 +78,14 @@ scripts/linux/install-desktop.sh
 Start the app (the first run takes a few minutes ⏱️):
 
 ```sh
-cargo run
+cargo run --locked
 ```
 
-On Windows and macOS, `cargo run` is all you need.
+The desktop app uses your OS profile and keychain. Linux x86_64 GNU builds include the
+voice catalog. On Windows, macOS and Linux ARM64, ask the maintainer for the reviewed
+catalogs before testing voice installation. Set `CHAWPICK_VOICE_CATALOGS` **before building**
+to the directory containing the platform folders, for example `windows-x86_64-msvc/catalog.json`.
+Without the catalog you can build and run tests, but onboarding may stop at voice setup.
 
 ## Before you open a PR
 
@@ -75,8 +93,8 @@ These three commands must pass:
 
 ```sh
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
 - **One topic per PR.** If you touch several things, split them: a small PR gets reviewed and merged
@@ -110,7 +128,8 @@ measure before and after with `cargo run --release` and put the numbers in the P
 The full rules are in [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md). The most
 important ones:
 
-- **egui is only used in `crates/ui` and `apps/`.** The other crates don't draw.
+- **Keep egui in the presentation layer.** See the [architecture boundaries](AGENTS.md#architecture-boundaries)
+  for the allowed locations.
 - **Don't change the name, the icon or the version** (`crates/brand`, `assets/app-icon/`,
   `Cargo.toml`). The maintainer does that.
 

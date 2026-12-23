@@ -9,7 +9,7 @@ const WAIT_FRAMES: usize = RATE as usize / 2;
 
 /// Lowers the music while a voice speaks and brings it back slowly afterwards.
 #[derive(Default)]
-pub struct Duck {
+pub(super) struct Duck {
     // From 0 at the music's own level to 1 once lowered.
     depth: f32,
     wait: usize,
@@ -18,7 +18,7 @@ pub struct Duck {
 impl Duck {
     /// Changes the music alone, before anything is mixed over it. It keeps its pace while the
     /// music is muted too.
-    pub fn apply(&mut self, music: &mut [f32], speaking: bool) {
+    pub(super) fn apply(&mut self, music: &mut [f32], speaking: bool) {
         if !speaking && self.depth == 0.0 && self.wait == 0 {
             return;
         }

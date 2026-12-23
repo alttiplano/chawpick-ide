@@ -2,7 +2,7 @@ use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::{Color32, ColorImage, Pos2, Vec2, pos2, vec2};
 
 /// Emit one anti-aliased dot. The center is in points and the radius in physical pixels.
-pub fn push(mesh: &mut Mesh, center: Pos2, mut radius: f32, mut color: Color32, ppp: f32) {
+pub(super) fn push(mesh: &mut Mesh, center: Pos2, mut radius: f32, mut color: Color32, ppp: f32) {
     if radius < SMALLEST {
         // Thinner than the smallest prepared dot: keep its size and spread the ink.
         color = color.gamma_multiply((radius / SMALLEST).powi(2));
@@ -59,7 +59,7 @@ fn cell_for(radius: f32) -> usize {
     (steps.max(0.0) + 0.5).min((CELLS - 1) as f32) as usize
 }
 
-pub fn dot_sheet() -> ColorImage {
+pub(super) fn dot_sheet() -> ColorImage {
     let [width, height] = CELL;
     let mut pixels = Vec::with_capacity(CELLS * width * height);
     for row in 0..height {

@@ -11,7 +11,7 @@ const VOLUME: f32 = 0.75;
 const STOP_FRAMES: usize = RATE as usize * 8 / 1000;
 
 /// One request to hear a preview, decoded whole on the worker.
-pub struct Cue {
+pub(super) struct Cue {
     /// Never zero, and different for every request, even of the same voice.
     request: u32,
     samples: Box<[f32]>,
@@ -20,7 +20,7 @@ pub struct Cue {
 
 impl Cue {
     /// A sound that fails to decode ends at once.
-    pub fn decode(request: u32, sound: &'static [u8]) -> Self {
+    pub(super) fn decode(request: u32, sound: &'static [u8]) -> Self {
         Self::new(request, decode_mono(sound).unwrap_or_default())
     }
 
@@ -32,7 +32,7 @@ impl Cue {
         }
     }
 
-    pub fn length(&self) -> Duration {
+    pub(super) fn length(&self) -> Duration {
         Duration::from_secs_f64(self.samples.len() as f64 / f64::from(RATE))
     }
 }
@@ -41,7 +41,7 @@ impl Cue {
 
 /// Hands cues from the worker to the device callback, and their loudness to the interface.
 #[derive(Default)]
-pub struct Desk {
+pub(super) struct Desk {
     /// The request that may sound, or zero for silence.
     wanted: AtomicU32,
     shelf: Mutex<Shelf>,
@@ -59,7 +59,7 @@ struct Shelf {
 
 impl Desk {
     /// Replaces whatever plays with `next`, or with silence.
-    pub fn cue(&self, next: Option<Cue>) {
+    pub(super) fn cue(&self, next: Option<Cue>) {
         let mut shelf = self.shelf();
         let request = next.as_ref().map_or(0, |cue| cue.request);
         self.wanted.store(request, Ordering::Relaxed);
@@ -69,13 +69,13 @@ impl Desk {
     }
 
     /// Frees the cue the callback is done with.
-    pub fn sweep(&self) {
+    pub(super) fn sweep(&self) {
         let spent = self.shelf().spent.take();
         drop(spent);
     }
 
     /// Silence while `request` is about to play, and None once it ended.
-    pub fn loudness(&self, request: u32) -> Option<Loudness> {
+    pub(super) fn loudness(&self, request: u32) -> Option<Loudness> {
         let heard = self.heard.load(Ordering::Relaxed);
         if (heard >> 32) as u32 != request {
             return Some(Loudness::default());
@@ -91,7 +91,7 @@ impl Desk {
 
 /// The callback's side: plays one cue at a time, so two previews never overlap.
 #[derive(Default)]
-pub struct Voice {
+pub(super) struct Voice {
     cue: Option<Cue>,
     position: usize,
     // Frames left of the fade once the cue is no longer wanted.
@@ -101,7 +101,11 @@ pub struct Voice {
 impl Voice {
     /// Adds the mono preview to every channel. Runs on the device callback, so it never waits,
     /// allocates or frees memory.
-    pub fn mix(&mut self, out: &mut [f32], desk: &Desk) {
+    pub(super) fn mix(&mut self, out: &mut [f32], desk: &Desk) {
+        // Music-only callbacks have no cue to return or pick up.
+        if self.cue.is_none() && desk.wanted.load(Ordering::Relaxed) == 0 {
+            return;
+        }
         if self.is_done()
             // A busy shelf is looked at again a few milliseconds later.
             && let Ok(mut shelf) = desk.shelf.try_lock()
@@ -150,7 +154,7 @@ impl Voice {
     }
 
     /// Whether it holds a cue that is still wanted and has not ended.
-    pub fn speaks(&self, desk: &Desk) -> bool {
+    pub(super) fn speaks(&self, desk: &Desk) -> bool {
         let wanted = desk.wanted.load(Ordering::Relaxed);
         !self.is_done() && self.cue.as_ref().is_some_and(|cue| cue.request == wanted)
     }

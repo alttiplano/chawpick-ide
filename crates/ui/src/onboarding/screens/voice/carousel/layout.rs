@@ -2,11 +2,11 @@ use app_i18n::Language;
 use eframe::egui::{Color32, FontId, Pos2, Rect, Ui, Vec2, lerp, vec2};
 
 use super::orbs::REACH;
-use crate::theme;
+use crate::onboarding::style;
 
 /// What the pointer can act on. Directions are -1 to the left and 1 to the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub(super) enum Target {
     Center,
     Side(i32),
     Arrow(i32),
@@ -15,7 +15,7 @@ pub enum Target {
 
 /// A centered line of text. `top` is the middle of its top edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Line {
+pub(super) struct Line {
     pub top: Vec2,
     pub size: f32,
     /// The text is truncated past this width.
@@ -24,7 +24,7 @@ pub struct Line {
 
 /// Where a voice is drawn. `presence` fades it in and out past the sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
+pub(super) struct Pose {
     pub center: Vec2,
     pub size: f32,
     pub name: Line,
@@ -33,7 +33,7 @@ pub struct Pose {
 
 /// Everything at rest. Distances start at `top`.
 #[derive(Debug)]
-pub struct Layout {
+pub(in super::super) struct Layout {
     /// The middle of the carousel's top edge. The screen sets it.
     pub top: Pos2,
     /// Between the title and the carousel.
@@ -54,18 +54,18 @@ pub struct Layout {
 
 impl Layout {
     /// The least height, with the gap under the title.
-    pub fn min_height(ui: &Ui, language: Language) -> f32 {
+    pub(in super::super) fn min_height(ui: &Ui, language: Language) -> f32 {
         let texts = Texts::new(ui, language, 0.0);
-        texts.fixed_height() + theme::ORB_MIN
+        texts.fixed_height() + style::ORB_MIN
     }
 
     /// Fits the carousel and the gap over it in `room`.
-    pub fn new(ui: &Ui, language: Language, room: Vec2) -> Self {
-        let width = room.x.min(theme::CAROUSEL_WIDTH);
-        let texts = Texts::new(ui, language, width.min(room.y * theme::CAROUSEL_ASPECT));
-        let orb = (theme::ORB_SHARE * width)
+    pub(in super::super) fn new(ui: &Ui, language: Language, room: Vec2) -> Self {
+        let width = room.x.min(style::CAROUSEL_WIDTH);
+        let texts = Texts::new(ui, language, width.min(room.y * style::CAROUSEL_ASPECT));
+        let orb = (style::ORB_SHARE * width)
             .min(room.y - texts.fixed_height())
-            .max(theme::ORB_MIN);
+            .max(style::ORB_MIN);
 
         // Spare height opens the gaps in step, up to their full size.
         let [title, label, lift, mark] = GAPS;
@@ -74,8 +74,8 @@ impl Layout {
         let share = (spare / most).clamp(0.0, 1.0);
         let open = |[least, full]: [f32; 2]| lerp(least..=full, share);
 
-        let scale = orb / theme::ORB_SHARE;
-        let side = theme::SIDE_ORB_SHARE * scale;
+        let scale = orb / style::ORB_SHARE;
+        let side = style::SIDE_ORB_SHARE * scale;
         let middle = orb / 2.0;
         let name_top = orb + open(label);
         let side_name_top = middle + side / 2.0 + open(label);
@@ -85,12 +85,12 @@ impl Layout {
         let sphere = (reach * reach - (side_name_top - middle).powi(2)).max(0.0).sqrt();
         let level = side_name_top + texts.side_name.y > name_top;
         let name = if level { texts.name.x / 2.0 } else { 0.0 };
-        let from = sphere.max(name) + theme::CAROUSEL_LABEL_GAP;
+        let from = sphere.max(name) + style::CAROUSEL_LABEL_GAP;
         let half = width / 2.0;
         // Short wide rooms take small spheres, so the names may need them farther apart.
-        let offset = (theme::ORB_SPREAD * scale)
+        let offset = (style::ORB_SPREAD * scale)
             .max(from + texts.side_name.x / 2.0)
-            .min(half - REACH * side - 2.0 * theme::CAROUSEL_CHEVRON_GAP[0]);
+            .min(half - REACH * side - 2.0 * style::CAROUSEL_CHEVRON_GAP[0]);
         let side_room = (half - from).max(0.0);
         let side_width = texts.side_name.x.min(side_room);
         let side_x = offset.min(half - side_width / 2.0).max(from + side_width / 2.0);
@@ -117,8 +117,8 @@ impl Layout {
         };
         let outer = offset + REACH * side;
         // Halfway to the edge where the room is tight.
-        let arrow = f32::midpoint(outer, (outer + 2.0 * theme::CAROUSEL_CHEVRON_GAP[1]).min(half))
-            .max(theme::CAROUSEL_CHEVRON_SPREAD * scale);
+        let arrow = f32::midpoint(outer, (outer + 2.0 * style::CAROUSEL_CHEVRON_GAP[1]).min(half))
+            .max(style::CAROUSEL_CHEVRON_SPREAD * scale);
         let lift = open(lift);
         let marks = name_top + texts.name.y + lift;
         Self {
@@ -126,7 +126,7 @@ impl Layout {
             gap: open(title),
             height: marks + open(mark),
             lift,
-            half_width: (arrow + theme::CAROUSEL_CHEVRON_TARGET.x / 2.0)
+            half_width: (arrow + style::CAROUSEL_CHEVRON_TARGET.x / 2.0)
                 .min(half)
                 .max(side_x + side_width / 2.0),
             selected,
@@ -140,10 +140,10 @@ impl Layout {
 
 // Least and full size of the gaps under the title, the sphere and the name, then the row of marks.
 const GAPS: [[f32; 2]; 4] = [
-    [theme::PICKER_MIN_GAP, theme::TITLE_GAP],
+    [style::PICKER_MIN_GAP, style::TITLE_GAP],
     [4.0, 7.0],
-    theme::MARK_GAP,
-    [theme::MARK_MIN_ROW, theme::MARK_ROW],
+    style::MARK_GAP,
+    [style::MARK_MIN_ROW, style::MARK_ROW],
 ];
 
 struct Texts {
@@ -166,7 +166,7 @@ fn largest_name(ui: &Ui, language: Language, size: f32) -> Vec2 {
 
 impl Texts {
     fn new(ui: &Ui, language: Language, width: f32) -> Self {
-        let sizes = [theme::VOICE_NAME, theme::VOICE_SIDE_NAME]
+        let sizes = [style::VOICE_NAME, style::VOICE_SIDE_NAME]
             .map(|(share, least, most)| (share * width).clamp(least, most).round());
         Self {
             sizes,
@@ -184,17 +184,17 @@ impl Texts {
 // ----------------------------- MARK: Positions
 
 impl Layout {
-    pub fn rect(&self) -> Rect {
+    pub(super) fn rect(&self) -> Rect {
         let size = vec2(2.0 * self.half_width, self.height);
         Rect::from_min_size(self.top - vec2(self.half_width, 0.0), size)
     }
 
     /// A voice `place` steps away from the center, also on its way between two resting places.
-    pub fn pose(&self, place: f32) -> Pose {
+    pub(super) fn pose(&self, place: f32) -> Pose {
         let aside = place.abs().min(1.0);
         // Past the sides a voice drifts outward while it fades and shrinks.
         let away = (place.abs() - 1.0).clamp(0.0, 1.0);
-        let drift = theme::ORB_EXIT_DRIFT * self.side.size * away;
+        let drift = style::ORB_EXIT_DRIFT * self.side.size * away;
         let across = |x: f32| place.signum() * (x * aside + drift);
         let line = |from: &Line, to: &Line| Line {
             top: vec2(across(to.top.x), lerp(from.top.y..=to.top.y, aside)),
@@ -203,25 +203,25 @@ impl Layout {
         };
         Pose {
             center: vec2(across(self.side.center.x), self.selected.center.y),
-            size: lerp(self.selected.size..=self.side.size, aside) * lerp(1.0..=theme::ORB_EXIT_SCALE, away),
+            size: lerp(self.selected.size..=self.side.size, aside) * lerp(1.0..=style::ORB_EXIT_SCALE, away),
             name: line(&self.selected.name, &self.side.name),
             presence: 1.0 - away,
         }
     }
 
     /// The middle of a chevron.
-    pub fn arrow(&self, direction: i32) -> Pos2 {
+    pub(super) fn arrow(&self, direction: i32) -> Pos2 {
         self.top + vec2(direction as f32 * self.arrow, self.selected.center.y)
     }
 
     /// The clickable cell around a mark.
-    pub fn mark(&self, index: usize) -> Rect {
-        let left = (index as f32 - self.count as f32 / 2.0) * theme::MARK_CELL;
-        let size = vec2(theme::MARK_CELL, self.height - self.marks);
+    pub(super) fn mark(&self, index: usize) -> Rect {
+        let left = (index as f32 - self.count as f32 / 2.0) * style::MARK_CELL;
+        let size = vec2(style::MARK_CELL, self.height - self.marks);
         Rect::from_min_size(self.top + vec2(left, self.marks), size)
     }
 
-    pub fn target(&self, pos: Pos2) -> Option<Target> {
+    pub(super) fn target(&self, pos: Pos2) -> Option<Target> {
         let at = pos - self.top;
         if at.y >= self.marks {
             return (0..self.count)
@@ -229,7 +229,7 @@ impl Layout {
                 .map(Target::Mark);
         }
         let direction = if at.x < 0.0 { -1 } else { 1 };
-        let chevron = theme::CAROUSEL_CHEVRON_TARGET / 2.0;
+        let chevron = style::CAROUSEL_CHEVRON_TARGET / 2.0;
         if at.x.abs() >= self.arrow - chevron.x && (at.y - self.side.center.y).abs() <= chevron.y {
             return Some(Target::Arrow(direction));
         }
@@ -254,7 +254,7 @@ mod tests {
         let window = Window::new(vec2(1000.0, 800.0), 1.0, 1.0);
         let mut built = None;
         window.frame(Vec::new(), |ui| {
-            let width = room.x.min(theme::CAROUSEL_WIDTH).min(room.y * theme::CAROUSEL_ASPECT);
+            let width = room.x.min(style::CAROUSEL_WIDTH).min(room.y * style::CAROUSEL_ASPECT);
             built = Some((Layout::new(ui, language, room), Texts::new(ui, language, width)));
         });
         built.unwrap()
@@ -269,9 +269,9 @@ mod tests {
             assert!((side.size - 0.20 * width).abs() < 0.01);
             assert!((side.center.x - 0.31 * width).abs() < 0.01);
             assert!((layout.arrow - 0.46 * width).abs() < 0.01);
-            assert_eq!(layout.gap, theme::TITLE_GAP);
+            assert_eq!(layout.gap, style::TITLE_GAP);
             let name = center.name.top.y + texts.name.y;
-            assert!((layout.marks - name - theme::MARK_GAP[1]).abs() < 0.01);
+            assert!((layout.marks - name - style::MARK_GAP[1]).abs() < 0.01);
         }
     }
 
@@ -305,7 +305,7 @@ mod tests {
                 assert!(center.size > 1.5 * side.size, "{at}");
                 assert!(side.center.x > REACH * (center.size + side.size), "{at}");
                 assert!(layout.arrow > side.center.x + REACH * side.size, "{at}");
-                assert!(layout.arrow + theme::CAROUSEL_CHEVRON.x / 2.0 <= room.x / 2.0, "{at}");
+                assert!(layout.arrow + style::CAROUSEL_CHEVRON.x / 2.0 <= room.x / 2.0, "{at}");
                 assert!(layout.marks >= name.bottom(), "{at}");
             }
         }
