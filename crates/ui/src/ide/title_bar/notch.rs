@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
 use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
-use super::Preview;
+use super::Wordmark;
 use crate::components::window_frame;
 use crate::theme::{MotionPreference, Palette, notch};
 
@@ -52,7 +52,7 @@ impl State {
     }
 }
 
-impl Preview {
+impl Wordmark {
     /// Anchor to the measured panel edge, including the native title bar layout's margins.
     pub(crate) fn overlay(&mut self, ui: &Ui, motion: MotionPreference, blocked: bool) {
         let ctx = ui.ctx();
@@ -180,7 +180,7 @@ mod tests {
 
     fn frame(
         window: &Window,
-        preview: &mut Preview,
+        wordmark: &mut Wordmark,
         time: f64,
         event: Event,
         motion: MotionPreference,
@@ -191,12 +191,12 @@ mod tests {
             if window_frame::NATIVE_TITLE_BAR {
                 egui::Panel::top("update_action")
                     .exact_size(theme::WINDOW_BAR_HEIGHT)
-                    .show(ui, |ui| preview.show(ui, center));
+                    .show(ui, |ui| wordmark.show(ui, center));
             } else {
-                window_frame::editor_bar(ui, app_i18n::Language::English, |ui| preview.show(ui, center));
+                window_frame::editor_bar(ui, app_i18n::Language::English, |ui| wordmark.show(ui, center));
             }
             let editor = ui.available_rect_before_wrap();
-            preview.overlay(ui, motion, blocked);
+            wordmark.overlay(ui, motion, blocked);
             assert_eq!(editor, ui.available_rect_before_wrap());
         });
         assert!(output.commands.is_empty());
@@ -209,14 +209,14 @@ mod tests {
     #[test]
     fn only_the_logo_opens_the_notch_and_the_pointer_can_cross_into_it() {
         let mut window = Window::new(crate::MIN_SIZE, 1.0, 1.0);
-        let mut preview = Preview::default();
+        let mut wordmark = Wordmark::default();
         for (theme, scale) in [(Theme::Light, 1.0), (Theme::Dark, 1.5), (Theme::Dark, 2.0)] {
             window.set_theme(theme);
             window.resize(crate::MIN_SIZE * scale, scale, 1.0);
             let center = window.screen().center().x;
             let mut draw = |x, y, blocked| {
                 let event = Event::PointerMoved(pos2(center + x, y));
-                frame(&window, &mut preview, 1.0, event, MotionPreference::Reduced, blocked)
+                frame(&window, &mut wordmark, 1.0, event, MotionPreference::Reduced, blocked)
             };
             assert!(draw(0., 55., false).is_none());
             draw(0., 16., false);
@@ -243,11 +243,11 @@ mod tests {
         let text = pos2(center + 18.0, 16.0);
         let inside = pos2(center, 55.0);
         let outside = pos2(center, 150.0);
-        let mut preview = Preview::default();
+        let mut wordmark = Wordmark::default();
         let mut time = 0.0;
         let mut draw = |event| {
             time += 1.0 / 60.0;
-            frame(&window, &mut preview, time, event, MotionPreference::Reduced, false).is_some()
+            frame(&window, &mut wordmark, time, event, MotionPreference::Reduced, false).is_some()
         };
         let button = |pos, pressed| Event::PointerButton {
             pos,
@@ -328,12 +328,12 @@ mod tests {
     #[test]
     fn animation_reverses_on_exit_and_stops_when_hidden() {
         let window = Window::new(crate::INITIAL_SIZE, 1.0, 1.0);
-        let mut preview = Preview::default();
+        let mut wordmark = Wordmark::default();
         let hover = || Event::PointerMoved(pos2(window.screen().center().x, 16.));
         let mut height = |tick, event| {
             frame(
                 &window,
-                &mut preview,
+                &mut wordmark,
                 f64::from(tick) / 60.0,
                 event,
                 MotionPreference::Normal,

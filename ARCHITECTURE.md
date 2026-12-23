@@ -102,9 +102,10 @@ the window and the browser handoff freezes it. When the window is too small for 
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 
-The [IDE module](crates/ui/src/ide/mod.rs) exposes a debug-only
-[title bar preview](crates/ui/src/ide/title_bar/mod.rs). It owns the SVG wordmark and
-the [Notch](crates/ui/src/ide/title_bar/notch.rs). Draw the wordmark inside the title
+The [IDE module](crates/ui/src/ide/mod.rs) owns the [title bar](crates/ui/src/ide/title_bar/mod.rs)
+in development and release builds. Hovering over the SVG wordmark opens the
+[Notch](crates/ui/src/ide/title_bar/notch.rs). A click pins it until the next click
+on the wordmark or outside the panel. Draw the wordmark inside the title
 bar, then anchor the hover overlay to the bar's measured bottom edge. The overlay
 reserves no editor space and yields to the update panel.
 The [window controls](crates/ui/src/components/window_frame.rs) stay shared with
@@ -113,7 +114,8 @@ onboarding. For now, `App::show_main` composes the workspace and
 Move each view under `ide/` as it changes. Add the other modules above with their
 first working UI. Keep process management and agent execution in lower layers.
 
-In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs).
+In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs)
+that simulates the next patch version. Release builds get the target version from the live offer.
 The [state machine](crates/ui/src/update/state.rs) takes timestamps and user actions.
 The title bar and manual check share a single nonmodal panel. Hover opens it below the
 title action. The button and panel share a hover region with a short grace period for
@@ -123,8 +125,8 @@ installer or process control. Release builds omit the simulated controls.
 
 [Windows installers](packaging/windows/README.md) mark the executable as `exe`.
 [Mac bundles](packaging/macos/README.md) use `dmg` and the ID `com.chawpick.ide`.
-On Mac the native title bar remains intact and the editor shows the action just
-below it when needed. Linux uses `deb` or `appimage` for desktop integration.
+On Mac the native title bar remains intact. The editor displays the wordmark and any
+update action in a strip below it. Linux uses `deb` or `appimage` for desktop integration.
 On all three systems the [live panel](crates/ui/src/update/live.rs) uses the
 installed application's CPU (x64 or ARM64) and package format. New clients
 and the DEB helper require an exact target in the signed schema 2 manifest

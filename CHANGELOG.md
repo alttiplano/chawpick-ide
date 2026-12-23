@@ -6,6 +6,16 @@
 <!-- --- -->
 
 ---
+## [0.0.3] - 2026-12-22
+
+### Interactive title bar and window restoration
+
+- **Title bar** — Hover over the Chawpick logo or name to open the Notch. Click to pin it, then click the logo again or anywhere outside the panel to close it.
+- **Editor window** — Chawpick IDE remembers your editor size and maximized state separately from setup. On Wayland, it retries resizing if setup opens at the minimum window size.
+- **Get Started** — The welcome screen features refreshed model icons and smoother animations for the icons and the Get Started button.
+- **Linux AppImage** — If the IDE cannot safely replace your AppImage, it explains the problem and offers a browser download for the matching version.
+
+---
 ## [0.0.2] - 2026-12-22
 
 ### Windows preview and Linux updates

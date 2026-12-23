@@ -5,7 +5,7 @@ default-members = ["apps/chawpick-ide"]
 
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
 [workspace.package]
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"

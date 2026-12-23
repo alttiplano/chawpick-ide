@@ -437,7 +437,6 @@ pub const UPDATE_INSET: i8 = 14;
 pub const UPDATE_RADIUS: u8 = 7;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
-#[cfg(debug_assertions)]
 pub mod notch {
     use super::{Color32, Theme, Vec2, egui, vec2};
 

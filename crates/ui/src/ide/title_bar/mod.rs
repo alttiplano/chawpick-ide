@@ -8,14 +8,14 @@ use crate::theme::{self, Palette};
 const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
 
 #[derive(Default)]
-pub(crate) struct Preview {
+pub(crate) struct Wordmark {
     texture: Option<TextureHandle>,
     scale: f32,
     trigger: Option<Rect>,
     state: notch::State,
 }
 
-impl Preview {
+impl Wordmark {
     pub(crate) fn show(&mut self, ui: &mut Ui, center: f32) {
         self.trigger = None;
         let scale = ui.ctx().pixels_per_point();
@@ -36,17 +36,11 @@ impl Preview {
         if response.clicked() {
             self.state.toggle_pin();
         }
-        response.widget_info(|| {
-            WidgetInfo::selected(
-                Role::Button,
-                ui.is_enabled(),
-                self.state == notch::State::Pinned,
-                app_brand::DISPLAY_NAME,
-            )
-        });
+        let pinned = self.state == notch::State::Pinned;
+        response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), pinned, app_brand::DISPLAY_NAME));
         self.trigger = Some(rect);
         let palette = Palette::of(ui.ctx());
-        let tint = if response.hovered() || response.has_focus() {
+        let tint = if pinned || response.hovered() || response.has_focus() {
             palette.muted.lerp_to_gamma(palette.foreground, 0.8)
         } else {
             palette.muted
@@ -77,14 +71,46 @@ fn wordmark_renders_both_symbol_and_letters_at_display_scale() {
 
 #[cfg(test)]
 #[test]
+fn pinned_wordmark_keeps_the_hover_tint_after_pointer_exit() {
+    use eframe::egui::{Event, Shape, Theme};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let window = crate::test_support::Window::new(crate::MIN_SIZE, 1.0, 1.0);
+        window.set_theme(theme);
+        let center = window.screen().center();
+        let mut wordmark = Wordmark::default();
+        let tint = |wordmark: &mut Wordmark, event| {
+            let output = window.run(vec![event], |ui| wordmark.show(ui, center.x));
+            let id = wordmark.texture.as_ref().unwrap().id();
+            output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Mesh(mesh) if mesh.texture_id == id => Some(mesh.vertices[0].color),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let resting = tint(&mut wordmark, Event::PointerGone);
+        let hover = tint(&mut wordmark, Event::PointerMoved(center));
+        assert_ne!(resting, hover);
+        wordmark.state.toggle_pin();
+        assert_eq!(tint(&mut wordmark, Event::PointerGone), hover);
+        wordmark.state.toggle_pin();
+        assert_eq!(tint(&mut wordmark, Event::PointerGone), resting);
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn theme_changes_reuse_the_mask_and_scaling_rebuilds_it() {
     use eframe::egui::Theme;
     let size = vec2(1200., 760.);
     let mut window = crate::test_support::Window::new(size, 1., 1.);
-    let mut preview = Preview::default();
+    let mut wordmark = Wordmark::default();
     let mut draw = |window: &crate::test_support::Window| {
-        window.run(vec![], |ui| preview.show(ui, window.screen().center().x));
-        preview.texture.as_ref().unwrap().id()
+        window.run(vec![], |ui| wordmark.show(ui, window.screen().center().x));
+        wordmark.texture.as_ref().unwrap().id()
     };
     window.set_theme(Theme::Light);
     let first = draw(&window);

@@ -30,8 +30,7 @@ pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 pub struct App {
     launch: app_update::Launcher,
     left: LeftPanel,
-    #[cfg(debug_assertions)]
-    wordmark: ide::WordmarkPreview,
+    wordmark: ide::Wordmark,
     updates: Option<Updates>,
     account: Account,
     settings: Settings,
@@ -59,8 +58,7 @@ impl App {
         Self {
             launch,
             left: LeftPanel::default(),
-            #[cfg(debug_assertions)]
-            wordmark: ide::WordmarkPreview::default(),
+            wordmark: ide::Wordmark::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
@@ -92,17 +90,14 @@ impl App {
             let updates = self.updates.get_or_insert_with(Updates::new);
             updates.tick(ui, motion);
         }
-        let show_action = self.updates.as_ref().is_some_and(Updates::has_title_action);
-        #[cfg(debug_assertions)]
         let center = ui.max_rect().center().x;
         let actions = |ui: &mut egui::Ui| {
             if let Some(updates) = &mut self.updates {
                 updates.title(ui, self.language, motion);
             }
-            #[cfg(debug_assertions)]
             self.wordmark.show(ui, center);
         };
-        if window_frame::NATIVE_TITLE_BAR && (show_action || cfg!(debug_assertions)) {
+        if window_frame::NATIVE_TITLE_BAR {
             egui::Panel::top("update_action")
                 .exact_size(theme::WINDOW_BAR_HEIGHT)
                 .show_separator_line(false)
@@ -112,7 +107,6 @@ impl App {
         } else {
             window_frame::editor_bar(ui, self.language, actions);
         }
-        #[cfg(debug_assertions)]
         self.wordmark
             .overlay(ui, motion, self.updates.as_ref().is_some_and(Updates::is_open));
 
