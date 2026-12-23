@@ -14,7 +14,10 @@ use app_design::motion::MotionPreference;
 use app_design::theme::{self, Palette};
 use state::{Action, Preview, Step};
 
-const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
+const ICON: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png"
+));
 
 fn preview_target() -> &'static str {
     static TARGET: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {

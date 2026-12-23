@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn the_update_panel_leaves_window_controls_and_edges_active() {
-        use crate::update::Updates;
+        use crate::ide::Updates;
         use app_design::motion::MotionPreference;
 
         let window = Window::new(SIZE, 1.0, 1.0);

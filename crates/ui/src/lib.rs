@@ -1,7 +1,6 @@
 mod account;
 mod ide;
 mod onboarding;
-mod update;
 mod window;
 
 #[cfg(test)]
@@ -13,9 +12,8 @@ use app_settings::Settings;
 use eframe::egui;
 
 use account::Account;
-use ide::{Clicked, Ide};
+use ide::{Clicked, Ide, Updates};
 use onboarding::Stage;
-use update::Updates;
 use window::{SystemAppearance, WindowState, frame};
 
 pub use window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};

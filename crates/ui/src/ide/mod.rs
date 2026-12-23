@@ -9,9 +9,9 @@ use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-use crate::update::Updates;
 use crate::window::frame;
 pub(super) use status_bar::Clicked;
+pub(super) use title_bar::Updates;
 
 #[derive(Default)]
 pub(super) struct Ide {
