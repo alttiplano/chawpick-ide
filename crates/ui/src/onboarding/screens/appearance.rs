@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use app_i18n::{Language, Text};
-use app_settings::ThemeChoice;
+use app_preferences::ThemeChoice;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{

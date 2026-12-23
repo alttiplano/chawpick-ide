@@ -6,7 +6,7 @@ members = [
     "crates/audio",
     "crates/brand",
     "crates/i18n",
-    "crates/settings",
+    "crates/preferences",
     "crates/shared/design",
     "crates/ui",
     "crates/update",
@@ -29,7 +29,7 @@ app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
-app-settings = { path = "crates/settings" }
+app-preferences = { path = "crates/preferences" }
 app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls

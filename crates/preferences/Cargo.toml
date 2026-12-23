@@ -1,5 +1,5 @@
 [package]
-name = "app-settings"
+name = "app-preferences"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

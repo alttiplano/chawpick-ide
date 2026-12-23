@@ -273,7 +273,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-settings"
+name = "app-preferences"
 version = "0.0.3"
 dependencies = [
  "app-i18n",
@@ -290,7 +290,7 @@ dependencies = [
  "app-brand",
  "app-design",
  "app-i18n",
- "app-settings",
+ "app-preferences",
  "app-update",
  "app-voice",
  "eframe",

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::onboarding::preparation::Preparation;
 use app_i18n::{Language, Text};
-use app_settings::Preferences;
+use app_preferences::Preferences;
 use eframe::egui::{self, Rect, Ui, pos2};
 
 use super::get_started;

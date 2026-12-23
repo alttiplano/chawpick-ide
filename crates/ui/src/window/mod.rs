@@ -16,8 +16,8 @@ pub(crate) use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use reduced_motion::SystemAppearance;
 
-pub(crate) fn theme_preference(choice: app_settings::ThemeChoice) -> egui::ThemePreference {
-    use app_settings::ThemeChoice;
+pub(crate) fn theme_preference(choice: app_preferences::ThemeChoice) -> egui::ThemePreference {
+    use app_preferences::ThemeChoice;
     match choice {
         ThemeChoice::System => egui::ThemePreference::System,
         ThemeChoice::Dark => egui::ThemePreference::Dark,

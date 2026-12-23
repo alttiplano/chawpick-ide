@@ -2,7 +2,7 @@ use super::{Move, Onboarding, Playback, screens::waiting::Waiting};
 use crate::window::frame;
 use app_design::motion::MotionPreference;
 use app_i18n::Language;
-use app_settings::Settings;
+use app_preferences::PreferenceStore;
 use eframe::egui;
 
 pub(crate) enum Stage {
@@ -11,7 +11,7 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
-    pub(crate) fn restore_pending(saved: &app_settings::Preferences, now: f64) -> Option<Self> {
+    pub(crate) fn restore_pending(saved: &app_preferences::Preferences, now: f64) -> Option<Self> {
         if !saved.voice_pending {
             return None;
         }
@@ -23,12 +23,12 @@ impl Stage {
     /// Called only when the account requests onboarding. Returning from the browser resumes Get Started.
     pub(crate) fn choose(
         slot: &mut Option<Stage>,
-        settings: &mut Settings,
+        store: &mut PreferenceStore,
         ui: &mut egui::Ui,
         language: Language,
         motion: MotionPreference,
     ) -> bool {
-        let preferences = settings.preferences();
+        let preferences = store.preferences();
         let mut onboarding = match slot.take() {
             Some(Self::Choosing(onboarding)) => onboarding,
             Some(Self::Waiting(waiting)) => Box::new(waiting.resume(preferences.music_paused)),
@@ -40,28 +40,28 @@ impl Stage {
         };
         let outcome = onboarding.show(ui, language, playback, motion);
         if let Some(paused) = outcome.animation_paused {
-            settings.set_animation_paused(paused);
+            store.set_animation_paused(paused);
         }
         if let Some(paused) = outcome.music_paused {
-            settings.set_music_paused(paused);
+            store.set_music_paused(paused);
             onboarding.set_music_paused(paused);
         }
         if let Some(language) = outcome.language {
-            settings.set_language(language);
+            store.set_language(language);
         }
         if let Some(voice) = outcome.voice {
-            settings.set_voice(voice);
+            store.set_voice(voice);
         }
         if let Some(choice) = outcome.theme {
-            settings.set_theme(choice);
+            store.set_theme(choice);
             ui.ctx().set_theme(crate::window::theme_preference(choice));
             ui.ctx().request_repaint();
         }
         frame::resize_edges(ui);
         match outcome.moved {
-            Some(Move::Opened(screen)) => settings.set_onboarding_step(screen),
+            Some(Move::Opened(screen)) => store.set_onboarding_step(screen),
             Some(Move::Finished) => {
-                settings.set_voice_pending(true);
+                store.set_voice_pending(true);
                 // The saved Get Started step survives cancellation, sign-out and restart.
                 ui.ctx().request_repaint();
                 *slot = Some(Self::Waiting(Box::new(Waiting::new(*onboarding, ui.input(|i| i.time)))));

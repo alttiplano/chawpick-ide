@@ -17,7 +17,7 @@ pub enum SaveState {
 }
 
 /// Local preferences. Dropping the handle waits for pending writes.
-pub struct Settings {
+pub struct PreferenceStore {
     preferences: Preferences,
     found: bool,
     volatile: bool,
@@ -26,7 +26,7 @@ pub struct Settings {
     writer: Option<file::Writer>,
 }
 
-impl Settings {
+impl PreferenceStore {
     /// Reads synchronously so the first frame can use the saved language.
     pub fn load(app_id: &str) -> Self {
         Self::open(location::settings_file(app_id))
@@ -123,7 +123,7 @@ mod tests {
         fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let name = format!(
-                "app-settings-{}-{}",
+                "app-preferences-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             );
@@ -134,8 +134,8 @@ mod tests {
             self.0.join("settings.json")
         }
 
-        fn open(&self) -> Settings {
-            Settings::open(Some(self.file()))
+        fn open(&self) -> PreferenceStore {
+            PreferenceStore::open(Some(self.file()))
         }
 
         fn write(&self, text: &str) {
@@ -154,44 +154,44 @@ mod tests {
     fn pending_saves_and_read_only_formats_block_restart() {
         let folder = Folder::new();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let settle = |settings: &Settings| {
-            while settings.save_state() == SaveState::Pending {
+        let settle = |store: &PreferenceStore| {
+            while store.save_state() == SaveState::Pending {
                 assert!(std::time::Instant::now() < deadline);
                 thread::sleep(std::time::Duration::from_millis(5));
             }
-            settings.save_state()
+            store.save_state()
         };
-        let mut settings = folder.open();
-        settings.set_language(Language::Spanish);
-        assert_eq!(settle(&settings), SaveState::Saved);
+        let mut store = folder.open();
+        store.set_language(Language::Spanish);
+        assert_eq!(settle(&store), SaveState::Saved);
         folder.write(r#"{"format":999}"#);
-        settings.set_language(Language::English);
-        assert_eq!(settle(&settings), SaveState::Failed);
+        store.set_language(Language::English);
+        assert_eq!(settle(&store), SaveState::Failed);
     }
 
     #[test]
     fn unsaved_settings_block_restart() {
-        let mut settings = Settings::open(None);
-        assert_eq!(settings.save_state(), SaveState::Saved);
-        settings.set_language(Language::Spanish);
-        assert_eq!(settings.save_state(), SaveState::Failed);
+        let mut store = PreferenceStore::open(None);
+        assert_eq!(store.save_state(), SaveState::Saved);
+        store.set_language(Language::Spanish);
+        assert_eq!(store.save_state(), SaveState::Failed);
     }
 
     #[test]
     fn choices_survive_a_restart() {
         let folder = Folder::new();
-        let mut settings = folder.open();
-        assert!(!settings.was_found());
-        settings.set_language(Language::Spanish);
-        settings.set_voice("es-3");
-        settings.set_theme(ThemeChoice::Light);
-        settings.set_onboarding_step(OnboardingStep::Appearance);
-        settings.set_animation_paused(true);
-        settings.set_music_paused(true);
-        drop(settings);
+        let mut store = folder.open();
+        assert!(!store.was_found());
+        store.set_language(Language::Spanish);
+        store.set_voice("es-3");
+        store.set_theme(ThemeChoice::Light);
+        store.set_onboarding_step(OnboardingStep::Appearance);
+        store.set_animation_paused(true);
+        store.set_music_paused(true);
+        drop(store);
 
-        let settings = folder.open();
-        assert!(settings.was_found());
+        let store = folder.open();
+        assert!(store.was_found());
         let expected = Preferences {
             language: Some(Language::Spanish),
             voice: Some("es-3".to_owned()),
@@ -201,39 +201,39 @@ mod tests {
             animation_paused: true,
             music_paused: true,
         };
-        assert_eq!(settings.preferences(), &expected);
+        assert_eq!(store.preferences(), &expected);
     }
 
     #[test]
     fn a_new_language_replaces_the_old_one() {
         let folder = Folder::new();
-        let mut settings = folder.open();
-        settings.set_music_paused(true);
-        settings.set_language(Language::English);
-        settings.set_language(Language::SimplifiedChinese);
-        drop(settings);
+        let mut store = folder.open();
+        store.set_music_paused(true);
+        store.set_language(Language::English);
+        store.set_language(Language::SimplifiedChinese);
+        drop(store);
 
-        let settings = folder.open();
-        assert_eq!(settings.preferences().language, Some(Language::SimplifiedChinese));
-        assert!(settings.preferences().music_paused);
+        let store = folder.open();
+        assert_eq!(store.preferences().language, Some(Language::SimplifiedChinese));
+        assert!(store.preferences().music_paused);
     }
 
     #[test]
     fn nothing_is_written_until_something_changes() {
         let folder = Folder::new();
-        let mut settings = folder.open();
-        settings.set_animation_paused(false);
-        settings.set_music_paused(false);
-        drop(settings);
+        let mut store = folder.open();
+        store.set_animation_paused(false);
+        store.set_music_paused(false);
+        drop(store);
         assert!(!folder.0.exists());
     }
 
     #[test]
     fn saving_leaves_the_file_and_its_lock() {
         let folder = Folder::new();
-        let mut settings = folder.open();
-        settings.set_language(Language::Spanish);
-        drop(settings);
+        let mut store = folder.open();
+        store.set_language(Language::Spanish);
+        drop(store);
 
         let mut names: Vec<_> = fs::read_dir(&folder.0)
             .unwrap()
@@ -266,7 +266,7 @@ mod tests {
     fn simultaneous_saves_lose_nothing() {
         for _ in 0..25 {
             let folder = Folder::new();
-            let windows: Vec<Settings> = (0..3).map(|_| folder.open()).collect();
+            let windows: Vec<PreferenceStore> = (0..3).map(|_| folder.open()).collect();
             let start = Barrier::new(windows.len());
             thread::scope(|scope| {
                 for (index, mut window) in windows.into_iter().enumerate() {
@@ -297,11 +297,11 @@ mod tests {
         let folder = Folder::new();
         let newer = r#"{"format": 2, "language": "es", "added_later": [1, 2]}"#;
         folder.write(newer);
-        let mut settings = folder.open();
-        assert_eq!(settings.preferences().language, Some(Language::Spanish));
-        settings.set_music_paused(true);
-        assert!(settings.preferences().music_paused);
-        drop(settings);
+        let mut store = folder.open();
+        assert_eq!(store.preferences().language, Some(Language::Spanish));
+        store.set_music_paused(true);
+        assert!(store.preferences().music_paused);
+        drop(store);
         assert_eq!(fs::read_to_string(folder.file()).unwrap(), newer);
     }
 
@@ -309,9 +309,9 @@ mod tests {
     fn unknown_fields_survive_a_save() {
         let folder = Folder::new();
         folder.write(r#"{"format": 1, "language": "es", "added_later": true}"#);
-        let mut settings = folder.open();
-        settings.set_animation_paused(true);
-        drop(settings);
+        let mut store = folder.open();
+        store.set_animation_paused(true);
+        drop(store);
 
         let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(folder.file()).unwrap()).unwrap();
         let expected = serde_json::json!({
@@ -327,9 +327,9 @@ mod tests {
     fn a_damaged_file_counts_as_found_with_nothing_chosen() {
         let folder = Folder::new();
         folder.write(r#"{"language": "es""#);
-        let settings = folder.open();
-        assert!(settings.was_found());
-        assert_eq!(settings.preferences(), &Preferences::default());
+        let store = folder.open();
+        assert!(store.was_found());
+        assert_eq!(store.preferences(), &Preferences::default());
     }
 
     #[test]
@@ -338,10 +338,10 @@ mod tests {
         let json = r#"{"format":2,"language":"es"}"#;
         let oversized = format!("{json}{}", " ".repeat(64 * 1024 + 1 - json.len()));
         folder.write(&oversized);
-        let mut settings = folder.open();
-        assert_eq!(settings.preferences(), &Preferences::default());
-        settings.set_music_paused(true);
-        drop(settings);
+        let mut store = folder.open();
+        assert_eq!(store.preferences(), &Preferences::default());
+        store.set_music_paused(true);
+        drop(store);
         assert!(fs::read_to_string(folder.file()).unwrap() == oversized);
     }
 
@@ -350,18 +350,18 @@ mod tests {
         let folder = Folder::new();
         let original = format!(r#"{{"language":"es","extra":"{}"}}"#, "x".repeat(64 * 1024 - 40));
         folder.write(&original);
-        let mut settings = folder.open();
-        assert_eq!(settings.preferences().language, Some(Language::Spanish));
-        settings.set_music_paused(true);
-        drop(settings);
+        let mut store = folder.open();
+        assert_eq!(store.preferences().language, Some(Language::Spanish));
+        store.set_music_paused(true);
+        drop(store);
         assert!(fs::read_to_string(folder.file()).unwrap() == original);
     }
 
     #[test]
     fn without_a_settings_folder_choices_last_for_the_run() {
-        let mut settings = Settings::open(None);
-        settings.set_language(Language::English);
-        assert!(!settings.was_found());
-        assert_eq!(settings.preferences().language, Some(Language::English));
+        let mut store = PreferenceStore::open(None);
+        store.set_language(Language::English);
+        assert!(!store.was_found());
+        assert_eq!(store.preferences().language, Some(Language::English));
     }
 }

@@ -8,7 +8,7 @@ mod test_support;
 
 use app_design::motion::MotionPreference;
 use app_i18n::Language;
-use app_settings::Settings;
+use app_preferences::PreferenceStore;
 use eframe::egui;
 
 use account::Account;
@@ -23,7 +23,7 @@ pub struct App {
     ide: Ide,
     updates: Option<Updates>,
     account: Account,
-    settings: Settings,
+    preference_store: PreferenceStore,
     language: Language,
     onboarding: Option<Stage>,
     system: SystemAppearance,
@@ -40,10 +40,10 @@ impl App {
     ) -> Self {
         let ctx = &cc.egui_ctx;
         let account = Account::new(web, ctx);
-        let settings = Settings::load(app_brand::MACHINE_NAME);
+        let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
         let system = SystemAppearance::follow(ctx);
-        let preferences = settings.preferences();
+        let preferences = preference_store.preferences();
         ctx.set_theme(window::theme_preference(preferences.theme));
         Self {
             launch,
@@ -52,7 +52,7 @@ impl App {
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
-            settings,
+            preference_store,
             system,
             window: WindowState::load(cc.storage),
         }
@@ -64,11 +64,17 @@ impl App {
                 ui.label(self.language.text(app_i18n::Text::SessionEnded));
             });
         }
-        if Stage::choose(&mut self.onboarding, &mut self.settings, ui, self.language, motion) {
+        if Stage::choose(
+            &mut self.onboarding,
+            &mut self.preference_store,
+            ui,
+            self.language,
+            motion,
+        ) {
             self.account.start_sign_in(ui.ctx());
         }
         // Continue on the language screen applies it to the rest of the app.
-        self.language = self.settings.preferences().language.unwrap_or(self.language);
+        self.language = self.preference_store.preferences().language.unwrap_or(self.language);
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
@@ -115,13 +121,13 @@ impl eframe::App for App {
         self.system.update(ui.ctx());
         self.account.update();
         if let Some(updates) = &mut self.updates {
-            let ready =
-                !self.settings.preferences().voice_pending && !matches!(self.onboarding, Some(Stage::Waiting(_)));
+            let ready = !self.preference_store.preferences().voice_pending
+                && !matches!(self.onboarding, Some(Stage::Waiting(_)));
             if updates.coordinate(
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                self.settings.save_state(),
+                self.preference_store.save_state(),
                 self.launch,
             ) {
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -133,8 +139,8 @@ impl eframe::App for App {
 
         let signed_in = self.account.session().is_some();
         let motion = self.system.motion_preference();
-        if signed_in && self.onboarding.is_none() && self.settings.preferences().voice_pending {
-            self.onboarding = Stage::restore_pending(self.settings.preferences(), ui.input(|i| i.time));
+        if signed_in && self.onboarding.is_none() && self.preference_store.preferences().voice_pending {
+            self.onboarding = Stage::restore_pending(self.preference_store.preferences(), ui.input(|i| i.time));
         }
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
@@ -148,9 +154,9 @@ impl eframe::App for App {
             && active
         {
             let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
-            match waiting.show(ui, self.settings.preferences(), motion, progress) {
+            match waiting.show(ui, self.preference_store.preferences(), motion, progress) {
                 onboarding::WaitingOutcome::Done => {
-                    self.settings.set_voice_pending(false);
+                    self.preference_store.set_voice_pending(false);
                     self.onboarding = None;
                     self.show_main(ui, motion);
                 }

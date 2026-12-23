@@ -3,7 +3,7 @@ use super::*;
 use crate::test_support::{Window, find, press};
 use app_design::theme;
 use app_i18n::Text;
-use app_settings::ThemeChoice;
+use app_preferences::ThemeChoice;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Role, Shape, vec2};
 
 fn setup(language: Language, muted: bool) -> (Waiting, Preferences) {
@@ -11,7 +11,7 @@ fn setup(language: Language, muted: bool) -> (Waiting, Preferences) {
         language: Some(language),
         voice: Some(app_voice::voices(language)[1].id.to_owned()),
         theme: ThemeChoice::Dark,
-        onboarding_step: app_settings::OnboardingStep::GetStarted,
+        onboarding_step: app_preferences::OnboardingStep::GetStarted,
         music_paused: muted,
         ..Preferences::default()
     };
@@ -350,7 +350,7 @@ fn cancel_restores_only_music_that_was_playing() {
         assert!(waiting.scene.sound.music_paused);
         let resumed = waiting.resume(muted);
         assert_eq!(resumed.scene.sound.music_paused, muted);
-        assert_eq!(resumed.flow.screen(), app_settings::OnboardingStep::GetStarted);
+        assert_eq!(resumed.flow.screen(), app_preferences::OnboardingStep::GetStarted);
     }
 }
 
@@ -361,7 +361,7 @@ fn exit_transition_follows_choreography_and_cancel_reuses_artwork() {
         language: Some(Language::English),
         voice: Some(app_voice::voices(Language::English)[0].id.to_owned()),
         theme: ThemeChoice::Dark,
-        onboarding_step: app_settings::OnboardingStep::GetStarted,
+        onboarding_step: app_preferences::OnboardingStep::GetStarted,
         music_paused: true,
         ..Preferences::default()
     };

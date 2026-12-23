@@ -1,5 +1,5 @@
 use app_i18n::{Language, Text};
-use app_settings::ThemeChoice;
+use app_preferences::ThemeChoice;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::epaint::{TextShape, Vertex};
 use eframe::egui::text::{LayoutJob, TextWrapping};

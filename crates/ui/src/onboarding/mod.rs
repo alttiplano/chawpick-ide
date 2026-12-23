@@ -9,7 +9,7 @@ mod style;
 mod widgets;
 
 use app_i18n::Language;
-use app_settings::{Preferences, ThemeChoice};
+use app_preferences::{Preferences, ThemeChoice};
 use eframe::egui;
 
 use app_design::motion::MotionPreference;

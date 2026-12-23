@@ -75,12 +75,12 @@ impl Updates {
         ctx: &Context,
         session: Option<&app_account::Session>,
         ready: bool,
-        saves: app_settings::SaveState,
+        saves: app_preferences::SaveState,
         launch: app_update::Launcher,
     ) -> bool {
         let Some(client) = &mut self.client else { return false };
-        self.restart.unsaved = saves == app_settings::SaveState::Failed;
-        let ready = ready && saves == app_settings::SaveState::Saved;
+        self.restart.unsaved = saves == app_preferences::SaveState::Failed;
+        let ready = ready && saves == app_preferences::SaveState::Saved;
         self.restart.busy = !ready || session.is_none_or(|s| s.renewal_in_progress());
         client.set_can_install(!self.restart.busy);
         self.poll_live(ctx);

@@ -18,7 +18,7 @@ callers need the same behavior and can use it through a small, stable API.
   of `app-ui` and individual features. Keep rendering out of feature engines.
 - Pass state in and return interactions. The caller decides what a click does.
   A shared button can draw a focus ring. Only the window handles a close request.
-- Keep services such as accounts, settings and updates in their existing crates.
+- Keep services such as accounts, preferences and updates in their existing crates.
   Coordinate features through their public APIs in the application.
 
 Before changing a shared API, check every caller and test the affected views.
