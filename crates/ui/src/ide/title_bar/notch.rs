@@ -1,11 +1,56 @@
 use std::f32::consts::FRAC_PI_2;
 
 use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
-use eframe::egui::{self, Color32, Id, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
 use super::Preview;
 use crate::components::window_frame;
 use crate::theme::{MotionPreference, Palette, notch};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum State {
+    #[default]
+    Closed,
+    Hover,
+    Pinned,
+    // Wait for the pointer to leave the logo after a second click.
+    Dismissed,
+}
+
+impl State {
+    pub(super) fn toggle_pin(&mut self) {
+        *self = if *self == Self::Pinned {
+            Self::Dismissed
+        } else {
+            Self::Pinned
+        };
+    }
+
+    fn update(&mut self, logo: Rect, panel: Rect, pointer: &PointerState) {
+        if *self == Self::Pinned {
+            if pointer.primary_clicked()
+                && pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !logo.contains(pos) && !contains(panel, pos))
+            {
+                *self = Self::Closed;
+            }
+            return;
+        }
+
+        let Some(pos) = pointer.hover_pos() else {
+            *self = Self::Closed;
+            return;
+        };
+        let bridge = logo.with_max_y(panel.top());
+        *self = match *self {
+            Self::Dismissed if logo.contains(pos) => Self::Dismissed,
+            Self::Hover if bridge.contains(pos) || contains(panel, pos) => Self::Hover,
+            _ if logo.contains(pos) && !pointer.any_down() => Self::Hover,
+            _ => Self::Closed,
+        };
+    }
+}
 
 impl Preview {
     /// Anchor to the measured panel edge, including the native title bar layout's margins.
@@ -14,25 +59,21 @@ impl Preview {
         let id = Id::unique("title_bar_notch");
         let top = ui.available_rect_before_wrap().top();
         let Some(logo) = self.trigger.take().filter(|_| !blocked && window_frame::is_visible(ui)) else {
-            self.notch_open = false;
+            if self.state != State::Pinned || ui.input(|i| i.pointer.primary_clicked()) {
+                self.state = State::Closed;
+            }
             ctx.animate_bool_with_time(id, false, 0.0);
             return;
         };
         let panel = Rect::from_min_size(pos2(logo.center().x - notch::SIZE.x / 2.0, top), notch::SIZE);
-        let bridge = logo.with_max_y(top);
-        self.notch_open = ui.input(|input| {
-            input.pointer.hover_pos().is_some_and(|pos| {
-                (logo.contains(pos) && !input.pointer.any_down())
-                    || (self.notch_open && (bridge.contains(pos) || contains(panel, pos)))
-            })
-        });
+        ui.input(|input| self.state.update(logo, panel, &input.pointer));
+        let open = matches!(self.state, State::Hover | State::Pinned);
         let duration = if motion == MotionPreference::Normal {
             notch::DURATION
         } else {
             0.0
         };
-        let progress =
-            ctx.animate_bool_with_time_and_easing(id, self.notch_open, duration, egui::emath::easing::sin_in_out);
+        let progress = ctx.animate_bool_with_time_and_easing(id, open, duration, egui::emath::easing::sin_in_out);
         if progress <= 0.0 {
             return;
         }
@@ -191,6 +232,57 @@ mod tests {
             assert!(draw(130., 60., false).is_some());
             assert!(draw(210., 60., false).is_none());
             assert!(draw(0., 16., true).is_none());
+        }
+    }
+
+    #[test]
+    fn clicking_the_symbol_or_text_pins_until_a_second_click_or_an_outside_click() {
+        let window = Window::new(crate::MIN_SIZE, 1.0, 1.0);
+        let center = window.screen().center().x;
+        let symbol = pos2(center - 36.0, 16.0);
+        let text = pos2(center + 18.0, 16.0);
+        let inside = pos2(center, 55.0);
+        let outside = pos2(center, 150.0);
+        let mut preview = Preview::default();
+        let mut time = 0.0;
+        let mut draw = |event| {
+            time += 1.0 / 60.0;
+            frame(&window, &mut preview, time, event, MotionPreference::Reduced, false).is_some()
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        draw(Event::PointerMoved(symbol));
+        draw(button(symbol, true));
+        assert!(draw(button(symbol, false)));
+        assert!(draw(Event::PointerGone));
+        assert!(draw(Event::PointerMoved(inside)));
+        assert!(draw(button(inside, true)));
+        assert!(draw(button(inside, false)));
+        assert!(draw(Event::PointerMoved(outside)));
+        assert!(draw(Event::PointerMoved(text)));
+        assert!(draw(button(text, true)));
+        assert!(!draw(button(text, false)));
+        assert!(!draw(Event::PointerMoved(symbol)));
+        assert!(!draw(Event::PointerMoved(outside)));
+        assert!(draw(Event::PointerMoved(text)));
+        draw(button(text, true));
+        assert!(draw(button(text, false)));
+        assert!(draw(Event::PointerMoved(outside)));
+        assert!(draw(button(outside, true)));
+        assert!(!draw(button(outside, false)));
+        assert!(draw(Event::PointerMoved(symbol)));
+        assert!(!draw(Event::PointerMoved(outside)));
+
+        // Two rapid clicks belong to the logo, not the window's maximize gesture.
+        draw(Event::PointerMoved(symbol));
+        for open in [true, false] {
+            draw(button(symbol, true));
+            assert_eq!(draw(button(symbol, false)), open);
         }
     }
 

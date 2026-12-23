@@ -1,7 +1,7 @@
 mod notch;
 mod svg;
 
-use eframe::egui::{Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
+use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 
 use crate::theme::{self, Palette};
 
@@ -12,7 +12,7 @@ pub(crate) struct Preview {
     texture: Option<TextureHandle>,
     scale: f32,
     trigger: Option<Rect>,
-    notch_open: bool,
+    state: notch::State,
 }
 
 impl Preview {
@@ -30,10 +30,23 @@ impl Preview {
         if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
             return;
         }
-        let response = ui.interact(rect, ui.scope_id().with("wordmark"), Sense::hover());
+        let response = ui
+            .interact(rect, ui.scope_id().with("wordmark"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        if response.clicked() {
+            self.state.toggle_pin();
+        }
+        response.widget_info(|| {
+            WidgetInfo::selected(
+                Role::Button,
+                ui.is_enabled(),
+                self.state == notch::State::Pinned,
+                app_brand::DISPLAY_NAME,
+            )
+        });
         self.trigger = Some(rect);
         let palette = Palette::of(ui.ctx());
-        let tint = if response.hovered() {
+        let tint = if response.hovered() || response.has_focus() {
             palette.muted.lerp_to_gamma(palette.foreground, 0.8)
         } else {
             palette.muted
