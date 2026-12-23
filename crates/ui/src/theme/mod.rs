@@ -40,6 +40,7 @@ pub struct Palette {
     /// Quieter than muted for the wheel's rows beside the selection, still at 4.5:1.
     pub faded: Color32,
     pub hover: Color32,
+    pub start_reflection: Color32,
     pub accent: Color32,
     pub update: Color32,
     pub success: Color32,
@@ -76,6 +77,7 @@ const DARK: Palette = Palette {
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
     faded:                Color32::from_rgb(0x85, 0x85, 0x85),
     hover:                Color32::from_rgb(0xdc, 0xdc, 0xdc),
+    start_reflection:     Color32::WHITE,
     accent:               Color32::from_rgb(0xa4, 0xb6, 0xcc),
     update:               Color32::from_rgb(0xff, 0x93, 0x54),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
@@ -110,6 +112,7 @@ const LIGHT: Palette = Palette {
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
     faded:                Color32::from_rgb(0x70, 0x70, 0x71),
     hover:                Color32::from_rgb(0x58, 0x58, 0x5a),
+    start_reflection:     Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 34),
     accent:               Color32::from_rgb(0x4e, 0x5a, 0x6e),
     update:               Color32::from_rgb(0xac, 0x42, 0x08),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
@@ -167,14 +170,25 @@ pub const START_EXPAND_END: f32 = 0.60;
 pub const START_WAVE_START: f32 = 0.30;
 pub const START_WAVE_END: f32 = 0.90;
 pub const START_LOGOS_START: f32 = 0.50;
-pub const START_LOGOS_END: f32 = 1.30;
+pub const START_LOGO_STAGGER: f32 = 0.08;
+pub const START_LOGO_DURATION: f32 = 0.55;
+pub const RETURN_LOGO_STAGGER: f32 = 0.028;
+pub const RETURN_LOGO_DURATION: f32 = 0.38;
 pub const START_MARK_START: f32 = 0.90;
 pub const START_MARK_END: f32 = 1.50;
 pub const START_HEADLINE_START: f32 = 1.10;
 pub const START_HEADLINE_END: f32 = 1.80;
 pub const START_BUTTON_START: f32 = 1.50;
 pub const START_BUTTON_END: f32 = 2.00;
-pub const START_INTRO_END: f64 = 2.00;
+pub const START_REFLECTION_START: f32 = START_BUTTON_START + 0.10;
+pub const START_REFLECTION_TINT: f32 = 0.36;
+pub const START_REFLECTION_SECONDS: f32 = 0.70;
+pub const START_REFLECTION_END: f32 = START_REFLECTION_START + START_REFLECTION_SECONDS;
+pub const START_BUTTON_HOP_START: f32 = START_REFLECTION_END + 0.10;
+pub const START_BUTTON_HOP_SECONDS: f32 = 0.48;
+pub const START_BUTTON_HOP_HEIGHT: f32 = 4.0;
+pub const START_BUTTON_GROWTH: f32 = 0.025;
+pub const START_INTRO_END: f64 = (START_BUTTON_HOP_START + START_BUTTON_HOP_SECONDS) as f64;
 pub const START_EXIT_CONTROLS_END: f32 = 0.15;
 pub const START_EXIT_HEADLINE_END: f32 = 0.30;
 pub const START_EXIT_LOGOS_END: f32 = 0.45;
@@ -422,6 +436,37 @@ pub const UPDATE_GAP: f32 = 5.0;
 pub const UPDATE_INSET: i8 = 14;
 pub const UPDATE_RADIUS: u8 = 7;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
+
+pub mod notch {
+    use super::{Color32, Theme, Vec2, egui, vec2};
+
+    pub const SIZE: Vec2 = vec2(312.0, 52.0);
+    pub const FLARE: f32 = 44.0;
+    pub const BORDER: f32 = 1.25;
+    pub const EDGE_EXTENSION: f32 = 64.0;
+    pub const EDGE_ALPHA: f32 = 0.82;
+    pub const GLOW_ALPHA: f32 = 0.18;
+    pub const DURATION: f32 = 0.20;
+
+    pub fn accent(theme: Theme) -> Color32 {
+        match theme {
+            Theme::Dark => Color32::from_rgb(0, 150, 255),
+            Theme::Light => Color32::from_rgb(0, 112, 204),
+        }
+    }
+
+    pub fn shadow(theme: Theme) -> egui::epaint::Shadow {
+        egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(match theme {
+                Theme::Dark => 170,
+                Theme::Light => 54,
+            }),
+        }
+    }
+}
 
 pub const RESIZE_EDGE: f32 = 5.0;
 pub const RESIZE_CORNER: f32 = 12.0;

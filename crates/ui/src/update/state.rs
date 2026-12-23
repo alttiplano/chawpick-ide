@@ -27,6 +27,7 @@ pub(super) enum Step {
     Offline,
     Current,
     Available,
+    ManualDownload(Text),
     Downloading,
     Failed,
     Verifying,
@@ -44,6 +45,7 @@ pub(crate) enum Action {
     Open,
     Hide,
     Start,
+    Download,
     Cancel,
     Allow,
     Defer,
@@ -88,7 +90,7 @@ impl Preview {
             Step::Checking if self.refreshing_offer => Some(Text::Update),
             Step::Idle | Step::Checking | Step::Offline | Step::Current => None,
             Step::Ready | Step::Busy | Step::Restarting => Some(Text::Restart),
-            Step::Available | Step::Failed | Step::Verified => Some(Text::Update),
+            Step::Available | Step::ManualDownload(_) | Step::Failed | Step::Verified => Some(Text::Update),
             _ => Some(Text::Updating),
         }
     }

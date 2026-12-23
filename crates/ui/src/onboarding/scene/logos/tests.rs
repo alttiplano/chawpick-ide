@@ -7,12 +7,15 @@ const FRAME: Rect = Rect::from_min_max(pos2(24.0, 32.0), pos2(1176.0, 736.0));
 #[test]
 fn model_and_app_cells_have_ink_and_transparent_margins() {
     let sheet = eframe::icon_data::from_png_bytes(ICONS).unwrap();
-    assert_eq!((sheet.width, sheet.height), (256, 256));
+    let width = SHEET_SIDE as usize;
+    let cell = width / 4;
+    assert_eq!((sheet.width, sheet.height), (width as u32, width as u32));
     for index in (0..LOGOS.len()).chain([MARK_CELL]) {
-        let offset = index / 4 * 64 * 256 + index % 4 * 64;
-        let alpha = |x: usize, y: usize| sheet.rgba[(offset + y * 256 + x) * 4 + 3];
-        assert!((0..64).any(|y| (0..64).any(|x| alpha(x, y) > 128)), "cell {index}");
-        assert!((0..64).all(|i| alpha(i, 0) == 0 && alpha(i, 63) == 0 && alpha(0, i) == 0 && alpha(63, i) == 0));
+        let offset = index / 4 * cell * width + index % 4 * cell;
+        let alpha = |x: usize, y: usize| sheet.rgba[(offset + y * width + x) * 4 + 3];
+        assert!((0..cell).any(|y| (0..cell).any(|x| alpha(x, y) > 128)), "cell {index}");
+        let last = cell - 1;
+        assert!((0..cell).all(|i| alpha(i, 0) == 0 && alpha(i, last) == 0 && alpha(0, i) == 0 && alpha(last, i) == 0));
     }
 }
 
@@ -25,8 +28,6 @@ fn composition_uses_all_twelve_logos_across_three_balanced_depth_layers() {
         assert!(!cells[spec.cell], "duplicate cell {}", spec.cell);
         cells[spec.cell] = true;
         assert!((-8.0..=8.0).contains(&spec.angle_deg), "angle {}", spec.angle_deg);
-        assert!(spec.delay >= theme::START_LOGOS_START);
-        assert!(spec.delay + LOGO_ENTRANCE_DURATION <= theme::START_LOGOS_END + 1e-4);
         match spec.layer {
             DepthLayer::Background => {
                 counts[0] += 1;
@@ -47,6 +48,49 @@ fn composition_uses_all_twelve_logos_across_three_balanced_depth_layers() {
 }
 
 #[test]
+fn logos_enter_one_at_a_time_on_start_and_return() {
+    for returning in [false, true] {
+        let mut previous = 0;
+        for frame in 0..=120 {
+            let t = frame as f32 / 60.0;
+            let visible = (0..LOGOS.len())
+                .filter(|&i| logo_progress_at(false, returning, t, i) > 0.001)
+                .count();
+            assert!((previous..=previous + 1).contains(&visible));
+            previous = visible;
+        }
+        assert_eq!(previous, LOGOS.len());
+    }
+}
+
+#[test]
+fn logos_come_into_focus_without_moving_the_two_layers_apart() {
+    let mut scene = Logos::new(&Context::default(), None);
+    let first = LOGOS[0].cell;
+    let soft = soft_uv(first).min;
+    let sharp = cell_uv(first).min;
+    let mut draw = |fraction: f32| {
+        scene.elapsed = (theme::START_LOGOS_START + fraction * theme::START_LOGO_DURATION) as f64;
+        Arc::make_mut(&mut scene.mesh).clear();
+        scene.build_logos(FRAME, &[], 0.0);
+        scene.mesh.vertices.clone()
+    };
+
+    let early = draw(0.1);
+    assert_eq!(early.len(), 4);
+    assert_eq!(early[0].uv, soft);
+    let middle = draw(0.5);
+    assert_eq!(middle[0].uv, soft);
+    assert_eq!(middle[4].uv, sharp);
+    for i in 0..4 {
+        assert_eq!(middle[i].pos, middle[i + 4].pos);
+    }
+    let late = draw(0.9);
+    assert_eq!(late[0].uv, sharp);
+    assert_ne!(late[4].uv, soft);
+}
+
+#[test]
 fn settled_models_stay_still_and_stop_requesting_repaints() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
     let mut models = None;
@@ -59,8 +103,8 @@ fn settled_models_stay_still_and_stop_requesting_repaints() {
             scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, &[]);
         })
     };
-    // Finish the 2.0 s staged entrance, then verify zero repaints and identical geometry thereafter.
-    for _ in 0..30 {
+    // Wait for the button to land before checking idle frames.
+    for _ in 0..33 {
         step(0.1);
     }
     let first = step(0.1);
@@ -89,7 +133,7 @@ fn a_settled_logo_mesh_tracks_content_exclusions_and_the_exit() {
                 let scene = models.get_or_insert_with(|| Logos::new(ui.ctx(), None));
                 scene.update(ui, FRAME, false);
                 if exit {
-                    scene.depart(ui, FRAME, Palette::of(ui.ctx()), zones, 0.5);
+                    scene.depart(ui, FRAME, zones, 0.5);
                 } else {
                     scene.paint(ui, FRAME, Palette::of(ui.ctx()), None, zones);
                 }
@@ -245,7 +289,7 @@ fn entrance_timeline_follows_choreography() {
     let (s, _) = advance_models(&window, &mut models, &mut time, 5);
     assert_eq!(s.reveal_left, FRAME.left());
     assert!(s.wave_progress.is_some());
-    assert!(!models.as_ref().unwrap().logo_placements(FRAME, &[]).is_empty());
+    assert_eq!(models.as_ref().unwrap().logo_placements(FRAME, &[]).len(), 3);
     assert_eq!(s.mark, 0.0);
 
     // 1.00 s: wave finished, mark revealing, headline hidden.
@@ -264,15 +308,25 @@ fn entrance_timeline_follows_choreography() {
     assert_eq!(models.as_ref().unwrap().logo_placements(FRAME, &[]).len(), 12);
     assert!(s.headline_line2 > 0.0);
     assert_eq!(s.button, 0.0);
+}
+
+#[test]
+fn button_reflection_finishes_before_the_hop() {
+    let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+    let mut models = None;
+    let mut time = 0.0;
 
     // 1.70 s: mark settled, button rising in.
-    let (s, _) = advance_models(&window, &mut models, &mut time, 5);
+    let (s, _) = advance_models(&window, &mut models, &mut time, 35);
+    assert_eq!(s.button_hop, 0.0);
+    assert!(s.reflection.is_some_and(|t| t > 0.0 && t < 0.25));
     assert_eq!(s.mark, 1.0);
     assert!(s.button > 0.0 && s.button < 1.0);
 
     // Past 2.00 s: everything settled and sharp (12 logos + 1 mark = 13 quads).
-    let (s, out) = advance_models(&window, &mut models, &mut time, 9);
-    assert!(models.as_ref().unwrap().is_settled());
+    let (s, out) = advance_models(&window, &mut models, &mut time, 7);
+    assert_eq!(s.button_hop, 0.0);
+    assert!(s.reflection.is_some_and(|t| t > 0.5 && t < 0.75));
     assert_eq!(
         (s.mark, s.headline_line1, s.headline_line2, s.button),
         (1.0, 1.0, 1.0, 1.0)
@@ -282,6 +336,23 @@ fn entrance_timeline_follows_choreography() {
         other => panic!("expected single mesh, got {other:?}"),
     };
     assert_eq!(verts, 13 * 4);
+
+    // Only the button moves while the settled logo mesh stays cached.
+    let (sweep, during) = advance_models(&window, &mut models, &mut time, 3);
+    assert_eq!(sweep.button_hop, 0.0);
+    assert!(sweep.reflection.is_some_and(|t| t > 0.75 && t < 1.0));
+    assert!(matches!(
+        (&out.shapes[0].shape, &during.shapes[0].shape),
+        (Shape::Mesh(a), Shape::Mesh(b)) if Arc::ptr_eq(a, b)
+    ));
+    let (pause, _) = advance_models(&window, &mut models, &mut time, 3);
+    assert_eq!((pause.button_hop, pause.reflection), (0.0, None));
+    let (peak, _) = advance_models(&window, &mut models, &mut time, 6);
+    assert!(peak.button_hop > 0.99);
+    assert_eq!(peak.reflection, None);
+    let (done, _) = advance_models(&window, &mut models, &mut time, 6);
+    assert!(models.as_ref().unwrap().is_settled());
+    assert_eq!((done.button_hop, done.reflection), (0.0, None));
 }
 
 #[test]
@@ -289,7 +360,7 @@ fn return_from_waiting_skips_expansion_and_wave() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
     let mut models = None;
     let mut time = 0.0;
-    advance_models(&window, &mut models, &mut time, 45);
+    advance_models(&window, &mut models, &mut time, 65);
     assert!(models.as_ref().unwrap().is_settled());
 
     models.as_mut().unwrap().return_from_waiting();
@@ -298,6 +369,39 @@ fn return_from_waiting_skips_expansion_and_wave() {
     assert_eq!(r0.reveal_left, FRAME.left());
     assert_eq!(r0.divider_alpha, 0.0);
     assert!(r0.wave_progress.is_none());
+    assert_eq!((r0.button_hop, r0.reflection), (0.0, None));
     advance_models(&window, &mut models, &mut time, 14);
     assert!(models.as_ref().unwrap().is_settled());
+}
+
+#[test]
+fn glass_tiles_stay_untinted_in_light_and_dark_while_mark_follows_foreground() {
+    for pref in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+        let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
+        let mut models = None;
+        let out = window.run(Vec::new(), |ui| {
+            ui.ctx().set_theme(pref);
+            let palette = Palette::of(ui.ctx());
+            let scene = models.get_or_insert_with(|| Logos::new(ui.ctx(), None));
+            scene.update(ui, FRAME, false);
+            scene.paint(ui, FRAME, palette, Some((FRAME.center(), 52.0)), &[]);
+        });
+        let Shape::Mesh(mesh) = &out.shapes[0].shape else {
+            panic!("expected single logo mesh");
+        };
+        assert_eq!(mesh.vertices.len(), 13 * 4);
+        for (i, spec) in LOGOS.iter().enumerate() {
+            assert_eq!(
+                mesh.vertices[i * 4].color,
+                Color32::WHITE.gamma_multiply(spec.opacity),
+                "{pref:?} logo {i}"
+            );
+        }
+        let expected_mark = if pref == egui::ThemePreference::Dark {
+            Color32::from_rgb(0xff, 0xff, 0xff)
+        } else {
+            Color32::from_rgb(0x3c, 0x3c, 0x40)
+        };
+        assert_eq!(mesh.vertices[12 * 4].color, expected_mark, "{pref:?} mark");
+    }
 }

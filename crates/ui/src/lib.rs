@@ -1,9 +1,11 @@
 mod account;
 mod components;
+mod ide;
 mod onboarding;
 mod panels;
 mod theme;
 mod update;
+mod window_state;
 
 #[cfg(test)]
 mod test_support;
@@ -18,6 +20,9 @@ use panels::status_bar::{self, Clicked};
 use panels::{center_panel, left_panel::LeftPanel, right_panel};
 use theme::{MotionPreference, SystemAppearance};
 use update::Updates;
+use window_state::WindowState;
+
+pub use window_state::{INITIAL_SIZE, MIN_SIZE};
 
 /// Pass this to the viewport builder to avoid drawing two title bars.
 pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
@@ -25,22 +30,25 @@ pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 pub struct App {
     launch: app_update::Launcher,
     left: LeftPanel,
+    wordmark: ide::Wordmark,
     updates: Option<Updates>,
     account: Account,
     settings: Settings,
     language: Language,
     onboarding: Option<Stage>,
     system: SystemAppearance,
+    window: WindowState,
 }
 
 impl App {
     /// Starts session restoration in the background before the first onboarding frame.
     pub fn new(
         web: String,
-        ctx: &egui::Context,
+        cc: &eframe::CreationContext<'_>,
         format: Option<app_update::Format>,
         launch: app_update::Launcher,
     ) -> Self {
+        let ctx = &cc.egui_ctx;
         let account = Account::new(web, ctx);
         let settings = Settings::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -50,12 +58,14 @@ impl App {
         Self {
             launch,
             left: LeftPanel::default(),
+            wordmark: ide::Wordmark::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             settings,
             system,
+            window: WindowState::load(cc.storage),
         }
     }
 
@@ -73,18 +83,21 @@ impl App {
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui) {
+        ui.visuals_mut().panel_fill = theme::Palette::of(ui.ctx()).background;
+        self.window.editor(ui.ctx());
         let motion = self.system.motion_preference();
         if cfg!(debug_assertions) {
             let updates = self.updates.get_or_insert_with(Updates::new);
             updates.tick(ui, motion);
         }
-        let show_action = self.updates.as_ref().is_some_and(Updates::has_title_action);
+        let center = ui.max_rect().center().x;
         let actions = |ui: &mut egui::Ui| {
             if let Some(updates) = &mut self.updates {
                 updates.title(ui, self.language, motion);
             }
+            self.wordmark.show(ui, center);
         };
-        if window_frame::NATIVE_TITLE_BAR && show_action {
+        if window_frame::NATIVE_TITLE_BAR {
             egui::Panel::top("update_action")
                 .exact_size(theme::WINDOW_BAR_HEIGHT)
                 .show_separator_line(false)
@@ -94,6 +107,8 @@ impl App {
         } else {
             window_frame::editor_bar(ui, self.language, actions);
         }
+        self.wordmark
+            .overlay(ui, motion, self.updates.as_ref().is_some_and(Updates::is_open));
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language, self.updates.is_some()) {
@@ -148,6 +163,14 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.window.save(storage);
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         self.account.update();
@@ -175,6 +198,9 @@ impl eframe::App for App {
         }
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
+        if self.account.needs_onboarding() || matches!(self.onboarding, Some(Stage::Waiting(_))) {
+            self.window.onboarding(ui.ctx());
+        }
         if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.interrupt();
         }
@@ -206,7 +232,7 @@ impl eframe::App for App {
             }
             self.show_onboarding(ui, motion);
         } else {
-            window_frame::editor_bar(ui, self.language, |_| {});
+            window_frame::account_bar(ui, self.language);
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             window_frame::resize_edges(ui);
         }

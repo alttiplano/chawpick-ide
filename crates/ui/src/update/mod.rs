@@ -12,8 +12,16 @@ use crate::components::window_frame;
 use crate::theme::{self, MotionPreference, Palette};
 use state::{Action, Preview, Step};
 
-const TARGET: &str = "0.0.3";
 const ICON: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png");
+
+fn preview_target() -> &'static str {
+    static TARGET: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let (series, patch) = app_brand::VERSION.rsplit_once('.').expect("stable workspace version");
+        let patch = patch.parse::<u64>().expect("numeric patch version");
+        format!("{series}.{}", patch + 1)
+    });
+    &TARGET
+}
 
 pub struct Updates {
     preview: Preview,
@@ -61,7 +69,7 @@ impl Updates {
     fn dispatch(&mut self, ctx: &Context, action: Action) {
         let now = ctx.input(|i| i.time);
         if self.client.is_some() {
-            self.live_action(action);
+            self.live_action(ctx, action);
         } else {
             self.preview.act(action, now);
         }
@@ -83,10 +91,6 @@ impl Updates {
 
     pub fn check(&mut self, ctx: &Context) {
         self.dispatch(ctx, Action::Check);
-    }
-
-    pub(crate) fn has_title_action(&self) -> bool {
-        self.preview.title_action().is_some()
     }
 
     pub fn title(&mut self, ui: &mut Ui, language: Language, motion: MotionPreference) {
@@ -262,7 +266,7 @@ impl Updates {
                             RichText::new(if self.client.is_some() {
                                 language.text_with(Text::UpdateConfirmed, &[("version", app_brand::VERSION)])
                             } else {
-                                language.text_with(Text::UpdateSuccess, &[("version", TARGET)])
+                                language.text_with(Text::UpdateSuccess, &[("version", preview_target())])
                             })
                             .color(palette.foreground),
                         );
@@ -385,10 +389,10 @@ impl Updates {
                 ui.label(
                     RichText::new(format!(
                         "v{}",
-                        self.client
-                            .as_ref()
-                            .and_then(app_update::Client::version)
-                            .unwrap_or(TARGET)
+                        match &self.client {
+                            Some(client) => client.version().unwrap_or(app_brand::VERSION),
+                            None => preview_target(),
+                        }
                     ))
                     .monospace()
                     .strong()
@@ -411,6 +415,7 @@ impl Updates {
         }
         let message = match step {
             Step::Idle | Step::Available | Step::Downloading => return,
+            Step::ManualDownload(reason) => reason,
             Step::Checking => Text::UpdateChecking,
             Step::Offline => self.failure_text(Text::UpdateOffline),
             Step::Current => Text::UpdateCurrent,
@@ -447,6 +452,7 @@ impl Updates {
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
+            Step::ManualDownload(_) => (Some((Text::DownloadAppImage, Download)), (Text::Later, Hide)),
             Step::Failed
                 if matches!(
                     self.failure_text(Text::UpdateFailed),
@@ -515,7 +521,7 @@ impl Updates {
             if let Some((text, action)) = primary {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = language.text(text);
-                    let white = self.preview.step == Step::Available;
+                    let white = matches!(self.preview.step, Step::Available | Step::ManualDownload(_));
                     let response = if white {
                         white_button(ui, label)
                     } else {

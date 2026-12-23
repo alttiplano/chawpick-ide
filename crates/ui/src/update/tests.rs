@@ -137,7 +137,7 @@ fn offer_fits_in_both_themes_and_all_languages() {
                     .map(|key| find(&out.widgets, language.text(key)).rect);
                 let [later, install, notes] = buttons;
                 let current = find(&out.widgets, &format!("v{}", app_brand::VERSION)).rect;
-                let target = find(&out.widgets, &format!("v{TARGET}")).rect;
+                let target = find(&out.widgets, &format!("v{}", preview_target())).rect;
                 assert!(current.right() < target.left() && target.right() < notes.left());
                 assert!(later.right() < install.left());
                 assert!((later.left() - current.left()).abs() <= 1.0);
@@ -172,7 +172,7 @@ fn success_notice_fits_one_row_and_opens_notes() {
             };
             render(2., vec![]);
             let out = render(3., vec![]);
-            let message = language.text_with(Text::UpdateSuccess, &[("version", TARGET)]);
+            let message = language.text_with(Text::UpdateSuccess, &[("version", preview_target())]);
             let status = find(&out.widgets, &message).rect;
             let notes = find(&out.widgets, language.text(Text::WhatsNew)).rect;
             assert!(window.screen().contains_rect(status.union(notes)));
@@ -380,11 +380,12 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
             .iter()
             .all(|w| !matches!(w.text.as_str(), "Cancel" | "Hide"))
     );
+    let completed = format!("Simulation complete · {}", preview_target());
     for (time, label) in [
         (5.6, "Verifying update…"),
         (7.0, "Installing update…"),
         (9.0, "Restarting…"),
-        (10.1, "Simulation complete · 0.0.3"),
+        (10.1, completed.as_str()),
     ] {
         render(time, vec![]);
         let out = render(time, vec![]);
@@ -410,6 +411,41 @@ fn live_panel_never_simulates_an_update_for_an_unsupported_installation() {
     assert_eq!(updates.preview.step, Step::Offline);
     updates.dismiss();
     assert!(!updates.is_open());
+}
+
+#[test]
+fn manual_appimage_offer_shows_the_reason_and_download_in_both_themes() {
+    for language in Language::ALL {
+        for theme in [Theme::Dark, Theme::Light] {
+            let window = Window::new(vec2(640., 400.), 1., 1.);
+            window.set_theme(theme);
+            let mut updates = Updates::live(Some(app_update::Format::AppImage), &egui::Context::default());
+            updates.preview.step = Step::ManualDownload(Text::AppImageMount);
+            updates.preview.open = true;
+            assert_eq!(updates.preview.title_action(), Some(Text::Update));
+            let mut render = |events| {
+                window.run_at(1., events, |ui| {
+                    updates.overlay(ui, language, MotionPreference::Reduced, false);
+                })
+            };
+            render(vec![]);
+            let out = render(vec![]);
+            let reason = find(&out.widgets, language.text(Text::AppImageMount)).rect;
+            let download = find(&out.widgets, language.text(Text::DownloadAppImage)).rect;
+            let later = find(&out.widgets, language.text(Text::Later)).rect;
+            assert!(window.screen().contains_rect(reason));
+            assert!(window.screen().contains_rect(download));
+            assert!(reason.bottom() <= download.top());
+            assert!(later.right() < download.left());
+            assert!(
+                !out.widgets
+                    .iter()
+                    .any(|w| w.text == language.text(Text::UpdateAndRestart))
+            );
+            render(press(Key::Escape));
+            assert!(!updates.is_open());
+        }
+    }
 }
 
 #[test]

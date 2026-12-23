@@ -306,7 +306,7 @@ impl Status {
         if let Some(hero) = &hero {
             if elapsed < theme::START_EXIT_LOGOS_END {
                 let logo_exit = theme::ease_out_cubic((elapsed / theme::START_EXIT_LOGOS_END).clamp(0.0, 1.0));
-                logos.depart(ui, frame, palette, hero.safe_zones(), logo_exit);
+                logos.depart(ui, frame, hero.safe_zones(), logo_exit);
             }
             if elapsed < theme::START_EXIT_HEADLINE_END {
                 get_started::paint_exit(ui, hero, column, language, palette, elapsed);

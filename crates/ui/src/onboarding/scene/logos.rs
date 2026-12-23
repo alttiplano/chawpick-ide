@@ -11,14 +11,22 @@ use crate::theme::{self, Palette};
 
 const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
 const MARK_CELL: usize = 14;
-const SHEET_SIDE: f32 = 256.0;
-const HALF_TEXEL: f32 = 0.5 / SHEET_SIDE;
+const SHEET_SIDE: f32 = 1024.0;
+const CELL_SIDE: usize = 256;
+const SOFT_GRID: usize = 16;
+const SOFT_STEP: usize = CELL_SIDE / SOFT_GRID;
+const SOFT_ROW: usize = 3 * CELL_SIDE;
+const _: () = assert!(LOGOS.len() * (SOFT_GRID + 1) <= CELL_SIDE);
 
-const LOGO_ENTRANCE_DURATION: f32 = 0.48;
-const RETURN_DURATION: f64 = 0.55;
+const LAST_LOGO: f32 = (LOGOS.len() - 1) as f32;
+const RETURN_DURATION: f64 = (LAST_LOGO * theme::RETURN_LOGO_STAGGER + theme::RETURN_LOGO_DURATION) as f64;
 const PARALLAX_OMEGA: f32 = 6.5;
 
-const _: () = assert!(theme::START_LOGOS_END - theme::START_LOGOS_START >= LOGO_ENTRANCE_DURATION);
+const _: () = assert!(
+    theme::START_LOGOS_START + LAST_LOGO * theme::START_LOGO_STAGGER + theme::START_LOGO_DURATION
+        <= theme::START_BUTTON_END
+);
+const _: () = assert!(RETURN_DURATION >= 0.55); // The returning button finishes last among the controls.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DepthLayer {
@@ -30,9 +38,10 @@ pub enum DepthLayer {
 impl DepthLayer {
     const fn size(self) -> f32 {
         match self {
-            Self::Background => 24.0,
-            Self::Middle => 32.0,
-            Self::Foreground => 42.0,
+            // The 3D glass block occupies about 70% of its cell, leaving room for its raytraced shadow.
+            Self::Background => 52.0,
+            Self::Middle => 74.0,
+            Self::Foreground => 96.0,
         }
     }
 
@@ -59,14 +68,6 @@ impl DepthLayer {
             Self::Foreground => 0.86,
         }
     }
-
-    const fn blur_radius(self) -> f32 {
-        match self {
-            Self::Background => 2.2,
-            Self::Middle => 2.6,
-            Self::Foreground => 3.0,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,33 +75,31 @@ struct LogoSpec {
     cell: usize,
     pos: (f32, f32),
     layer: DepthLayer,
-    mono: bool,
     angle_deg: f32,
-    delay: f32,
     opacity: f32,
 }
 
-// Deterministic 3-layer organic composition ordered back-to-front (4 logos per layer).
+// The draw order doubles as the entrance order, from back to front.
 // Cell indices match scripts/assets/model-logos.py.
 #[rustfmt::skip]
 const LOGOS: [LogoSpec; 12] = [
-    // Background: ~24 px, <=3 px parallax, 55-75% opacity
-    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, mono: true,  angle_deg: -3.5, delay: 0.50, opacity: 0.68 }, // OpenCode
-    LogoSpec { cell: 11, pos: (0.760, 0.345), layer: DepthLayer::Background, mono: true,  angle_deg:  5.5, delay: 0.55, opacity: 0.65 }, // Kimi
-    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, mono: true,  angle_deg: -6.5, delay: 0.59, opacity: 0.66 }, // Grok
-    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, mono: true,  angle_deg:  4.0, delay: 0.63, opacity: 0.67 }, // Kilo Code
+    // Background: ~38 px tile, <=3 px parallax, 55-75% opacity
+    LogoSpec { cell: 1,  pos: (0.375, 0.145), layer: DepthLayer::Background, angle_deg: -3.5, opacity: 0.72 }, // OpenCode
+    LogoSpec { cell: 11, pos: (0.790, 0.345), layer: DepthLayer::Background, angle_deg:  5.5, opacity: 0.70 }, // Kimi
+    LogoSpec { cell: 6,  pos: (0.265, 0.635), layer: DepthLayer::Background, angle_deg: -6.5, opacity: 0.71 }, // Grok
+    LogoSpec { cell: 9,  pos: (0.615, 0.845), layer: DepthLayer::Background, angle_deg:  4.0, opacity: 0.72 }, // Kilo Code
 
-    // Middle: ~32 px, <=6 px parallax, 75-90% opacity
-    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     mono: false, angle_deg:  4.5, delay: 0.60, opacity: 0.86 }, // Antigravity
-    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     mono: true,  angle_deg: -7.0, delay: 0.65, opacity: 0.82 }, // Copilot
-    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     mono: false, angle_deg: -4.5, delay: 0.70, opacity: 0.85 }, // Codex
-    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     mono: false, angle_deg:  6.0, delay: 0.74, opacity: 0.86 }, // Qwen
+    // Middle: ~52 px tile, <=6 px parallax, 75-90% opacity
+    LogoSpec { cell: 2,  pos: (0.655, 0.135), layer: DepthLayer::Middle,     angle_deg:  4.5, opacity: 0.88 }, // Antigravity
+    LogoSpec { cell: 4,  pos: (0.092, 0.440), layer: DepthLayer::Middle,     angle_deg: -7.0, opacity: 0.86 }, // Copilot
+    LogoSpec { cell: 3,  pos: (0.900, 0.495), layer: DepthLayer::Middle,     angle_deg: -4.5, opacity: 0.88 }, // Codex
+    LogoSpec { cell: 10, pos: (0.355, 0.840), layer: DepthLayer::Middle,     angle_deg:  6.0, opacity: 0.88 }, // Qwen
 
-    // Foreground: ~42 px, <=10 px parallax, 90-100% opacity
-    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, mono: false, angle_deg: -5.5, delay: 0.68, opacity: 0.96 }, // Claude Code
-    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, mono: true,  angle_deg:  6.5, delay: 0.73, opacity: 0.95 }, // Cursor
-    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, mono: false, angle_deg: -6.0, delay: 0.78, opacity: 0.96 }, // DeepSeek
-    LogoSpec { cell: 7,  pos: (0.820, 0.695), layer: DepthLayer::Foreground, mono: false, angle_deg:  5.0, delay: 0.82, opacity: 0.94 }, // Kiro
+    // Foreground: ~70 px tile, <=10 px parallax, 90-100% opacity
+    LogoSpec { cell: 0,  pos: (0.160, 0.215), layer: DepthLayer::Foreground, angle_deg: -5.5, opacity: 0.98 }, // Claude Code
+    LogoSpec { cell: 5,  pos: (0.850, 0.235), layer: DepthLayer::Foreground, angle_deg:  6.5, opacity: 0.98 }, // Cursor
+    LogoSpec { cell: 8,  pos: (0.140, 0.675), layer: DepthLayer::Foreground, angle_deg: -6.0, opacity: 0.98 }, // DeepSeek
+    LogoSpec { cell: 7,  pos: (0.820, 0.675), layer: DepthLayer::Foreground, angle_deg:  5.0, opacity: 0.96 }, // Kiro
 ];
 
 /// Synchronized choreography state produced once per frame for the Get Started scene.
@@ -114,6 +113,8 @@ pub struct IntroState {
     pub headline_line1: f32,
     pub headline_line2: f32,
     pub button: f32,
+    pub button_hop: f32,
+    pub reflection: Option<f32>,
 }
 
 impl IntroState {
@@ -127,6 +128,8 @@ impl IntroState {
             headline_line1: 1.0,
             headline_line2: 1.0,
             button: 1.0,
+            button_hop: 0.0,
+            reflection: None,
         }
     }
 }
@@ -157,7 +160,9 @@ pub struct Logos {
 impl Logos {
     pub fn new(ctx: &Context, expand_from_fraction: Option<f32>) -> Self {
         let icons = eframe::icon_data::from_png_bytes(ICONS).ok().map(|sheet| {
-            let image = ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
+            let mut image =
+                ColorImage::from_rgba_unmultiplied([sheet.width as usize, sheet.height as usize], &sheet.rgba);
+            add_soft_logos(&mut image);
             ctx.load_texture("models", image, TextureOptions::LINEAR)
         });
         Self {
@@ -247,7 +252,8 @@ impl Logos {
         };
 
         // The water keeps moving after the logo entrance and parallax have settled.
-        let key = (self.settled && self.last_parallax_frame.is_none()).then_some(SettledLogos {
+        let artwork_done = self.settled || self.elapsed >= f64::from(theme::START_BUTTON_END);
+        let key = (artwork_done && self.last_parallax_frame.is_none()).then_some(SettledLogos {
             frame,
             foreground: palette.foreground,
             mark,
@@ -268,14 +274,21 @@ impl Logos {
         mesh.indices.clear();
         mesh.texture_id = texture_id;
 
-        self.build_logos(frame, palette, safe_zones, 0.0);
+        self.build_logos(frame, safe_zones, 0.0);
 
         if let Some((center, base_side)) = mark
             && intro.mark > 0.001
         {
             let side = base_side * (0.92 + 0.08 * intro.mark);
             let tint = palette.foreground.gamma_multiply(intro.mark);
-            push_rotated_cell(Arc::make_mut(&mut self.mesh), MARK_CELL, center, side, 0.0, tint);
+            push_rotated_cell(
+                Arc::make_mut(&mut self.mesh),
+                cell_uv(MARK_CELL),
+                center,
+                side,
+                0.0,
+                tint,
+            );
         }
 
         self.paint_mesh(ui, frame);
@@ -292,12 +305,12 @@ impl Logos {
             return;
         };
         let mut mesh = Mesh::with_texture(icons.id());
-        push_rotated_cell(&mut mesh, MARK_CELL, center, side, 0.0, ink);
+        push_rotated_cell(&mut mesh, cell_uv(MARK_CELL), center, side, 0.0, ink);
         painter.add(Shape::Mesh(Arc::new(mesh)));
     }
 
     /// Animates the decorative AI logos gently outward while fading out during the Waiting handoff.
-    pub fn depart(&mut self, ui: &Ui, frame: Rect, palette: &Palette, safe_zones: &[Rect], progress: f32) {
+    pub fn depart(&mut self, ui: &Ui, frame: Rect, safe_zones: &[Rect], progress: f32) {
         self.cached = None;
         let exit = progress.clamp(0.0, 1.0);
         if exit >= 0.999 {
@@ -311,7 +324,7 @@ impl Logos {
         mesh.indices.clear();
         mesh.texture_id = texture_id;
 
-        self.build_logos(frame, palette, safe_zones, exit);
+        self.build_logos(frame, safe_zones, exit);
         self.paint_mesh(ui, frame);
     }
 
@@ -363,6 +376,8 @@ impl Logos {
                 headline_line1: theme::ease_out_cubic(((t - 0.08) / 0.34).clamp(0.0, 1.0)),
                 headline_line2: theme::ease_out_cubic(((t - 0.16) / 0.34).clamp(0.0, 1.0)),
                 button: theme::ease_out_cubic(((t - 0.22) / 0.33).clamp(0.0, 1.0)),
+                button_hop: 0.0,
+                reflection: None,
             };
         }
 
@@ -386,6 +401,11 @@ impl Logos {
         let button = theme::ease_out_cubic(
             ((t - theme::START_BUTTON_START) / (theme::START_BUTTON_END - theme::START_BUTTON_START)).clamp(0.0, 1.0),
         );
+        let hop = (t - theme::START_BUTTON_HOP_START) / theme::START_BUTTON_HOP_SECONDS;
+        let button_hop = egui::emath::ease_in_ease_out(1.0 - (2.0 * hop - 1.0).abs());
+        let reflection = (theme::START_REFLECTION_START..theme::START_REFLECTION_END)
+            .contains(&t)
+            .then_some((t - theme::START_REFLECTION_START) / theme::START_REFLECTION_SECONDS);
         IntroState {
             reveal_left,
             divider_alpha,
@@ -395,22 +415,24 @@ impl Logos {
             headline_line1,
             headline_line2,
             button,
+            button_hop,
+            reflection,
         }
     }
 
-    fn build_logos(&mut self, frame: Rect, palette: &Palette, safe_zones: &[Rect], exit: f32) {
+    fn build_logos(&mut self, frame: Rect, safe_zones: &[Rect], exit: f32) {
         if frame.width() < 420.0 || frame.height() < 260.0 {
             return;
         }
         let raw_scale = frame_scale(frame);
-        let logo_scale = raw_scale.clamp(0.60, 1.35);
+        let logo_scale = raw_scale.clamp(0.46, 1.35);
         let parallax_scale = raw_scale.min(1.0);
         let (settled, return_mode, elapsed, parallax) =
             (self.settled, self.return_mode, self.elapsed as f32, self.parallax);
         let mesh = Arc::make_mut(&mut self.mesh);
 
-        for spec in &LOGOS {
-            let p = logo_progress_at(settled, return_mode, elapsed, spec);
+        for (index, spec) in LOGOS.iter().enumerate() {
+            let p = logo_progress_at(settled, return_mode, elapsed, index);
             if p <= 0.001 {
                 continue;
             }
@@ -440,20 +462,30 @@ impl Logos {
             if alpha <= 0.002 {
                 continue;
             }
-            let base_color = if spec.mono { palette.foreground } else { Color32::WHITE };
 
-            // Lightweight 4-tap soft-focus approximation while entering, vanishing completely once sharp.
-            let blur = (1.0 - p) * (1.0 - p);
-            if blur > 0.02 && exit <= 0.001 {
-                let r = spec.layer.blur_radius() * logo_scale * blur;
-                let halo = base_color.gamma_multiply(alpha * blur * 0.16);
-                for offset in [vec2(-r, 0.0), vec2(r, 0.0), vec2(0.0, -r), vec2(0.0, r)] {
-                    push_rotated_cell(mesh, spec.cell, center + offset, side, angle, halo);
-                }
-                let core = base_color.gamma_multiply(alpha * (1.0 - blur * 0.42));
-                push_rotated_cell(mesh, spec.cell, center, side, angle, core);
-            } else {
-                push_rotated_cell(mesh, spec.cell, center, side, angle, base_color.gamma_multiply(alpha));
+            let focus = egui::emath::ease_in_ease_out((p - 0.18) / 0.70);
+            let sharp = alpha * focus;
+            if focus < 1.0 {
+                // The sharp layer covers part of the blurred layer during the crossfade.
+                let soft = (alpha - sharp) / (1.0 - sharp);
+                push_rotated_cell(
+                    mesh,
+                    soft_uv(spec.cell),
+                    center,
+                    side,
+                    angle,
+                    Color32::WHITE.gamma_multiply(soft),
+                );
+            }
+            if sharp > 0.0 {
+                push_rotated_cell(
+                    mesh,
+                    cell_uv(spec.cell),
+                    center,
+                    side,
+                    angle,
+                    Color32::WHITE.gamma_multiply(sharp),
+                );
             }
         }
     }
@@ -474,11 +506,11 @@ impl Logos {
             return Vec::new();
         }
         let raw_scale = frame_scale(frame);
-        let logo_scale = raw_scale.clamp(0.60, 1.35);
+        let logo_scale = raw_scale.clamp(0.46, 1.35);
         let parallax_scale = raw_scale.min(1.0);
         let mut out = Vec::with_capacity(LOGOS.len());
-        for spec in &LOGOS {
-            let p = logo_progress_at(self.settled, self.return_mode, self.elapsed as f32, spec);
+        for (index, spec) in LOGOS.iter().enumerate() {
+            let p = logo_progress_at(self.settled, self.return_mode, self.elapsed as f32, index);
             if p <= 0.001 {
                 continue;
             }
@@ -546,14 +578,46 @@ fn edge_direction(nx: f32, ny: f32) -> Vec2 {
     (nearest * 0.65 + radial * 0.35).normalized()
 }
 
-fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32, angle_rad: f32, color: Color32) {
-    let col = (cell_index % 4) as f32;
-    let row = (cell_index / 4) as f32;
-    let u0 = col * 0.25 + HALF_TEXEL;
-    let v0 = row * 0.25 + HALF_TEXEL;
-    let u1 = (col + 1.0) * 0.25 - HALF_TEXEL;
-    let v1 = (row + 1.0) * 0.25 - HALF_TEXEL;
+// Store a soft copy in the spare bottom-left atlas cell. Overlapping box filters
+// average premultiplied pixels once, leaving a transparent border for linear sampling.
+fn add_soft_logos(image: &mut ColorImage) {
+    for spec in &LOGOS {
+        let left = spec.cell % 4 * CELL_SIDE;
+        let top = spec.cell / 4 * CELL_SIDE;
+        for y in 1..SOFT_GRID {
+            for x in 1..SOFT_GRID {
+                let x0 = left + (x - 1) * SOFT_STEP;
+                let y0 = top + (y - 1) * SOFT_STEP;
+                image[(spec.cell * (SOFT_GRID + 1) + x, SOFT_ROW + y)] = soft_sample(image, x0, y0);
+            }
+        }
+    }
+}
 
+fn soft_sample(image: &ColorImage, x: usize, y: usize) -> Color32 {
+    let mut sum = [0u32; 4];
+    for row in (y..y + 2 * SOFT_STEP).step_by(2) {
+        for col in (x..x + 2 * SOFT_STEP).step_by(2) {
+            for (total, channel) in sum.iter_mut().zip(image[(col, row)].to_array()) {
+                *total += u32::from(channel);
+            }
+        }
+    }
+    let [r, g, b, a] = sum.map(|value| (value / (SOFT_STEP * SOFT_STEP) as u32) as u8);
+    Color32::from_rgba_premultiplied(r, g, b, a)
+}
+
+fn cell_uv(cell: usize) -> Rect {
+    let origin = pos2((cell % 4) as f32, (cell / 4) as f32) * 0.25;
+    Rect::from_min_size(origin, Vec2::splat(0.25)).shrink(0.5 / SHEET_SIDE)
+}
+
+fn soft_uv(cell: usize) -> Rect {
+    let origin = pos2((cell * (SOFT_GRID + 1)) as f32 + 0.5, SOFT_ROW as f32 + 0.5);
+    Rect::from_min_size(origin / SHEET_SIDE, Vec2::splat(SOFT_GRID as f32 / SHEET_SIDE))
+}
+
+fn push_rotated_cell(mesh: &mut Mesh, uv: Rect, center: Pos2, side: f32, angle_rad: f32, color: Color32) {
     let half = side * 0.5;
     let (sin_a, cos_a) = angle_rad.sin_cos();
     let corner = |dx: f32, dy: f32| center + vec2(dx * cos_a - dy * sin_a, dx * sin_a + dy * cos_a);
@@ -562,22 +626,22 @@ fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32
     mesh.vertices.extend_from_slice(&[
         Vertex {
             pos: corner(-half, -half),
-            uv: pos2(u0, v0),
+            uv: uv.left_top(),
             color,
         },
         Vertex {
             pos: corner(half, -half),
-            uv: pos2(u1, v0),
+            uv: uv.right_top(),
             color,
         },
         Vertex {
             pos: corner(half, half),
-            uv: pos2(u1, v1),
+            uv: uv.right_bottom(),
             color,
         },
         Vertex {
             pos: corner(-half, half),
-            uv: pos2(u0, v1),
+            uv: uv.left_bottom(),
             color,
         },
     ]);
@@ -585,15 +649,21 @@ fn push_rotated_cell(mesh: &mut Mesh, cell_index: usize, center: Pos2, side: f32
         .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
-fn logo_progress_at(settled: bool, return_mode: bool, t: f32, spec: &LogoSpec) -> f32 {
+fn logo_progress_at(settled: bool, return_mode: bool, t: f32, index: usize) -> f32 {
     if settled {
         return 1.0;
     }
-    if return_mode {
-        let stagger = (spec.delay - theme::START_LOGOS_START) * 0.35;
-        return theme::ease_out_cubic(((t - stagger) / 0.36).clamp(0.0, 1.0));
-    }
-    theme::ease_out_cubic(((t - spec.delay) / LOGO_ENTRANCE_DURATION).clamp(0.0, 1.0))
+    let (start, stagger, duration) = if return_mode {
+        (0.0, theme::RETURN_LOGO_STAGGER, theme::RETURN_LOGO_DURATION)
+    } else {
+        (
+            theme::START_LOGOS_START,
+            theme::START_LOGO_STAGGER,
+            theme::START_LOGO_DURATION,
+        )
+    };
+    let delay = start + index as f32 * stagger;
+    egui::emath::ease_in_ease_out((t - delay) / duration)
 }
 
 #[cfg(test)]

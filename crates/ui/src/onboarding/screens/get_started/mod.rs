@@ -90,7 +90,7 @@ fn show_content(
     if let Some(headline) = &layout.headline {
         paint_headline(ui, headline, palette, layout.scale, intro);
     }
-    let start = start_button(ui, layout, language, palette, animate, intro.button);
+    let start = start_button(ui, layout, language, palette, animate, intro);
     let back = layout.show_back && navigation::back_button(ui, column, palette, language).clicked();
     if back || ui.is_enabled() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
         Some(Step::Back)
@@ -139,6 +139,7 @@ pub fn paint_exit(ui: &Ui, layout: &Layout, column: Rect, language: Language, pa
                 hovered: false,
                 focused: false,
                 arrow_progress: 0.0,
+                reflection: None,
             },
         );
         if layout.show_back {

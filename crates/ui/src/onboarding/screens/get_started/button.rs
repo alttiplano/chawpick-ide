@@ -1,14 +1,15 @@
-use super::Layout;
+use super::{IntroState, Layout};
 use crate::onboarding::widgets::navigation;
 use crate::theme::{self, Palette};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::{self, Color32, FontId, Mesh, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 pub(super) struct ButtonVisual {
     pub(super) alpha: f32,
     pub(super) hovered: bool,
     pub(super) focused: bool,
     pub(super) arrow_progress: f32,
+    pub(super) reflection: Option<f32>,
 }
 
 pub(super) fn start_button(
@@ -17,11 +18,16 @@ pub(super) fn start_button(
     language: Language,
     palette: &Palette,
     animate: bool,
-    progress: f32,
+    intro: IntroState,
 ) -> bool {
     let label = language.text(Text::GetStarted);
+    let progress = intro.button;
     let rise = (1.0 - progress) * theme::START_BUTTON_RISE * layout.scale.min(1.0);
-    let button = Rect::from_center_size(layout.button_center, layout.button_size).translate(vec2(0.0, rise));
+    let base = Rect::from_center_size(layout.button_center, layout.button_size).translate(vec2(0.0, rise));
+    let hop = intro.button_hop * layout.scale.min(1.0);
+    let button = base
+        .expand2(layout.button_size * (0.5 * theme::START_BUTTON_GROWTH * hop))
+        .translate(vec2(0.0, -theme::START_BUTTON_HOP_HEIGHT * hop));
     let enter = ui.is_enabled() && navigation::enter_pressed(ui, None);
     let id = ui.scope_id().with("get_started");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -30,7 +36,8 @@ pub(super) fn start_button(
     } else {
         Sense::hover()
     };
-    let start = ui.interact(button, id, sense);
+    // Keep a click at the resting edge valid throughout the hop.
+    let start = ui.interact(base.union(button), id, sense);
     let start = if sense.senses_click() {
         start.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -63,6 +70,7 @@ pub(super) fn start_button(
             hovered,
             focused: start.has_focus(),
             arrow_progress: arrow,
+            reflection: intro.reflection,
         },
     );
     start.clicked() || enter
@@ -74,11 +82,12 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
         hovered,
         focused,
         arrow_progress,
+        reflection,
     } = visual;
     if alpha <= 0.001 {
         return;
     }
-    let fill = (if hovered { palette.hover } else { palette.foreground }).gamma_multiply(alpha);
+    let fill = if hovered { palette.hover } else { palette.foreground };
     let ink = palette.background.gamma_multiply(alpha);
     let label = language.text(Text::GetStarted);
     let text = ui
@@ -87,7 +96,22 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
 
     let painter = ui.painter();
     let radius = button.height() * 0.5;
-    painter.rect_filled(button, radius, fill);
+    if let Some(t) = reflection {
+        // A cool tint gives the white button enough contrast for a white reflection.
+        let tint = theme::START_REFLECTION_TINT * egui::emath::ease_in_ease_out(t.min(1.0 - t) * 5.0);
+        painter.rect_filled(
+            button,
+            radius,
+            fill.lerp_to_gamma(palette.accent, tint).gamma_multiply(alpha),
+        );
+        painter.add(reflection_mesh(
+            button,
+            t,
+            palette.start_reflection.gamma_multiply(alpha),
+        ));
+    } else {
+        painter.rect_filled(button, radius, fill.gamma_multiply(alpha));
+    }
     if focused {
         painter.rect_stroke(
             button.expand(theme::FOCUS_RING_OFFSET),
@@ -106,4 +130,41 @@ pub(super) fn paint_start_visual(ui: &Ui, button: Rect, language: Language, pale
     for offset in [vec2(-14.0, 0.0), vec2(-5.0, -5.0), vec2(-5.0, 5.0)] {
         painter.line_segment([tip + rotation * offset, tip], stroke);
     }
+}
+
+fn reflection_mesh(button: Rect, t: f32, color: Color32) -> Mesh {
+    const ROWS: usize = 12;
+    const COLS: usize = 24;
+    let mut mesh = Mesh::default();
+    mesh.reserve_vertices((ROWS + 1) * (COLS + 1));
+    mesh.reserve_triangles(2 * ROWS * COLS);
+    let radius = button.height() * 0.5;
+    let travel = button.expand(1.5 * radius);
+    let center = egui::lerp(travel.x_range(), t);
+
+    // Clip each horizontal slice of the diagonal reflection to the rounded ends.
+    for row in 0..=ROWS {
+        let angle = std::f32::consts::PI * row as f32 / ROWS as f32;
+        let (sin, cos) = angle.sin_cos();
+        let dy = -radius * cos;
+        let inset = (radius * (1.0 - sin)).min(button.width() * 0.5);
+        let x = center - 0.45 * dy;
+        for col in 0..=COLS {
+            let offset = col as f32 / COLS as f32 * 2.0 - 1.0;
+            let px = (x + radius * offset).clamp(button.left() + inset, button.right() - inset);
+            let d = (px - x) / radius;
+            let halo = egui::emath::ease_in_ease_out(1.0 - d.abs());
+            let core = egui::emath::ease_in_ease_out(1.0 - d.abs() / 0.38);
+            let glint = egui::emath::ease_in_ease_out(1.0 - (d + 0.79).abs() / 0.18);
+            let shade = color.gamma_multiply(0.55 * halo + 0.45 * core + 0.55 * glint);
+            mesh.colored_vertex(pos2(px, button.center().y + dy), shade);
+            if row > 0 && col > 0 {
+                let i = mesh.vertices.len() as u32 - 1;
+                let above = i - (COLS + 1) as u32;
+                mesh.add_triangle(above - 1, above, i);
+                mesh.add_triangle(above - 1, i, i - 1);
+            }
+        }
+    }
+    mesh
 }

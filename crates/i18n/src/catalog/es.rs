@@ -70,6 +70,21 @@ pub fn text(text: Text) -> &'static str {
         Text::Updating => "Actualizando…",
         Text::UpdateUnconfigured => "Las actualizaciones oficiales aún no están habilitadas.",
         Text::UpdateUnsupported => "Esta instalación no admite actualizaciones automáticas.",
+        Text::DownloadAppImage => "Descargar AppImage",
+        Text::AppImageLocation => {
+            "El IDE no pudo identificar un archivo AppImage único para reemplazarlo de forma segura."
+        }
+        Text::AppImagePermissions => {
+            "Para actualizar automáticamente, la AppImage y su carpeta deben ser tuyas y solo tú debes poder modificarlas."
+        }
+        Text::AppImageMount => {
+            "El IDE no pudo verificar el montaje FUSE de esta AppImage. Abre el archivo original sin extraerlo o descarga la nueva versión."
+        }
+        Text::AppImageFilesystem => "La ubicación de la AppImage es de solo lectura o impide ejecutar archivos.",
+        Text::AppImageSpace => {
+            "Falta espacio junto a la AppImage. Libera espacio o descarga la nueva versión en otra ubicación."
+        }
+        Text::AppImageExchange => "El sistema de archivos no permitió reemplazar la AppImage de forma segura.",
         Text::UpdateInvalid => "No se pudo verificar la actualización. Inténtalo más tarde.",
         Text::UpdateStorage => "No se pudo guardar la actualización. Revisa el espacio disponible.",
         Text::UpdateConfirmed => "Actualizado a la versión {version}",

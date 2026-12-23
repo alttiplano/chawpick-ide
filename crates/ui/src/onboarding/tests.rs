@@ -1473,8 +1473,8 @@ fn get_started_entrance_expands_manta_pulses_contours_and_keeps_central_ui_stati
     }
     assert!(!walk.onboarding.scene.manta.has_active_pulse());
 
-    // Finish the 2.0 s entrance.
-    for _ in 0..60 {
+    // Wait for the reflection to pass and the button to land.
+    for _ in 0..105 {
         walk.frame(Vec::new());
     }
     let settled_widgets = walk.frame(Vec::new()).0;
@@ -1535,8 +1535,14 @@ fn get_started_entrance_expands_manta_pulses_contours_and_keeps_central_ui_stati
 #[test]
 fn get_started_logos_never_overlap_content_across_languages_and_window_sizes() {
     for language in Language::ALL {
-        for size in [WINDOW, SMALLEST] {
-            let mut walk = Walk::new(size, 1.0, 1.0);
+        for (size, dpi) in [
+            (WINDOW, 1.0),
+            (SMALLEST, 1.0),
+            (vec2(1920.0, 1080.0), 1.0),
+            (vec2(1920.0, 1080.0), 1.5),
+        ] {
+            let mut walk = Walk::new(size, dpi, 1.0);
+            let size = walk.window.screen().size();
             walk.language = language;
             walk.motion = MotionPreference::Reduced;
             walk.onboarding = Onboarding::new(&Preferences {
@@ -1564,7 +1570,6 @@ fn get_started_logos_never_overlap_content_across_languages_and_window_sizes() {
                 .as_ref()
                 .unwrap()
                 .logo_placements(frame_rect, &safe);
-            // All 12 logos fit cleanly at both 1200x760 and 640x400 in all three languages.
             assert_eq!(placed.len(), 12, "{language:?} at {size:?}");
             let protected = [
                 find(&widgets, language.text(Text::StartHeadline)).rect,

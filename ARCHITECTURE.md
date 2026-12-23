@@ -76,7 +76,15 @@ onboarding/
   widgets/
     audio_controls/            Ambient sound and motion controls
     navigation.rs              Back, Continue and the Enter key
-editor/                        Editor layout, panels and widgets
+ide/                           Main workspace after onboarding
+  mod.rs                       Entry point for workspace UI
+  title_bar/                   Workspace title bar content and wordmark
+  status_bar/                  Bottom status and account actions
+  sidebar/                     Navigation between workspace views
+  explorer/                    Project files and folders
+  editor/                      Code editing surface
+  terminal/                    Terminal view and input
+  chat/                        Agent conversations
 settings/                      Future preferences dialog and sections
 components/                    Controls reused across features
 theme/                         Colors, typography, spacing and motion
@@ -93,9 +101,21 @@ screens. The first three change the left column. Get Started expands the same ma
 the window and the browser handoff freezes it. When the window is too small for the water,
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
-Editor panels and the status bar belong to the editor.
 
-In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs).
+The [IDE module](crates/ui/src/ide/mod.rs) owns the [title bar](crates/ui/src/ide/title_bar/mod.rs)
+in development and release builds. Hovering over the SVG wordmark opens the
+[Notch](crates/ui/src/ide/title_bar/notch.rs). A click pins it until the next click
+on the wordmark or outside the panel. Draw the wordmark inside the title
+bar, then anchor the hover overlay to the bar's measured bottom edge. The overlay
+reserves no editor space and yields to the update panel.
+The [window controls](crates/ui/src/components/window_frame.rs) stay shared with
+onboarding. For now, `App::show_main` composes the workspace and
+[panels](crates/ui/src/panels) holds the existing panels and status bar.
+Move each view under `ide/` as it changes. Add the other modules above with their
+first working UI. Keep process management and agent execution in lower layers.
+
+In debug builds the editor owns an [update preview](crates/ui/src/update/mod.rs)
+that simulates the next patch version. Release builds get the target version from the live offer.
 The [state machine](crates/ui/src/update/state.rs) takes timestamps and user actions.
 The title bar and manual check share a single nonmodal panel. Hover opens it below the
 title action. The button and panel share a hover region with a short grace period for
@@ -105,8 +125,8 @@ installer or process control. Release builds omit the simulated controls.
 
 [Windows installers](packaging/windows/README.md) mark the executable as `exe`.
 [Mac bundles](packaging/macos/README.md) use `dmg` and the ID `com.chawpick.ide`.
-On Mac the native title bar remains intact and the editor shows the action just
-below it when needed. Linux uses `deb` or `appimage` for desktop integration.
+On Mac the native title bar remains intact. The editor displays the wordmark and any
+update action in a strip below it. Linux uses `deb` or `appimage` for desktop integration.
 On all three systems the [live panel](crates/ui/src/update/live.rs) uses the
 installed application's CPU (x64 or ARM64) and package format. New clients
 and the DEB helper require an exact target in the signed schema 2 manifest
@@ -141,6 +161,12 @@ authenticates the manifest with embedded keys, then hashes a private copy and
 checks its Debian identity before invoking APT with external sources disabled.
 Both processes inspect dpkg state. An uncertain transaction blocks retries
 until the user checks the installation. Neither process relaunches the editor.
+
+Packaged AppImages check the signed manifest even when the current file cannot be
+replaced. For a newer matching release, the worker checks local installation conditions.
+If automatic replacement is unavailable, the editor explains why and offers to open
+the selected AppImage's versioned GitHub download in the browser. Installation checks
+run again on acceptance. Failed manifest verification never offers a download.
 
 On Linux the [AppImage installer](crates/update/src/appimage/mod.rs) requires a
 matching read-only FUSE mount and a user-owned image and directory. It locks the
@@ -220,12 +246,20 @@ the first frame. Continue opens [Get Started](crates/ui/src/onboarding/screens/g
 in the same window. Back returns to appearance.
 
 Get Started expands the same contour scene, with the version label hidden. The decorative
-models and the Chawpick mark share a single texture. Run `python3 scripts/assets/model-logos.py`
-with PyGObject, librsvg and Pycairo to rebuild the sheet from the supplied SVGs. The desktop
-build needs only the PNG and the existing eframe decoder.
+models and the Chawpick mark share a single 1024 × 1024 texture. Run
+`python3 scripts/assets/model-logos.py` with PyGObject, librsvg and Pycairo to pack the
+256 px PNGs from `assets/icons/ai-logos/glass` and the SVG mark. Only the generated sheet
+is embedded.
 
-Keep the same window across transitions. Its initial inner size is 1200 × 760 logical points
-with a 640 × 400 minimum. Respect resizing and display scaling. On Linux and Windows the system's
+Keep the same window across transitions. The first launch uses 1200 × 760 logical points
+with a 640 × 400 minimum. eframe saves the window size and maximized state in the user's
+application data directory, keyed by the desktop ID. It restores the position where the
+window system supports it. While onboarding owns the window, [window state](crates/ui/src/window_state.rs)
+keeps the editor size and maximization separately in that storage. Entering onboarding
+after sign-out or expiry requests a normal window sized to fit the monitor. Returning
+to the editor reapplies its saved state and resumes native persistence. egui widget
+state stays in memory.
+Respect resizing and display scaling. On Linux and Windows the system's
 title bar is off and [window_frame](crates/ui/src/components/window_frame.rs) draws the app's own:
 a drag area, minimize and close in onboarding (plus maximize or restore in the editor), and resize edges, handing moves and resizes back
 to the system. macOS keeps its native title bar.

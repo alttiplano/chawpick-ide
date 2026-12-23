@@ -5,8 +5,8 @@ use std::sync::{
 use std::time::{Duration, SystemTime};
 
 use app_i18n::Text;
-use app_update::{Client, Error, Format, Status};
-use eframe::egui::Context;
+use app_update::{AppImageIssue, Client, Error, Format, Status};
+use eframe::egui::{Context, OpenUrl};
 
 use super::{Action, Preview, Step, Updates};
 
@@ -154,7 +154,7 @@ impl Updates {
         self.sync_status();
     }
 
-    pub(super) fn live_action(&mut self, action: Action) {
+    pub(super) fn live_action(&mut self, ctx: &Context, action: Action) {
         let Some(client) = &mut self.client else { return };
         match action {
             Action::Check => {
@@ -163,6 +163,11 @@ impl Updates {
             }
             Action::Open => self.preview.open = true,
             Action::Hide => self.preview.open = false,
+            Action::Download => {
+                if let Some(url) = client.manual_download_url() {
+                    ctx.open_url(OpenUrl::new_tab(url));
+                }
+            }
             Action::Start => {
                 client.accept();
                 self.restart.requested = matches!(client.status(), Status::Downloading(_));
@@ -195,6 +200,15 @@ impl Updates {
                 Step::Busy
             }
             Status::Available => Step::Available,
+            Status::ManualDownload(issue) => Step::ManualDownload(match issue {
+                AppImageIssue::Location => Text::AppImageLocation,
+                AppImageIssue::Permissions => Text::AppImagePermissions,
+                AppImageIssue::Mount => Text::AppImageMount,
+                AppImageIssue::Filesystem => Text::AppImageFilesystem,
+                AppImageIssue::Space => Text::AppImageSpace,
+                AppImageIssue::Storage => Text::UpdateStorage,
+                AppImageIssue::Exchange => Text::AppImageExchange,
+            }),
             Status::Downloading(_) => Step::Downloading,
             Status::Verifying => Step::Verifying,
             Status::Installing => Step::Installing,

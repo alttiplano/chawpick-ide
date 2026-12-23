@@ -169,6 +169,95 @@ fn schedule_wake_manual_coalescing_and_consent() {
     assert!(client.task.is_none());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn appimage_without_a_live_mount_checks_for_updates_and_only_offers_signed_downloads() {
+    let fixture = Arc::new(Fixture {
+        data: native_metadata("0.0.10").to_string().into_bytes(),
+        ..Fixture::new()
+    });
+    let backend = |installed, key| {
+        Arc::new(Backend {
+            source: Box::new(fixture.clone()),
+            keys: vec![key],
+            eligible: |format| cfg!(debug_assertions) || installation::can_check(format),
+            installed,
+        })
+    };
+    let (tx, rx) = mpsc::channel();
+    let mut client = Client::new(Some(Format::AppImage), move || tx.send(()).unwrap());
+    client.backend = backend("0.0.2", fixture.public());
+    let settle = |client: &mut Client, now| {
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(client.poll(now), Some(INTERVAL));
+    };
+    let url = format!(
+        "https://github.com/{}/releases/download/v0.0.10/chawpick-ide-0.0.10-linux-{}.AppImage",
+        app_brand::GITHUB_REPO,
+        std::env::consts::ARCH
+    );
+    let start = SystemTime::UNIX_EPOCH;
+    client.poll(start);
+    settle(&mut client, start);
+    assert!(matches!(client.status(), Status::ManualDownload(_)));
+    assert_eq!(client.manual_download_url(), Some(url.as_str()));
+    client.accept();
+    assert!(client.task.is_none());
+
+    client.poll(start + INTERVAL);
+    assert_eq!(client.manual_download_url(), None);
+    settle(&mut client, start + INTERVAL);
+    assert_eq!(client.manual_download_url(), Some(url.as_str()));
+    client.check(start + INTERVAL);
+    settle(&mut client, start + INTERVAL);
+    assert_eq!(client.version(), Some("0.0.10"));
+    assert_eq!(client.manual_download_url(), Some(url.as_str()));
+    assert_eq!(fixture.requests.lock().unwrap().len(), 6);
+
+    client.backend = backend("0.0.10", fixture.public());
+    client.check(start + INTERVAL);
+    settle(&mut client, start + INTERVAL);
+    assert_eq!(client.status(), Status::Current);
+    assert_eq!(client.manual_download_url(), None);
+    client.backend = backend("0.0.2", Fixture::new().public());
+    client.check(start + INTERVAL);
+    settle(&mut client, start + INTERVAL);
+    assert_eq!(client.status(), Status::Failed(Error::Signature));
+    assert_eq!(client.manual_download_url(), None);
+    assert!(
+        fixture
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|url| url.contains("/latest/download/update-v2.json"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn appimage_losing_eligibility_before_install_keeps_the_verified_offer() {
+    let fixture = Arc::new(Fixture::new());
+    let (tx, rx) = mpsc::channel();
+    let mut client = Client::new(Some(Format::AppImage), move || tx.send(()).unwrap());
+    client.backend = Arc::new(Backend {
+        source: Box::new(fixture.clone()),
+        keys: vec![fixture.public()],
+        eligible: |_| true,
+        installed: "0.0.2",
+    });
+    client.offer = fixture.offer(Format::AppImage, "0.0.2").unwrap();
+    client.status = Status::Available;
+    client.next = Some(SystemTime::UNIX_EPOCH + INTERVAL);
+    assert_eq!(client.manual_download_url(), None);
+    client.accept();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    client.poll(SystemTime::UNIX_EPOCH);
+    assert!(matches!(client.status(), Status::ManualDownload(_)));
+    assert!(client.manual_download_url().unwrap().ends_with(".AppImage"));
+    assert!(fixture.requests.lock().unwrap().is_empty());
+}
+
 #[test]
 fn only_compatible_signed_newer_releases_are_offered() {
     let mut fixture = Fixture::new();

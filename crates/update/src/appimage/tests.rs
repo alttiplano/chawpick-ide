@@ -95,18 +95,30 @@ fn read_only_or_shared_locations_and_links_are_rejected() {
     let (dir, path) = fixture();
     let link = dir.path().join("alias");
     std::os::unix::fs::symlink(&path, &link).unwrap();
-    assert!(Target::open(&link).is_err());
+    assert!(matches!(
+        Target::open(&link),
+        Err(Error::AppImage(AppImageIssue::Location))
+    ));
     fs::hard_link(&path, dir.path().join("copy")).unwrap();
-    assert!(Target::open(&path).is_err());
+    assert!(matches!(
+        Target::open(&path),
+        Err(Error::AppImage(AppImageIssue::Location))
+    ));
     fs::remove_file(dir.path().join("copy")).unwrap();
-    for mode in [0o555, 0o644, 0o4775, 0o777] {
+    for mode in [0o555, 0o644, 0o4775, 0o775, 0o777] {
         fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
-        assert!(Target::open(&path).is_err());
+        assert!(matches!(
+            Target::open(&path),
+            Err(Error::AppImage(AppImageIssue::Permissions))
+        ));
     }
     fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
-    for mode in [0o555, 0o777] {
+    for mode in [0o555, 0o775, 0o777] {
         fs::set_permissions(dir.path(), Permissions::from_mode(mode)).unwrap();
-        assert!(Target::open(&path).is_err());
+        assert!(matches!(
+            Target::open(&path),
+            Err(Error::AppImage(AppImageIssue::Permissions))
+        ));
     }
     fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
     assert_eq!(fs::read(path).unwrap(), bytes(1));
@@ -122,7 +134,7 @@ fn no_space_or_competing_install_cannot_change_the_file() {
             .unwrap()
             .stage(&Payload(vec![]), &huge, &AtomicBool::new(false), |_| {})
     };
-    assert!(matches!(run(), Err(Error::Storage)));
+    assert!(matches!(run(), Err(Error::AppImage(AppImageIssue::Space))));
     let _pending = stage(&path);
     assert!(matches!(run(), Err(Error::Busy)));
     assert_eq!(fs::read(path).unwrap(), bytes(1));
