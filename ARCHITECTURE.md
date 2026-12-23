@@ -11,7 +11,7 @@ IDE/
 │   ├── brand/                         # Product identity, version and service origins.
 │   ├── i18n/                          # Language detection and translated messages.
 │   ├── preferences/                   # Read and save user choices in settings.json.
-│   ├── account/                       # Sign-in, credentials and session renewal.
+│   ├── account/                       # Sign-in, credentials, session renewal and cached avatars.
 │   ├── audio/                         # Music, sound effects and voice preview playback.
 │   ├── voice/                         # Voice catalog, downloads and installation.
 │   ├── update/                        # Discover, download, verify and install updates.

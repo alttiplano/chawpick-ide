@@ -108,7 +108,11 @@ impl Session {
         let (orders, inbox) = mpsc::channel();
         let (outbox, news) = mpsc::channel();
         let signed_out = Arc::default();
-        let photo = Photo::load(&user, &notify);
+        let mut photo = Photo::restore(origin, &user.id, saved);
+        // A restored session has no profile response yet. Only the web can confirm removal.
+        if !access_token.is_empty() {
+            photo.refresh(&user, &notify);
+        }
         let renewal = Arc::default();
         let keeper = Keeper {
             pending_from: None,
@@ -161,9 +165,9 @@ impl Session {
             .unwrap_or(self.username())
     }
 
-    /// Immutable photo URL and a square PHOTO_SIDE × PHOTO_SIDE thumbnail in straight RGBA.
+    /// Opaque image key and a square PHOTO_SIDE × PHOTO_SIDE thumbnail in straight RGBA.
     pub fn photo(&self) -> Option<(&str, &[u8])> {
-        Some((self.user.avatar_url.as_deref()?, self.photo.pixels()?))
+        self.photo.image()
     }
 
     /// Original web sign-in method, when known for this desktop session.
@@ -218,6 +222,7 @@ fn forget(origin: &str, user_id: &str, signed_out: &Mutex<bool>) {
     let mut signed_out = lock(signed_out);
     *signed_out = true;
     let _ = store::delete_if(origin, |saved| saved.user_id == user_id);
+    Photo::forget(origin, user_id);
 }
 
 impl fmt::Debug for Session {
@@ -364,7 +369,8 @@ impl Keeper {
             return Err(Error::Unexpected);
         }
         let changed = grant.user != self.user;
-        let reload = grant.user.avatar_url != self.user.avatar_url || self.photo.failed();
+        let reload =
+            self.access_token.is_empty() || grant.user.avatar_url != self.user.avatar_url || self.photo.failed();
         self.take(grant);
         let expected = self.pending_from.as_ref().unwrap_or(&from);
         if self.save(expected)? {
@@ -373,7 +379,11 @@ impl Keeper {
             self.set_pending(Some(from));
         }
         if reload {
-            self.photo = Photo::load(&self.user, &self.notify);
+            let signed_out = lock(&self.signed_out);
+            if *signed_out {
+                return Ok(());
+            }
+            self.photo.refresh(&self.user, &self.notify);
         }
         if changed || reload {
             self.tell(News::Profile(self.user.clone(), self.photo.clone()));

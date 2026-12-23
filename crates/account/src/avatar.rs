@@ -1,55 +1,137 @@
+mod cache;
+
 use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use sha2::{Digest, Sha256};
 
 use crate::{Notify, api::User};
+use cache::Cache;
 
 pub const PHOTO_SIDE: usize = 96;
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_SIDE: u32 = 400;
 
-type Thumbnail = OnceLock<Option<Vec<u8>>>;
+struct Thumbnail {
+    key: String,
+    pixels: Vec<u8>,
+}
 
-// A new URL gets a fresh slot. A late download cannot write into the next profile.
+type Download = OnceLock<Option<Arc<Thumbnail>>>;
+
 #[derive(Clone, Default)]
-pub(super) struct Photo(Option<Arc<Thumbnail>>);
+pub(super) struct Photo {
+    cache: Option<Arc<Cache>>,
+    previous: Option<Arc<Thumbnail>>,
+    pending: Option<Arc<Download>>,
+}
 
 impl Photo {
-    pub(super) fn load(user: &User, notify: &Notify) -> Self {
-        let Some(url) = user.avatar_url.as_deref().filter(|url| trusted_url(&user.id, url)) else {
-            return Self::default();
+    // Called on the sign-in or restore worker, before the first frame of the session.
+    pub(super) fn restore(origin: &str, id: &str, saved: bool) -> Self {
+        let cache = if saved && uuid(id) {
+            Cache::for_account(origin, id)
+        } else {
+            None
         };
-        let url = url.to_owned();
-        Self::start(notify, move || download(&url).and_then(|data| decode(&data)))
+        Self::from_cache(cache)
     }
 
-    fn start(notify: &Notify, fetch: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Self {
+    fn from_cache(cache: Option<Cache>) -> Self {
+        Self {
+            previous: cache.as_ref().and_then(Cache::read).map(Arc::new),
+            cache: cache.map(Arc::new),
+            pending: None,
+        }
+    }
+
+    pub(super) fn forget(origin: &str, id: &str) {
+        if uuid(id)
+            && let Some(cache) = Cache::for_account(origin, id)
+        {
+            cache.cancel(true);
+        }
+    }
+
+    pub(super) fn refresh(&mut self, user: &User, notify: &Notify) {
+        let url = user.avatar_url.as_deref().filter(|url| trusted_url(&user.id, url));
+        self.update(url, notify, |url| download(url).and_then(|data| decode(&data)));
+    }
+
+    fn update(
+        &mut self,
+        url: Option<&str>,
+        notify: &Notify,
+        fetch: impl FnOnce(&str) -> Option<Vec<u8>> + Send + 'static,
+    ) {
+        let Some(url) = url else {
+            self.pending = None;
+            self.previous = None;
+            if let Some(cache) = &self.cache {
+                cache.cancel(true);
+            }
+            return;
+        };
+
+        let key = URL_SAFE_NO_PAD.encode(Sha256::digest(url));
+        self.previous = self.current().cloned();
+        self.pending = None;
+        if self.previous.as_ref().is_some_and(|image| image.key == key) {
+            if let Some(cache) = &self.cache {
+                cache.cancel(false);
+            }
+            return;
+        }
+
+        let cache = self.cache.clone().filter(|cache| cache.begin(&key).is_ok());
+        let url = url.to_owned();
         let slot = Arc::new(OnceLock::new());
         let target = Arc::downgrade(&slot);
         let notify = notify.clone();
         let worker = thread::Builder::new().name("profile-photo".into()).spawn(move || {
-            let pixels = fetch();
+            let pixels = fetch(&url);
+            if let Some(cache) = cache {
+                let _ = cache.finish(&key, pixels.as_deref());
+            }
             if let Some(target) = target.upgrade() {
-                let _ = target.set(pixels);
+                let _ = target.set(pixels.map(|pixels| Arc::new(Thumbnail { key, pixels })));
                 notify();
             }
         });
         if worker.is_err() {
             let _ = slot.set(None);
         }
-        Self(Some(slot))
+        self.pending = Some(slot);
     }
 
-    pub(super) fn pixels(&self) -> Option<&[u8]> {
-        self.0.as_ref()?.get()?.as_deref()
+    fn current(&self) -> Option<&Arc<Thumbnail>> {
+        self.pending
+            .as_ref()
+            .and_then(|slot| slot.get())
+            .and_then(Option::as_ref)
+            .or(self.previous.as_ref())
+    }
+
+    pub(super) fn image(&self) -> Option<(&str, &[u8])> {
+        let image = self.current()?;
+        Some((&image.key, &image.pixels))
     }
 
     pub(super) fn failed(&self) -> bool {
-        matches!(self.0.as_ref().and_then(|slot| slot.get()), Some(None))
+        matches!(self.pending.as_ref().and_then(|slot| slot.get()), Some(None))
     }
+}
+
+fn uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
 fn trusted_url(id: &str, url: &str) -> bool {
@@ -59,13 +141,6 @@ fn trusted_url(id: &str, url: &str) -> bool {
         .and_then(|path| path.split_once('/'))
     else {
         return false;
-    };
-    let uuid = |s: &str| {
-        s.len() == 36
-            && s.bytes().enumerate().all(|(i, b)| match i {
-                8 | 13 | 18 | 23 => b == b'-',
-                _ => b.is_ascii_hexdigit(),
-            })
     };
     folder == id
         && uuid(id)
@@ -114,70 +189,4 @@ fn decode(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_public_photo_of_this_account_is_accepted() {
-        let id = "aaaaaaaa-bbbb-4ccc-8ddd-000000000000";
-        let name = "aaaaaaaa-bbbb-4ccc-8ddd-111111111111";
-        let base = app_brand::AVATAR_ORIGIN;
-        let url = format!("{base}/storage/v1/object/public/avatars/{id}/{name}.webp");
-        assert!(trusted_url(id, &url));
-        assert!(trusted_url(id, &url.replace(".webp", ".jpg")));
-        assert!(!trusted_url(name, &url));
-        for bad in [
-            url.replace("https:", "http:"),
-            url.replace(base, &format!("{base}.example.invalid")),
-            url.replace(name, &format!("../{name}")),
-            format!("{url}?query"),
-            url.replace(".webp", ".svg"),
-        ] {
-            assert!(!trusted_url(id, &bad));
-        }
-    }
-
-    #[test]
-    fn late_and_failed_downloads_are_isolated() {
-        use crate::test_support::{PATIENCE, notifier};
-        let (notify, news) = notifier();
-        let (release, wait) = std::sync::mpsc::channel();
-        let old = Photo::start(&notify, move || wait.recv().ok());
-        assert!(old.pixels().is_none());
-        let current = Photo::start(&notify, || Some(vec![2]));
-        news.recv_timeout(PATIENCE).unwrap();
-        release.send(vec![1]).unwrap();
-        news.recv_timeout(PATIENCE).unwrap();
-        assert_eq!(current.pixels(), Some([2].as_slice()));
-        let failed = Photo::start(&notify, || None);
-        news.recv_timeout(PATIENCE).unwrap();
-        assert!(failed.failed());
-        assert!(failed.pixels().is_none());
-    }
-
-    #[test]
-    fn webp_uploads_keep_transparency() {
-        let mut bytes = Cursor::new(Vec::new());
-        DynamicImage::new_rgba8(400, 400)
-            .write_to(&mut bytes, ImageFormat::WebP)
-            .unwrap();
-        let rgba = decode(bytes.get_ref()).unwrap();
-        assert_eq!(rgba.len(), PHOTO_SIDE * PHOTO_SIDE * 4);
-        assert_eq!(rgba[3], 0);
-    }
-
-    #[test]
-    fn square_jpegs_become_bounded_thumbnails() {
-        let jpeg = |w, h| {
-            let mut bytes = Cursor::new(Vec::new());
-            DynamicImage::new_rgb8(w, h)
-                .write_to(&mut bytes, ImageFormat::Jpeg)
-                .unwrap();
-            bytes.into_inner()
-        };
-        assert_eq!(decode(&jpeg(400, 400)).unwrap().len(), PHOTO_SIDE * PHOTO_SIDE * 4);
-        assert!(decode(&jpeg(401, 401)).is_none());
-        assert!(decode(&jpeg(24, 48)).is_none());
-        assert!(decode(b"invalid").is_none());
-    }
-}
+mod tests;
