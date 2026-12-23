@@ -1,8 +1,6 @@
 # Chawpick IDE architecture
 
-Chawpick is a modular monolith. A single native Rust application combines the
-workspace crates. The planned features and sidebar are reserved with `future.md`
-files. They have no runtime behavior yet.
+Chawpick is a modular monolith with shared tasks. A single native Rust application combines the workspace crates. The planned features and sidebar are reserved with `future.md` files. They have no runtime behavior yet.
 
 ```plaintext
 IDE/
