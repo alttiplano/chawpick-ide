@@ -1,10 +1,10 @@
 mod notch;
 mod style;
-mod svg;
 mod update;
 
 use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 
+use super::svg;
 use app_design::theme::{self, Palette};
 pub(crate) use update::Updates;
 

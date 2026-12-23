@@ -1,4 +1,4 @@
-//! Monochrome paths and rounded strokes used by the title bar wordmarks.
+//! Monochrome paths and rounded strokes used by the IDE branding.
 
 use eframe::egui::ColorImage;
 use vello_cpu::kurbo::{Affine, BezPath, Cap, Circle, Join, Shape, Stroke};

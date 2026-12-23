@@ -1,5 +1,6 @@
 mod panels;
 mod status_bar;
+mod svg;
 mod title_bar;
 mod workspace;
 
@@ -16,6 +17,7 @@ pub(super) use title_bar::Updates;
 #[derive(Default)]
 pub(super) struct Ide {
     wordmark: title_bar::Wordmark,
+    status_bar: status_bar::StatusBar,
     panels: panels::Panels,
 }
 
@@ -49,7 +51,7 @@ impl Ide {
         self.wordmark
             .overlay(ui, motion, updates.as_deref().is_some_and(Updates::is_open));
 
-        let clicked = status_bar::show(ui, session, language, updates.is_some());
+        let clicked = self.status_bar.show(ui, session, language, updates.is_some());
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {

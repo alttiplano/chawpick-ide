@@ -13,33 +13,84 @@ struct Account<'a> {
     offline: bool,
 }
 
-pub(super) fn show(ui: &mut egui::Ui, session: Option<&Session>, language: Language, updates: bool) -> Option<Clicked> {
-    let account = session.map(|session| Account {
-        username: session.username(),
-        profile_url: session.profile_url(),
-        offline: session.is_offline(),
-    });
-    draw(ui, account, language, updates)
+const LOGO: &str = include_str!("../../../../../assets/icons/chawpick.svg");
+
+#[derive(Default)]
+pub(super) struct StatusBar {
+    logo: Option<egui::TextureHandle>,
+    logo_pixels: u32,
 }
 
-fn draw(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
-    egui::Panel::bottom("status_bar")
-        .exact_size(26.0)
-        .show(ui, |ui| contents(ui, account, language, updates))
-        .inner
+impl StatusBar {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: Option<&Session>,
+        language: Language,
+        updates: bool,
+    ) -> Option<Clicked> {
+        let account = session.map(|session| Account {
+            username: session.username(),
+            profile_url: session.profile_url(),
+            offline: session.is_offline(),
+        });
+        self.draw(ui, account, language, updates)
+    }
+
+    fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        account: Option<Account<'_>>,
+        language: Language,
+        updates: bool,
+    ) -> Option<Clicked> {
+        egui::Panel::bottom("status_bar")
+            .exact_size(26.0)
+            .show(ui, |ui| {
+                let width = self.paint_logo(ui);
+                items(ui, account, language, updates, width)
+            })
+            .inner
+    }
+
+    fn paint_logo(&mut self, ui: &egui::Ui) -> f32 {
+        let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
+        let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
+        let blue = match ui.ctx().theme() {
+            egui::Theme::Dark => egui::Color32::from_rgb(0, 150, 255),
+            egui::Theme::Light => egui::Color32::from_rgb(0, 112, 204),
+        };
+        ui.painter().rect_filled(square, 0.0, blue);
+        let rect = square.shrink(3.0);
+        let pixels = (rect.width() * ui.pixels_per_point()).round() as u32;
+        if self.logo_pixels != pixels {
+            self.logo_pixels = pixels;
+            self.logo = super::svg::render(LOGO, pixels as f32 / 100.0).map(|image| {
+                ui.ctx()
+                    .load_texture("status_logo", image, egui::TextureOptions::LINEAR)
+            });
+        }
+        if let Some(logo) = &self.logo {
+            ui.painter().image(
+                logo.id(),
+                rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                egui::Color32::WHITE,
+            );
+        }
+        square.width()
+    }
 }
 
-fn contents(ui: &mut egui::Ui, account: Option<Account<'_>>, language: Language, updates: bool) -> Option<Clicked> {
-    let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
-    let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
-    let blue = match ui.ctx().theme() {
-        egui::Theme::Dark => egui::Color32::from_rgb(0, 150, 255),
-        egui::Theme::Light => egui::Color32::from_rgb(0, 112, 204),
-    };
-    ui.painter().rect_filled(square, 0.0, blue);
-
+fn items(
+    ui: &mut egui::Ui,
+    account: Option<Account<'_>>,
+    language: Language,
+    updates: bool,
+    logo_width: f32,
+) -> Option<Clicked> {
     ui.horizontal_centered(|ui| {
-        ui.add_space(square.width());
+        ui.add_space(logo_width);
         static VERSION: std::sync::LazyLock<String> =
             std::sync::LazyLock::new(|| format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
         ui.label(VERSION.as_str());
@@ -106,7 +157,7 @@ mod tests {
                 profile_url: "",
                 offline: true,
             };
-            draw(ui, Some(account), language, true);
+            StatusBar::default().draw(ui, Some(account), language, true);
         })
     }
 
@@ -118,6 +169,42 @@ mod tests {
             .collect();
         widgets.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
         widgets
+    }
+
+    #[test]
+    fn logo_stays_centered_in_the_bottom_left_square() {
+        let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut bar = StatusBar::default();
+        for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
+            window.resize(size * scale, scale, 1.);
+            for theme in [egui::Theme::Dark, egui::Theme::Light] {
+                window.set_theme(theme);
+                let output = window.run(vec![], |ui| {
+                    bar.show(ui, None, Language::English, true);
+                });
+                let id = bar.logo.as_ref().unwrap().id();
+                let logo = output
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == id => Some(mesh.calc_bounds()),
+                        _ => None,
+                    })
+                    .unwrap();
+                let square = output
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        egui::Shape::Rect(r) if r.rect.width() == r.rect.height() && r.rect.contains_rect(logo) => {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert_eq!(square.left_bottom(), window.screen().left_bottom());
+                assert_eq!(square.center(), logo.center());
+            }
+        }
     }
 
     #[test]
