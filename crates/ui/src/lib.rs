@@ -3,6 +3,8 @@ mod components;
 mod onboarding;
 mod panels;
 mod theme;
+#[cfg(debug_assertions)]
+mod title_bar;
 mod update;
 mod window_state;
 
@@ -29,6 +31,8 @@ pub const NATIVE_TITLE_BAR: bool = window_frame::NATIVE_TITLE_BAR;
 pub struct App {
     launch: app_update::Launcher,
     left: LeftPanel,
+    #[cfg(debug_assertions)]
+    wordmark: title_bar::Preview,
     updates: Option<Updates>,
     account: Account,
     settings: Settings,
@@ -56,6 +60,8 @@ impl App {
         Self {
             launch,
             left: LeftPanel::default(),
+            #[cfg(debug_assertions)]
+            wordmark: title_bar::Preview::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
@@ -88,12 +94,16 @@ impl App {
             updates.tick(ui, motion);
         }
         let show_action = self.updates.as_ref().is_some_and(Updates::has_title_action);
+        #[cfg(debug_assertions)]
+        let center = ui.max_rect().center().x;
         let actions = |ui: &mut egui::Ui| {
             if let Some(updates) = &mut self.updates {
                 updates.title(ui, self.language, motion);
             }
+            #[cfg(debug_assertions)]
+            self.wordmark.show(ui, center);
         };
-        if window_frame::NATIVE_TITLE_BAR && show_action {
+        if window_frame::NATIVE_TITLE_BAR && (show_action || cfg!(debug_assertions)) {
             egui::Panel::top("update_action")
                 .exact_size(theme::WINDOW_BAR_HEIGHT)
                 .show_separator_line(false)

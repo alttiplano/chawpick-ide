@@ -8,6 +8,8 @@ repository.workspace = true
 
 [dependencies]
 eframe.workspace = true
+vello_cpu.workspace = true
+xml-rs.workspace = true
 app-account.workspace = true
 app-audio.workspace = true
 app-brand.workspace = true

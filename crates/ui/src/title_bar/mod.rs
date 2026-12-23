@@ -1,0 +1,77 @@
+mod svg;
+
+use eframe::egui::{Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
+
+use crate::theme::{self, Palette};
+
+const WORDMARK: &str = include_str!("../../../../assets/icons/chawpick.svg");
+
+#[derive(Default)]
+pub(super) struct Preview {
+    texture: Option<TextureHandle>,
+    scale: f32,
+}
+
+impl Preview {
+    pub(super) fn show(&mut self, ui: &mut Ui, center: f32) {
+        let scale = ui.ctx().pixels_per_point();
+        if self.scale != scale {
+            self.scale = scale;
+            self.texture = svg::render(WORDMARK, scale)
+                .map(|image| ui.ctx().load_texture("wordmark", image, TextureOptions::LINEAR));
+        }
+        let Some(texture) = &self.texture else { return };
+        let free = ui.available_rect_before_wrap();
+        let rect = Rect::from_center_size(pos2(center, free.center().y), texture.size_vec2() / scale);
+        if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
+            return;
+        }
+        let response = ui.interact(rect, ui.scope_id().with("wordmark"), Sense::hover());
+        let palette = Palette::of(ui.ctx());
+        let tint = if response.hovered() {
+            palette.muted.lerp_to_gamma(palette.foreground, 0.8)
+        } else {
+            palette.muted
+        };
+        ui.painter()
+            .image(texture.id(), rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn wordmark_renders_both_symbol_and_letters_at_display_scale() {
+    let source = WORDMARK;
+    for scale in [1.0, 1.5, 2.0] {
+        let image = svg::render(source, scale).unwrap();
+        assert_eq!(image.height(), (22.0 * scale) as usize);
+        let split = (22.0 * scale) as usize;
+        for range in [0..split, split..image.width()] {
+            assert!(
+                image
+                    .pixels
+                    .chunks_exact(image.width())
+                    .any(|row| row[range.clone()].iter().any(|p| p.a() > 128))
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn theme_changes_reuse_the_mask_and_scaling_rebuilds_it() {
+    use eframe::egui::Theme;
+    let size = vec2(1200., 760.);
+    let mut window = crate::test_support::Window::new(size, 1., 1.);
+    let mut preview = Preview::default();
+    let mut draw = |window: &crate::test_support::Window| {
+        window.run(vec![], |ui| preview.show(ui, window.screen().center().x));
+        preview.texture.as_ref().unwrap().id()
+    };
+    window.set_theme(Theme::Light);
+    let first = draw(&window);
+    window.set_theme(Theme::Dark);
+    assert_eq!(first, draw(&window));
+    window.resize(size, 2., 1.);
+    assert_ne!(first, draw(&window));
+}
