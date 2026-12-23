@@ -3,6 +3,7 @@ use eframe::egui::{Context, Vec2, ViewportCommand, vec2};
 pub const INITIAL_SIZE: Vec2 = vec2(1200.0, 760.0);
 pub const MIN_SIZE: Vec2 = vec2(640.0, 400.0);
 const EDITOR_KEY: &str = "editor_before_onboarding";
+const RESTORE_GRACE_SECONDS: f64 = 0.5;
 
 #[derive(Default)]
 pub(super) struct WindowState {
@@ -11,6 +12,7 @@ pub(super) struct WindowState {
     normal_size: Option<Vec2>,
     onboarding_active: bool,
     awaiting_unmaximize: bool,
+    retry_minimum_until: f64,
 }
 
 impl WindowState {
@@ -33,13 +35,14 @@ impl WindowState {
     }
 
     pub(super) fn onboarding(&mut self, ctx: &Context) {
-        let (size, maximized, minimized, monitor) = ctx.input(|i| {
+        let (size, maximized, minimized, monitor, now) = ctx.input(|i| {
             let v = i.viewport();
             (
                 i.viewport_rect().size(),
                 v.maximized == Some(true),
                 v.minimized == Some(true),
                 v.monitor_size,
+                i.time,
             )
         });
         if minimized {
@@ -64,12 +67,32 @@ impl WindowState {
                 ctx.request_repaint();
                 self.awaiting_unmaximize = true;
             }
-        } else if entering || self.awaiting_unmaximize {
+            return;
+        }
+
+        // A first Wayland configure or a late unmaximize can restore the minimum
+        // after our size request. Retry it once, before any manual resize.
+        if entering || self.awaiting_unmaximize {
+            self.retry_minimum_until = now + RESTORE_GRACE_SECONDS;
             self.awaiting_unmaximize = false;
-            let target = onboarding_size(monitor);
-            if (target - size).length() > 1.0 {
-                ctx.send_viewport_cmd(ViewportCommand::InnerSize(target));
+        } else {
+            if now >= self.retry_minimum_until {
+                return;
             }
+            if ctx.input(|i| i.pointer.any_pressed()) {
+                self.retry_minimum_until = 0.0;
+                return;
+            }
+            if (size - MIN_SIZE).length() > 1.0 {
+                return;
+            }
+            self.retry_minimum_until = 0.0;
+        }
+
+        let target = onboarding_size(monitor);
+        if (target - size).length() > 1.0 {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(target));
+            ctx.request_repaint();
         }
     }
 
@@ -77,9 +100,10 @@ impl WindowState {
         if let Some((size, maximized)) = self.saved_editor.take() {
             self.onboarding_active = false;
             self.awaiting_unmaximize = false;
+            self.retry_minimum_until = 0.0;
             self.normal_size = Some(size);
             buttons(ctx, true);
-            let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let monitor = ctx.input(|i| valid_monitor(i.viewport().monitor_size));
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(
                 monitor.map_or(size, |m| size.min(m).max(MIN_SIZE)),
             ));
@@ -97,9 +121,14 @@ impl WindowState {
     }
 }
 
+fn valid_monitor(monitor: Option<Vec2>) -> Option<Vec2> {
+    // Wayland can report zero dimensions while the output mode is unknown.
+    monitor.filter(|size| size.is_finite() && size.min_elem() > 0.0)
+}
+
 fn onboarding_size(monitor: Option<Vec2>) -> Vec2 {
     // Monitor bounds include system panels. Leave a small margin on compact displays.
-    monitor.map_or(INITIAL_SIZE, |m| INITIAL_SIZE.min(m * 0.95).max(MIN_SIZE))
+    valid_monitor(monitor).map_or(INITIAL_SIZE, |m| INITIAL_SIZE.min(m * 0.95).max(MIN_SIZE))
 }
 
 fn buttons(ctx: &Context, maximize: bool) {
@@ -154,9 +183,60 @@ mod tests {
     #[test]
     fn onboarding_fits_compact_displays_without_shrinking_below_the_minimum() {
         assert_eq!(onboarding_size(None), INITIAL_SIZE);
+        assert_eq!(onboarding_size(Some(Vec2::ZERO)), INITIAL_SIZE);
+        assert_eq!(onboarding_size(Some(vec2(1920., 0.))), INITIAL_SIZE);
         assert_eq!(onboarding_size(Some(vec2(1920., 1080.))), INITIAL_SIZE);
         assert_eq!(onboarding_size(Some(vec2(1000., 700.))), vec2(950., 665.));
         assert_eq!(onboarding_size(Some(MIN_SIZE)), MIN_SIZE);
+    }
+
+    #[test]
+    fn late_minimum_after_unmaximize_is_corrected_once() {
+        let mut window = Window::new(vec2(1920., 1048.), 1., 1.);
+        let mut state = WindowState::default();
+        window.set_maximized(true);
+        draw(&window, &mut state, true);
+        draw(&window, &mut state, false);
+        window.set_maximized(false);
+        window.resize(INITIAL_SIZE, 1., 1.);
+        assert!(draw(&window, &mut state, false).is_empty());
+
+        window.resize(MIN_SIZE, 1., 1.);
+        assert_eq!(draw(&window, &mut state, false), [InnerSize(INITIAL_SIZE)]);
+        assert!(draw(&window, &mut state, false).is_empty());
+        assert!(draw(&window, &mut state, true).contains(&Maximized(true)));
+    }
+
+    #[test]
+    fn starting_a_manual_resize_cancels_the_retry() {
+        use eframe::egui::{Event, Modifiers, PointerButton};
+
+        let mut window = Window::new(INITIAL_SIZE, 1., 1.);
+        let mut state = WindowState::default();
+        draw(&window, &mut state, false);
+        let press = Event::PointerButton {
+            pos: window.screen().right_bottom(),
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        };
+        window.run(vec![press], |ui| state.onboarding(ui.ctx()));
+        window.resize(MIN_SIZE, 1., 1.);
+        assert!(draw(&window, &mut state, false).is_empty());
+    }
+
+    #[test]
+    fn manual_resize_to_minimum_after_restore_is_respected() {
+        let mut window = Window::new(vec2(1920., 1048.), 1., 1.);
+        let mut state = WindowState::default();
+        window.set_maximized(true);
+        draw(&window, &mut state, false);
+        window.set_maximized(false);
+        window.resize(INITIAL_SIZE, 1., 1.);
+        draw(&window, &mut state, false);
+        window.resize(MIN_SIZE, 1., 1.);
+        let output = window.run_at(2.0, Vec::new(), |ui| state.onboarding(ui.ctx()));
+        assert!(output.commands.is_empty());
     }
 
     #[test]
@@ -186,7 +266,10 @@ mod tests {
         let mut storage = Memory::default();
         state.save(&mut storage);
         let mut resumed = WindowState::load(Some(&storage));
-        draw(&window, &mut resumed, false);
+        window.resize(MIN_SIZE * 1.5, 1.5, 1.0);
+        assert!(draw(&window, &mut resumed, false).contains(&InnerSize(INITIAL_SIZE)));
+        assert_eq!(draw(&window, &mut resumed, false), [InnerSize(INITIAL_SIZE)]);
+        window.resize(INITIAL_SIZE * 1.5, 1.5, 1.0);
         assert_eq!(
             draw(&window, &mut resumed, true),
             [
