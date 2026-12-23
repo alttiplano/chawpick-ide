@@ -76,8 +76,8 @@ impl App {
         self.language = self.preference_store.preferences().language.unwrap_or(self.language);
     }
 
-    fn show_main(&mut self, ui: &mut egui::Ui, motion: MotionPreference) {
-        self.window.apply_main_layout(ui.ctx());
+    fn show_main(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, motion: MotionPreference) {
+        self.window.apply_main_layout(ui.ctx(), frame);
         if cfg!(debug_assertions) {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
@@ -118,7 +118,7 @@ impl eframe::App for App {
         false
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         let had_session = self.account.session().is_some();
         self.account.update();
@@ -150,7 +150,7 @@ impl eframe::App for App {
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
         if self.account.needs_onboarding() || matches!(self.onboarding, Some(Stage::Waiting(_))) {
-            self.window.apply_temporary_layout(ui.ctx());
+            self.window.apply_temporary_layout(ui.ctx(), frame);
         }
         if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.interrupt();
@@ -163,7 +163,7 @@ impl eframe::App for App {
                 onboarding::WaitingOutcome::Done => {
                     self.preference_store.set_voice_pending(false);
                     self.onboarding = None;
-                    self.show_main(ui, motion);
+                    self.show_main(ui, frame, motion);
                 }
                 onboarding::WaitingOutcome::ReopenBrowser => {
                     self.account.reopen_browser(ui.ctx());
@@ -174,7 +174,7 @@ impl eframe::App for App {
                 }
             }
         } else if signed_in {
-            self.show_main(ui, motion);
+            self.show_main(ui, frame, motion);
         } else if self.account.needs_onboarding() {
             if cfg!(debug_assertions) {
                 self.updates = None;
