@@ -91,6 +91,7 @@ impl Session {
             username: saved.username,
             display_name: None,
             avatar_url: None,
+            login_provider: None,
         };
         Self::start(origin, user, saved.refresh_token, None, true, notify)
     }
@@ -163,6 +164,11 @@ impl Session {
     /// Immutable photo URL and a square PHOTO_SIDE × PHOTO_SIDE thumbnail in straight RGBA.
     pub fn photo(&self) -> Option<(&str, &[u8])> {
         Some((self.user.avatar_url.as_deref()?, self.photo.pixels()?))
+    }
+
+    /// Original web sign-in method, when known for this desktop session.
+    pub fn login_provider(&self) -> Option<&str> {
+        self.user.login_provider.as_deref()
     }
 
     pub fn profile_url(&self) -> &str {
@@ -497,6 +503,7 @@ mod tests {
                 username: "zorin".to_owned(),
                 display_name: None,
                 avatar_url: None,
+                login_provider: None,
             },
         }
     }
@@ -585,6 +592,15 @@ mod tests {
         }
         keeper.apply_renewal(grant(LATER), "r1".into()).unwrap();
         assert!(changes.try_recv().is_err());
+        for provider in [Some("google"), Some("github"), Some("email"), None] {
+            let mut next = grant(LATER);
+            next.user.login_provider = provider.map(str::to_owned);
+            keeper.apply_renewal(next, "r1".into()).unwrap();
+            let super::News::Profile(updated, _) = changes.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(updated.login_provider.as_deref(), provider);
+        }
     }
 
     #[test]

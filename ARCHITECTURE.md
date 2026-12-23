@@ -39,8 +39,9 @@ IDE/
 │       └── ide/                       # IDE layout and panel placement.
 │           ├── mod.rs                 # Compose the IDE and return user actions.
 │           ├── title_bar/             # Wordmark, notch and top bar actions.
-│           │   └── update/            # Update button, popup, progress and client integration.
-│           ├── status_bar/            # Version, account and update check action.
+│           │   ├── update/            # Update button, popup, progress and client integration.
+│           │   └── avatar/            # Profile picture, account menu and sign-out action.
+│           ├── status_bar/            # Version, offline indicator and update check action.
 │           ├── sidebar/               # Planned navigation and panel switching.
 │           ├── panels/                # Left and right containers.
 │           └── workspace/             # Central area after the edge panels.

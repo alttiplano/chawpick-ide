@@ -1,7 +1,8 @@
 mod identicon;
+mod menu;
 
 use app_account::{PHOTO_SIDE, Session};
-use eframe::egui::{ColorImage, Image, TextureHandle, TextureOptions, Theme, Ui, Vec2};
+use eframe::egui::{self, ColorImage, Image, TextureHandle, TextureOptions, Theme, Ui, Vec2};
 
 use super::style;
 
@@ -10,6 +11,8 @@ const DIAMETER: f32 = 22.0;
 #[derive(Default)]
 pub(crate) struct Avatar {
     cached: Option<Cached>,
+    open: bool,
+    fading: bool,
 }
 
 struct Cached {
@@ -20,17 +23,24 @@ struct Cached {
 }
 
 impl Avatar {
-    pub(crate) fn show(&mut self, ui: &mut Ui, session: &Session) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, session: &Session) -> egui::Response {
         self.draw(
             ui,
             session.user_id(),
             session.photo(),
             session.display_name(),
             session.username(),
-        );
+        )
     }
 
-    fn draw(&mut self, ui: &mut Ui, id: &str, photo: Option<(&str, &[u8])>, name: &str, username: &str) {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        id: &str,
+        photo: Option<(&str, &[u8])>,
+        name: &str,
+        username: &str,
+    ) -> egui::Response {
         let theme = ui.ctx().theme();
         let side = (DIAMETER * ui.pixels_per_point()).round().clamp(1., 256.) as u16;
         let pattern = photo.is_none().then_some((theme, side));
@@ -54,22 +64,32 @@ impl Avatar {
                 texture: ui.ctx().load_texture("account-avatar", image, TextureOptions::LINEAR),
             }
         });
-        let response = ui.add(
-            Image::from_texture(&cached.texture)
-                .fit_to_exact_size(Vec2::splat(DIAMETER))
-                .corner_radius(11)
-                .alt_text(name),
-        );
-        if response.hovered() {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(DIAMETER), egui::Sense::click());
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        if response.clicked() {
+            self.open = !self.open;
+        }
+        Image::from_texture(&cached.texture)
+            .corner_radius(11)
+            .paint_at(ui, rect);
+        if self.open || response.hovered() || response.has_focus() {
             ui.painter()
-                .circle_stroke(response.rect.center(), DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
+                .circle_stroke(rect.center(), DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
+        }
+        if self.is_open() {
+            return response;
         }
         response.on_hover_ui(|ui| {
             if name != username {
                 ui.strong(name);
             }
             ui.label(format!("@{username}"));
-        });
+        })
+    }
+
+    pub(in crate::ide) fn is_open(&self) -> bool {
+        self.open || self.fading
     }
 }
 

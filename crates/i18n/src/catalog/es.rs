@@ -58,6 +58,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnreachable => "No se pudo conectar con el sitio web. Revisa tu conexión.",
         Text::WebsiteUnexpected => "El sitio web envió una respuesta que esta versión no entiende.",
         Text::CheckForUpdates => "Buscar actualizaciones",
+        Text::LoginEmail => "Correo",
         Text::SignOut => "Cerrar sesión",
         Text::ViewProfile => "Ver perfil",
         Text::Offline => "Sin conexión",

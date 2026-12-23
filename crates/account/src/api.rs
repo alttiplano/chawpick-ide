@@ -24,6 +24,7 @@ pub(super) struct User {
     pub username: String,
     pub display_name: Option<String>,
     pub avatar_url: Option<String>,
+    pub login_provider: Option<String>,
 }
 
 #[derive(Serialize)]

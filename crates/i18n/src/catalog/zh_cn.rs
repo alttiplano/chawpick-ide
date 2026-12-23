@@ -56,6 +56,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnreachable => "无法连接到网站，请检查网络连接。",
         Text::WebsiteUnexpected => "网站返回了此版本无法识别的响应。",
         Text::CheckForUpdates => "检查更新",
+        Text::LoginEmail => "邮箱",
         Text::SignOut => "退出登录",
         Text::ViewProfile => "查看个人资料",
         Text::Offline => "离线",

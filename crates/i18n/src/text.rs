@@ -74,8 +74,9 @@ texts! {
     WebsiteUnreachable,
     WebsiteUnexpected,
 
-    // Status bar
+    // Status bar and account menu
     CheckForUpdates,
+    LoginEmail,
     SignOut,
     ViewProfile,
     Offline,
