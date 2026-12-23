@@ -110,7 +110,8 @@ measure before and after with `cargo run --release` and put the numbers in the P
 The full rules are in [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md). The most
 important ones:
 
-- **egui is only used in `crates/ui` and `apps/`.** The other crates don't draw.
+- **Keep egui in the presentation layer.** See the [architecture boundaries](AGENTS.md#architecture-boundaries)
+  for the allowed locations.
 - **Don't change the name, the icon or the version** (`crates/brand`, `assets/app-icon/`,
   `Cargo.toml`). The maintainer does that.
 

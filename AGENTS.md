@@ -25,10 +25,12 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 ## Place a change
 
-1. Find the closest existing owner. Keep a single-use widget inside its screen, a feature-wide
-   widget inside its feature and a reusable control in UI components. Promote on actual reuse.
+1. Find the closest existing owner. Keep a single-use widget inside its screen and a
+   feature-wide widget inside its feature. Move a control to `crates/shared/design/src/components/`
+   only when two independent callers need the same behavior through a small, stable API.
+   Follow the [shared code rules](crates/shared/README.md).
 2. Keep entry points small. Compose widgets in the parent and keep the shared state there.
-   Separate domain transitions from drawing. Keep egui in `crates/ui` and the desktop entry point.
+   Separate domain transitions from drawing.
 3. Use private modules and narrow exports. Each internal dependency must point down a layer.
    Avoid cycles and catch-all helpers. Create an `app-*` crate with its first working use and tests.
 4. Justify each dependency. Check existing dependencies and feature flags, prefer minimal
@@ -37,6 +39,29 @@ Check the actual code and Cargo manifests before assuming a planned module exist
    the desktop entry, Wayland ID and icon filename. Use OS directories for user data.
 6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
    Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
+
+## Component growth
+
+- Keep a simple button in its panel. When a control develops its own interactions, such
+  as a popup with keyboard navigation or a menu with selection state, give it a folder
+  named after the control inside the owning panel. Keep the trigger, content and local
+  state together. The parent places the control and handles actions that affect other views.
+- Start with `mod.rs`. Split out state, styles, service integration or tests only when
+  separating them makes the control easier to follow. See the
+  [update control](crates/ui/src/ide/title_bar/update/) for an example.
+
+## Architecture boundaries
+
+- Keep egui in the desktop entry point, `crates/ui`, `crates/shared/design`,
+  `crates/shared/window` and feature views. Keep engines and services free of UI dependencies.
+- Keep launch in `main.rs`, application lifetime and routing in `App`, and panel composition
+  in `Ide`. Keep native window behavior in `app-window` and saved choices in `app-preferences`.
+- Place independent IDE capabilities in `crates/features/<name>/`. For an agreed future
+  capability, mark empty leaf folders with `future.md`. Replace each marker when work on
+  that part begins.
+- Route cross-feature requests through the application using public APIs. Keep services
+  and shared crates independent of `app-ui` and feature implementations. Handle unavailable
+  features gracefully. For example, chat must stay usable if a terminal request fails.
 
 ## Comments and formatting
 
@@ -57,9 +82,10 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 - Use English in code and public technical docs. Use Rust naming conventions, descriptive
   `snake_case` files, `PascalCase` types and `SCREAMING_SNAKE_CASE` constants. Keep idiomatic
   `lib.rs`, `main.rs` and module entry points.
-- Keep user-facing strings localizable. Use stable keys, complete messages and named values.
-  Keep colors, typography, spacing and motion in the UI theme. Check contrast, keyboard focus,
-  scaling, long translations, Chinese glyphs and reduced motion when relevant.
+- Use `app-i18n` for user-facing strings. Use stable keys, complete messages and named values.
+  Keep shared colors, typography, spacing and motion in `app-design`. Keep styles specific
+  to a screen or control in its own module. Check contrast, keyboard focus, scaling, long
+  translations, Chinese glyphs and reduced motion when relevant.
 - For egui 0.38.1 implement `eframe::App::ui`. Place edge panels before the central panel.
   Prefer the pinned source in Cargo's registry for version-specific APIs. Reuse the window.
 - Keep secrets, callback URLs with codes, raw tokens and user content out of logs, errors,
@@ -67,6 +93,8 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 ## Performance and lifetime
 
+- If a task must continue after a view closes, let a longer-lived owner manage it.
+  For example, `App` keeps the update client alive when the title bar popup closes.
 - Treat drawing as repeatable. Avoid per-frame I/O, spawning tasks from an idle render path or
   rebuilding fonts, textures and audio devices every frame.
 - Start slow work on an event, off the UI thread. Return typed outcomes and wake egui with
@@ -77,6 +105,16 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   in comparable release builds and identify any measurements still pending.
 - Consider Linux, macOS and Windows. Isolate platform-specific code. Report platforms actually
   tested separately from compatibility inferred by reading source.
+
+## Preserve behavior
+
+- Before moving or deleting code or assets, check callers, re-exports, `include_bytes!`,
+  `include_str!`, build scripts, platform flags, tests and packaging. A Linux build alone
+  can miss resources used on other platforms.
+- Check stored keys and file formats before renaming or moving types. Keep existing
+  profiles readable and test restoration from the previous format when it changes.
+- Preserve update verification and restart safeguards. When changing the update flow,
+  test that a download continues after the popup closes.
 
 ## Validate from the workspace root
 
@@ -99,3 +137,7 @@ regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scr
 Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
 sizes, resize, keyboard navigation and repeated interactions. For stateful flows check restart,
 offline behavior, cancellation and retry. Distinguish automated checks from manual or live tests.
+
+For performance comparisons, use the same machine and workload. Report cold and warm
+starts separately when measuring startup. Report native package upgrades separately from
+simulations and unpackaged runs. For documentation changes, check links and paths.
