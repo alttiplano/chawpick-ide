@@ -102,9 +102,11 @@ the window and the browser handoff freezes it. When the window is too small for 
 the animation toggle hides and the music toggle moves to the
 title bar, left of the window buttons. On macOS the compact layout keeps a strip for it.
 
-The [IDE module](crates/ui/src/ide/mod.rs) currently exposes only the debug
-[wordmark preview](crates/ui/src/ide/title_bar/mod.rs). Keep its SVG renderer private
-to the title bar. Place the Notch under `ide/title_bar/` when implemented.
+The [IDE module](crates/ui/src/ide/mod.rs) exposes a debug-only
+[title bar preview](crates/ui/src/ide/title_bar/mod.rs). It owns the SVG wordmark and
+the [Notch](crates/ui/src/ide/title_bar/notch.rs). Draw the wordmark inside the title
+bar, then anchor the hover overlay to the bar's measured bottom edge. The overlay
+reserves no editor space and yields to the update panel.
 The [window controls](crates/ui/src/components/window_frame.rs) stay shared with
 onboarding. For now, `App::show_main` composes the workspace and
 [panels](crates/ui/src/panels) holds the existing panels and status bar.

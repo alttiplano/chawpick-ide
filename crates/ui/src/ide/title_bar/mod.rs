@@ -1,3 +1,4 @@
+mod notch;
 mod svg;
 
 use eframe::egui::{Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
@@ -10,10 +11,13 @@ const WORDMARK: &str = include_str!("../../../../../assets/icons/chawpick.svg");
 pub(crate) struct Preview {
     texture: Option<TextureHandle>,
     scale: f32,
+    trigger: Option<Rect>,
+    notch_open: bool,
 }
 
 impl Preview {
     pub(crate) fn show(&mut self, ui: &mut Ui, center: f32) {
+        self.trigger = None;
         let scale = ui.ctx().pixels_per_point();
         if self.scale != scale {
             self.scale = scale;
@@ -27,6 +31,7 @@ impl Preview {
             return;
         }
         let response = ui.interact(rect, ui.scope_id().with("wordmark"), Sense::hover());
+        self.trigger = Some(rect);
         let palette = Palette::of(ui.ctx());
         let tint = if response.hovered() {
             palette.muted.lerp_to_gamma(palette.foreground, 0.8)

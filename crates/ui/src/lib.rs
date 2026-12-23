@@ -112,6 +112,9 @@ impl App {
         } else {
             window_frame::editor_bar(ui, self.language, actions);
         }
+        #[cfg(debug_assertions)]
+        self.wordmark
+            .overlay(ui, motion, self.updates.as_ref().is_some_and(Updates::is_open));
 
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             match status_bar::show(ui, self.account.session(), self.language, self.updates.is_some()) {

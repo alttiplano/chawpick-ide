@@ -437,6 +437,46 @@ pub const UPDATE_INSET: i8 = 14;
 pub const UPDATE_RADIUS: u8 = 7;
 pub const WINDOW_BAR_HEIGHT: f32 = 32.0;
 
+#[cfg(debug_assertions)]
+pub mod notch {
+    use super::{Color32, Theme, Vec2, egui, vec2};
+
+    pub const SIZE: Vec2 = vec2(312.0, 52.0);
+    pub const FLARE: f32 = 44.0;
+    pub const BORDER: f32 = 1.25;
+    pub const GLOW_ALPHA: f32 = 0.28;
+    pub const RIM_ALPHA: f32 = 0.90;
+    pub const EDGE_ALPHA: std::ops::RangeInclusive<f32> = 0.30..=0.70;
+    pub const DURATION: f32 = 0.20;
+
+    pub fn accents(theme: Theme) -> [Color32; 3] {
+        match theme {
+            Theme::Dark => [
+                Color32::from_rgb(165, 104, 255),
+                Color32::from_rgb(100, 154, 255),
+                Color32::from_rgb(68, 218, 133),
+            ],
+            Theme::Light => [
+                Color32::from_rgb(119, 55, 204),
+                Color32::from_rgb(46, 110, 206),
+                Color32::from_rgb(18, 143, 82),
+            ],
+        }
+    }
+
+    pub fn shadow(theme: Theme) -> egui::epaint::Shadow {
+        egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(match theme {
+                Theme::Dark => 170,
+                Theme::Light => 54,
+            }),
+        }
+    }
+}
+
 pub const RESIZE_EDGE: f32 = 5.0;
 pub const RESIZE_CORNER: f32 = 12.0;
 
