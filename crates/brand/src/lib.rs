@@ -8,6 +8,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub const ASSET_ORIGIN: &str = "https://assets.chawpick.com";
 
+/// Public profile photos share the website's Supabase storage project.
+pub const AVATAR_ORIGIN: &str = "https://ibibfgbdnacixcvfvhqu.supabase.co";
+
 const WEB_ORIGIN: &str = "https://chawpick.com";
 
 /// Sign-in origin without a trailing slash. Only debug builds honor `APP_WEB_URL`.

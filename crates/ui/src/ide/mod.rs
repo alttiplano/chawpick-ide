@@ -17,6 +17,7 @@ pub(super) use title_bar::Updates;
 #[derive(Default)]
 pub(super) struct Ide {
     wordmark: title_bar::Wordmark,
+    avatar: title_bar::Avatar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
 }
@@ -33,6 +34,9 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let center = ui.max_rect().center().x;
         let actions = |ui: &mut egui::Ui| {
+            if let Some(session) = session {
+                self.avatar.show(ui, session);
+            }
             if let Some(updates) = &mut updates {
                 updates.title(ui, language, motion);
             }

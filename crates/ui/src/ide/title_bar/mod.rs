@@ -1,3 +1,4 @@
+mod avatar;
 mod notch;
 mod style;
 mod update;
@@ -6,6 +7,7 @@ use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions,
 
 use super::svg;
 use app_design::theme::{self, Palette};
+pub(super) use avatar::Avatar;
 pub(crate) use update::Updates;
 
 const WORDMARK: &str = include_str!("../../../../../assets/icons/brand/chawpick-txt.svg");
