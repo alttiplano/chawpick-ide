@@ -83,7 +83,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TechnicalDetails => "Información técnica",
         Text::AboutSystem => "Sistema operativo",
         Text::AboutArchitecture => "Arquitectura",
-        Text::CopyDetails => "Copiar datos",
+        Text::CopyDetails => "Copiar",
         Text::DetailsCopied => "Copiado",
         Text::AboutOk => "Aceptar",
         Text::CheckForUpdates => "Buscar actualizaciones",

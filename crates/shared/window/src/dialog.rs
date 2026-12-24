@@ -13,6 +13,7 @@ pub fn show_dialog(
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
         .with_inner_size(size)
+        .with_decorations(false)
         .with_resizable(false)
         .with_maximize_button(false);
     ctx.show_viewport_immediate(id, builder, |ui, class| {
@@ -29,7 +30,16 @@ pub fn show_dialog(
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Palette::of(ui.ctx()).background))
-            .show(ui, &mut content)
+            .show(ui, |ui| {
+                // Leave the top-right corner to the in-content close button.
+                let rect = ui.max_rect();
+                let handle = rect.with_max_y(rect.top() + 32.).with_max_x(rect.right() - 40.);
+                let drag = ui.interact(handle, ui.scope_id().with("dialog_drag"), egui::Sense::DRAG);
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+                content(ui)
+            })
             .inner
     })
 }

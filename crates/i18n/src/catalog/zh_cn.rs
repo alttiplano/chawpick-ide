@@ -81,7 +81,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TechnicalDetails => "技术信息",
         Text::AboutSystem => "操作系统",
         Text::AboutArchitecture => "架构",
-        Text::CopyDetails => "复制信息",
+        Text::CopyDetails => "复制",
         Text::DetailsCopied => "已复制",
         Text::AboutOk => "确定",
         Text::CheckForUpdates => "检查更新",

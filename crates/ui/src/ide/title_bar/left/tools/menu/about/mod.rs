@@ -55,8 +55,16 @@ impl About {
         let accent = Accent::of(ui.ctx());
         ui.visuals_mut().override_text_color = Some(palette.foreground);
         ui.spacing_mut().item_spacing.y = 4.;
-        ui.add_space(6.);
+        let bounds = ui.max_rect();
+        ui.add_space(24.);
         self.artwork.show(ui, motion);
+        ui.painter().rect_stroke(
+            bounds,
+            0.,
+            (1., palette.muted.gamma_multiply(0.58)),
+            egui::StrokeKind::Inside,
+        );
+        let dismiss = close_button(ui, language, bounds);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(app_brand::DISPLAY_NAME).strong().size(21.));
             ui.colored_label(palette.muted, version(language));
@@ -86,12 +94,12 @@ impl About {
             }
         }
         ui.add_space((ui.available_height() - style::FOOTER).max(0.));
-        ui.separator();
         let close = ui
             .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let size = vec2(80., 28.);
                 ui.add_space(14.);
                 let ok = ui.add_sized(
-                    vec2(76., 28.),
+                    size,
                     Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background)).fill(accent),
                 );
                 let key = if self.copied {
@@ -99,13 +107,34 @@ impl About {
                 } else {
                     Text::CopyDetails
                 };
-                if ui.add_sized(vec2(114., 28.), Button::new(language.text(key))).clicked() {
+                if ui.add_sized(size, Button::new(language.text(key))).clicked() {
                     ui.ctx().copy_text(report(language));
                     self.copied = true;
                 }
                 ok.clicked()
             })
             .inner;
-        close || super::key(ui, egui::Key::Escape)
+        dismiss || close || super::key(ui, egui::Key::Escape)
     }
+}
+
+fn close_button(ui: &Ui, language: Language, bounds: egui::Rect) -> bool {
+    let center = bounds.right_top() + vec2(-18., 18.);
+    let rect = egui::Rect::from_center_size(center, vec2(28., 28.));
+    let response = ui
+        .interact(rect, ui.scope_id().with("about_close"), egui::Sense::click_and_drag())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, language.text(Text::Close)));
+    super::style::highlight(ui, &response);
+    let palette = Palette::of(ui.ctx());
+    let color = if response.hovered() || response.has_focus() {
+        palette.foreground
+    } else {
+        palette.muted
+    };
+    for offset in [vec2(4., 4.), vec2(4., -4.)] {
+        ui.painter()
+            .line_segment([center - offset, center + offset], (1.5, color));
+    }
+    response.clicked()
 }

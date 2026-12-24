@@ -177,7 +177,16 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
             h.click(find(&out.widgets, language.text(Text::CopyDetails)).rect.center());
             let out = h.draw(vec![]);
             find(&out.widgets, language.text(Text::DetailsCopied));
-            h.click(find(&out.widgets, language.text(Text::AboutOk)).rect.center());
+            let ok = find(&out.widgets, language.text(Text::AboutOk)).rect;
+            let close = find(&out.widgets, language.text(Text::Close)).rect;
+            assert!(close.bottom() < details.top());
+            assert!((close.right() - ok.right()).abs() < 16.);
+            assert!(find(&out.widgets, language.text(Text::DetailsCopied)).rect.right() < ok.left());
+            h.click(if theme == Theme::Dark {
+                close.center()
+            } else {
+                ok.center()
+            });
             assert!(h.menu.about.is_none());
         }
     }

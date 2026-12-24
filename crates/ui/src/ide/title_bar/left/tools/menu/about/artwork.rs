@@ -13,7 +13,6 @@ pub(super) struct Artwork {
 
 impl Artwork {
     pub(super) fn show(&mut self, ui: &mut Ui, motion: MotionPreference) {
-        // Some compositors include native decorations in the requested height.
         let height = (ui.available_height() - 192.).clamp(style::LOGO, style::ART_HEIGHT);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let now = ui.input(|i| i.time);
@@ -27,7 +26,7 @@ impl Artwork {
         } else {
             1.
         };
-        contours(ui, rect, progress);
+        dot_wave(ui, rect, progress);
         let logo = self.logo.get_or_insert_with(|| {
             let image = crate::ide::svg::render(app_assets::icon!("chawpick.svg"), 1.8).expect("bundled Chawpick logo");
             ui.ctx().load_texture("about_logo", image, egui::TextureOptions::LINEAR)
@@ -41,31 +40,25 @@ impl Artwork {
     }
 }
 
-fn contours(ui: &Ui, rect: Rect, progress: f32) {
+fn dot_wave(ui: &Ui, rect: Rect, progress: f32) {
     let accent = Accent::of(ui.ctx());
-    let palette = Palette::of(ui.ctx());
     let center = rect.center();
-    for line in -7..=7 {
-        let y = line as f32 / 7.;
-        let strength = 1. - y.abs();
-        let tint = palette.muted.lerp_to_gamma(accent, 0.85 * strength);
-        for side in [-1., 1.] {
-            let points = (0..=48)
-                .map(|i| {
-                    let t = i as f32 / 48.;
-                    let x = egui::lerp((38. - 12. * y.abs())..=(rect.width() * 0.5), t);
-                    let wave = (t * 9. + y + side * 0.45).sin() * (1. - t).powi(2);
-                    center
-                        + vec2(
-                            x * side,
-                            y * (rect.height() * 0.36) - wave * (4. + strength * 9.) * progress,
-                        )
-                })
-                .collect();
-            ui.painter().add(egui::Shape::line(
-                points,
-                (1., tint.gamma_multiply(0.12 + 0.58 * strength * progress)),
-            ));
+    let phase = (1. - progress) * 3.8;
+    for row in -7..=7 {
+        let depth = row as f32 / 7.;
+        let weight = (1. - depth.abs()).powi(2);
+        for column in 0..=36 {
+            let t = column as f32 / 36.;
+            let envelope = (1. - t).powi(2);
+            let angle = t * 10. - 0.42 + depth * 1.35 + phase;
+            let x = egui::lerp(32. ..=(rect.width() * 0.5 - 7.), t);
+            let y = depth * 29. - angle.sin() * envelope * 20.;
+            let fade = (t * 9.).min(1.) * (1. - 0.45 * t);
+            let color = accent.gamma_multiply((0.16 + weight * 0.84) * fade);
+            let radius = 0.5 + weight * 0.55;
+            for side in [-1., 1.] {
+                ui.painter().circle_filled(center + vec2(x * side, y), radius, color);
+            }
         }
     }
 }
