@@ -1,3 +1,4 @@
+use crate::Controls;
 use app_i18n::Language;
 use serde::{Deserialize, Serialize};
 
@@ -42,5 +43,45 @@ pub struct Preferences {
     pub accent: AccentChoice,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
+    pub controls: Controls,
+    pub pet: Pet,
+    pub typography: Typography,
+    pub reduce_motion: bool,
+    pub effects_muted: bool,
+    pub start_bottom: bool,
     pub music_paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Companion {
+    #[default]
+    None,
+    Pixel,
+    Orbit,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pet {
+    pub companion: Companion,
+    pub name: String,
+    pub color: AccentChoice,
+    pub follow: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Typography {
+    pub monospace: bool,
+    pub size: u8,
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self {
+            monospace: false,
+            size: 14,
+        }
+    }
 }

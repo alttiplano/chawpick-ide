@@ -1,3 +1,5 @@
+pub mod companion;
+pub mod radial;
 use egui::{Color32, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use crate::theme::{self, Palette};

@@ -31,7 +31,7 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   ├── action_wheel/              # Reserved for wheel interaction in the workspace.
+│   │   ├── action_wheel/              # Workspace radial menu (app-action-wheel).
 │   │   └── settings/src/              # Settings dialog (app-settings).
 │   │       ├── lib.rs                 # Public Settings API.
 │   │       ├── modal/
@@ -39,10 +39,10 @@ IDE/
 │   │       │   ├── layout.rs          # Dialog size, sidebar width and close button position.
 │   │       │   ├── style.rs           # Backdrop, panel surfaces, divider and close icon.
 │   │       │   └── tests.rs           # Resize, scaling and pointer interaction.
-│   │       ├── sidebar/               # Reserved for search and navigation.
-│   │       ├── content/               # Reserved for the header and scrolling pane.
-│   │       ├── components/            # Reserved for controls shared by settings sections.
-│   │       └── sections/              # Reserved settings categories.
+│   │       ├── sidebar/               # Search, expanded categories and scroll targets.
+│   │       ├── content/               # Heading, scrolling pane and section state.
+│   │       ├── components/            # Local icons, surfaces and accent lighting.
+│   │       └── sections/              # Category registry and settings controls.
 │   │           ├── keybindings/       # Agents, global shortcuts, Code and Zen.
 │   │           ├── action_wheel/      # Editor, preview and activation.
 │   │           ├── pet/               # Gallery, customization and behavior.
@@ -88,16 +88,27 @@ IDE/
 
 - The launcher starts `app-ui`. The UI coordinates services through their public APIs.
   Services and shared crates stay independent of `app-ui` and feature implementations.
-- The launcher, UI, audio and voice crates use `app-assets` to embed individual files from
+- The launcher, UI, settings, audio and voice crates use `app-assets` to embed individual files from
   `assets/`. Its build script resolves the root once for all callers. Decoding, rendering
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
 - The title bar reports the settings gear activation to `Ide`, which keeps `app-settings`
   open over the workspace. The dialog returns focus to the gear when dismissed.
-- The [wheel editor](crates/features/settings/src/sections/action_wheel/editor/future.md)
-  is reserved for assigning actions. The [workspace wheel](crates/features/action_wheel/future.md)
-  will handle selection and route commands through the application independently of the dialog.
+- The [settings sections](crates/features/settings/src/sections/mod.rs) use the existing
+  preferences store for saved choices. The dialog owns search, selection, shortcut capture
+  and confirmation. It passes profile, sign-out and update requests back to the application.
+  The account service retains the session and credentials.
+- [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
+  together. Only the left, bottom and right panel toggles have default bindings.
+  The IDE ignores them in text inputs, modal dialogs and open menus.
+- The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
+  slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
+  returns selections to the IDE. Both use the [radial control](crates/shared/design/src/components/radial.rs).
+  Project commands remain unavailable until the workspace has an execution context.
+- Settings and the quick menu request installed voices through the same asynchronous
+  [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.
+  Settings starts audio only on an explicit preview or language change with effects enabled.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
   closes. The update engine owns package verification and installation.
 - The quick menu sends accent and voice selections through `Ide` to `App`.

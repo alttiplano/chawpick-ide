@@ -36,7 +36,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                     controls.show(ui, Language::English, &mut panels.visibility);
                 });
             });
-            status.show(ui, false, Language::English);
+            status.show(ui, false, Language::English, true);
             let selected = panels.show(ui, Language::English);
             space = ui.available_rect_before_wrap();
             crate::ide::workspace::show(ui, selected);

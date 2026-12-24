@@ -87,7 +87,10 @@ impl Onboarding {
         }
         Self {
             flow,
-            scene: Scene::new(saved.music_paused),
+            scene: Scene {
+                effects_muted: saved.effects_muted,
+                ..Scene::new(saved.music_paused)
+            },
             picker: screens::language::Picker::default(),
             carousel,
         }
@@ -121,7 +124,7 @@ impl Onboarding {
             theme,
         } = self.draw(ui, screen, language, playback, motion);
         // Only an actual change sounds: never the first frame, a redraw or the same language.
-        if self.language(language) != language {
+        if !self.scene.effects_muted && self.language(language) != language {
             self.scene.sound.play_language_change();
         }
         match ask {

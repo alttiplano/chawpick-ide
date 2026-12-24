@@ -1,8 +1,8 @@
-use std::{sync::mpsc, thread, time::Duration};
+use std::time::Duration;
 
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_voice::{InstallError, Voice};
+use app_voice::InstalledList as List;
 use eframe::egui::{self, Align2, Key, Rect, Response, Sense, Ui, pos2, vec2};
 
 use super::{key, navigate, style};
@@ -11,40 +11,9 @@ const WIDTH: f32 = 184.;
 const HOVER_DELAY: f64 = 0.18;
 const LEAVE_DELAY: f64 = 0.2;
 
-type Choices = Result<Vec<&'static Voice>, InstallError>;
-
-enum List {
-    Loading(mpsc::Receiver<Choices>),
-    Ready(Choices),
-}
-
-impl List {
-    fn start(ctx: &egui::Context, language: Language) -> Self {
-        // Each opening owns its receiver. Closing drops it, so late results cannot replace a new list.
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
-        let job = thread::Builder::new().name("local-voices".into()).spawn(move || {
-            let result =
-                std::panic::catch_unwind(|| app_voice::installed(language)).unwrap_or(Err(InstallError::WorkerStopped));
-            if tx.send(result).is_ok() {
-                ctx.request_repaint();
-            }
-        });
-        match job {
-            Ok(_) => Self::Loading(rx),
-            Err(_) => Self::Ready(Err(InstallError::WorkerStopped)),
-        }
-    }
-
-    fn poll(&mut self) {
-        if let Self::Loading(rx) = self {
-            match rx.try_recv() {
-                Ok(result) => *self = Self::Ready(result),
-                Err(mpsc::TryRecvError::Disconnected) => *self = Self::Ready(Err(InstallError::WorkerStopped)),
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-        }
-    }
+fn start(ctx: &egui::Context, language: Language) -> List {
+    let ctx = ctx.clone();
+    List::start(language, move || ctx.request_repaint())
 }
 
 #[derive(Default)]
@@ -87,7 +56,7 @@ impl Picker {
         }
         let activate = response.clicked() || (response.has_focus() && key(ui, Key::ArrowRight));
         if !self.is_open() && (activate || self.hover_ready(ui, &response)) {
-            self.list = Some(List::start(ui.ctx(), language));
+            self.list = Some(start(ui.ctx(), language));
             self.focus = activate;
         }
         response
@@ -188,7 +157,7 @@ impl Picker {
                                     retry.request_focus();
                                 }
                                 if retry.clicked() {
-                                    *list = List::start(ui.ctx(), language);
+                                    *list = start(ui.ctx(), language);
                                     self.focus = true;
                                 }
                             }
@@ -247,7 +216,7 @@ fn position(menu: Rect, row: Rect, screen: Rect) -> egui::Pos2 {
 
 #[cfg(test)]
 impl Picker {
-    pub(super) fn fixture(choices: Choices) -> Self {
+    pub(super) fn fixture(choices: app_voice::InstalledChoices) -> Self {
         Self {
             list: Some(List::Ready(choices)),
             focus: true,

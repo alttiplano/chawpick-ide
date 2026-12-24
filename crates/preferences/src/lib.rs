@@ -1,3 +1,4 @@
+mod controls;
 mod file;
 mod location;
 mod preferences;
@@ -6,8 +7,9 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
+pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
 use file::Change;
-pub use preferences::{AccentChoice, OnboardingStep, Preferences, ThemeChoice};
+pub use preferences::{AccentChoice, Companion, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveState {
@@ -104,6 +106,39 @@ impl PreferenceStore {
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.change(Change::MusicPaused(paused));
+    }
+
+    pub fn set_controls(&mut self, value: Controls) {
+        if !value.valid() {
+            return;
+        }
+        self.change(Change::Controls(value));
+    }
+
+    pub fn set_pet(&mut self, value: Pet) {
+        if !(value.name.chars().count() <= 24 && !value.name.chars().any(char::is_control)) {
+            return;
+        }
+        self.change(Change::Pet(value));
+    }
+
+    pub fn set_typography(&mut self, value: Typography) {
+        if !(12..=20).contains(&value.size) {
+            return;
+        }
+        self.change(Change::Typography(value));
+    }
+
+    pub fn set_reduce_motion(&mut self, value: bool) {
+        self.change(Change::ReduceMotion(value));
+    }
+
+    pub fn set_effects_muted(&mut self, value: bool) {
+        self.change(Change::EffectsMuted(value));
+    }
+
+    pub fn set_start_bottom(&mut self, value: bool) {
+        self.change(Change::StartBottom(value));
     }
 
     fn change(&mut self, change: Change) {
@@ -314,6 +349,7 @@ mod tests {
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: true,
+            ..Preferences::default()
         };
         assert_eq!(store.preferences(), &expected);
     }
@@ -477,5 +513,58 @@ mod tests {
         store.set_language(Language::English);
         assert!(!store.was_found());
         assert_eq!(store.preferences().language, Some(Language::English));
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    #[test]
+    fn existing_profile_accepts_new_settings_and_restores_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"format":1,"language":"es","accent":"orange","unknown":54}"#).unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = Controls::default();
+        assert_eq!(store.preferences().controls, controls);
+        let old = controls.panels[0];
+        controls.panels[0].key = 'D';
+        controls.wheels[0].shortcut = Some(old);
+        controls.wheels[1].slots[1] = Some(WheelAction::BunDev);
+        store.set_controls(controls.clone());
+        store.set_pet(Pet {
+            companion: Companion::Orbit,
+            ..Pet::default()
+        });
+        store.set_typography(Typography {
+            monospace: true,
+            size: 17,
+        });
+        store.set_start_bottom(true);
+        store.set_effects_muted(true);
+        store.set_reduce_motion(true);
+        drop(store);
+        let store = PreferenceStore::load_from(path.clone());
+        let p = store.preferences();
+        assert_eq!(p.language, Some(Language::Spanish));
+        assert_eq!(p.accent, AccentChoice::Orange);
+        assert_eq!(p.controls, controls);
+        assert_eq!(p.pet.companion, Companion::Orbit);
+        assert!(p.start_bottom && p.effects_muted && p.reduce_motion && p.typography.monospace);
+        assert_eq!(p.typography.size, 17);
+        assert!(std::fs::read_to_string(path).unwrap().contains("unknown"));
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_missing_bindings() {
+        let mut controls = Controls::default();
+        controls.wheels[1].shortcut = Some(controls.panels[0]);
+        assert!(!controls.valid());
+        controls.wheels.clear();
+        assert!(!controls.valid());
+        let mut controls = Controls::default();
+        controls.panels[0] = controls.panels[1];
+        assert!(!controls.valid());
     }
 }

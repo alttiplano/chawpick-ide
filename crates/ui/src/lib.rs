@@ -84,13 +84,15 @@ impl App {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
 
+        let previous = self.preference_store.preferences();
+        let (theme, selected_accent) = (previous.theme, previous.accent);
         match self.ide.show(
             ui,
             self.account.session(),
             self.updates.as_mut(),
             self.language,
             motion,
-            self.preference_store.preferences().voice.as_deref(),
+            &mut self.preference_store,
         ) {
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
@@ -104,7 +106,6 @@ impl App {
             }
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
-                accent(choice).apply(ui.ctx());
             }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
@@ -114,6 +115,19 @@ impl App {
             None => {}
         }
 
+        let saved = self.preference_store.preferences();
+        if saved.theme != theme {
+            ui.ctx().set_theme(theme_preference(saved.theme));
+        }
+        if saved.accent != selected_accent {
+            accent(saved.accent).apply(ui.ctx());
+        }
+        if let Some(language) = saved.language
+            && language != self.language
+        {
+            self.language = language;
+            ui.ctx().request_repaint();
+        }
         if let Some(updates) = &mut self.updates {
             let temporary = self.account.session().is_some_and(|s| !s.is_saved());
             updates.overlay(ui, self.language, motion, temporary);
@@ -157,7 +171,11 @@ impl eframe::App for App {
         }
 
         let signed_in = self.account.session().is_some();
-        let motion = self.system.motion_preference();
+        let motion = if self.preference_store.preferences().reduce_motion {
+            MotionPreference::Reduced
+        } else {
+            self.system.motion_preference()
+        };
         if signed_in && self.onboarding.is_none() && self.preference_store.preferences().voice_pending {
             self.onboarding = Stage::restore_pending(self.preference_store.preferences(), ui.input(|i| i.time));
         }

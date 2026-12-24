@@ -130,6 +130,8 @@ mod tests {
         use egui::{Event, Key};
 
         let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let folder = tempfile::tempdir().unwrap();
+        let mut store = app_preferences::PreferenceStore::load_from(folder.path().join("settings.json"));
         let mut ide = Ide::default();
         let mut tools = Tools::default();
         let mut draw = |events: Vec<Event>| {
@@ -143,7 +145,16 @@ mod tests {
                     Some(Tool::Menu) => panic!("unexpected quick menu"),
                     None => None,
                 };
-                ide.show_settings(ui.ctx(), opener, Language::English);
+                ide.show_settings(
+                    ui.ctx(),
+                    opener,
+                    app_settings::View {
+                        language: Language::English,
+                        store: &mut store,
+                        profile: None,
+                        updates: false,
+                    },
+                );
             })
         };
         let gear = find(&draw(vec![]), "Settings").rect.center();

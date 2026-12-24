@@ -16,6 +16,7 @@ pub(super) struct Scene {
     pub(super) artwork: Option<Logos>,
     pub(super) manta: MantaPanel,
     pub(super) sound: Sound,
+    pub(super) effects_muted: bool,
     pub(super) last_split_left: Option<f32>,
     pub(super) pending_expand_left: Option<f32>,
 }
@@ -36,6 +37,7 @@ impl Scene {
             artwork: None,
             manta,
             sound: Sound::new(music_paused),
+            effects_muted: false,
             last_split_left: None,
             pending_expand_left: None,
         }

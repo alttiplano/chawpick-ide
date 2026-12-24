@@ -18,11 +18,13 @@ app-design.workspace = true
 app-update.workspace = true
 app-i18n.workspace = true
 app-preferences.workspace = true
+app-action-wheel.workspace = true
 app-settings.workspace = true
 app-voice.workspace = true
 app-window.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 app-window = { workspace = true, features = ["test-support"] }
 
 [lints]

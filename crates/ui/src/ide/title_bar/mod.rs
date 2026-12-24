@@ -39,6 +39,10 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
+    pub(super) fn menu_open(&self) -> bool {
+        self.left.tools.menu.is_open() || self.right.avatar.is_open()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
