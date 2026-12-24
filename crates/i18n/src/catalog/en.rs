@@ -63,6 +63,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnavailable => "The website is busy or down right now.",
         Text::WebsiteUnreachable => "Couldn't reach the website. Check your connection.",
         Text::WebsiteUnexpected => "The website sent an answer this version doesn't understand.",
+        Text::Settings => "Settings",
         Text::QuickMenu => "Quick menu",
         Text::Appearance => "Appearance",
         Text::AccentColor => "Accent color",

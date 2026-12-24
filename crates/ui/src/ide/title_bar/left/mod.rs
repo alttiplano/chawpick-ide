@@ -2,7 +2,12 @@ mod mode;
 mod tools;
 
 use app_i18n::Language;
-use eframe::egui::Ui;
+use eframe::egui::{Id, Ui};
+
+pub(super) enum Tool {
+    Menu,
+    Settings(Id),
+}
 
 #[derive(Default)]
 pub(super) struct Left {
@@ -11,7 +16,7 @@ pub(super) struct Left {
 }
 
 impl Left {
-    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> bool {
+    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> Option<Tool> {
         let (end, clicked) = self.tools.show(ui, language);
         self.mode.show(ui, end, language);
         clicked

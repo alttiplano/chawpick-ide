@@ -1,4 +1,5 @@
-use app_design::theme::{Accent, Palette};
+pub(super) use super::super::highlight;
+use app_design::theme::Palette;
 use eframe::egui::{self, Align2, Pos2, Response, Sense, Stroke, Ui, vec2};
 
 pub(super) const WIDTH: f32 = 268.;
@@ -32,17 +33,6 @@ pub(super) fn info(ui: &mut Ui, name: &str, value: &str) {
             ui.colored_label(color, value);
         });
     });
-}
-
-pub(super) fn highlight(ui: &Ui, response: &Response) {
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(response.rect, 5., Accent::of(ui.ctx()).gamma_multiply(0.12));
-    }
-    if response.has_focus() {
-        ui.painter()
-            .rect_stroke(response.rect, 5., (1., Accent::of(ui.ctx())), egui::StrokeKind::Inside);
-    }
 }
 
 pub(super) fn check(ui: &Ui, center: Pos2, color: egui::Color32) {

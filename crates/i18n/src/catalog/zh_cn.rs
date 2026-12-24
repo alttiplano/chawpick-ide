@@ -64,6 +64,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnavailable => "网站当前繁忙或暂时无法访问。",
         Text::WebsiteUnreachable => "无法连接到网站，请检查网络连接。",
         Text::WebsiteUnexpected => "网站返回了此版本无法识别的响应。",
+        Text::Settings => "设置",
         Text::QuickMenu => "快捷菜单",
         Text::Appearance => "外观",
         Text::AccentColor => "强调色",

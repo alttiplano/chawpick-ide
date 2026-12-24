@@ -26,6 +26,12 @@ fn separator(ui: &mut Ui, existing_gap: f32) {
 }
 
 #[derive(Default)]
+pub(super) struct Triggers {
+    pub(super) avatar: Option<Response>,
+    pub(super) settings: Option<egui::Id>,
+}
+
+#[derive(Default)]
 pub(super) struct TitleBar {
     left: left::Left,
     mid: mid::Wordmark,
@@ -41,9 +47,9 @@ impl TitleBar {
         language: Language,
         motion: MotionPreference,
         visibility: &mut Visibility,
-    ) -> Option<Response> {
+    ) -> Triggers {
         let center = ui.max_rect().center().x;
-        let mut trigger = None;
+        let mut triggers = Triggers::default();
         let actions = |ui: &mut egui::Ui| {
             surface::background(ui);
             if !frame::NATIVE_TITLE_BAR {
@@ -52,14 +58,18 @@ impl TitleBar {
                 separator(ui, 0.);
             }
             // Reserve the right side before sizing the mode selector.
-            trigger = self
+            triggers.avatar = self
                 .right
                 .show(ui, session, updates.as_deref_mut(), language, motion, visibility);
             if session.is_some()
-                && self.left.show(ui, language)
-                && let Some(updates) = updates
+                && let Some(tool) = self.left.show(ui, language)
             {
-                updates.dismiss();
+                if let Some(updates) = updates {
+                    updates.dismiss();
+                }
+                if let left::Tool::Settings(id) = tool {
+                    triggers.settings = Some(id);
+                }
             }
             self.mid.show(ui, center);
         };
@@ -73,7 +83,7 @@ impl TitleBar {
         } else {
             frame::main_bar(ui, language, actions);
         }
-        trigger
+        triggers
     }
 
     pub(super) fn overlays(
@@ -85,24 +95,24 @@ impl TitleBar {
         updates: Option<&Updates>,
         voice: Option<&str>,
     ) -> Option<Clicked> {
-        let updating = updates.is_some_and(Updates::is_open);
+        let blocked = updates.is_some_and(Updates::is_open) || ui.memory(|m| m.top_modal_layer().is_some());
         let menu = &mut self.left.tools.menu;
         let avatar_clicked = account.as_ref().is_some_and(|(_, trigger)| trigger.clicked());
         let action = menu.overlay(
             ui,
             language,
             updates.is_some(),
-            updating || avatar_clicked,
+            blocked || avatar_clicked,
             voice,
             motion,
         );
         let clicked = account.and_then(|(session, trigger)| {
             self.right
                 .avatar
-                .menu(ui, &trigger, session, language, motion, updating || menu.is_open())
+                .menu(ui, &trigger, session, language, motion, blocked || menu.is_open())
         });
         self.mid
-            .overlay(ui, motion, updating || menu.is_open() || self.right.avatar.is_open());
+            .overlay(ui, motion, blocked || menu.is_open() || self.right.avatar.is_open());
         action.or(clicked)
     }
 }

@@ -1,6 +1,6 @@
 # Chawpick IDE architecture
 
-Chawpick is a modular monolith with shared tasks. A single native Rust application combines the workspace crates. The planned features and sidebar are reserved with `future.md` files. They have no runtime behavior yet.
+Chawpick is a modular monolith with shared tasks. A single native Rust application combines the workspace crates. Unimplemented features and sections are reserved with `future.md` files.
 
 ```plaintext
 IDE/
@@ -25,13 +25,14 @@ IDE/
 │   │   │   └── motion/                # Motion preferences and easing.
 │   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
 │   │
-│   ├── features/                      # Planned IDE capabilities.
+│   ├── features/                      # IDE capabilities.
 │   │   ├── terminal/
 │   │   │   ├── engine/                # PTY processes and sessions.
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   └── settings/                  # General, appearance and keyboard shortcut views.
+│   │   └── settings/src/              # Settings dialog (app-settings).
+│   │       └── modal/                 # Responsive two-pane layout and dismissal.
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
@@ -75,6 +76,8 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
+- The title bar reports the settings gear activation to `Ide`, which keeps `app-settings`
+  open over the workspace. The dialog returns focus to the gear when dismissed.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
   closes. The update engine owns package verification and installation.
 - The quick menu sends accent and voice selections through `Ide` to `App`.

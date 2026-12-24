@@ -1,8 +1,9 @@
 mod menu;
 
-use app_design::theme;
-use app_i18n::Language;
-use eframe::egui::{Pos2, Ui, vec2};
+use super::Tool;
+use app_design::theme::{self, Accent};
+use app_i18n::{Language, Text};
+use eframe::egui::{CursorIcon, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
 
 use crate::ide::title_bar::icon_row::{IconRow, SIDE};
 
@@ -13,6 +14,26 @@ const LEFT_ICONS: [&str; 3] = [
 ];
 const TOOL_GAP: f32 = 18.0;
 
+fn tool_button(ui: &Ui, center: Pos2, id: &'static str) -> Response {
+    let rect = Rect::from_center_size(center, vec2(30., 26.));
+    let response = ui
+        .interact(rect, ui.scope_id().with(id), Sense::click_and_drag())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    highlight(ui, &response);
+    response
+}
+
+fn highlight(ui: &Ui, response: &Response) {
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(response.rect, 5., Accent::of(ui.ctx()).gamma_multiply(0.12));
+    }
+    if response.has_focus() {
+        ui.painter()
+            .rect_stroke(response.rect, 5., (1., Accent::of(ui.ctx())), StrokeKind::Inside);
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Tools {
     icons: IconRow,
@@ -20,13 +41,25 @@ pub(in crate::ide::title_bar) struct Tools {
 }
 
 impl Tools {
-    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, bool) {
+    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, Option<Tool>) {
         let first = ui.available_rect_before_wrap().left_center() + vec2(theme::FRAME_MARGIN, 0.);
-        let center = first + vec2(2. * (SIDE + TOOL_GAP), 0.);
+        let step = vec2(SIDE + TOOL_GAP, 0.);
+        let gear = tool_button(ui, first + step, "settings");
+        gear.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), language.text(Text::Settings)));
+        let center = first + 2. * step;
         let trigger = self.menu.button(ui, center, language);
-        let highlight = (self.menu.is_open() || trigger.hovered()).then_some(2);
+        let highlight = if gear.hovered() || gear.has_focus() {
+            Some(1)
+        } else {
+            (self.menu.is_open() || trigger.hovered()).then_some(2)
+        };
         let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], highlight, first, TOOL_GAP);
-        (end, trigger.clicked())
+        let clicked = if gear.clicked() {
+            Some(Tool::Settings(gear.id))
+        } else {
+            trigger.clicked().then_some(Tool::Menu)
+        };
+        (end, clicked)
     }
 }
 
@@ -87,5 +120,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn gear_opens_settings_and_keyboard_focus_returns_after_dismissal() {
+        use crate::ide::Ide;
+        use crate::test_support::{Window, find, press};
+        use app_window::test_support::pointer;
+        use egui::{Event, Key};
+
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let mut ide = Ide::default();
+        let mut tools = Tools::default();
+        let mut draw = |events: Vec<Event>| {
+            window.frame(events, |ui| {
+                let action = egui::Panel::top("bar")
+                    .exact_size(theme::WINDOW_BAR_HEIGHT)
+                    .show(ui, |ui| tools.show(ui, Language::English).1)
+                    .inner;
+                let opener = match action {
+                    Some(Tool::Settings(id)) => Some(id),
+                    Some(Tool::Menu) => panic!("unexpected quick menu"),
+                    None => None,
+                };
+                ide.show_settings(ui.ctx(), opener, Language::English);
+            })
+        };
+        let gear = find(&draw(vec![]), "Settings").rect.center();
+        draw(pointer(gear, Some(true)));
+        draw(pointer(gear, Some(false)));
+        let close = find(&draw(vec![]), "Close").rect.center();
+        draw(pointer(close, Some(true)));
+        draw(pointer(close, Some(false)));
+        assert!(!draw(vec![]).iter().any(|item| item.text == "Close"));
+        draw(press(Key::Enter));
+        find(&draw(vec![]), "Close");
+        draw(press(Key::Escape));
+        assert!(!draw(vec![]).iter().any(|item| item.text == "Close"));
+        draw(press(Key::Enter));
+        find(&draw(vec![]), "Close");
     }
 }

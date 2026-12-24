@@ -24,6 +24,7 @@ pub(super) struct Ide {
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    settings: Option<app_settings::Settings>,
 }
 
 impl Ide {
@@ -37,7 +38,7 @@ impl Ide {
         voice: Option<&str>,
     ) -> Option<Clicked> {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
-        let trigger = self.title_bar.show(
+        let triggers = self.title_bar.show(
             ui,
             session,
             updates.as_deref_mut(),
@@ -47,9 +48,14 @@ impl Ide {
         );
         self.status_bar
             .show(ui, session.is_some_and(Session::is_offline), language);
-        let clicked = self
-            .title_bar
-            .overlays(ui, session.zip(trigger), language, motion, updates.as_deref(), voice);
+        let clicked = self.title_bar.overlays(
+            ui,
+            session.zip(triggers.avatar),
+            language,
+            motion,
+            updates.as_deref(),
+            voice,
+        );
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
@@ -59,8 +65,20 @@ impl Ide {
                 });
             }
             self.show_workspace(ui, language);
+            self.show_settings(ui.ctx(), triggers.settings, language);
         }
         clicked
+    }
+
+    fn show_settings(&mut self, ctx: &egui::Context, opener: Option<egui::Id>, language: Language) {
+        if let Some(id) = opener {
+            self.settings = Some(app_settings::Settings::open(id));
+        }
+        if let Some(settings) = &mut self.settings
+            && settings.show(ctx, language)
+        {
+            self.settings = None;
+        }
     }
 
     fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) {

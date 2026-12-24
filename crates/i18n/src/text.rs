@@ -86,6 +86,7 @@ texts! {
     WebsiteUnexpected,
 
     // Status bar and account menu
+    Settings,
     QuickMenu,
     Appearance,
     AccentColor,

@@ -24,18 +24,15 @@ impl Menu {
     }
 
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
-        let rect = egui::Rect::from_center_size(center, vec2(30., 26.));
-        let response = ui
-            .interact(rect, ui.scope_id().with("quick_menu"), Sense::click_and_drag())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let response = super::tool_button(ui, center, "quick_menu");
         if response.clicked() {
             self.open = !self.open;
         }
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, self.open, language.text(Text::QuickMenu))
         });
-        style::highlight(ui, &response);
         if self.open {
+            let rect = response.rect;
             ui.painter()
                 .hline(rect.x_range(), rect.bottom(), (2., Accent::of(ui.ctx())));
         }

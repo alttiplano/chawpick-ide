@@ -290,6 +290,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-settings"
+version = "0.0.3"
+dependencies = [
+ "app-design",
+ "app-i18n",
+ "app-window",
+ "egui",
+]
+
+[[package]]
 name = "app-ui"
 version = "0.0.3"
 dependencies = [
@@ -300,6 +310,7 @@ dependencies = [
  "app-design",
  "app-i18n",
  "app-preferences",
+ "app-settings",
  "app-update",
  "app-voice",
  "app-window",

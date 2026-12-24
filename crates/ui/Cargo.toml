@@ -18,6 +18,7 @@ app-design.workspace = true
 app-update.workspace = true
 app-i18n.workspace = true
 app-preferences.workspace = true
+app-settings.workspace = true
 app-voice.workspace = true
 app-window.workspace = true
 
