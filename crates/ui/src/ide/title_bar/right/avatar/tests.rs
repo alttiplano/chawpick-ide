@@ -94,7 +94,12 @@ fn avatar_fits_between_wordmark_and_window_controls() {
             });
             let rect = find(&widgets, "Demo").rect;
             let padding = if size == crate::MIN_SIZE { 12. } else { 18. };
-            assert_eq!(rect.size(), BUTTON_SIZE + egui::vec2(2. * padding - 3., 0.));
+            assert_eq!(rect.size(), BUTTON_SIZE + egui::vec2(2. * padding - 4., 0.));
+            let [left, bottom, right] = [Text::HideLeftPanel, Text::ShowBottomPanel, Text::HideRightPanel]
+                .map(|key| find(&widgets, language.text(key)).rect);
+            for pair in [left, bottom, right, rect].windows(2) {
+                assert!((pair[1].left() - pair[0].right() - 4.).abs() < 0.01);
+            }
             let wordmark = find(&widgets, app_brand::DISPLAY_NAME).rect;
             assert_eq!(wordmark.center().x, size.x / 2.);
             assert!(find(&widgets, language.text(Text::ZenMode)).rect.right() < wordmark.left());
