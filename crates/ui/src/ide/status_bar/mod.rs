@@ -36,7 +36,7 @@ impl StatusBar {
                 logo.id(),
                 rect,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                app_design::theme::Palette::of(ui.ctx()).background,
+                egui::Color32::WHITE,
             );
         }
         square.width()
@@ -61,7 +61,8 @@ mod tests {
     use crate::test_support::{Window, find};
 
     #[test]
-    fn logo_stays_centered_in_the_bottom_left_square() {
+    fn logo_stays_white_and_centered_on_the_selected_accent() {
+        use app_design::theme::Accent;
         let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
         let mut bar = StatusBar::default();
         for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
@@ -69,6 +70,7 @@ mod tests {
             for theme in [egui::Theme::Dark, egui::Theme::Light] {
                 window.set_theme(theme);
                 let output = window.run(vec![], |ui| {
+                    Accent::Green.apply(ui.ctx());
                     bar.show(ui, false, Language::English);
                 });
                 let id = bar.logo.as_ref().unwrap().id();
@@ -76,7 +78,10 @@ mod tests {
                     .shapes
                     .iter()
                     .find_map(|item| match &item.shape {
-                        egui::Shape::Mesh(mesh) if mesh.texture_id == id => Some(mesh.calc_bounds()),
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
+                            assert!(mesh.vertices.iter().all(|v| v.color == egui::Color32::WHITE));
+                            Some(mesh.calc_bounds())
+                        }
                         _ => None,
                     })
                     .unwrap();
@@ -85,6 +90,7 @@ mod tests {
                     .iter()
                     .find_map(|item| match &item.shape {
                         egui::Shape::Rect(r) if r.rect.width() == r.rect.height() && r.rect.contains_rect(logo) => {
+                            assert_eq!(r.fill, Accent::Green.color(theme));
                             Some(r.rect)
                         }
                         _ => None,
