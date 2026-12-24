@@ -108,6 +108,12 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], top: Color32, bottom: Color32, b
     painter.add(Shape::closed_line(points.to_vec(), (1., border)));
 }
 
+pub(super) const SLANT: f32 = 13.;
+
+pub(super) fn idle_border(palette: &Palette) -> Color32 {
+    palette.background.lerp_to_gamma(palette.foreground, 0.11)
+}
+
 pub(super) fn idle_gradient(palette: &Palette) -> (Color32, Color32) {
     let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
     (blend(0.09), blend(0.025))
@@ -115,7 +121,7 @@ pub(super) fn idle_gradient(palette: &Palette) -> (Color32, Color32) {
 
 pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
     let rect = Rect::from_center_size(center, vec2(width - 3., 26.));
-    let skew = vec2(5., 0.);
+    let skew = vec2(SLANT / 2., 0.);
     let points = [
         rect.left_top() - skew,
         rect.right_top() - skew,
@@ -124,6 +130,5 @@ pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
     ];
     let palette = Palette::of(ui.ctx());
     let (top, bottom) = idle_gradient(palette);
-    let border = palette.background.lerp_to_gamma(palette.foreground, 0.14);
-    bevel(ui, points, top, bottom, border);
+    bevel(ui, points, top, bottom, idle_border(palette));
 }
