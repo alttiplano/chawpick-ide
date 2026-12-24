@@ -58,6 +58,12 @@ impl About {
         let bounds = ui.max_rect();
         ui.add_space(24.);
         self.artwork.show(ui, motion);
+        ui.painter().rect_stroke(
+            bounds,
+            0.,
+            (1., palette.muted.gamma_multiply(0.29)),
+            egui::StrokeKind::Inside,
+        );
         let dismiss = close_button(ui, language, bounds);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(app_brand::DISPLAY_NAME).strong().size(21.));
