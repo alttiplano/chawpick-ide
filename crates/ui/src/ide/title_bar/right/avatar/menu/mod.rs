@@ -3,8 +3,9 @@ use app_design::{motion::MotionPreference, theme::Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Key, Response, Sense, Stroke, Ui, pos2, vec2};
 
-use super::{Avatar, style};
+use super::Avatar;
 use crate::ide::Clicked;
+use crate::ide::title_bar::surface;
 
 const WIDTH: f32 = 224.0;
 const INSET: i8 = 8;
@@ -17,7 +18,7 @@ struct Account<'a> {
 }
 
 impl Avatar {
-    pub(in crate::ide) fn menu(
+    pub(in crate::ide::title_bar) fn menu(
         &mut self,
         ui: &Ui,
         trigger: &Response,
@@ -179,7 +180,7 @@ fn row(ui: &mut Ui, language: Language, action: Text) -> Response {
         painter.rect_stroke(
             rect,
             5.,
-            (1.5, style::accent(ui.ctx().theme())),
+            (1.5, surface::accent(ui.ctx().theme())),
             egui::StrokeKind::Inside,
         );
     }

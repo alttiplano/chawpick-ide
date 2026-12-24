@@ -48,7 +48,7 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   state together. The parent places the control and handles actions that affect other views.
 - Start with `mod.rs`. Split out state, styles, service integration or tests only when
   separating them makes the control easier to follow. See the
-  [update control](crates/ui/src/ide/title_bar/update/) for an example.
+  [update control](crates/ui/src/ide/title_bar/right/update/) for an example.
 
 ## Architecture boundaries
 

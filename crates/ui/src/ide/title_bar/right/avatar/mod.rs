@@ -4,13 +4,13 @@ mod menu;
 use app_account::{PHOTO_SIDE, Session};
 use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2};
 
-use super::{style, surface};
+use crate::ide::title_bar::surface;
 
 const DIAMETER: f32 = 22.0;
 const BUTTON_SIZE: Vec2 = Vec2::splat(28.0);
 
 #[derive(Default)]
-pub(crate) struct Avatar {
+pub(in crate::ide::title_bar) struct Avatar {
     cached: Option<Cached>,
     open: bool,
     fading: bool,
@@ -24,7 +24,7 @@ struct Cached {
 }
 
 impl Avatar {
-    pub(crate) fn show(&mut self, ui: &mut Ui, session: &Session) -> egui::Response {
+    pub(super) fn show(&mut self, ui: &mut Ui, session: &Session) -> egui::Response {
         self.draw(
             ui,
             session.user_id(),
@@ -73,7 +73,7 @@ impl Avatar {
         }
         let center = rect.center();
         surface::control(ui, center, rect.width() + 2. * surface::control_padding(ui));
-        let accent = style::accent(theme);
+        let accent = surface::accent(theme);
         if response.hovered() || response.has_focus() {
             ui.painter()
                 .circle_filled(center, rect.width() / 2., accent.gamma_multiply(0.18));
@@ -95,7 +95,7 @@ impl Avatar {
         })
     }
 
-    pub(in crate::ide) fn is_open(&self) -> bool {
+    pub(in crate::ide::title_bar) fn is_open(&self) -> bool {
         self.open || self.fading
     }
 }
@@ -109,14 +109,14 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn avatar_fits_between_wordmark_and_window_controls() {
-        use crate::ide::title_bar::{LayoutIcons, Mode, Wordmark, background, separator};
+        use crate::ide::title_bar::{left::Left, mid::Wordmark, right::panels::Panels, separator, surface::background};
         use crate::test_support::find;
         use app_i18n::{Language, Text};
 
         let mut avatar = Avatar::default();
         let mut mark = Wordmark::default();
-        let mut layout = LayoutIcons::default();
-        let mut mode = Mode::default();
+        let mut panels = Panels::default();
+        let mut left = Left::default();
         for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
             let window = Window::new(size, 1., 1.);
             for language in Language::ALL {
@@ -126,8 +126,8 @@ mod tests {
                         separator(ui, app_design::theme::BUTTON_GAP);
                         avatar.draw(ui, "demo", None, "Demo", "demo");
                         separator(ui, ui.spacing().item_spacing.x);
-                        let end = layout.show(ui);
-                        mode.show(ui, end, language);
+                        panels.show(ui);
+                        left.show(ui, language);
                         mark.show(ui, size.x / 2.);
                     });
                 });

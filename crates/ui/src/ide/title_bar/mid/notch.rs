@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
 use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
-use super::{Wordmark, style};
+use super::{Wordmark, style, surface};
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_window::frame;
@@ -55,7 +55,7 @@ impl State {
 
 impl Wordmark {
     /// Anchor to the measured panel edge, including the native title bar layout's margins.
-    pub(crate) fn overlay(&mut self, ui: &Ui, motion: MotionPreference, blocked: bool) {
+    pub(in crate::ide::title_bar) fn overlay(&mut self, ui: &Ui, motion: MotionPreference, blocked: bool) {
         let ctx = ui.ctx();
         let id = Id::unique("title_bar_notch");
         let top = ui.available_rect_before_wrap().top();
@@ -93,7 +93,7 @@ impl Wordmark {
                 let caster = body.shrink2(vec2(style::FLARE * 0.5, 0.0));
                 ui.painter().add(shadow.as_shape(caster, body.height() / 2.0));
                 let band = outline(body, Palette::of(ctx).background);
-                let blue = style::accent(ctx.theme());
+                let blue = surface::accent(ctx.theme());
                 let glow = gradient(&band, blue, progress);
                 let edge = border(&band, blue, progress);
                 ui.painter().add(band);
@@ -295,7 +295,7 @@ mod tests {
         assert!(contains(panel, pos2(side, panel.top() + 2.0)));
         assert!(!contains(panel, pos2(side, panel.bottom() - 2.0)));
         for theme in [Theme::Dark, Theme::Light] {
-            let blue = style::accent(theme);
+            let blue = surface::accent(theme);
             let mesh = gradient(&band, blue, 1.0);
             assert!(mesh.is_valid());
             assert!(mesh.vertices.iter().take(5).all(|v| v.color == Color32::TRANSPARENT));

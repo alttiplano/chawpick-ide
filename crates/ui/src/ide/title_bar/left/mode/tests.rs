@@ -26,9 +26,10 @@ fn code_is_initial_and_both_modes_support_pointer_and_keyboard() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn selector_fits_between_tools_and_update_at_each_scale() {
-    use crate::ide::title_bar::{LayoutIcons, separator};
+    use crate::ide::title_bar::{left::tools::Tools, right::panels::Panels, separator};
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
-    let mut layout = LayoutIcons::default();
+    let mut panels = Panels::default();
+    let mut tools = Tools::default();
     let mut mode = Mode::default();
     for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
         window.resize(size * scale, scale, 1.);
@@ -43,7 +44,8 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                         separator(ui, theme::BUTTON_GAP);
                         ui.allocate_exact_size(vec2(28., 28.), Sense::click());
                         separator(ui, ui.spacing().item_spacing.x);
-                        let end = layout.show(ui);
+                        panels.show(ui);
+                        let end = tools.show(ui);
                         tools_right = end.x;
                         brand_left = size.x / 2. - surface::brand_half_width(ui);
                         separator(ui, 0.);

@@ -2,21 +2,21 @@ use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
 
-use super::surface;
+use crate::ide::title_bar::surface;
 
 const HEIGHT: f32 = 26.;
 const SLANT: f32 = 13.;
 const GAP: f32 = 3.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(in crate::ide) enum Mode {
+pub(super) enum Mode {
     #[default]
     Code,
     Zen,
 }
 
 impl Mode {
-    pub(in crate::ide) fn show(&mut self, ui: &Ui, tools_end: Pos2, language: Language) {
+    pub(super) fn show(&mut self, ui: &Ui, tools_end: Pos2, language: Language) {
         let start = tools_end.x + 16.;
         let free = ui.available_rect_before_wrap();
         // Leave space for the centered wordmark and any active update button.

@@ -38,9 +38,15 @@ IDE/
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.
 │           ├── mod.rs                 # Compose the IDE and return user actions.
-│           ├── title_bar/             # Wordmark, notch and top bar actions.
-│           │   ├── update/            # Update button, popup, progress and client integration.
-│           │   └── avatar/            # Profile picture, account menu and sign-out action.
+│           ├── title_bar/             # Compose the three regions and coordinate overlays.
+│           │   ├── left/
+│           │   │   ├── tools/         # Upload, settings and menu icons.
+│           │   │   └── mode/          # Code and Zen selector.
+│           │   ├── mid/               # Centered wordmark and expandable notch.
+│           │   └── right/
+│           │       ├── update/        # Update button, popup, progress and client integration.
+│           │       ├── panels/        # Left, bottom and right panel icons.
+│           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── status_bar/            # Version, offline indicator and update check action.
 │           ├── sidebar/               # Planned navigation and panel switching.
 │           ├── panels/                # Left and right containers.
