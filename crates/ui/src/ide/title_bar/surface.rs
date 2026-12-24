@@ -2,7 +2,7 @@ use app_design::theme::{self, Palette};
 use eframe::egui::{Color32, LayerId, Mesh, Order, Painter, Pos2, Rect, Shape, Theme, Ui, pos2, vec2};
 
 /// A vertical ramp across a rectangle or a beveled face, clockwise from the top left.
-pub(super) fn gradient(painter: &Painter, corners: [Pos2; 4], top: Color32, bottom: Color32) {
+fn gradient(painter: &Painter, corners: [Pos2; 4], top: Color32, bottom: Color32) {
     let mut mesh = Mesh::default();
     for (point, color) in corners.into_iter().zip([top, top, bottom, bottom]) {
         mesh.colored_vertex(point, color);
@@ -22,7 +22,7 @@ fn corners(rect: Rect) -> [Pos2; 4] {
 }
 
 // The workspace panels paint after the bar. Keep their shadow below all foreground popups.
-pub(super) fn shadow_layer(ui: &Ui) -> Painter {
+fn shadow_layer(ui: &Ui) -> Painter {
     ui.ctx()
         .layer_painter(LayerId::new(Order::Middle, ui.scope_id().with("title_shadow")))
 }
@@ -108,6 +108,11 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], top: Color32, bottom: Color32, b
     painter.add(Shape::closed_line(points.to_vec(), (1., border)));
 }
 
+pub(super) fn idle_gradient(palette: &Palette) -> (Color32, Color32) {
+    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
+    (blend(0.07), blend(0.03))
+}
+
 pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
     let rect = Rect::from_center_size(center, vec2(width - 3., 26.));
     let skew = vec2(5., 0.);
@@ -118,6 +123,7 @@ pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
         rect.left_bottom() + skew,
     ];
     let palette = Palette::of(ui.ctx());
-    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
-    bevel(ui, points, blend(0.09), blend(0.025), blend(0.14));
+    let (top, bottom) = idle_gradient(palette);
+    let border = palette.background.lerp_to_gamma(palette.foreground, 0.14);
+    bevel(ui, points, top, bottom, border);
 }

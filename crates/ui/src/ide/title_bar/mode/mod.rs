@@ -2,7 +2,7 @@ use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
 
-use super::{style, surface};
+use super::surface;
 
 const HEIGHT: f32 = 26.;
 const SLANT: f32 = 13.;
@@ -64,16 +64,12 @@ impl Mode {
 
 fn paint(ui: &Ui, response: &Response, label: &str, selected: bool) {
     let palette = Palette::of(ui.ctx());
-    let accent = style::accent(ui.ctx().theme());
-    let dark = ui.ctx().theme() == egui::Theme::Dark;
-    let highlight = if dark { Color32::from_rgb(48, 202, 255) } else { accent };
     let hovered = response.hovered();
-    let tint = if selected { accent } else { palette.foreground };
-    let blend = |weight| palette.background.lerp_to_gamma(tint, weight);
+    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
     let (top, bottom) = match (selected, hovered) {
-        (true, _) => (blend(0.18), blend(0.36)),
-        (false, true) => (blend(0.14), blend(0.09)),
-        (false, false) => (blend(0.07), blend(0.03)),
+        (true, _) => (blend(0.19), blend(0.11)),
+        (false, true) => (blend(0.12), blend(0.06)),
+        (false, false) => surface::idle_gradient(palette),
     };
 
     let rect = response.rect;
@@ -86,34 +82,17 @@ fn paint(ui: &Ui, response: &Response, label: &str, selected: bool) {
     ];
     let painter = ui.painter();
     let border = if response.has_focus() {
-        highlight
+        palette.foreground
     } else if selected {
-        blend(0.52)
+        blend(0.32)
     } else {
         blend(0.14)
     };
     surface::bevel(ui, points, top, bottom, border);
-    if selected {
-        let edge = [points[3], points[2]];
-        let glow = vec2(SLANT * 8. / HEIGHT, -8.);
-        surface::gradient(
-            painter,
-            [edge[0] + glow, edge[1] + glow, edge[1], edge[0]],
-            Color32::TRANSPARENT,
-            highlight.gamma_multiply(0.22),
-        );
-        let halo = egui::epaint::Shadow {
-            offset: [0, 2],
-            blur: 9,
-            spread: 4,
-            color: accent.gamma_multiply(if dark { 0.20 } else { 0.08 }),
-        };
-        surface::shadow_layer(ui).add(halo.as_shape(Rect::from_two_pos(edge[0], edge[1]).expand2(vec2(-4., 1.)), 1));
-        painter.line_segment(edge, (5., highlight.gamma_multiply(0.16)));
-        painter.line_segment(edge, (2., highlight));
-    }
 
-    let color = if selected || hovered {
+    let color = if selected && ui.ctx().theme() == egui::Theme::Dark {
+        Color32::WHITE
+    } else if selected || hovered {
         palette.foreground
     } else {
         palette.muted.lerp_to_gamma(palette.foreground, 0.25)
