@@ -1,6 +1,6 @@
 macro_rules! title_icon {
     ($path:literal) => {
-        app_assets::icon!(concat!("layout/top-panel/", $path))
+        app_assets::icon!(concat!("layout/icons-title-bar/", $path))
     };
 }
 

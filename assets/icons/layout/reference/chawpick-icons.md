@@ -16,19 +16,19 @@ Let developers and AI agents browse icon collections, preview individual glyphs 
 
 ## Reference selection
 
-The [title bar](../top-panel/) uses individual SVGs, including the [Chawpick wordmark](../top-panel/chawpick-txt.svg). This folder contains the [Lynx Test font](lynx-test-icons.woff) and its [name map](lynx-test-icon.json). Verify the artwork because the source names for the filled sidebars are reversed.
+The [title bar](../icons-title-bar/) uses individual SVGs, including the [Chawpick wordmark](../icons-title-bar/chawpick-txt.svg). This folder contains the [Lynx Test font](lynx-test-icons.woff) and its [name map](lynx-test-icon.json). Verify the artwork because the source names for the filled sidebars are reversed.
 
 | Source glyph | Project asset | Appearance |
 | --- | --- | --- |
-| Custom | [upload.svg](../top-panel/left-icons/upload.svg) | Solid arrow above a line |
-| Material U+EA08 | [settings.svg](../top-panel/left-icons/settings.svg) | Gear |
-| Test U+EB94 | [menu.svg](../top-panel/left-icons/menu.svg) | Three horizontal lines |
-| Test U+EBF3 | [panel-left.svg](../top-panel/right-icons/panel-left.svg) | Left filled |
-| Test U+EC02 | [panel-left-hidden.svg](../top-panel/right-icons/panel-left-hidden.svg) | Left outlined |
-| Test U+EC01 | [panel-bottom.svg](../top-panel/right-icons/panel-bottom.svg) | Bottom outlined |
-| Test U+EBF2 | [panel-bottom-visible.svg](../top-panel/right-icons/panel-bottom-visible.svg) | Bottom filled |
-| Test U+EBF4 | [panel-right.svg](../top-panel/right-icons/panel-right.svg) | Right filled |
-| Test U+EC02, mirrored | [panel-right-hidden.svg](../top-panel/right-icons/panel-right-hidden.svg) | Right outlined |
+| Custom | [upload.svg](../icons-title-bar/i-title-bar-left/upload.svg) | Solid arrow above a line |
+| Material U+EA08 | [settings.svg](../icons-title-bar/i-title-bar-left/settings.svg) | Gear |
+| Test U+EB94 | [menu.svg](../icons-title-bar/i-title-bar-left/menu.svg) | Three horizontal lines |
+| Test U+EBF3 | [panel-left-visible.svg](../icons-title-bar/i-title-bar-right/panel-left-visible.svg) | Left filled |
+| Test U+EC02 | [panel-left-hidden.svg](../icons-title-bar/i-title-bar-right/panel-left-hidden.svg) | Left outlined |
+| Test U+EC01 | [panel-bottom-hidden.svg](../icons-title-bar/i-title-bar-right/panel-bottom-hidden.svg) | Bottom outlined |
+| Test U+EBF2 | [panel-bottom-visible.svg](../icons-title-bar/i-title-bar-right/panel-bottom-visible.svg) | Bottom filled |
+| Test U+EBF4 | [panel-right-visible.svg](../icons-title-bar/i-title-bar-right/panel-right-visible.svg) | Right filled |
+| Test U+EC02, mirrored | [panel-right-hidden.svg](../icons-title-bar/i-title-bar-right/panel-right-hidden.svg) | Right outlined |
 
 Keep the Lynx license with the exports. Document the workflow in `tools/icons/README.md`. Keep source catalogs out of application packages.
 

@@ -8,12 +8,12 @@ use crate::ide::title_bar::{
 };
 
 const RIGHT_ICONS: [&str; 6] = [
-    title_icon!("right-icons/panel-left.svg"),
-    title_icon!("right-icons/panel-bottom-visible.svg"),
-    title_icon!("right-icons/panel-right.svg"),
-    title_icon!("right-icons/panel-left-hidden.svg"),
-    title_icon!("right-icons/panel-bottom.svg"),
-    title_icon!("right-icons/panel-right-hidden.svg"),
+    title_icon!("i-title-bar-right/panel-left-visible.svg"),
+    title_icon!("i-title-bar-right/panel-bottom-visible.svg"),
+    title_icon!("i-title-bar-right/panel-right-visible.svg"),
+    title_icon!("i-title-bar-right/panel-left-hidden.svg"),
+    title_icon!("i-title-bar-right/panel-bottom-hidden.svg"),
+    title_icon!("i-title-bar-right/panel-right-hidden.svg"),
 ];
 
 #[derive(Default)]

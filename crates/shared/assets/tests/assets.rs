@@ -10,10 +10,13 @@ fn source(path: &str) -> Vec<u8> {
 #[test]
 fn ui_icons_are_text_and_desktop_icons_are_bytes() {
     const LOGO: &str = icon!("chawpick.svg");
-    const WORDMARK: &str = icon!(concat!("layout/top-panel/", "chawpick-txt.svg"));
+    const WORDMARK: &str = icon!(concat!("layout/icons-title-bar/", "chawpick-txt.svg"));
     const DESKTOP: &[u8] = app_icon!("app-icon.svg");
     assert_eq!(LOGO.as_bytes(), source("icons/chawpick.svg"));
-    assert_eq!(WORDMARK.as_bytes(), source("icons/layout/top-panel/chawpick-txt.svg"));
+    assert_eq!(
+        WORDMARK.as_bytes(),
+        source("icons/layout/icons-title-bar/chawpick-txt.svg")
+    );
     assert_eq!(DESKTOP, source("app-icon/app-icon.svg"));
 }
 

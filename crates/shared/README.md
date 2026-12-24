@@ -27,9 +27,15 @@ forward slashes. Each invocation embeds only the requested file at compile time.
 | `app_assets::image_asset!("get-started/models.png")` | `assets/images/` | Bytes |
 | `app_assets::audio!("previews/es/coral.ogg")` | `assets/audio/` | Bytes |
 
-Inside the title bar, `title_icon!("left-icons/settings.svg")` adds the
-`layout/top-panel/` prefix to the icon path. Keep such shortcuts local to their view.
+Inside the title bar, `title_icon!("i-title-bar-left/settings.svg")` adds the
+`layout/icons-title-bar/` prefix to the icon path. Keep such shortcuts local to their view.
 Tests that inventory directories should read the original files independently.
+
+Group layout icons by the component that displays them under `assets/icons/layout/`.
+Use kebab-case for folders and SVG files. The title bar's panel toggles belong in
+`icons-title-bar/i-title-bar-right/` with paired `-visible.svg` and `-hidden.svg` variants.
+Reserve `icons-status-bar/` for status bar icons and `icons-panels/i-panel-{left,bottom,right}/`
+for icons displayed inside each panel.
 
 ## Dependency rules
 
