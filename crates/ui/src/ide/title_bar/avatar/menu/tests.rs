@@ -103,15 +103,16 @@ fn repeated_click_escape_outside_and_updates_close_the_menu() {
         &draw(&window, &mut avatar, Language::English, vec![], false).0.widgets,
         "Demo",
     )
-    .rect
-    .center();
+    .rect;
+    let arrow = trigger.right_center() - vec2(10., 0.);
+    let photo = trigger.left_center() + vec2(14., 0.);
     for (event, blocked) in [
-        (click(trigger), false),
+        (click(photo), false),
         (press(Key::Escape), false),
         (click(window.screen().center()), false),
         (vec![], true),
     ] {
-        draw(&window, &mut avatar, Language::English, click(trigger), false);
+        draw(&window, &mut avatar, Language::English, click(arrow), false);
         draw(&window, &mut avatar, Language::English, vec![], false);
         assert!(avatar.is_open());
         assert!(!draw(&window, &mut avatar, Language::English, event, blocked).1);

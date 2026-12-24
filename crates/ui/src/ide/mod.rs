@@ -38,7 +38,7 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let center = ui.max_rect().center().x;
         let mut trigger = None;
-        let actions = |ui: &mut egui::Ui| {
+        let mut actions = |ui: &mut egui::Ui| {
             if let Some(session) = session {
                 let response = self.avatar.show(ui, session);
                 if response.clicked()
@@ -62,7 +62,10 @@ impl Ide {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
                 });
         } else {
-            frame::main_bar(ui, language, actions);
+            frame::main_bar(ui, language, |ui| {
+                title_bar::window_controls_separator(ui);
+                actions(ui);
+            });
         }
         let updating = updates.as_deref().is_some_and(Updates::is_open);
         let status = self.status_bar.show(

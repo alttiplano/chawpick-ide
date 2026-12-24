@@ -12,6 +12,15 @@ pub(crate) use update::Updates;
 
 const WORDMARK: &str = include_str!("../../../../../assets/icons/brand/chawpick-txt.svg");
 
+pub(super) fn window_controls_separator(ui: &mut Ui) {
+    let center = ui.available_rect_before_wrap().right_center();
+    let offset = vec2(4.0, 10.0);
+    let color = Palette::of(ui.ctx()).muted.gamma_multiply(0.45);
+    ui.painter()
+        .line_segment([center - offset, center + offset], (1.0, color));
+    ui.add_space(theme::BUTTON_GAP);
+}
+
 #[derive(Default)]
 pub(crate) struct Wordmark {
     texture: Option<TextureHandle>,

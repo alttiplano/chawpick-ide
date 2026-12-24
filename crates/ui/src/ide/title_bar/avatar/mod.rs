@@ -2,11 +2,13 @@ mod identicon;
 mod menu;
 
 use app_account::{PHOTO_SIDE, Session};
-use eframe::egui::{self, ColorImage, Image, TextureHandle, TextureOptions, Theme, Ui, Vec2};
+use app_design::theme::{BUTTON_RADIUS, Palette};
+use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2, vec2};
 
 use super::style;
 
 const DIAMETER: f32 = 22.0;
+const BUTTON_SIZE: Vec2 = vec2(46.0, 28.0);
 
 #[derive(Default)]
 pub(crate) struct Avatar {
@@ -64,19 +66,35 @@ impl Avatar {
                 texture: ui.ctx().load_texture("account-avatar", image, TextureOptions::LINEAR),
             }
         });
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(DIAMETER), egui::Sense::click());
+        let (rect, response) = ui.allocate_exact_size(BUTTON_SIZE, egui::Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         if response.clicked() {
             self.open = !self.open;
         }
+        let palette = Palette::of(ui.ctx());
+        let highlighted = response.hovered() || response.has_focus();
+        if highlighted {
+            ui.painter().rect_filled(rect, BUTTON_RADIUS, palette.control_hover);
+        }
+        let center = rect.left_center() + vec2(BUTTON_SIZE.y / 2., 0.);
         Image::from_texture(&cached.texture)
             .corner_radius(11)
-            .paint_at(ui, rect);
-        if self.open || response.hovered() || response.has_focus() {
+            .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
+        if self.open {
             ui.painter()
-                .circle_stroke(rect.center(), DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
+                .circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
         }
+        let arrow = rect.right_center() - vec2(10., 0.);
+        let color = if highlighted || self.open {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        ui.painter().add(egui::Shape::line(
+            vec![arrow + vec2(-4., -2.), arrow + vec2(0., 2.), arrow + vec2(4., -2.)],
+            (1.5, color),
+        ));
         if self.is_open() {
             return response;
         }
@@ -102,7 +120,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn avatar_fits_between_wordmark_and_window_controls() {
-        use crate::ide::title_bar::Wordmark;
+        use crate::ide::title_bar::{Wordmark, window_controls_separator};
         use crate::test_support::find;
         use app_i18n::{Language, Text};
 
@@ -113,14 +131,16 @@ mod tests {
             for language in Language::ALL {
                 let widgets = window.frame(vec![], |ui| {
                     app_window::frame::main_bar(ui, language, |ui| {
+                        window_controls_separator(ui);
                         avatar.draw(ui, "demo", None, "Demo", "demo");
                         mark.show(ui, size.x / 2.);
                     });
                 });
                 let rect = find(&widgets, "Demo").rect;
-                assert_eq!(rect.size(), Vec2::splat(DIAMETER));
+                assert_eq!(rect.size(), BUTTON_SIZE);
                 assert!(find(&widgets, app_brand::DISPLAY_NAME).rect.right() < rect.left());
-                assert!(rect.right() < find(&widgets, language.text(Text::Minimize)).rect.left());
+                let gap = find(&widgets, language.text(Text::Minimize)).rect.left() - rect.right();
+                assert!(gap >= 2.0 * app_design::theme::BUTTON_GAP);
             }
         }
     }
