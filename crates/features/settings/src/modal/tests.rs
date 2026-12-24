@@ -1,6 +1,7 @@
-use super::*;
+use super::Settings;
+use app_i18n::{Language, Text};
 use app_window::test_support::{Window, find, pointer};
-use egui::{Event, Shape, pos2};
+use egui::{Color32, Event, Id, Rect, Shape, Theme, Ui, pos2, vec2};
 
 #[test]
 fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
@@ -9,25 +10,28 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
     window.run(vec![], |ui| assert!(!settings.show(ui.ctx(), Language::English)));
     for theme in [Theme::Dark, Theme::Light] {
         window.set_theme(theme);
-        for (size, scale) in [
-            (app_window::INITIAL_SIZE, 1.),
-            (app_window::MIN_SIZE, 1.5),
-            (vec2(1920., 1080.), 2.),
+        for (size, scale, sidebar_width) in [
+            (app_window::INITIAL_SIZE, 1., 290.),
+            (app_window::MIN_SIZE, 1.5, 176.),
+            (vec2(848., 600.), 1.25, 208.),
+            (vec2(1920., 1080.), 2., 290.),
         ] {
             window.resize(size * scale, scale, 1.);
-            let expected = Rect::from_center_size(window.screen().center(), (size - vec2(48., 80.)).min(TARGET));
+            let expected =
+                Rect::from_center_size(window.screen().center(), (size - vec2(48., 80.)).min(vec2(1120., 720.)));
             for language in Language::ALL {
                 let draw = |ui: &mut Ui| assert!(!settings.show(ui.ctx(), language));
                 let output = window.run(vec![], draw);
                 let close = find(&output.widgets, language.text(Text::Close)).rect;
                 assert!(expected.contains_rect(close));
+                assert_eq!(close.size(), vec2(32., 32.));
                 assert!((close.center() - (expected.right_top() + vec2(-28., 28.))).length() < 1.);
                 let panels: Vec<_> = output
                     .shapes
                     .iter()
                     .filter_map(|shape| match &shape.shape {
                         Shape::Rect(r)
-                            if r.corner_radius.nw == RADIUS && r.fill != Color32::TRANSPARENT && r.blur_width == 0. =>
+                            if r.corner_radius.nw == 14 && r.fill != Color32::TRANSPARENT && r.blur_width == 0. =>
                         {
                             Some(r.rect)
                         }
@@ -38,7 +42,7 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
                 assert_eq!(panels[0], expected);
                 assert_eq!(panels[1].left_top(), expected.left_top());
                 assert_eq!(panels[1].bottom(), expected.bottom());
-                assert!((176.0..=290.0).contains(&panels[1].width()));
+                assert!((panels[1].width() - sidebar_width).abs() < 0.01);
             }
         }
     }

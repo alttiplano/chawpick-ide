@@ -31,8 +31,25 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
+│   │   ├── action_wheel/              # Reserved for wheel interaction in the workspace.
 │   │   └── settings/src/              # Settings dialog (app-settings).
-│   │       └── modal/                 # Responsive two-pane layout and dismissal.
+│   │       ├── lib.rs                 # Public Settings API.
+│   │       ├── modal/
+│   │       │   ├── mod.rs             # Compose the dialog, dismiss it and return focus.
+│   │       │   ├── layout.rs          # Dialog size, sidebar width and close button position.
+│   │       │   ├── style.rs           # Backdrop, panel surfaces, divider and close icon.
+│   │       │   └── tests.rs           # Resize, scaling and pointer interaction.
+│   │       ├── sidebar/               # Reserved for search and navigation.
+│   │       ├── content/               # Reserved for the header and scrolling pane.
+│   │       ├── components/            # Reserved for controls shared by settings sections.
+│   │       └── sections/              # Reserved settings categories.
+│   │           ├── keybindings/       # Agents, global shortcuts, Code and Zen.
+│   │           ├── action_wheel/      # Editor, preview and activation.
+│   │           ├── pet/               # Gallery, customization and behavior.
+│   │           ├── appearance/        # Theme, accent, typography and motion.
+│   │           ├── audio/             # Music, effects and voice.
+│   │           ├── general/           # Language, startup and updates.
+│   │           └── account/           # Profile and session.
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
@@ -78,6 +95,9 @@ IDE/
   through the application so chat can handle an unavailable terminal.
 - The title bar reports the settings gear activation to `Ide`, which keeps `app-settings`
   open over the workspace. The dialog returns focus to the gear when dismissed.
+- The [wheel editor](crates/features/settings/src/sections/action_wheel/editor/future.md)
+  is reserved for assigning actions. The [workspace wheel](crates/features/action_wheel/future.md)
+  will handle selection and route commands through the application independently of the dialog.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
   closes. The update engine owns package verification and installation.
 - The quick menu sends accent and voice selections through `Ide` to `App`.
