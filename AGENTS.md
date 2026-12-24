@@ -39,6 +39,9 @@ Check the actual code and Cargo manifests before assuming a planned module exist
    the desktop entry, Wayland ID and icon filename. Use OS directories for user data.
 6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
    Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
+7. Embed bundled artwork and audio through `app-assets` with paths relative to the asset
+   category. Use `title_icon!` inside the title bar. See [asset conventions](crates/shared/README.md#bundled-assets).
+   Keep generated files, package metadata and runtime paths with their owners.
 
 ## Component growth
 

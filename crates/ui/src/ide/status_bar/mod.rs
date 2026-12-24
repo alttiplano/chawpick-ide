@@ -2,7 +2,7 @@ use super::Clicked;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-const LOGO: &str = include_str!("../../../../../assets/icons/chawpick.svg");
+const LOGO: &str = app_assets::icon!("chawpick.svg");
 
 #[derive(Default)]
 pub(super) struct StatusBar {

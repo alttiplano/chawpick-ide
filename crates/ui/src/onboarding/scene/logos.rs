@@ -11,7 +11,7 @@ use crate::onboarding::style;
 use app_design::motion::ease_out_cubic;
 use app_window::frame;
 
-const ICONS: &[u8] = include_bytes!("../../../../../assets/images/get-started/models.png");
+const ICONS: &[u8] = app_assets::image_asset!("get-started/models.png");
 const MARK_CELL: usize = 14;
 const SHEET_SIDE: f32 = 1024.0;
 const CELL_SIDE: usize = 256;

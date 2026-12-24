@@ -7,6 +7,7 @@ members = [
     "crates/brand",
     "crates/i18n",
     "crates/preferences",
+    "crates/shared/assets",
     "crates/shared/design",
     "crates/shared/window",
     "crates/ui",
@@ -26,6 +27,7 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 # Shared dependency versions: declared once here, used with `name.workspace = true`.
 [workspace.dependencies]
 app-account = { path = "crates/account" }
+app-assets = { path = "crates/shared/assets" }
 app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }

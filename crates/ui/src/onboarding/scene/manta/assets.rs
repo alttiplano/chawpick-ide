@@ -7,7 +7,7 @@ use super::svg_path::{self, LogoError};
 
 // ----------------------------- MARK: Constants
 
-const LOGO_SVG: &str = include_str!("../../../../../../assets/icons/chawpick.svg");
+const LOGO_SVG: &str = app_assets::icon!("chawpick.svg");
 
 // Two mask pixels per logo unit over the 100×100 source coordinates.
 const MASK_SIZE: usize = 200;

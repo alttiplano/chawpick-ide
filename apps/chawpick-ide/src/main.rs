@@ -6,7 +6,7 @@ mod package;
 
 use eframe::egui;
 
-const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/app-icon.png");
+const ICON_PNG: &[u8] = app_assets::app_icon!("app-icon.png");
 
 fn main() -> eframe::Result {
     let format = package::current();

@@ -5,6 +5,7 @@ callers need the same behavior and can use it through a small, stable API.
 
 | What are you changing? | Where does it belong? |
 | --- | --- |
+| Compile-time access to bundled artwork and audio | `assets/` (`app-assets`) |
 | Shared colors, typography and dimensions | `design/src/theme/` |
 | Reusable controls, including the button used by audio and window controls | `design/src/components/` |
 | Motion preferences and easing functions | `design/src/motion/` |
@@ -13,6 +14,22 @@ callers need the same behavior and can use it through a small, stable API.
 | System theme and reduced motion | `window/src/portal.rs` and `window/src/reduced_motion.rs` |
 | A screen's layout, copy or animation timing | The screen's own module |
 | Terminal sessions or chat history | The feature that owns the data |
+
+## Bundled assets
+
+Use `app-assets` for files embedded from the workspace's `assets/` directory. Paths use
+forward slashes. Each invocation embeds only the requested file at compile time.
+
+| Example | Base directory | Result |
+| --- | --- | --- |
+| `app_assets::icon!("chawpick.svg")` | `assets/icons/` | SVG text |
+| `app_assets::app_icon!("app-icon.png")` | `assets/app-icon/` | Bytes |
+| `app_assets::image_asset!("get-started/models.png")` | `assets/images/` | Bytes |
+| `app_assets::audio!("previews/es/coral.ogg")` | `assets/audio/` | Bytes |
+
+Inside the title bar, `title_icon!("left-icons/settings.svg")` adds the
+`layout/top-panel/` prefix to the icon path. Keep such shortcuts local to their view.
+Tests that inventory directories should read the original files independently.
 
 ## Dependency rules
 

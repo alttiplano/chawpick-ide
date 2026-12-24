@@ -17,6 +17,7 @@ IDE/
 │   ├── update/                        # Discover, download, verify and install updates.
 │   │
 │   ├── shared/                        # Code reused across views and applications.
+│   │   ├── assets/                    # Compile-time access to bundled artwork and audio.
 │   │   ├── design/src/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
 │   │   │   ├── components/            # Reusable visual controls.
@@ -62,6 +63,9 @@ IDE/
 
 - The launcher starts `app-ui`. The UI coordinates services through their public APIs.
   Services and shared crates stay independent of `app-ui` and feature implementations.
+- The launcher, UI, audio and voice crates use `app-assets` to embed individual files from
+  `assets/`. Its build script resolves the root once for all callers. Decoding, rendering
+  and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
