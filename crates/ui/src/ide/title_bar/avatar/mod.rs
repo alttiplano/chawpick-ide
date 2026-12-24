@@ -4,7 +4,7 @@ mod menu;
 use app_account::{PHOTO_SIDE, Session};
 use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2};
 
-use super::style;
+use super::{style, surface};
 
 const DIAMETER: f32 = 22.0;
 const BUTTON_SIZE: Vec2 = Vec2::splat(28.0);
@@ -72,6 +72,7 @@ impl Avatar {
             self.open = !self.open;
         }
         let center = rect.center();
+        surface::control(ui, center, rect.width() + 2. * surface::control_padding(ui));
         let accent = style::accent(theme);
         if response.hovered() || response.has_focus() {
             ui.painter()
@@ -108,28 +109,34 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn avatar_fits_between_wordmark_and_window_controls() {
-        use crate::ide::title_bar::{LayoutIcons, Wordmark, separator};
+        use crate::ide::title_bar::{LayoutIcons, Mode, Wordmark, background, separator};
         use crate::test_support::find;
         use app_i18n::{Language, Text};
 
         let mut avatar = Avatar::default();
         let mut mark = Wordmark::default();
         let mut layout = LayoutIcons::default();
+        let mut mode = Mode::default();
         for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
             let window = Window::new(size, 1., 1.);
             for language in Language::ALL {
                 let widgets = window.frame(vec![], |ui| {
                     app_window::frame::main_bar(ui, language, |ui| {
+                        background(ui);
                         separator(ui, app_design::theme::BUTTON_GAP);
                         avatar.draw(ui, "demo", None, "Demo", "demo");
                         separator(ui, ui.spacing().item_spacing.x);
-                        layout.show(ui);
+                        let end = layout.show(ui);
+                        mode.show(ui, end, language);
                         mark.show(ui, size.x / 2.);
                     });
                 });
                 let rect = find(&widgets, "Demo").rect;
                 assert_eq!(rect.size(), BUTTON_SIZE);
-                assert!(find(&widgets, app_brand::DISPLAY_NAME).rect.right() < rect.left());
+                let wordmark = find(&widgets, app_brand::DISPLAY_NAME).rect;
+                assert_eq!(wordmark.center().x, size.x / 2.);
+                assert!(find(&widgets, language.text(Text::ZenMode)).rect.right() < wordmark.left());
+                assert!(wordmark.right() < rect.left());
                 let gap = find(&widgets, language.text(Text::Minimize)).rect.left() - rect.right();
                 let expected = if size == crate::MIN_SIZE { 24. } else { 36. };
                 assert_eq!(gap, expected);

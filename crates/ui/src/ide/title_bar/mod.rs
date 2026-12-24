@@ -1,7 +1,9 @@
 mod avatar;
 mod layout;
+mod mode;
 mod notch;
 mod style;
+mod surface;
 mod update;
 
 use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
@@ -10,21 +12,16 @@ use super::svg;
 use app_design::theme::{self, Palette};
 pub(super) use avatar::Avatar;
 pub(super) use layout::LayoutIcons;
+pub(super) use mode::Mode;
+pub(super) use surface::background;
 pub(crate) use update::Updates;
 
+const WORDMARK_SCALE: f32 = 1.17;
 const WORDMARK: &str = include_str!("../../../../../assets/icons/brand/chawpick-txt.svg");
 
 pub(super) fn separator(ui: &mut Ui, existing_gap: f32) {
-    // The window frame and egui widgets already reserve some space on the right.
-    let extra = ((ui.ctx().content_rect().width() - crate::MIN_SIZE.x) / 20.).clamp(0., 6.);
-    let gap = theme::BUTTON_GAP + extra;
-    ui.add_space((gap - existing_gap).max(0.));
-    let center = ui.available_rect_before_wrap().right_center();
-    let offset = vec2(4.0, 10.0);
-    let color = Palette::of(ui.ctx()).muted.gamma_multiply(0.45);
-    ui.painter()
-        .line_segment([center - offset, center + offset], (1.0, color));
-    ui.add_space(gap);
+    // Adjacent beveled faces meet halfway across the space between controls.
+    ui.add_space(2. * surface::control_padding(ui) - existing_gap);
 }
 
 #[derive(Default)]
@@ -41,7 +38,7 @@ impl Wordmark {
         let scale = ui.ctx().pixels_per_point();
         if self.scale != scale {
             self.scale = scale;
-            self.texture = svg::render(WORDMARK, scale)
+            self.texture = svg::render(WORDMARK, scale * WORDMARK_SCALE)
                 .map(|image| ui.ctx().load_texture("wordmark", image, TextureOptions::LINEAR));
         }
         let Some(texture) = &self.texture else { return };
@@ -50,6 +47,7 @@ impl Wordmark {
         if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
             return;
         }
+        surface::brand(ui, rect);
         let response = ui
             .interact(rect, ui.scope_id().with("wordmark"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
@@ -61,9 +59,9 @@ impl Wordmark {
         self.trigger = Some(rect);
         let palette = Palette::of(ui.ctx());
         let tint = if pinned || response.hovered() || response.has_focus() {
-            palette.muted.lerp_to_gamma(palette.foreground, 0.8)
+            palette.foreground
         } else {
-            palette.muted
+            palette.muted.lerp_to_gamma(palette.foreground, 0.55)
         };
         ui.painter()
             .image(texture.id(), rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);

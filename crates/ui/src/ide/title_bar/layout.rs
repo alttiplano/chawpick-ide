@@ -1,7 +1,7 @@
 use app_design::theme::{self, Palette};
 use eframe::egui::{self, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, vec2};
 
-use super::svg;
+use super::{surface, svg};
 
 const LEFT_ICONS: [&str; 3] = [
     include_str!("../../../../../assets/icons/layout/top/left/upload.svg"),
@@ -14,6 +14,7 @@ const RIGHT_ICONS: [&str; 3] = [
     include_str!("../../../../../assets/icons/layout/top/right/panel-right.svg"),
 ];
 const SIDE: f32 = 16.0;
+const TOOL_GAP: f32 = 20.0;
 
 #[derive(Default)]
 pub(in crate::ide) struct LayoutIcons {
@@ -23,7 +24,7 @@ pub(in crate::ide) struct LayoutIcons {
 }
 
 impl LayoutIcons {
-    pub(in crate::ide) fn show(&mut self, ui: &mut Ui) {
+    pub(in crate::ide) fn show(&mut self, ui: &mut Ui) -> Pos2 {
         let pixels = (SIDE * ui.pixels_per_point()).round().max(1.) as u32;
         if pixels != self.pixels {
             self.pixels = pixels;
@@ -41,25 +42,32 @@ impl LayoutIcons {
             .clamp(4., 10.);
         let free = ui.available_rect_before_wrap();
         let width = SIDE * 3. + gap * 2.;
-        let first_panel = free.right_center() - vec2(width - SIDE / 2., 0.);
-        paint_row(ui, &self.right, first_panel, gap);
+        let pitch = (width + 2. * surface::control_padding(ui)) / self.right.len() as f32;
+        let first_panel = free.right_center() - vec2(width / 2. + pitch, 0.);
+        for index in 0..self.right.len() {
+            surface::control(ui, first_panel + vec2(index as f32 * pitch, 0.), pitch);
+        }
+        paint_row(ui, &self.right, first_panel, pitch - SIDE);
         ui.add_space(width);
 
         let first_tool = free.left_center() + vec2(theme::FRAME_MARGIN, 0.);
-        paint_row(ui, &self.left, first_tool, SIDE);
+        paint_row(ui, &self.left, first_tool, TOOL_GAP)
     }
 }
 
-fn paint_row(ui: &Ui, icons: &[Option<TextureHandle>], first: Pos2, gap: f32) {
-    let tint = Palette::of(ui.ctx()).muted;
+fn paint_row(ui: &Ui, icons: &[Option<TextureHandle>], first: Pos2, gap: f32) -> Pos2 {
+    let palette = Palette::of(ui.ctx());
+    let tint = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
     let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.));
-    for (index, texture) in icons.iter().enumerate() {
+    let mut center = first;
+    for texture in icons {
         if let Some(texture) = texture {
-            let center = first + vec2(index as f32 * (SIDE + gap), 0.);
             let rect = Rect::from_center_size(center, Vec2::splat(SIDE));
             ui.painter().image(texture.id(), rect, uv, tint);
         }
+        center.x += SIDE + gap;
     }
+    center - vec2(SIDE / 2. + gap, 0.)
 }
 
 #[cfg(test)]
@@ -104,9 +112,11 @@ fn tools_stay_on_the_left_when_resizing_the_title_bar() {
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             window.set_theme(theme);
             let out = window.run(vec![], |ui| {
-                app_window::frame::main_bar(ui, app_i18n::Language::English, |ui| layout.show(ui));
+                app_window::frame::main_bar(ui, app_i18n::Language::English, |ui| {
+                    layout.show(ui);
+                });
             });
-            let mut previous = 0.;
+            let mut previous = None;
             for icon in &layout.left {
                 let id = icon.as_ref().unwrap().id();
                 let rect = out
@@ -117,9 +127,12 @@ fn tools_stay_on_the_left_when_resizing_the_title_bar() {
                         _ => None,
                     })
                     .unwrap();
-                assert!(rect.left() > previous && rect.right() < size.x / 2.);
+                if let Some(right) = previous {
+                    assert_eq!(rect.left() - right, TOOL_GAP);
+                }
+                assert!(rect.left() > 0. && rect.right() < size.x / 2.);
                 assert_eq!(rect.center().y, app_window::frame::BAR_HEIGHT / 2.);
-                previous = rect.right();
+                previous = Some(rect.right());
             }
         }
     }

@@ -7,6 +7,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Maximize => "Maximizar",
         Text::Restore => "Restaurar",
         Text::Close => "Cerrar",
+        Text::CodeMode => "CODE",
+        Text::ZenMode => "ZEN",
         Text::ChooseYourTheme => "Elige tu tema",
         Text::SystemTheme => "Sistema",
         Text::DarkTheme => "Oscuro",

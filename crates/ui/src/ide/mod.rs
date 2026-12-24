@@ -23,6 +23,7 @@ pub(super) struct Ide {
     wordmark: title_bar::Wordmark,
     avatar: title_bar::Avatar,
     layout: title_bar::LayoutIcons,
+    mode: title_bar::Mode,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
 }
@@ -39,7 +40,14 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let center = ui.max_rect().center().x;
         let mut trigger = None;
-        let mut actions = |ui: &mut egui::Ui| {
+        let actions = |ui: &mut egui::Ui| {
+            title_bar::background(ui);
+            if !frame::NATIVE_TITLE_BAR {
+                title_bar::separator(ui, theme::BUTTON_GAP);
+            } else if session.is_some() {
+                title_bar::separator(ui, 0.);
+            }
+            let mut tools_end = None;
             if let Some(session) = session {
                 let response = self.avatar.show(ui, session);
                 if response.clicked()
@@ -50,13 +58,16 @@ impl Ide {
                 }
                 trigger = Some(response);
                 title_bar::separator(ui, ui.spacing().item_spacing.x);
-                self.layout.show(ui);
+                tools_end = Some(self.layout.show(ui));
             }
             if let Some(updates) = &mut updates {
                 if session.is_some() && updates.has_title_action() {
                     title_bar::separator(ui, 0.);
                 }
                 updates.title(ui, language, motion);
+            }
+            if let Some(end) = tools_end {
+                self.mode.show(ui, end, language);
             }
             self.wordmark.show(ui, center);
         };
@@ -68,10 +79,7 @@ impl Ide {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
                 });
         } else {
-            frame::main_bar(ui, language, |ui| {
-                title_bar::separator(ui, theme::BUTTON_GAP);
-                actions(ui);
-            });
+            frame::main_bar(ui, language, actions);
         }
         let updating = updates.as_deref().is_some_and(Updates::is_open);
         let status = self.status_bar.show(

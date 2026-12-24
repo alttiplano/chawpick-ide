@@ -19,6 +19,10 @@ texts! {
     Restore,
     Close,
 
+    // Workspace modes
+    CodeMode,
+    ZenMode,
+
     // Onboarding
     ChooseYourLanguage,
     ChooseYourVoice,
