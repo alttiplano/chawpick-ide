@@ -160,6 +160,10 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
             assert!(h.menu.about.is_some() && !h.menu.open);
             let out = h.draw(vec![]);
             let details = find(&out.widgets, language.text(Text::TechnicalDetails)).rect;
+            for key in [Text::TechnicalDetails, Text::CopyDetails, Text::AboutOk] {
+                let pos = find(&out.widgets, language.text(key)).rect.center();
+                assert_eq!(h.draw(pointer(pos, None)).cursor, egui::CursorIcon::PointingHand);
+            }
             h.click(details.center());
             let out = h.draw(vec![]);
             for text in [

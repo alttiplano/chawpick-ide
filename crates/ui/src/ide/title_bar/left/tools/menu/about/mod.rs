@@ -70,7 +70,9 @@ impl About {
             ui.colored_label(palette.muted, version(language));
             ui.add_space(6.);
             let label = language.text(Text::TechnicalDetails);
-            let toggle = ui.add(Button::new(RichText::new(label).color(accent)).frame(false));
+            let toggle = ui
+                .add(Button::new(RichText::new(label).color(accent)).frame(false))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             if toggle.clicked() {
                 self.expanded = !self.expanded;
             }
@@ -98,16 +100,22 @@ impl About {
             .with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let size = vec2(80., 28.);
                 ui.add_space(14.);
-                let ok = ui.add_sized(
-                    size,
-                    Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background)).fill(accent),
-                );
+                let ok = ui
+                    .add_sized(
+                        size,
+                        Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background)).fill(accent),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let key = if self.copied {
                     Text::DetailsCopied
                 } else {
                     Text::CopyDetails
                 };
-                if ui.add_sized(size, Button::new(language.text(key))).clicked() {
+                if ui
+                    .add_sized(size, Button::new(language.text(key)))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     ui.ctx().copy_text(report(language));
                     self.copied = true;
                 }
