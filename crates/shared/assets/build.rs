@@ -1,10 +1,12 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    // Track the absolute path so Cargo regenerates root.rs when a temporary
+    // checkout disappears and the next installer build reuses its target directory.
+    println!("cargo:rerun-if-changed={}", manifest.join("build.rs").display());
 
     // An env! call inside an exported macro would resolve against the caller's manifest.
-    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.ancestors().nth(3).unwrap().join("assets");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(
