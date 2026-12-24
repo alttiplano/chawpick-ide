@@ -1,10 +1,13 @@
+mod bottom_panel;
 mod left_panel;
 mod right_panel;
 
+use app_i18n::Language;
 use eframe::egui;
 
 pub(super) struct Visibility {
     pub(super) left: bool,
+    pub(super) bottom: bool,
     pub(super) right: bool,
 }
 
@@ -12,6 +15,7 @@ impl Default for Visibility {
     fn default() -> Self {
         Self {
             left: true,
+            bottom: false,
             right: true,
         }
     }
@@ -24,7 +28,7 @@ pub(super) struct Panels {
 }
 
 impl Panels {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> Option<&str> {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language) -> Option<&str> {
         if self.visibility.left {
             egui::Panel::left("left_panel")
                 .resizable(true)
@@ -41,6 +45,10 @@ impl Panels {
                 .default_size(240.0)
                 .min_size(160.0)
                 .show(ui, |ui| right_panel::show(ui, selected));
+        }
+
+        if self.visibility.bottom {
+            bottom_panel::show(ui, language);
         }
 
         selected

@@ -7,11 +7,12 @@ use crate::ide::title_bar::{
     surface,
 };
 
-const RIGHT_ICONS: [&str; 5] = [
+const RIGHT_ICONS: [&str; 6] = [
     title_icon!("right-icons/panel-left.svg"),
-    title_icon!("right-icons/panel-bottom.svg"),
+    title_icon!("right-icons/panel-bottom-visible.svg"),
     title_icon!("right-icons/panel-right.svg"),
     title_icon!("right-icons/panel-left-hidden.svg"),
+    title_icon!("right-icons/panel-bottom.svg"),
     title_icon!("right-icons/panel-right-hidden.svg"),
 ];
 
@@ -28,27 +29,24 @@ impl Panels {
             .clamp(4., 10.);
         let free = ui.available_rect_before_wrap();
         let controls = [
-            Some((&mut visibility.left, Text::HideLeftPanel, Text::ShowLeftPanel, 3)),
-            None,
-            Some((&mut visibility.right, Text::HideRightPanel, Text::ShowRightPanel, 4)),
+            (&mut visibility.left, Text::HideLeftPanel, Text::ShowLeftPanel),
+            (&mut visibility.bottom, Text::HideBottomPanel, Text::ShowBottomPanel),
+            (&mut visibility.right, Text::HideRightPanel, Text::ShowRightPanel),
         ];
         let mut order = [0, 1, 2];
         let width = SIDE * 3. + gap * 2.;
         let pitch = (width + 2. * surface::control_padding(ui)) / controls.len() as f32;
         let first_panel = free.right_center() - vec2(width / 2. + pitch, 0.);
-        for (index, control) in controls.into_iter().enumerate() {
+        for (index, (visible, hide, show)) in controls.into_iter().enumerate() {
             let center = first_panel + vec2(index as f32 * pitch, 0.);
             let id = ui.scope_id().with(("panel_icon", index));
-            let Some((visible, hide, show, outline)) = control else {
-                surface::control(ui, id, center, pitch, Sense::hover());
-                continue;
-            };
             let response = surface::control(ui, id, center, pitch, Sense::click());
             if response.clicked() {
                 *visible = !*visible;
             }
             if !*visible {
-                order[index] = outline;
+                // The three outlined icons follow the filled icons in the same order.
+                order[index] += order.len();
             }
             let label = language.text(if *visible { hide } else { show });
             response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));

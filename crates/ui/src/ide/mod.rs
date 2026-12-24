@@ -61,14 +61,14 @@ impl Ide {
                     ui.label(language.text(Text::SessionNotSaved));
                 });
             }
-            self.show_workspace(ui);
+            self.show_workspace(ui, language);
         }
         clicked
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui) {
+    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let selected = self.panels.show(ui);
+        let selected = self.panels.show(ui, language);
         workspace::show(ui, selected);
     }
 }

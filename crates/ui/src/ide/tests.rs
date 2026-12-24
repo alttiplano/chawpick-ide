@@ -6,9 +6,11 @@ use egui::{Event, Modifiers, PointerButton, Theme};
 fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut ide = Ide::default();
-    let initial = window.frame(vec![], |ui| ide.show_workspace(ui));
+    let initial = window.frame(vec![], |ui| ide.show_workspace(ui, Language::English));
     let pos = find(&initial, "Second item").rect.center();
-    window.frame(vec![Event::PointerMoved(pos)], |ui| ide.show_workspace(ui));
+    window.frame(vec![Event::PointerMoved(pos)], |ui| {
+        ide.show_workspace(ui, Language::English)
+    });
     for pressed in [true, false] {
         let event = Event::PointerButton {
             pos,
@@ -16,11 +18,11 @@ fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
             button: PointerButton::Primary,
             modifiers: Modifiers::NONE,
         };
-        window.frame(vec![event], |ui| ide.show_workspace(ui));
+        window.frame(vec![event], |ui| ide.show_workspace(ui, Language::English));
     }
     for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
         window.resize(size, 1., 1.);
-        let widgets = window.frame(vec![], |ui| ide.show_workspace(ui));
+        let widgets = window.frame(vec![], |ui| ide.show_workspace(ui, Language::English));
         let left = find(&widgets, "Second item").rect;
         let center = find(&widgets, "Second item is open").rect;
         let right = find(&widgets, "Selected: Second item").rect;

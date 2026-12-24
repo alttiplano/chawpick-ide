@@ -19,11 +19,14 @@ texts! {
     Restore,
     Close,
 
-    // Workspace modes and side panels
+    // Workspace modes and panels
     CodeMode,
     ZenMode,
     HideLeftPanel,
     ShowLeftPanel,
+    BottomPanel,
+    HideBottomPanel,
+    ShowBottomPanel,
     HideRightPanel,
     ShowRightPanel,
 

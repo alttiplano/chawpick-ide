@@ -26,6 +26,7 @@ The [title bar](../top-panel/) uses individual SVGs, including the [Chawpick wor
 | Test U+EBF3 | [panel-left.svg](../top-panel/right-icons/panel-left.svg) | Left filled |
 | Test U+EC02 | [panel-left-hidden.svg](../top-panel/right-icons/panel-left-hidden.svg) | Left outlined |
 | Test U+EC01 | [panel-bottom.svg](../top-panel/right-icons/panel-bottom.svg) | Bottom outlined |
+| Test U+EBF2 | [panel-bottom-visible.svg](../top-panel/right-icons/panel-bottom-visible.svg) | Bottom filled |
 | Test U+EBF4 | [panel-right.svg](../top-panel/right-icons/panel-right.svg) | Right filled |
 | Test U+EC02, mirrored | [panel-right-hidden.svg](../top-panel/right-icons/panel-right-hidden.svg) | Right outlined |
 

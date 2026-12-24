@@ -46,11 +46,14 @@ IDE/
 │           │   ├── mid/               # Centered wordmark and expandable notch.
 │           │   └── right/
 │           │       ├── update/        # Update button, popup, progress and client integration.
-│           │       ├── panels/        # Side panel toggles and bottom panel icon.
+│           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── status_bar/            # Version, offline indicator and update check action.
-│           ├── sidebar/               # Planned navigation and panel switching.
-│           ├── panels/                # Side panel visibility, layout and selection.
+│           ├── panels/                # Panel visibility and layout order.
+│           │   ├── left_panel/        # Item selection.
+│           │   │   └── sidebar/       # Planned navigation and panel switching.
+│           │   ├── right_panel/       # Details for the current selection.
+│           │   └── bottom_panel/      # Resizable area below the central workspace.
 │           └── workspace/             # Central area after the edge panels.
 ├── assets/                            # Application icons, artwork and bundled audio.
 ├── public/                            # Repository artwork and translated READMEs.
