@@ -3,12 +3,12 @@ mod menu;
 
 use app_account::{PHOTO_SIDE, Session};
 use app_design::theme::{BUTTON_RADIUS, Palette};
-use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2, vec2};
+use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2};
 
 use super::style;
 
 const DIAMETER: f32 = 22.0;
-const BUTTON_SIZE: Vec2 = vec2(46.0, 28.0);
+const BUTTON_SIZE: Vec2 = Vec2::splat(28.0);
 
 #[derive(Default)]
 pub(crate) struct Avatar {
@@ -72,12 +72,11 @@ impl Avatar {
         if response.clicked() {
             self.open = !self.open;
         }
-        let palette = Palette::of(ui.ctx());
-        let highlighted = response.hovered() || response.has_focus();
-        if highlighted {
-            ui.painter().rect_filled(rect, BUTTON_RADIUS, palette.control_hover);
+        if response.hovered() || response.has_focus() {
+            ui.painter()
+                .rect_filled(rect, BUTTON_RADIUS, Palette::of(ui.ctx()).control_hover);
         }
-        let center = rect.left_center() + vec2(BUTTON_SIZE.y / 2., 0.);
+        let center = rect.center();
         Image::from_texture(&cached.texture)
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
@@ -85,16 +84,6 @@ impl Avatar {
             ui.painter()
                 .circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
         }
-        let arrow = rect.right_center() - vec2(10., 0.);
-        let color = if highlighted || self.open {
-            palette.foreground
-        } else {
-            palette.muted
-        };
-        ui.painter().add(egui::Shape::line(
-            vec![arrow + vec2(-4., -2.), arrow + vec2(0., 2.), arrow + vec2(4., -2.)],
-            (1.5, color),
-        ));
         if self.is_open() {
             return response;
         }
