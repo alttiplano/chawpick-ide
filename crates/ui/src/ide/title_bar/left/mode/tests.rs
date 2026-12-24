@@ -56,7 +56,7 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                 let code = find(&widgets, "CODE").rect;
                 let zen = find(&widgets, "ZEN").rect;
                 assert!(code.left() - SLANT / 2. > tools_right);
-                assert!(code.right() < zen.left());
+                assert!((zen.left() - code.right() - 4.).abs() < 0.01);
                 assert!(zen.right() + SLANT / 2. < find(&widgets, label).rect.left());
                 assert!(zen.right() + SLANT / 2. <= brand_left - theme::BUTTON_GAP);
             }

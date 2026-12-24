@@ -6,7 +6,6 @@ use crate::ide::title_bar::surface;
 
 const HEIGHT: f32 = 26.;
 const SLANT: f32 = 13.;
-const GAP: f32 = 3.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
@@ -22,13 +21,19 @@ impl Mode {
         // Leave space for the centered wordmark and any active update button.
         let limit = (free.right() - theme::BUTTON_GAP)
             .min(ui.ctx().content_rect().center().x - surface::brand_half_width(ui) - theme::BUTTON_GAP);
-        let width = ((limit - start - SLANT - GAP) / 2.).floor().min(74.);
+        let width = ((limit - start - SLANT - surface::CONTROL_GAP) / 2.).floor().min(74.);
         if width < 48. {
             return;
         }
         let options = [(Self::Code, Text::CodeMode), (Self::Zen, Text::ZenMode)];
         let buttons = options.map(|(mode, key)| {
-            let x = start + SLANT / 2. + if mode == Self::Code { 0. } else { width + GAP };
+            let x = start
+                + SLANT / 2.
+                + if mode == Self::Code {
+                    0.
+                } else {
+                    width + surface::CONTROL_GAP
+                };
             let rect = Rect::from_min_size(egui::pos2(x, tools_end.y - HEIGHT / 2.), vec2(width, HEIGHT));
             let response = ui
                 .interact(rect, ui.scope_id().with(mode), Sense::click())

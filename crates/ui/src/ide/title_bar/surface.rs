@@ -159,10 +159,10 @@ fn paint_bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, 
     painter.add(Shape::closed_line(points.to_vec(), (1., border)));
 }
 
-const ICON_GAP: f32 = 4.;
+pub(super) const CONTROL_GAP: f32 = 4.;
 
 pub(super) fn control(ui: &Ui, id: Id, center: Pos2, width: f32, sense: Sense) -> Response {
-    let rect = Rect::from_center_size(center, vec2(width - ICON_GAP, 26.));
+    let rect = Rect::from_center_size(center, vec2(width - CONTROL_GAP, 26.));
     let response = ui
         .interact(rect.expand2(vec2(0., 1.)), id, sense)
         .on_hover_cursor(CursorIcon::PointingHand);
