@@ -8,17 +8,12 @@ pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
 }
 
-pub(crate) fn wash(ui: &Ui, rect: Rect, opacity: f32) {
-    let color = Accent::of(ui.ctx());
+pub(crate) fn wash(ui: &Ui, rect: Rect, color: Color32) {
     let mut mesh = Mesh::default();
-    for (point, alpha) in [
-        (rect.left_top(), opacity),
-        (rect.left_bottom(), opacity),
-        (rect.right_top(), 0.),
-        (rect.right_bottom(), 0.),
-    ] {
-        mesh.colored_vertex(point, color.gamma_multiply(alpha));
-    }
+    mesh.colored_vertex(rect.left_top(), color);
+    mesh.colored_vertex(rect.left_bottom(), color);
+    mesh.colored_vertex(rect.right_top(), Color32::TRANSPARENT);
+    mesh.colored_vertex(rect.right_bottom(), Color32::TRANSPARENT);
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(1, 2, 3);
     ui.painter().add(mesh);

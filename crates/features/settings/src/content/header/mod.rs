@@ -2,6 +2,7 @@ use crate::{
     components::{icon, illuminated, wash},
     sections::Category,
 };
+use app_design::theme::Accent;
 use app_i18n::{Language, Text};
 use egui::{FontId, Ui, vec2};
 
@@ -12,7 +13,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, category: Category) -> bool {
     wash(
         ui,
         rect.shrink2(vec2(0., 1.)).with_max_x(rect.left() + rect.width() * 0.85),
-        0.135,
+        Accent::of(ui.ctx()).gamma_multiply(0.135),
     );
     let start = rect.left_center() + vec2(if compact { 24. } else { 42. }, 0.);
     icon(
