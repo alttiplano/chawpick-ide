@@ -9,6 +9,7 @@ use super::{key, navigate, style};
 
 const WIDTH: f32 = 184.;
 const HOVER_DELAY: f64 = 0.18;
+const LEAVE_DELAY: f64 = 0.2;
 
 type Choices = Result<Vec<&'static Voice>, InstallError>;
 
@@ -50,6 +51,8 @@ impl List {
 pub(super) struct Picker {
     list: Option<List>,
     hover_since: Option<f64>,
+    pointer_active: bool,
+    leave_at: Option<f64>,
     dismissed: bool,
     focus: bool,
 }
@@ -104,7 +107,7 @@ impl Picker {
     }
 
     fn close(&mut self, row: &Response) {
-        self.list = None;
+        *self = Self::default();
         self.dismissed = true;
         row.request_focus();
         row.ctx.request_repaint();
@@ -126,6 +129,18 @@ impl Picker {
             self.close(row);
             return (None, false);
         }
+        let keyboard = ui.input(|i| {
+            [
+                Key::Tab,
+                Key::ArrowDown,
+                Key::ArrowUp,
+                Key::ArrowRight,
+                Key::Enter,
+                Key::Space,
+            ]
+            .iter()
+            .any(|&key| i.key_pressed(key))
+        });
         list.poll();
         let screen = ui.ctx().content_rect();
         let pos = position(menu, row.rect, screen);
@@ -189,8 +204,33 @@ impl Picker {
         });
         if popup.inner.is_some() {
             self.close(row);
+        } else {
+            self.track_pointer(ui, row.rect, popup.response.rect, keyboard);
         }
         (popup.inner, inside)
+    }
+
+    fn track_pointer(&mut self, ui: &Ui, row: Rect, popup: Rect, keyboard: bool) {
+        let (now, pointer) = ui.input(|i| (i.time, i.pointer.hover_pos()));
+        // Keep the gap between the row and the submenu traversable in either direction.
+        let bridge = row
+            .with_min_x(row.left().min(popup.right()))
+            .with_max_x(row.right().max(popup.left()));
+        if keyboard {
+            self.pointer_active = false;
+            self.leave_at = None;
+        } else if pointer.is_some_and(|pos| bridge.contains(pos) || popup.contains(pos)) {
+            self.pointer_active = true;
+            self.leave_at = None;
+        } else if self.pointer_active {
+            let deadline = *self.leave_at.get_or_insert(now + LEAVE_DELAY);
+            if now >= deadline {
+                *self = Self::default();
+                ui.ctx().request_repaint();
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(deadline - now));
+            }
+        }
     }
 }
 
@@ -225,4 +265,37 @@ fn picker_flips_and_stays_above_the_bottom_edge() {
     let pos = position(menu, row, screen);
     assert!(pos.x + WIDTH <= menu.left());
     assert!(pos.y + 4. * style::ROW < screen.bottom());
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_exit_waits_200_ms_and_reentry_cancels_the_deadline() {
+    use crate::test_support::{Window, find, press};
+    use app_window::test_support::pointer;
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut picker = Picker::fixture(Ok(vec![app_voice::find("en-2").unwrap()]));
+    let menu = Rect::from_min_size(pos2(8., 36.), vec2(style::WIDTH, 280.));
+    let row = Rect::from_min_size(pos2(17., 200.), vec2(250., 32.));
+    let mut draw = |time, events| {
+        let output = window.run_at(time, events, |ui| {
+            let trigger = ui.interact(row, ui.scope_id().with("voice"), Sense::click());
+            picker.overlay(ui, Language::English, None, &trigger, menu);
+        });
+        (picker.is_open(), output)
+    };
+    let outside = pos2(120., 110.);
+    draw(0., pointer(row.center(), None));
+    let (_, out) = draw(0.1, vec![]);
+    let voice = find(&out.widgets, "Marlon").rect.center();
+    assert!(draw(0.11, pointer(row.right_center() + vec2(8., 0.), None)).0);
+    assert!(draw(0.12, pointer(voice, None)).0);
+    assert!(draw(0.13, press(Key::ArrowDown)).0);
+    assert!(draw(0.14, pointer(outside, None)).0);
+    assert!(draw(0.15, pointer(row.center(), None)).0);
+    assert!(draw(1., pointer(outside, None)).0);
+    assert!(draw(1.199, pointer(voice, None)).0);
+    assert!(draw(1.3, vec![]).0);
+    assert!(draw(2., pointer(outside, None)).0);
+    assert!(draw(2.199, vec![]).0);
+    assert!(!draw(2.2, vec![]).0);
 }
