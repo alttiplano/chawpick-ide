@@ -3,7 +3,9 @@ mod menu;
 use super::Tool;
 use app_design::theme::{self, Accent};
 use app_i18n::{Language, Text};
-use eframe::egui::{CursorIcon, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
+use eframe::egui::{
+    CursorIcon, FocusDirection, PointerButton, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2,
+};
 
 use crate::ide::title_bar::icon_row::{IconRow, SIDE};
 
@@ -16,19 +18,20 @@ const TOOL_GAP: f32 = 18.0;
 
 fn tool_button(ui: &Ui, center: Pos2, id: &'static str) -> Response {
     let rect = Rect::from_center_size(center, vec2(30., 26.));
-    let response = ui
-        .interact(rect, ui.scope_id().with(id), Sense::click_and_drag())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    highlight(ui, &response);
-    response
+    ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag())
+        .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn highlight(ui: &Ui, response: &Response) {
-    if response.hovered() || response.has_focus() {
+    paint_highlight(ui, response, response.has_focus());
+}
+
+fn paint_highlight(ui: &Ui, response: &Response, show_focus: bool) {
+    if response.hovered() || show_focus {
         ui.painter()
             .rect_filled(response.rect, 5., Accent::of(ui.ctx()).gamma_multiply(0.12));
     }
-    if response.has_focus() {
+    if show_focus {
         ui.painter()
             .rect_stroke(response.rect, 5., (1., Accent::of(ui.ctx())), StrokeKind::Inside);
     }
@@ -37,6 +40,7 @@ fn highlight(ui: &Ui, response: &Response) {
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Tools {
     icons: IconRow,
+    settings_opened_by_pointer: bool,
     pub(in crate::ide::title_bar) menu: menu::Menu,
 }
 
@@ -46,9 +50,16 @@ impl Tools {
         let step = vec2(SIDE + TOOL_GAP, 0.);
         let gear = tool_button(ui, first + step, "settings");
         gear.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), language.text(Text::Settings)));
+        if gear.clicked() {
+            self.settings_opened_by_pointer = gear.clicked_by(PointerButton::Primary);
+        }
+        // Restoring focus keeps Enter working without leaving a ring after a pointer click.
+        let show_focus =
+            gear.has_focus() && (!self.settings_opened_by_pointer || gear.focused_via() != Some(FocusDirection::None));
+        paint_highlight(ui, &gear, show_focus);
         let center = first + 2. * step;
         let trigger = self.menu.button(ui, center, language);
-        let highlight = if gear.hovered() || gear.has_focus() {
+        let highlight = if gear.hovered() || show_focus {
             Some(1)
         } else {
             (self.menu.is_open() || trigger.hovered()).then_some(2)
@@ -135,7 +146,7 @@ mod tests {
         let mut ide = Ide::default();
         let mut tools = Tools::default();
         let mut draw = |events: Vec<Event>| {
-            window.frame(events, |ui| {
+            window.run(events, |ui| {
                 let action = egui::Panel::top("bar")
                     .exact_size(theme::WINDOW_BAR_HEIGHT)
                     .show(ui, |ui| tools.show(ui, Language::English).1)
@@ -157,18 +168,26 @@ mod tests {
                 );
             })
         };
-        let gear = find(&draw(vec![]), "Settings").rect.center();
-        draw(pointer(gear, Some(true)));
-        draw(pointer(gear, Some(false)));
-        let close = find(&draw(vec![]), "Close").rect.center();
+        let gear = find(&draw(vec![]).widgets, "Settings").rect;
+        let outlined = |output: &crate::test_support::Output| {
+            output
+                .shapes
+                .iter()
+                .any(|item| matches!(&item.shape, egui::Shape::Rect(r) if r.rect == gear && !r.stroke.is_empty()))
+        };
+        draw(pointer(gear.center(), Some(true)));
+        draw(pointer(gear.center(), Some(false)));
+        let close = find(&draw(vec![]).widgets, "Close").rect.center();
         draw(pointer(close, Some(true)));
         draw(pointer(close, Some(false)));
-        assert!(!draw(vec![]).iter().any(|item| item.text == "Close"));
+        assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
+        assert!(!outlined(&draw(vec![])));
         draw(press(Key::Enter));
-        find(&draw(vec![]), "Close");
+        find(&draw(vec![]).widgets, "Close");
         draw(press(Key::Escape));
-        assert!(!draw(vec![]).iter().any(|item| item.text == "Close"));
+        assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
+        assert!(outlined(&draw(vec![])));
         draw(press(Key::Enter));
-        find(&draw(vec![]), "Close");
+        find(&draw(vec![]).widgets, "Close");
     }
 }

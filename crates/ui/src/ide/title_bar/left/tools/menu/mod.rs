@@ -25,6 +25,7 @@ impl Menu {
 
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
         let response = super::tool_button(ui, center, "quick_menu");
+        style::highlight(ui, &response);
         if response.clicked() {
             self.open = !self.open;
         }
