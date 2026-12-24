@@ -58,12 +58,6 @@ impl About {
         let bounds = ui.max_rect();
         ui.add_space(24.);
         self.artwork.show(ui, motion);
-        ui.painter().rect_stroke(
-            bounds,
-            0.,
-            (1., palette.muted.gamma_multiply(0.58)),
-            egui::StrokeKind::Inside,
-        );
         let dismiss = close_button(ui, language, bounds);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(app_brand::DISPLAY_NAME).strong().size(21.));
@@ -112,7 +106,7 @@ impl About {
                     Text::CopyDetails
                 };
                 if ui
-                    .add_sized(size, Button::new(language.text(key)))
+                    .add_sized(size, Button::new(language.text(key)).stroke(egui::Stroke::NONE))
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
