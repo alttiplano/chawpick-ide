@@ -146,6 +146,45 @@ fn link(path: &Path, destination: &Path, _asset: &Asset) -> Result<()> {
     }
 }
 
+fn destination(root: &Path, pin: &Pin) -> PathBuf {
+    let mut base = root.join("installed");
+    // Keep the published Linux x64 path usable across versions.
+    if !pin.legacy() {
+        base.push(&pin.platform);
+    }
+    base.join(&pin.id).join(&pin.version)
+}
+
+pub(super) fn present(root: &Path, pin: &Pin) -> Result<bool> {
+    let dest = destination(root, pin);
+    let path = dest.join("manifest.json");
+    if regular(&path)?.is_none_or(|file| file.len() != pin.manifest.bytes) {
+        return Ok(false);
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?.take(pin.manifest.bytes + 1).read_to_end(&mut bytes)?;
+    let Ok(manifest) = pin.parse(&bytes) else {
+        return Ok(false);
+    };
+    // Avoid hashing hundreds of megabytes each time the picker opens.
+    for asset in manifest.files {
+        let Some(file) = regular(&dest.join(&asset.path))? else {
+            return Ok(false);
+        };
+        if file.len() != asset.installed_bytes {
+            return Ok(false);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if file.permissions().mode() & 0o7777 != mode(&asset) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
     pin.validate()?;
     ctx.check()?;
@@ -155,17 +194,11 @@ pub(super) fn install(ctx: &Context<'_>, pin: &Pin) -> Result<InstalledVoice> {
     for path in [&tmp, &ctx.root.join("blobs"), &installed] {
         directory(path)?;
     }
-    // Keep the published x64 path usable by both the old IDE and this one.
-    let base = if pin.legacy() {
-        installed
-    } else {
-        let target = installed.join(&pin.platform);
-        directory(&target)?;
-        target
-    };
-    let family = base.join(&pin.id);
-    directory(&family)?;
-    let dest = family.join(&pin.version);
+    let dest = destination(&ctx.root, pin);
+    if !pin.legacy() {
+        directory(&installed.join(&pin.platform))?;
+    }
+    directory(dest.parent().expect("voice family"))?;
     let outcome = InstalledVoice {
         id: pin.id.clone(),
         version: pin.version.clone(),

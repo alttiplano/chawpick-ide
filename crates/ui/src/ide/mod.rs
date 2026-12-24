@@ -14,6 +14,8 @@ pub(super) use title_bar::Updates;
 
 pub(super) enum Clicked {
     CheckForUpdates,
+    SetVoice(&'static str),
+    SetAccent(app_preferences::AccentChoice),
     SignOut,
 }
 
@@ -32,6 +34,7 @@ impl Ide {
         mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
+        voice: Option<&str>,
     ) -> Option<Clicked> {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let trigger = self.title_bar.show(
@@ -42,17 +45,11 @@ impl Ide {
             motion,
             &mut self.panels.visibility,
         );
-        let updating = updates.as_deref().is_some_and(Updates::is_open);
-        let status = self.status_bar.show(
-            ui,
-            session.is_some_and(Session::is_offline),
-            language,
-            updates.is_some(),
-        );
-        let account = self
+        self.status_bar
+            .show(ui, session.is_some_and(Session::is_offline), language);
+        let clicked = self
             .title_bar
-            .overlays(ui, session.zip(trigger), language, motion, updating, status.is_some());
-        let clicked = account.or(status);
+            .overlays(ui, session.zip(trigger), language, motion, updates.as_deref(), voice);
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {

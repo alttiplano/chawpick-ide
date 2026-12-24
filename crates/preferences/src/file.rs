@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use app_i18n::Language;
 
-use crate::{OnboardingStep, Preferences, ThemeChoice};
+use crate::{AccentChoice, OnboardingStep, Preferences, ThemeChoice};
 
 // ----------------------------- MARK: File format
 
@@ -27,6 +27,7 @@ pub(super) enum Change {
     Voice(String),
     VoicePending(bool),
     Theme(ThemeChoice),
+    Accent(AccentChoice),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     MusicPaused(bool),
@@ -46,6 +47,7 @@ impl Change {
             Self::Language(language) => replace(&mut preferences.language, Some(*language)),
             Self::VoicePending(value) => replace(&mut preferences.voice_pending, *value),
             Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
+            Self::Accent(accent) => replace(&mut preferences.accent, *accent),
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
@@ -59,6 +61,7 @@ impl Change {
             Self::Language(language) => ("language", language.tag().into()),
             Self::VoicePending(value) => ("voice_pending", (*value).into()),
             Self::Voice(id) => ("voice", id.as_str().into()),
+            Self::Accent(accent) => ("accent", serde_json::json!(accent)),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
@@ -113,6 +116,10 @@ fn parse(text: &str) -> Preferences {
             .and_then(Language::from_tag),
         voice_pending: flag("voice_pending"),
         voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
+        accent: fields
+            .get("accent")
+            .and_then(|value| AccentChoice::deserialize(value).ok())
+            .unwrap_or_default(),
         theme: fields
             .get("theme")
             .and_then(|value| ThemeChoice::deserialize(value).ok())
@@ -372,6 +379,7 @@ mod tests {
             Change::Language(Language::SimplifiedChinese),
             Change::Voice("zh-2".to_owned()),
             Change::Theme(ThemeChoice::Dark),
+            Change::Accent(AccentChoice::Green),
             Change::OnboardingStep(OnboardingStep::Appearance),
             Change::AnimationPaused(true),
             Change::MusicPaused(false),
@@ -381,6 +389,7 @@ mod tests {
             language: Some(Language::SimplifiedChinese),
             voice: Some("zh-2".to_owned()),
             theme: ThemeChoice::Dark,
+            accent: AccentChoice::Green,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: false,

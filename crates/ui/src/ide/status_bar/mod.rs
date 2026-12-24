@@ -1,4 +1,3 @@
-use super::Clicked;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
@@ -11,30 +10,18 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        offline: bool,
-        language: Language,
-        updates: bool,
-    ) -> Option<Clicked> {
-        egui::Panel::bottom("status_bar")
-            .exact_size(26.0)
-            .show(ui, |ui| {
-                let width = self.paint_logo(ui);
-                items(ui, offline, language, updates, width)
-            })
-            .inner
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, offline: bool, language: Language) {
+        egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
+            let width = self.paint_logo(ui);
+            items(ui, offline, language, width)
+        });
     }
 
     fn paint_logo(&mut self, ui: &egui::Ui) -> f32 {
         let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
         let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
-        let blue = match ui.ctx().theme() {
-            egui::Theme::Dark => egui::Color32::from_rgb(0, 108, 184),
-            egui::Theme::Light => egui::Color32::from_rgb(0, 95, 163),
-        };
-        ui.painter().rect_filled(square, 0.0, blue);
+        let accent = app_design::theme::Accent::of(ui.ctx());
+        ui.painter().rect_filled(square, 0.0, accent);
         let rect = square.shrink(3.0);
         let pixels = (rect.width() * ui.pixels_per_point()).round() as u32;
         if self.logo_pixels != pixels {
@@ -49,34 +36,23 @@ impl StatusBar {
                 logo.id(),
                 rect,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                egui::Color32::WHITE,
+                app_design::theme::Palette::of(ui.ctx()).background,
             );
         }
         square.width()
     }
 }
 
-fn items(ui: &mut egui::Ui, offline: bool, language: Language, updates: bool, logo_width: f32) -> Option<Clicked> {
+fn items(ui: &mut egui::Ui, offline: bool, language: Language, logo_width: f32) {
     ui.horizontal_centered(|ui| {
         ui.add_space(logo_width);
-        static VERSION: std::sync::LazyLock<String> =
-            std::sync::LazyLock::new(|| format!("{} {}", app_brand::DISPLAY_NAME, app_brand::VERSION));
-        ui.label(VERSION.as_str());
-
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut clicked = None;
-            if updates && ui.small_button(language.text(Text::CheckForUpdates)).clicked() {
-                clicked = Some(Clicked::CheckForUpdates);
-            }
             if offline {
                 ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
                     .on_hover_text(language.text(Text::OfflineDetail));
             }
-            clicked
-        })
-        .inner
-    })
-    .inner
+        });
+    });
 }
 
 #[cfg(test)]
@@ -93,7 +69,7 @@ mod tests {
             for theme in [egui::Theme::Dark, egui::Theme::Light] {
                 window.set_theme(theme);
                 let output = window.run(vec![], |ui| {
-                    bar.show(ui, false, Language::English, true);
+                    bar.show(ui, false, Language::English);
                 });
                 let id = bar.logo.as_ref().unwrap().id();
                 let logo = output
@@ -121,15 +97,15 @@ mod tests {
     }
 
     #[test]
-    fn offline_and_update_fit_without_account_actions() {
+    fn offline_status_has_no_menu_actions() {
         for language in Language::ALL {
             let widgets = Window::new(crate::MIN_SIZE, 1., 1.).frame(vec![], |ui| {
-                StatusBar::default().show(ui, true, language, true);
+                StatusBar::default().show(ui, true, language);
             });
             let offline = find(&widgets, language.text(Text::Offline)).rect;
-            let check = find(&widgets, language.text(Text::CheckForUpdates)).rect;
-            assert!(offline.right() <= check.left() && check.right() <= crate::MIN_SIZE.x);
-            for action in [Text::ViewProfile, Text::SignOut] {
+            assert!(offline.right() <= crate::MIN_SIZE.x);
+            assert!(!widgets.iter().any(|item| item.text.contains(app_brand::DISPLAY_NAME)));
+            for action in [Text::CheckForUpdates, Text::ViewProfile, Text::SignOut] {
                 assert!(!widgets.iter().any(|w| w.text == language.text(action)));
             }
         }

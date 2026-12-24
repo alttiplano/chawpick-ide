@@ -31,7 +31,7 @@ fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
 }
 
 #[test]
-fn status_bar_only_offers_update_checks_when_available() {
+fn closed_menu_keeps_update_checks_out_of_the_workspace() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let language = Language::English;
     let label = language.text(Text::CheckForUpdates);
@@ -41,9 +41,9 @@ fn status_bar_only_offers_update_checks_when_available() {
         for enabled in [false, true] {
             let mut updates = enabled.then(Updates::new);
             let widgets = window.frame(vec![], |ui| {
-                ide.show(ui, None, updates.as_mut(), language, MotionPreference::Reduced);
+                ide.show(ui, None, updates.as_mut(), language, MotionPreference::Reduced, None);
             });
-            assert_eq!(widgets.iter().any(|widget| widget.text == label), enabled);
+            assert!(!widgets.iter().any(|widget| widget.text == label));
         }
     }
 }

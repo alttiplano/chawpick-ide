@@ -6,8 +6,9 @@ mod onboarding;
 mod test_support;
 
 use app_design::motion::MotionPreference;
+use app_design::theme::Accent;
 use app_i18n::Language;
-use app_preferences::{PreferenceStore, ThemeChoice};
+use app_preferences::{AccentChoice, PreferenceStore, ThemeChoice};
 use app_window::{SystemAppearance, WindowState, frame};
 use eframe::egui;
 
@@ -43,6 +44,7 @@ impl App {
         // Start restoration first so it can overlap the desktop appearance query.
         let preferences = preference_store.preferences();
         ctx.set_theme(theme_preference(preferences.theme));
+        accent(preferences.accent).apply(ctx);
         let system = SystemAppearance::follow(ctx);
         Self {
             launch,
@@ -82,15 +84,27 @@ impl App {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
 
-        match self
-            .ide
-            .show(ui, self.account.session(), self.updates.as_mut(), self.language, motion)
-        {
+        match self.ide.show(
+            ui,
+            self.account.session(),
+            self.updates.as_mut(),
+            self.language,
+            motion,
+            self.preference_store.preferences().voice.as_deref(),
+        ) {
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {
                     updates.check(ui.ctx());
                 }
+            }
+            Some(Clicked::SetVoice(id)) => {
+                self.preference_store.set_voice(id);
+                ui.ctx().request_repaint();
+            }
+            Some(Clicked::SetAccent(choice)) => {
+                self.preference_store.set_accent(choice);
+                accent(choice).apply(ui.ctx());
             }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
@@ -192,6 +206,14 @@ impl eframe::App for App {
         {
             updates.usable_frame(ui.ctx(), self.language);
         }
+    }
+}
+
+fn accent(choice: AccentChoice) -> Accent {
+    match choice {
+        AccentChoice::Blue => Accent::Blue,
+        AccentChoice::Orange => Accent::Orange,
+        AccentChoice::Green => Accent::Green,
     }
 }
 

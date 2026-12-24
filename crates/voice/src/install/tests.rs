@@ -137,6 +137,18 @@ fn run(root: &Path, server: &Server, pin: &Pin) -> Result<InstalledVoice> {
 }
 
 #[test]
+fn picker_skips_missing_and_incomplete_installations_offline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pin = pin(&sample());
+    assert!(!store::present(tmp.path(), &pin).unwrap());
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    let installed = run(tmp.path(), &fixture(sample()), &pin).unwrap();
+    assert!(store::present(tmp.path(), &pin).unwrap());
+    fs::remove_file(installed.directory.join("reader")).unwrap();
+    assert!(!store::present(tmp.path(), &pin).unwrap());
+}
+
+#[test]
 fn catalog_covers_only_known_voices() {
     for v in app_i18n::Language::ALL.into_iter().flat_map(crate::voices) {
         if manifest::EMBEDDED.is_empty() {

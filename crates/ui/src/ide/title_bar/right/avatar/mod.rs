@@ -77,8 +77,11 @@ impl Avatar {
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
         if self.open {
-            ui.painter()
-                .circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, surface::accent(theme)));
+            ui.painter().circle_stroke(
+                center,
+                DIAMETER / 2. + 1.5,
+                (1.5, app_design::theme::Accent::of(ui.ctx())),
+            );
         }
         if self.is_open() {
             return response;

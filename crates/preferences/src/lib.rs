@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use app_i18n::Language;
 
 use file::Change;
-pub use preferences::{OnboardingStep, Preferences, ThemeChoice};
+pub use preferences::{AccentChoice, OnboardingStep, Preferences, ThemeChoice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveState {
@@ -84,6 +84,10 @@ impl PreferenceStore {
 
     pub fn set_voice_pending(&mut self, pending: bool) {
         self.change(Change::VoicePending(pending));
+    }
+
+    pub fn set_accent(&mut self, accent: AccentChoice) {
+        self.change(Change::Accent(accent));
     }
 
     pub fn set_theme(&mut self, theme: ThemeChoice) {
@@ -176,6 +180,7 @@ mod tests {
         let lock = folder.file().with_extension("lock");
         fs::create_dir_all(&lock).unwrap();
         store.set_theme(ThemeChoice::Dark);
+        store.set_accent(AccentChoice::Green);
         store.set_voice("es-1");
         assert_eq!(settle(&store), SaveState::Failed);
 
@@ -184,6 +189,7 @@ mod tests {
         store.set_voice("es-2");
         assert_eq!(settle(&store), SaveState::Saved);
         let disk = folder.open();
+        assert_eq!(disk.preferences().accent, AccentChoice::Green);
         assert_eq!(disk.preferences().theme, ThemeChoice::Dark);
         assert_eq!(disk.preferences().voice.as_deref(), Some("es-2"));
         assert_eq!(disk.preferences().language, Some(Language::Spanish));
@@ -273,6 +279,17 @@ mod tests {
     }
 
     #[test]
+    fn missing_or_unknown_accent_preserves_the_profile() {
+        let folder = Folder::new();
+        for json in [r#"{"theme":"dark"}"#, r#"{"theme":"dark","accent":"future"}"#] {
+            folder.write(json);
+            let store = folder.open();
+            assert_eq!(store.preferences().accent, AccentChoice::Blue);
+            assert_eq!(store.preferences().theme, ThemeChoice::Dark);
+        }
+    }
+
+    #[test]
     fn choices_survive_a_restart() {
         let folder = Folder::new();
         let mut store = folder.open();
@@ -280,6 +297,7 @@ mod tests {
         store.set_language(Language::Spanish);
         store.set_voice("es-3");
         store.set_theme(ThemeChoice::Light);
+        store.set_accent(AccentChoice::Orange);
         store.set_onboarding_step(OnboardingStep::Appearance);
         store.set_animation_paused(true);
         store.set_music_paused(true);
@@ -292,6 +310,7 @@ mod tests {
             voice: Some("es-3".to_owned()),
             voice_pending: false,
             theme: ThemeChoice::Light,
+            accent: AccentChoice::Orange,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: true,

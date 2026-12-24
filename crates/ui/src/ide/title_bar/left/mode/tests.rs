@@ -45,7 +45,7 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                         ui.allocate_exact_size(vec2(28., 28.), Sense::click());
                         separator(ui, ui.spacing().item_spacing.x);
                         panels.show(ui, language, &mut Default::default());
-                        let end = tools.show(ui);
+                        let (end, _) = tools.show(ui, language);
                         tools_right = end.x;
                         brand_left = size.x / 2. - surface::brand_half_width(ui);
                         separator(ui, 0.);

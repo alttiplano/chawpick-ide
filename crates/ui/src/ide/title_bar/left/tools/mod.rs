@@ -1,7 +1,10 @@
+mod menu;
+
 use app_design::theme;
+use app_i18n::Language;
 use eframe::egui::{Pos2, Ui, vec2};
 
-use crate::ide::title_bar::icon_row::IconRow;
+use crate::ide::title_bar::icon_row::{IconRow, SIDE};
 
 const LEFT_ICONS: [&str; 3] = [
     title_icon!("i-title-bar-left/upload.svg"),
@@ -11,14 +14,19 @@ const LEFT_ICONS: [&str; 3] = [
 const TOOL_GAP: f32 = 18.0;
 
 #[derive(Default)]
-pub(super) struct Tools {
+pub(in crate::ide::title_bar) struct Tools {
     icons: IconRow,
+    pub(in crate::ide::title_bar) menu: menu::Menu,
 }
 
 impl Tools {
-    pub(super) fn show(&mut self, ui: &Ui) -> Pos2 {
+    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, bool) {
         let first = ui.available_rect_before_wrap().left_center() + vec2(theme::FRAME_MARGIN, 0.);
-        self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], None, first, TOOL_GAP)
+        let center = first + vec2(2. * (SIDE + TOOL_GAP), 0.);
+        let trigger = self.menu.button(ui, center, language);
+        let highlight = (self.menu.is_open() || trigger.hovered()).then_some(2);
+        let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], highlight, first, TOOL_GAP);
+        (end, trigger.clicked())
     }
 }
 
@@ -57,7 +65,7 @@ mod tests {
                 window.set_theme(theme);
                 let out = window.run(vec![], |ui| {
                     app_window::frame::main_bar(ui, app_i18n::Language::English, |ui| {
-                        tools.show(ui);
+                        tools.show(ui, Language::English);
                     });
                 });
                 let mut previous = None;

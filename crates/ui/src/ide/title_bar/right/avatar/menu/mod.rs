@@ -5,7 +5,7 @@ use eframe::egui::{self, Key, Response, Sense, Stroke, Ui, pos2, vec2};
 
 use super::Avatar;
 use crate::ide::Clicked;
-use crate::ide::title_bar::surface;
+use app_design::theme::Accent;
 
 const WIDTH: f32 = 224.0;
 const INSET: i8 = 8;
@@ -177,12 +177,7 @@ fn row(ui: &mut Ui, language: Language, action: Text) -> Response {
         painter.rect_filled(rect, 5., palette.control_hover);
     }
     if response.has_focus() {
-        painter.rect_stroke(
-            rect,
-            5.,
-            (1.5, surface::accent(ui.ctx().theme())),
-            egui::StrokeKind::Inside,
-        );
+        painter.rect_stroke(rect, 5., (1.5, Accent::of(ui.ctx())), egui::StrokeKind::Inside);
     }
     let center = rect.left_center() + vec2(17., 0.);
     let stroke = Stroke::new(1.4, palette.foreground);

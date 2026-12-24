@@ -13,13 +13,14 @@ IDE/
 │   ├── preferences/                   # Read and save user choices in settings.json.
 │   ├── account/                       # Sign-in, credentials, session renewal and cached avatars.
 │   ├── audio/                         # Music, sound effects and voice preview playback.
-│   ├── voice/                         # Voice catalog, downloads and installation.
+│   ├── voice/                         # Voice catalog, local availability, downloads and installation.
 │   ├── update/                        # Discover, download, verify and install updates.
 │   │
 │   ├── shared/                        # Code reused across views and applications.
 │   │   ├── assets/                    # Compile-time access to bundled artwork and audio.
 │   │   ├── design/src/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
+│   │   │   │   └── accent.rs          # Accent colors for both themes and link styling.
 │   │   │   ├── components/            # Reusable visual controls.
 │   │   │   └── motion/                # Motion preferences and easing.
 │   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
@@ -42,13 +43,16 @@ IDE/
 │           ├── title_bar/             # Compose the three regions and coordinate overlays.
 │           │   ├── left/
 │           │   │   ├── tools/         # Upload, settings and menu icons.
+│           │   │   │   └── menu/      # Quick preferences and manual update checks.
+│           │   │   │       ├── voice.rs  # Installed voices for the current language.
+│           │   │   │       └── about/    # About window, technical details and artwork.
 │           │   │   └── mode/          # Code and Zen selector.
 │           │   ├── mid/               # Centered wordmark and expandable notch.
 │           │   └── right/
 │           │       ├── update/        # Update button, popup, progress and client integration.
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
-│           ├── status_bar/            # Version, offline indicator and update check action.
+│           ├── status_bar/            # Accent logo and offline indicator.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
@@ -73,6 +77,10 @@ IDE/
   through the application so chat can handle an unavailable terminal.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
   closes. The update engine owns package verification and installation.
+- The quick menu sends accent and voice selections through `Ide` to `App`.
+  `App` maps the saved accent to the design theme. The voice submenu queries
+  `app-voice` off the UI thread and drops its receiver on close. The About window
+  stays open independently of the menu through [app-window](crates/shared/window/src/dialog.rs).
 
 See [AGENTS.md](AGENTS.md) for change rules and [shared code](crates/shared/README.md)
 for when to promote a component.

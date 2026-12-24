@@ -29,13 +29,6 @@ fn shadow_layer(ui: &Ui) -> Painter {
         .layer_painter(LayerId::new(Order::Middle, ui.scope_id().with("title_shadow")))
 }
 
-pub(super) fn accent(theme: Theme) -> Color32 {
-    match theme {
-        Theme::Dark => Color32::from_rgb(0, 150, 255),
-        Theme::Light => Color32::from_rgb(0, 112, 204),
-    }
-}
-
 pub(super) fn background(ui: &Ui) {
     let painter = ui.painter();
     let screen = ui.ctx().content_rect();

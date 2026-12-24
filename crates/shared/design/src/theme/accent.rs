@@ -1,0 +1,59 @@
+use egui::{Color32, Context, Id, Theme};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    #[default]
+    Blue,
+    Orange,
+    Green,
+}
+
+impl Accent {
+    pub const fn color(self, theme: Theme) -> Color32 {
+        match (self, theme) {
+            (Self::Blue, Theme::Dark) => Color32::from_rgb(0, 150, 255),
+            (Self::Blue, Theme::Light) => Color32::from_rgb(0, 112, 204),
+            (Self::Orange, Theme::Dark) => Color32::from_rgb(255, 147, 84),
+            (Self::Orange, Theme::Light) => Color32::from_rgb(172, 66, 8),
+            (Self::Green, Theme::Dark) => Color32::from_rgb(53, 214, 138),
+            (Self::Green, Theme::Light) => Color32::from_rgb(8, 122, 72),
+        }
+    }
+
+    pub fn apply(self, ctx: &Context) {
+        ctx.data_mut(|d| d.insert_temp(Id::unique("ide_accent"), self));
+        for theme in [Theme::Dark, Theme::Light] {
+            ctx.style_mut_of(theme, |style| {
+                style.visuals.hyperlink_color = self.color(theme);
+            });
+        }
+        ctx.request_repaint();
+    }
+
+    pub fn current(ctx: &Context) -> Self {
+        ctx.data(|d| d.get_temp(Id::unique("ide_accent"))).unwrap_or_default()
+    }
+
+    pub fn of(ctx: &Context) -> Color32 {
+        Self::current(ctx).color(ctx.theme())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_accent_updates_both_themes() {
+        let ctx = Context::default();
+        assert_eq!(Accent::current(&ctx), Accent::Blue);
+        for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+            accent.apply(&ctx);
+            assert_eq!(Accent::current(&ctx), accent);
+            for theme in [Theme::Dark, Theme::Light] {
+                let color = accent.color(theme);
+                assert_eq!(ctx.style_of(theme).visuals.hyperlink_color, color);
+            }
+        }
+    }
+}

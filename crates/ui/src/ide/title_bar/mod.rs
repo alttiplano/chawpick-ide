@@ -37,7 +37,7 @@ impl TitleBar {
         &mut self,
         ui: &mut Ui,
         session: Option<&Session>,
-        updates: Option<&mut Updates>,
+        mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
         visibility: &mut Visibility,
@@ -52,9 +52,14 @@ impl TitleBar {
                 separator(ui, 0.);
             }
             // Reserve the right side before sizing the mode selector.
-            trigger = self.right.show(ui, session, updates, language, motion, visibility);
-            if session.is_some() {
-                self.left.show(ui, language);
+            trigger = self
+                .right
+                .show(ui, session, updates.as_deref_mut(), language, motion, visibility);
+            if session.is_some()
+                && self.left.show(ui, language)
+                && let Some(updates) = updates
+            {
+                updates.dismiss();
             }
             self.mid.show(ui, center);
         };
@@ -77,15 +82,27 @@ impl TitleBar {
         account: Option<(&Session, Response)>,
         language: Language,
         motion: MotionPreference,
-        updating: bool,
-        status_clicked: bool,
+        updates: Option<&Updates>,
+        voice: Option<&str>,
     ) -> Option<Clicked> {
+        let updating = updates.is_some_and(Updates::is_open);
+        let menu = &mut self.left.tools.menu;
+        let avatar_clicked = account.as_ref().is_some_and(|(_, trigger)| trigger.clicked());
+        let action = menu.overlay(
+            ui,
+            language,
+            updates.is_some(),
+            updating || avatar_clicked,
+            voice,
+            motion,
+        );
         let clicked = account.and_then(|(session, trigger)| {
             self.right
                 .avatar
-                .menu(ui, &trigger, session, language, motion, updating || status_clicked)
+                .menu(ui, &trigger, session, language, motion, updating || menu.is_open())
         });
-        self.mid.overlay(ui, motion, updating || self.right.avatar.is_open());
-        clicked
+        self.mid
+            .overlay(ui, motion, updating || menu.is_open() || self.right.avatar.is_open());
+        action.or(clicked)
     }
 }
