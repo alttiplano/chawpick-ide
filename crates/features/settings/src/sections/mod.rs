@@ -22,10 +22,10 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) const ALL: [Self; 7] = [
         Self::Keys,
-        Self::Wheel,
-        Self::Pet,
         Self::Appearance,
+        Self::Wheel,
         Self::Audio,
+        Self::Pet,
         Self::General,
         Self::Account,
     ];

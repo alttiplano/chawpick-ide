@@ -169,6 +169,28 @@ fn shortcut_recording_rejects_conflicts_allows_escape_and_restores_defaults() {
 }
 
 #[test]
+fn collapsed_sidebar_spaces_categories_evenly_in_navigation_order() {
+    let mut h = Harness::new();
+    h.click("Keyboard shortcuts");
+    let widgets = h.draw(vec![]);
+    let rows = [
+        Text::Shortcuts,
+        Text::Appearance,
+        Text::Wheel,
+        Text::Audio,
+        Text::Companion,
+        Text::General,
+        Text::Account,
+    ]
+    .map(|key| find(&widgets, Language::English.text(key)).rect);
+    let gap = rows[1].top() - rows[0].bottom();
+    assert!(gap >= 0.);
+    for pair in rows.windows(2) {
+        assert_eq!(pair[1].top() - pair[0].bottom(), gap);
+    }
+}
+
+#[test]
 fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() {
     let mut h = Harness::new();
     h.click("CODE");
