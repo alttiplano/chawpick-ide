@@ -109,19 +109,22 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn avatar_fits_between_wordmark_and_window_controls() {
-        use crate::ide::title_bar::{Wordmark, window_controls_separator};
+        use crate::ide::title_bar::{LayoutIcons, Wordmark, separator};
         use crate::test_support::find;
         use app_i18n::{Language, Text};
 
         let mut avatar = Avatar::default();
         let mut mark = Wordmark::default();
+        let mut layout = LayoutIcons::default();
         for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
             let window = Window::new(size, 1., 1.);
             for language in Language::ALL {
                 let widgets = window.frame(vec![], |ui| {
                     app_window::frame::main_bar(ui, language, |ui| {
-                        window_controls_separator(ui);
+                        separator(ui, app_design::theme::BUTTON_GAP);
                         avatar.draw(ui, "demo", None, "Demo", "demo");
+                        separator(ui, ui.spacing().item_spacing.x);
+                        layout.show(ui);
                         mark.show(ui, size.x / 2.);
                     });
                 });
@@ -129,7 +132,8 @@ mod tests {
                 assert_eq!(rect.size(), BUTTON_SIZE);
                 assert!(find(&widgets, app_brand::DISPLAY_NAME).rect.right() < rect.left());
                 let gap = find(&widgets, language.text(Text::Minimize)).rect.left() - rect.right();
-                assert!(gap >= 2.0 * app_design::theme::BUTTON_GAP);
+                let expected = if size == crate::MIN_SIZE { 24. } else { 36. };
+                assert_eq!(gap, expected);
             }
         }
     }

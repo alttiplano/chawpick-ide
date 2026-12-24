@@ -1,4 +1,5 @@
 mod avatar;
+mod layout;
 mod notch;
 mod style;
 mod update;
@@ -8,17 +9,22 @@ use eframe::egui::{CursorIcon, Rect, Role, Sense, TextureHandle, TextureOptions,
 use super::svg;
 use app_design::theme::{self, Palette};
 pub(super) use avatar::Avatar;
+pub(super) use layout::LayoutIcons;
 pub(crate) use update::Updates;
 
 const WORDMARK: &str = include_str!("../../../../../assets/icons/brand/chawpick-txt.svg");
 
-pub(super) fn window_controls_separator(ui: &mut Ui) {
+pub(super) fn separator(ui: &mut Ui, existing_gap: f32) {
+    // The window frame and egui widgets already reserve some space on the right.
+    let extra = ((ui.ctx().content_rect().width() - crate::MIN_SIZE.x) / 20.).clamp(0., 6.);
+    let gap = theme::BUTTON_GAP + extra;
+    ui.add_space((gap - existing_gap).max(0.));
     let center = ui.available_rect_before_wrap().right_center();
     let offset = vec2(4.0, 10.0);
     let color = Palette::of(ui.ctx()).muted.gamma_multiply(0.45);
     ui.painter()
         .line_segment([center - offset, center + offset], (1.0, color));
-    ui.add_space(theme::BUTTON_GAP);
+    ui.add_space(gap);
 }
 
 #[derive(Default)]

@@ -67,6 +67,10 @@ impl Updates {
         }
     }
 
+    pub(in crate::ide) fn has_title_action(&self) -> bool {
+        self.preview.title_action().is_some()
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.preview.open
     }

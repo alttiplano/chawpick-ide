@@ -22,6 +22,7 @@ pub(super) enum Clicked {
 pub(super) struct Ide {
     wordmark: title_bar::Wordmark,
     avatar: title_bar::Avatar,
+    layout: title_bar::LayoutIcons,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
 }
@@ -48,8 +49,13 @@ impl Ide {
                     updates.dismiss();
                 }
                 trigger = Some(response);
+                title_bar::separator(ui, ui.spacing().item_spacing.x);
+                self.layout.show(ui);
             }
             if let Some(updates) = &mut updates {
+                if session.is_some() && updates.has_title_action() {
+                    title_bar::separator(ui, 0.);
+                }
                 updates.title(ui, language, motion);
             }
             self.wordmark.show(ui, center);
@@ -63,7 +69,7 @@ impl Ide {
                 });
         } else {
             frame::main_bar(ui, language, |ui| {
-                title_bar::window_controls_separator(ui);
+                title_bar::separator(ui, theme::BUTTON_GAP);
                 actions(ui);
             });
         }
