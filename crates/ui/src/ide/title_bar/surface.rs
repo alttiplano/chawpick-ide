@@ -110,7 +110,7 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], top: Color32, bottom: Color32, b
 
 pub(super) fn idle_gradient(palette: &Palette) -> (Color32, Color32) {
     let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
-    (blend(0.07), blend(0.03))
+    (blend(0.09), blend(0.025))
 }
 
 pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
