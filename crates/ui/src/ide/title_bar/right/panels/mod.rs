@@ -1,4 +1,4 @@
-use eframe::egui::{Ui, vec2};
+use eframe::egui::{Sense, Ui, vec2};
 
 use crate::ide::title_bar::{
     icon_row::{IconRow, SIDE},
@@ -27,7 +27,9 @@ impl Panels {
         let pitch = (width + 2. * surface::control_padding(ui)) / RIGHT_ICONS.len() as f32;
         let first_panel = free.right_center() - vec2(width / 2. + pitch, 0.);
         for index in 0..RIGHT_ICONS.len() {
-            surface::control(ui, first_panel + vec2(index as f32 * pitch, 0.), pitch);
+            let center = first_panel + vec2(index as f32 * pitch, 0.);
+            let id = ui.scope_id().with(("panel_icon", index));
+            surface::control(ui, id, center, pitch, Sense::hover());
         }
         self.icons.paint(ui, RIGHT_ICONS, first_panel, pitch - SIDE);
         ui.add_space(width);

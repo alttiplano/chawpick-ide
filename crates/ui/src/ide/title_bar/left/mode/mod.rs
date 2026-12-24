@@ -64,14 +64,6 @@ impl Mode {
 
 fn paint(ui: &Ui, response: &Response, label: &str, selected: bool) {
     let palette = Palette::of(ui.ctx());
-    let hovered = response.hovered();
-    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
-    let (top, bottom) = match (selected, hovered) {
-        (true, _) => (blend(0.19), blend(0.11)),
-        (false, true) => (blend(0.12), blend(0.06)),
-        (false, false) => surface::idle_gradient(palette),
-    };
-
     let rect = response.rect;
     let skew = vec2(SLANT / 2., 0.);
     let points = [
@@ -81,18 +73,11 @@ fn paint(ui: &Ui, response: &Response, label: &str, selected: bool) {
         rect.left_bottom() - skew,
     ];
     let painter = ui.painter();
-    let border = if response.has_focus() {
-        palette.foreground
-    } else if selected {
-        blend(0.32)
-    } else {
-        surface::idle_border(palette)
-    };
-    surface::bevel(ui, points, top, bottom, border);
+    surface::bevel(ui, points, response, selected);
 
     let color = if selected && ui.ctx().theme() == egui::Theme::Dark {
         Color32::WHITE
-    } else if selected || hovered {
+    } else if selected || response.hovered() {
         palette.foreground
     } else {
         palette.muted.lerp_to_gamma(palette.foreground, 0.25)

@@ -65,24 +65,20 @@ impl Avatar {
                 texture: ui.ctx().load_texture("account-avatar", image, TextureOptions::LINEAR),
             }
         });
-        let (rect, response) = ui.allocate_exact_size(BUTTON_SIZE, egui::Sense::click());
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let (id, rect) = ui.allocate_space(BUTTON_SIZE);
+        let center = rect.center();
+        let width = BUTTON_SIZE.x + 2. * surface::control_padding(ui);
+        let response = surface::control(ui, id, center, width, egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         if response.clicked() {
             self.open = !self.open;
-        }
-        let center = rect.center();
-        surface::control(ui, center, rect.width() + 2. * surface::control_padding(ui));
-        let accent = surface::accent(theme);
-        if response.hovered() || response.has_focus() {
-            ui.painter()
-                .circle_filled(center, rect.width() / 2., accent.gamma_multiply(0.18));
         }
         Image::from_texture(&cached.texture)
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
         if self.open {
-            ui.painter().circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, accent));
+            ui.painter()
+                .circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, surface::accent(theme)));
         }
         if self.is_open() {
             return response;
@@ -101,79 +97,4 @@ impl Avatar {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::Window;
-    use eframe::egui::{Align, Layout};
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn avatar_fits_between_wordmark_and_window_controls() {
-        use crate::ide::title_bar::{left::Left, mid::Wordmark, right::panels::Panels, separator, surface::background};
-        use crate::test_support::find;
-        use app_i18n::{Language, Text};
-
-        let mut avatar = Avatar::default();
-        let mut mark = Wordmark::default();
-        let mut panels = Panels::default();
-        let mut left = Left::default();
-        for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
-            let window = Window::new(size, 1., 1.);
-            for language in Language::ALL {
-                let widgets = window.frame(vec![], |ui| {
-                    app_window::frame::main_bar(ui, language, |ui| {
-                        background(ui);
-                        separator(ui, app_design::theme::BUTTON_GAP);
-                        avatar.draw(ui, "demo", None, "Demo", "demo");
-                        separator(ui, ui.spacing().item_spacing.x);
-                        panels.show(ui);
-                        left.show(ui, language);
-                        mark.show(ui, size.x / 2.);
-                    });
-                });
-                let rect = find(&widgets, "Demo").rect;
-                assert_eq!(rect.size(), BUTTON_SIZE);
-                let wordmark = find(&widgets, app_brand::DISPLAY_NAME).rect;
-                assert_eq!(wordmark.center().x, size.x / 2.);
-                assert!(find(&widgets, language.text(Text::ZenMode)).rect.right() < wordmark.left());
-                assert!(wordmark.right() < rect.left());
-                let gap = find(&widgets, language.text(Text::Minimize)).rect.left() - rect.right();
-                let expected = if size == crate::MIN_SIZE { 24. } else { 36. };
-                assert_eq!(gap, expected);
-            }
-        }
-    }
-
-    #[test]
-    fn texture_follows_the_account_photo_theme_and_scale() {
-        let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
-        let mut avatar = Avatar::default();
-        let rgba = vec![255; PHOTO_SIDE * PHOTO_SIDE * 4];
-        let mut draw = |window: &Window, id: &str, url: Option<&str>| {
-            window.frame(vec![], |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    avatar.draw(ui, id, url.map(|s| (s, rgba.as_slice())), "Demo", "demo");
-                });
-            });
-            avatar.cached.as_ref().unwrap().texture.id()
-        };
-        window.set_theme(Theme::Dark);
-        let dots = draw(&window, "a", None);
-        assert_eq!(draw(&window, "a", None), dots);
-        window.set_theme(Theme::Light);
-        let light = draw(&window, "a", None);
-        assert_ne!(dots, light);
-        window.resize(crate::INITIAL_SIZE * 1.5, 1.5, 1.);
-        let scaled = draw(&window, "a", None);
-        assert_ne!(light, scaled);
-        let first = draw(&window, "a", Some("one"));
-        assert_ne!(scaled, first);
-        window.set_theme(Theme::Dark);
-        assert_eq!(draw(&window, "a", Some("one")), first);
-        let replaced = draw(&window, "a", Some("two"));
-        assert_ne!(replaced, first);
-        let removed = draw(&window, "a", None);
-        assert_ne!(removed, replaced);
-        assert_ne!(draw(&window, "b", None), removed);
-    }
-}
+mod tests;

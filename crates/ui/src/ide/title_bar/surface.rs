@@ -1,5 +1,7 @@
 use app_design::theme::{self, Palette};
-use eframe::egui::{Color32, LayerId, Mesh, Order, Painter, Pos2, Rect, Shape, Theme, Ui, pos2, vec2};
+use eframe::egui::{
+    Color32, CursorIcon, Id, LayerId, Mesh, Order, Painter, Pos2, Rect, Response, Sense, Shape, Theme, Ui, pos2, vec2,
+};
 
 /// A vertical ramp across a rectangle or a beveled face, clockwise from the top left.
 fn gradient(painter: &Painter, corners: [Pos2; 4], top: Color32, bottom: Color32) {
@@ -104,7 +106,21 @@ pub(super) fn control_padding(ui: &Ui) -> f32 {
     theme::BUTTON_GAP + extra
 }
 
-pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], top: Color32, bottom: Color32, border: Color32) {
+pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool) {
+    let palette = Palette::of(ui.ctx());
+    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
+    let (top, bottom) = match (selected, response.hovered()) {
+        (true, _) => (blend(0.19), blend(0.11)),
+        (false, true) => (blend(0.12), blend(0.06)),
+        (false, false) => (blend(0.09), blend(0.025)),
+    };
+    let border = if response.has_focus() {
+        palette.foreground
+    } else if selected {
+        blend(0.32)
+    } else {
+        blend(0.14)
+    };
     let painter = ui.painter();
     let shade = if ui.ctx().theme() == Theme::Dark { 100 } else { 34 };
     painter.add(Shape::closed_line(
@@ -115,17 +131,11 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], top: Color32, bottom: Color32, b
     painter.add(Shape::closed_line(points.to_vec(), (1., border)));
 }
 
-pub(super) fn idle_border(palette: &Palette) -> Color32 {
-    palette.background.lerp_to_gamma(palette.foreground, 0.14)
-}
-
-pub(super) fn idle_gradient(palette: &Palette) -> (Color32, Color32) {
-    let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
-    (blend(0.09), blend(0.025))
-}
-
-pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
+pub(super) fn control(ui: &Ui, id: Id, center: Pos2, width: f32, sense: Sense) -> Response {
     let rect = Rect::from_center_size(center, vec2(width - 3., 26.));
+    let response = ui
+        .interact(rect.expand2(vec2(0., 1.)), id, sense)
+        .on_hover_cursor(CursorIcon::PointingHand);
     let skew = vec2(5., 0.);
     let points = [
         rect.left_top() - skew,
@@ -133,7 +143,6 @@ pub(super) fn control(ui: &Ui, center: Pos2, width: f32) {
         rect.right_bottom() + skew,
         rect.left_bottom() + skew,
     ];
-    let palette = Palette::of(ui.ctx());
-    let (top, bottom) = idle_gradient(palette);
-    bevel(ui, points, top, bottom, idle_border(palette));
+    bevel(ui, points, &response, false);
+    response
 }
