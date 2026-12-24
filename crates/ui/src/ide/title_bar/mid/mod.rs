@@ -8,7 +8,7 @@ use super::surface;
 use crate::ide::svg;
 
 const WORDMARK_SCALE: f32 = 1.17;
-const WORDMARK: &str = include_str!("../../../../../../assets/icons/brand/chawpick-txt.svg");
+const WORDMARK: &str = title_icon!("chawpick-txt.svg");
 
 #[derive(Default)]
 pub(super) struct Wordmark {

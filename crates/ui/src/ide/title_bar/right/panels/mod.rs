@@ -6,9 +6,9 @@ use crate::ide::title_bar::{
 };
 
 const RIGHT_ICONS: [&str; 3] = [
-    include_str!("../../../../../../../assets/icons/layout/top/right/panel-left.svg"),
-    include_str!("../../../../../../../assets/icons/layout/top/right/panel-bottom.svg"),
-    include_str!("../../../../../../../assets/icons/layout/top/right/panel-right.svg"),
+    title_icon!("right-icons/panel-left.svg"),
+    title_icon!("right-icons/panel-bottom.svg"),
+    title_icon!("right-icons/panel-right.svg"),
 ];
 
 #[derive(Default)]

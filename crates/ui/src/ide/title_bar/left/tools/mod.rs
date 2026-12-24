@@ -4,9 +4,9 @@ use eframe::egui::{Pos2, Ui, vec2};
 use crate::ide::title_bar::icon_row::IconRow;
 
 const LEFT_ICONS: [&str; 3] = [
-    include_str!("../../../../../../../assets/icons/layout/top/left/upload.svg"),
-    include_str!("../../../../../../../assets/icons/layout/top/left/settings.svg"),
-    include_str!("../../../../../../../assets/icons/layout/top/left/menu.svg"),
+    title_icon!("left-icons/upload.svg"),
+    title_icon!("left-icons/settings.svg"),
+    title_icon!("left-icons/menu.svg"),
 ];
 const TOOL_GAP: f32 = 18.0;
 

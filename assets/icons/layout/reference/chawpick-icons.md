@@ -16,18 +16,18 @@ Let developers and AI agents browse icon collections, preview individual glyphs 
 
 ## Reference selection
 
-The [title bar](../../assets/icons/layout/top/) uses individual SVGs. The [reference folder](../../assets/icons/layout/reference/) contains both Lynx Theme Pro fonts. The [name map](../../assets/icons/layout/reference/lynx-test-icon.json) covers Lynx Test only. Verify the artwork because the source names for the filled sidebars are reversed.
+The [title bar](../top-panel/) uses individual SVGs, including the [Chawpick wordmark](../top-panel/chawpick-txt.svg). This folder contains the [Lynx Test font](lynx-test-icons.woff) and its [name map](lynx-test-icon.json). Verify the artwork because the source names for the filled sidebars are reversed.
 
 | Source glyph | Project asset | Appearance |
 | --- | --- | --- |
-| Custom | [upload.svg](../../assets/icons/layout/top/left/upload.svg) | Solid arrow above a line |
-| Material U+EA08 | [settings.svg](../../assets/icons/layout/top/left/settings.svg) | Gear |
-| Test U+EB94 | [menu.svg](../../assets/icons/layout/top/left/menu.svg) | Three horizontal lines |
-| Test U+EBF3 | [panel-left.svg](../../assets/icons/layout/top/right/panel-left.svg) | Left filled |
-| Test U+EC01 | [panel-bottom.svg](../../assets/icons/layout/top/right/panel-bottom.svg) | Bottom outlined |
-| Test U+EBF4 | [panel-right.svg](../../assets/icons/layout/top/right/panel-right.svg) | Right filled |
+| Custom | [upload.svg](../top-panel/left-icons/upload.svg) | Solid arrow above a line |
+| Material U+EA08 | [settings.svg](../top-panel/left-icons/settings.svg) | Gear |
+| Test U+EB94 | [menu.svg](../top-panel/left-icons/menu.svg) | Three horizontal lines |
+| Test U+EBF3 | [panel-left.svg](../top-panel/right-icons/panel-left.svg) | Left filled |
+| Test U+EC01 | [panel-bottom.svg](../top-panel/right-icons/panel-bottom.svg) | Bottom outlined |
+| Test U+EBF4 | [panel-right.svg](../top-panel/right-icons/panel-right.svg) | Right filled |
 
-Keep the [Lynx license](../../assets/icons/layout/LICENSE) with the exports. Document the workflow in `tools/icons/README.md`. Keep source catalogs out of application packages.
+Keep the Lynx license with the exports. Document the workflow in `tools/icons/README.md`. Keep source catalogs out of application packages.
 
 ## Possible extensions
 

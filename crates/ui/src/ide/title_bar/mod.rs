@@ -1,3 +1,13 @@
+macro_rules! title_icon {
+    ($path:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/icons/layout/top-panel/",
+            $path
+        ))
+    };
+}
+
 mod icon_row;
 mod left;
 mod mid;
