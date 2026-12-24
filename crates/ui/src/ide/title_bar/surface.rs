@@ -118,6 +118,7 @@ const IDLE: Bevel = Bevel {
     bottom: 0.025,
     border: 0.14,
 };
+const ICON_IDLE: Bevel = Bevel { border: 0.21, ..IDLE };
 const HOVERED: Bevel = Bevel {
     top: 0.18,
     bottom: 0.10,
@@ -130,6 +131,10 @@ const SELECTED: Bevel = Bevel {
 };
 
 pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool) {
+    paint_bevel(ui, points, response, selected, IDLE);
+}
+
+fn paint_bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, idle: Bevel) {
     let palette = Palette::of(ui.ctx());
     let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
     let style = if selected {
@@ -137,7 +142,7 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: b
     } else if response.hovered() {
         HOVERED
     } else {
-        IDLE
+        idle
     };
     let border = if response.has_focus() {
         palette.foreground
@@ -166,6 +171,6 @@ pub(super) fn control(ui: &Ui, id: Id, center: Pos2, width: f32, sense: Sense) -
         rect.right_bottom() + skew,
         rect.left_bottom() + skew,
     ];
-    bevel(ui, points, &response, false);
+    paint_bevel(ui, points, &response, false, ICON_IDLE);
     response
 }
