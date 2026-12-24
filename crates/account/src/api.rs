@@ -18,10 +18,13 @@ pub(super) struct Grant {
     pub user: User,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 pub(super) struct User {
     pub id: String,
     pub username: String,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub login_provider: Option<String>,
 }
 
 #[derive(Serialize)]

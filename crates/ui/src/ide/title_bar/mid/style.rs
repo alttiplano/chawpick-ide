@@ -8,13 +8,6 @@ pub(super) const EDGE_ALPHA: f32 = 0.82;
 pub(super) const GLOW_ALPHA: f32 = 0.18;
 pub(super) const DURATION: f32 = 0.20;
 
-pub(super) fn accent(theme: Theme) -> Color32 {
-    match theme {
-        Theme::Dark => Color32::from_rgb(0, 150, 255),
-        Theme::Light => Color32::from_rgb(0, 112, 204),
-    }
-}
-
 pub(super) fn shadow(theme: Theme) -> egui::epaint::Shadow {
     egui::epaint::Shadow {
         offset: [0, 4],

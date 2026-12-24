@@ -1,11 +1,4 @@
-use eframe::egui::{self, Color32, Theme};
-
-pub(super) fn accent(theme: Theme) -> Color32 {
-    match theme {
-        Theme::Dark => Color32::from_rgb(0xff, 0x93, 0x54),
-        Theme::Light => Color32::from_rgb(0xac, 0x42, 0x08),
-    }
-}
+use eframe::egui::{self, Color32};
 
 pub(super) const INSTALL_TEXT: Color32 = Color32::from_rgb(0x14, 0x14, 0x13);
 pub(super) const INSTALL_FILL: Color32 = Color32::WHITE;

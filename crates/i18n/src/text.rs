@@ -19,6 +19,17 @@ texts! {
     Restore,
     Close,
 
+    // Workspace modes and panels
+    CodeMode,
+    ZenMode,
+    HideLeftPanel,
+    ShowLeftPanel,
+    BottomPanel,
+    HideBottomPanel,
+    ShowBottomPanel,
+    HideRightPanel,
+    ShowRightPanel,
+
     // Onboarding
     ChooseYourLanguage,
     ChooseYourVoice,
@@ -74,8 +85,29 @@ texts! {
     WebsiteUnreachable,
     WebsiteUnexpected,
 
-    // Status bar
+    // Status bar and account menu
+    QuickMenu,
+    Appearance,
+    AccentColor,
+    AccentBlue,
+    AccentOrange,
+    AccentGreen,
+    LanguageAndVoice,
+    Voice,
+    VoiceNone,
+    VoiceLoading,
+    VoiceEmpty,
+    VoiceReadError,
+    AboutApp,
+    AboutVersion,
+    TechnicalDetails,
+    AboutSystem,
+    AboutArchitecture,
+    CopyDetails,
+    DetailsCopied,
+    AboutOk,
     CheckForUpdates,
+    LoginEmail,
     SignOut,
     ViewProfile,
     Offline,

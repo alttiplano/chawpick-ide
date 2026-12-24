@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2}
 
 use super::{Wordmark, style};
 use app_design::motion::MotionPreference;
-use app_design::theme::Palette;
+use app_design::theme::{Accent, Palette};
 use app_window::frame;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -55,7 +55,7 @@ impl State {
 
 impl Wordmark {
     /// Anchor to the measured panel edge, including the native title bar layout's margins.
-    pub(crate) fn overlay(&mut self, ui: &Ui, motion: MotionPreference, blocked: bool) {
+    pub(in crate::ide::title_bar) fn overlay(&mut self, ui: &Ui, motion: MotionPreference, blocked: bool) {
         let ctx = ui.ctx();
         let id = Id::unique("title_bar_notch");
         let top = ui.available_rect_before_wrap().top();
@@ -93,9 +93,9 @@ impl Wordmark {
                 let caster = body.shrink2(vec2(style::FLARE * 0.5, 0.0));
                 ui.painter().add(shadow.as_shape(caster, body.height() / 2.0));
                 let band = outline(body, Palette::of(ctx).background);
-                let blue = style::accent(ctx.theme());
-                let glow = gradient(&band, blue, progress);
-                let edge = border(&band, blue, progress);
+                let accent = Accent::of(ctx);
+                let glow = gradient(&band, accent, progress);
+                let edge = border(&band, accent, progress);
                 ui.painter().add(band);
                 ui.painter().add(glow);
                 ui.painter().add(edge);
@@ -131,9 +131,9 @@ fn outline(body: Rect, fill: Color32) -> BandShape {
     band
 }
 
-fn gradient(band: &BandShape, blue: Color32, progress: f32) -> Mesh {
+fn gradient(band: &BandShape, accent: Color32, progress: f32) -> Mesh {
     let mut mesh = Mesh::default();
-    let colors = [Color32::TRANSPARENT, blue, blue, blue, Color32::TRANSPARENT];
+    let colors = [Color32::TRANSPARENT, accent, accent, accent, Color32::TRANSPARENT];
     let start = band.points[0].x;
     let height = style::SIZE.y * progress;
     for (row, point) in band.points.iter().enumerate() {
@@ -153,7 +153,7 @@ fn gradient(band: &BandShape, blue: Color32, progress: f32) -> Mesh {
     mesh
 }
 
-fn border(band: &BandShape, blue: Color32, progress: f32) -> egui::Shape {
+fn border(band: &BandShape, accent: Color32, progress: f32) -> egui::Shape {
     // The fading tips are decorative and do not enlarge the hover target.
     let top = band.points[0];
     // Keep the full stroke below the clip edge while leaving the base anchored.
@@ -167,7 +167,7 @@ fn border(band: &BandShape, blue: Color32, progress: f32) -> egui::Shape {
     let stroke = PathStroke::new_uv(style::BORDER, move |_, pos| {
         let distance = (pos.x - start.x).min(end.x - pos.x);
         let fade = (distance / (2.0 * style::EDGE_EXTENSION)).clamp(0.0, 1.0);
-        blue.gamma_multiply(progress * style::EDGE_ALPHA * fade)
+        accent.gamma_multiply(progress * style::EDGE_ALPHA * fade)
     });
     egui::Shape::line(path, stroke)
 }
@@ -288,23 +288,23 @@ mod tests {
     }
 
     #[test]
-    fn blue_glow_stays_at_the_base_and_fading_tips_do_not_extend_hover() {
+    fn accent_glow_stays_at_the_base_and_fading_tips_do_not_extend_hover() {
         let panel = Rect::from_min_size(pos2(160.0, 32.0), style::SIZE);
         let band = outline(panel, Color32::BLACK);
         let side = panel.right() + style::FLARE / 2.0;
         assert!(contains(panel, pos2(side, panel.top() + 2.0)));
         assert!(!contains(panel, pos2(side, panel.bottom() - 2.0)));
         for theme in [Theme::Dark, Theme::Light] {
-            let blue = style::accent(theme);
-            let mesh = gradient(&band, blue, 1.0);
+            let accent = Accent::Blue.color(theme);
+            let mesh = gradient(&band, accent, 1.0);
             assert!(mesh.is_valid());
             assert!(mesh.vertices.iter().take(5).all(|v| v.color == Color32::TRANSPARENT));
             assert_eq!(
                 mesh.vertices.iter().rev().nth(2).unwrap().color,
-                blue.gamma_multiply(style::GLOW_ALPHA)
+                accent.gamma_multiply(style::GLOW_ALPHA)
             );
 
-            let Shape::Path(edge) = border(&band, blue, 1.0) else {
+            let Shape::Path(edge) = border(&band, accent, 1.0) else {
                 panic!("expected an open path")
             };
             assert!(!edge.closed);
@@ -322,7 +322,7 @@ mod tests {
             let shoulder = color(panel, edge.points[1]);
             let base = color(panel, panel.center_bottom());
             assert!(shoulder.a() > 0 && shoulder.a() < base.a());
-            assert_eq!(base, blue.gamma_multiply(style::EDGE_ALPHA));
+            assert_eq!(base, accent.gamma_multiply(style::EDGE_ALPHA));
         }
     }
 

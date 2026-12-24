@@ -1,21 +1,28 @@
 mod panels;
 mod status_bar;
+mod svg;
 mod title_bar;
 mod workspace;
 
 use app_account::Session;
 use app_design::motion::MotionPreference;
-use app_design::theme::{self, Palette};
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-use app_window::frame;
-pub(super) use status_bar::Clicked;
 pub(super) use title_bar::Updates;
+
+pub(super) enum Clicked {
+    CheckForUpdates,
+    SetVoice(&'static str),
+    SetAccent(app_preferences::AccentChoice),
+    SignOut,
+}
 
 #[derive(Default)]
 pub(super) struct Ide {
-    wordmark: title_bar::Wordmark,
+    title_bar: title_bar::TitleBar,
+    status_bar: status_bar::StatusBar,
     panels: panels::Panels,
 }
 
@@ -27,29 +34,22 @@ impl Ide {
         mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
+        voice: Option<&str>,
     ) -> Option<Clicked> {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
-        let center = ui.max_rect().center().x;
-        let actions = |ui: &mut egui::Ui| {
-            if let Some(updates) = &mut updates {
-                updates.title(ui, language, motion);
-            }
-            self.wordmark.show(ui, center);
-        };
-        if frame::NATIVE_TITLE_BAR {
-            egui::Panel::top("update_action")
-                .exact_size(theme::WINDOW_BAR_HEIGHT)
-                .show_separator_line(false)
-                .show(ui, |ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
-                });
-        } else {
-            frame::main_bar(ui, language, actions);
-        }
-        self.wordmark
-            .overlay(ui, motion, updates.as_deref().is_some_and(Updates::is_open));
-
-        let clicked = status_bar::show(ui, session, language, updates.is_some());
+        let trigger = self.title_bar.show(
+            ui,
+            session,
+            updates.as_deref_mut(),
+            language,
+            motion,
+            &mut self.panels.visibility,
+        );
+        self.status_bar
+            .show(ui, session.is_some_and(Session::is_offline), language);
+        let clicked = self
+            .title_bar
+            .overlays(ui, session.zip(trigger), language, motion, updates.as_deref(), voice);
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
@@ -58,14 +58,14 @@ impl Ide {
                     ui.label(language.text(Text::SessionNotSaved));
                 });
             }
-            self.show_workspace(ui);
+            self.show_workspace(ui, language);
         }
         clicked
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui) {
+    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let selected = self.panels.show(ui);
+        let selected = self.panels.show(ui, language);
         workspace::show(ui, selected);
     }
 }

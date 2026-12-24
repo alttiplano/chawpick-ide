@@ -14,7 +14,7 @@ fn appimage_id() -> String {
 }
 
 pub(super) fn register(icon_png: &[u8]) -> String {
-    integrate_appimage(icon_png, include_bytes!("../../../assets/app-icon/app-icon.svg"));
+    integrate_appimage(icon_png, app_assets::app_icon!("app-icon.svg"));
     appimage_id()
 }
 

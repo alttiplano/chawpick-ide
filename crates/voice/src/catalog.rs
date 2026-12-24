@@ -1,3 +1,4 @@
+use app_assets::audio;
 use app_i18n::Language;
 
 /// A voice the person can choose. The preview is only a sample, apart from any installed model.
@@ -37,25 +38,25 @@ static ENGLISH: [Voice; 4] = [
         id: "en-2",
         language: Language::English,
         name: "Marlon",
-        preview: include_bytes!("../../../assets/audio/previews/en/marlon.ogg"),
+        preview: audio!("previews/en/marlon.ogg"),
     },
     Voice {
         id: "en-1",
         language: Language::English,
         name: "Perla",
-        preview: include_bytes!("../../../assets/audio/previews/en/perla.ogg"),
+        preview: audio!("previews/en/perla.ogg"),
     },
     Voice {
         id: "en-4",
         language: Language::English,
         name: "Kai",
-        preview: include_bytes!("../../../assets/audio/previews/en/kai.ogg"),
+        preview: audio!("previews/en/kai.ogg"),
     },
     Voice {
         id: "en-3",
         language: Language::English,
         name: "Shelly",
-        preview: include_bytes!("../../../assets/audio/previews/en/shelly.ogg"),
+        preview: audio!("previews/en/shelly.ogg"),
     },
 ];
 
@@ -64,25 +65,25 @@ static SPANISH: [Voice; 4] = [
         id: "es-2",
         language: Language::Spanish,
         name: "Caspio",
-        preview: include_bytes!("../../../assets/audio/previews/es/caspio.ogg"),
+        preview: audio!("previews/es/caspio.ogg"),
     },
     Voice {
         id: "es-1",
         language: Language::Spanish,
         name: "Coral",
-        preview: include_bytes!("../../../assets/audio/previews/es/coral.ogg"),
+        preview: audio!("previews/es/coral.ogg"),
     },
     Voice {
         id: "es-4",
         language: Language::Spanish,
         name: "Nereo",
-        preview: include_bytes!("../../../assets/audio/previews/es/nereo.ogg"),
+        preview: audio!("previews/es/nereo.ogg"),
     },
     Voice {
         id: "es-3",
         language: Language::Spanish,
         name: "Marina",
-        preview: include_bytes!("../../../assets/audio/previews/es/marina.ogg"),
+        preview: audio!("previews/es/marina.ogg"),
     },
 ];
 
@@ -91,25 +92,25 @@ static SIMPLIFIED_CHINESE: [Voice; 4] = [
         id: "zh-1",
         language: Language::SimplifiedChinese,
         name: "海月",
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/haiyue.ogg"),
+        preview: audio!("previews/zh-CN/haiyue.ogg"),
     },
     Voice {
         id: "zh-2",
         language: Language::SimplifiedChinese,
         name: "沧海",
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/canghai.ogg"),
+        preview: audio!("previews/zh-CN/canghai.ogg"),
     },
     Voice {
         id: "zh-3",
         language: Language::SimplifiedChinese,
         name: "听澜",
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/tinglan.ogg"),
+        preview: audio!("previews/zh-CN/tinglan.ogg"),
     },
     Voice {
         id: "zh-4",
         language: Language::SimplifiedChinese,
         name: "潮生",
-        preview: include_bytes!("../../../assets/audio/previews/zh-CN/chaosheng.ogg"),
+        preview: audio!("previews/zh-CN/chaosheng.ogg"),
     },
 ];
 

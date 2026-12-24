@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::api::{self, Grant, User};
+use crate::avatar::Photo;
 use crate::store::{self, NoKeychain, Saved};
 use crate::{Error, Notify, profile_url};
 
@@ -24,8 +25,8 @@ const NAP: Duration = Duration::from_secs(5 * 60);
 /// Dropping the session stops renewal without signing out. Tokens stay on the worker.
 pub struct Session {
     origin: String,
-    user_id: String,
-    username: String,
+    user: Box<User>,
+    photo: Photo,
     profile: String,
     saved: bool,
     offline: bool,
@@ -36,7 +37,7 @@ pub struct Session {
 }
 
 enum News {
-    Username(String),
+    Profile(User, Photo),
     Saved(bool),
     Offline(bool),
     Ended,
@@ -88,6 +89,9 @@ impl Session {
         let user = User {
             id: saved.user_id,
             username: saved.username,
+            display_name: None,
+            avatar_url: None,
+            login_provider: None,
         };
         Self::start(origin, user, saved.refresh_token, None, true, notify)
     }
@@ -104,13 +108,18 @@ impl Session {
         let (orders, inbox) = mpsc::channel();
         let (outbox, news) = mpsc::channel();
         let signed_out = Arc::default();
-        let (user_id, username) = (user.id.clone(), user.username.clone());
+        let mut photo = Photo::restore(origin, &user.id, saved);
+        // A restored session has no profile response yet. Only the web can confirm removal.
+        if !access_token.is_empty() {
+            photo.refresh(&user, &notify);
+        }
         let renewal = Arc::default();
         let keeper = Keeper {
             pending_from: None,
             renewal: Arc::clone(&renewal),
             origin: origin.to_owned(),
-            user,
+            user: user.clone(),
+            photo: photo.clone(),
             refresh_token,
             access_token,
             expires_at,
@@ -125,10 +134,10 @@ impl Session {
             .name("session".to_owned())
             .spawn(move || keeper.run(&inbox));
         Self {
-            profile: profile_url(origin, &username),
+            profile: profile_url(origin, &user.username),
             origin: origin.to_owned(),
-            user_id,
-            username,
+            user: Box::new(user),
+            photo,
             saved,
             offline: false,
             news,
@@ -140,7 +149,30 @@ impl Session {
 
     /// Current username without the leading `@`.
     pub fn username(&self) -> &str {
-        &self.username
+        &self.user.username
+    }
+
+    pub fn user_id(&self) -> &str {
+        &self.user.id
+    }
+
+    pub fn display_name(&self) -> &str {
+        self.user
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(self.username())
+    }
+
+    /// Opaque image key and a square PHOTO_SIDE × PHOTO_SIDE thumbnail in straight RGBA.
+    pub fn photo(&self) -> Option<(&str, &[u8])> {
+        self.photo.image()
+    }
+
+    /// Original web sign-in method, when known for this desktop session.
+    pub fn login_provider(&self) -> Option<&str> {
+        self.user.login_provider.as_deref()
     }
 
     pub fn profile_url(&self) -> &str {
@@ -161,9 +193,10 @@ impl Session {
     pub fn has_ended(&mut self) -> bool {
         loop {
             match self.news.try_recv() {
-                Ok(News::Username(username)) => {
-                    self.profile = profile_url(&self.origin, &username);
-                    self.username = username;
+                Ok(News::Profile(user, photo)) => {
+                    self.profile = profile_url(&self.origin, &user.username);
+                    *self.user = user;
+                    self.photo = photo;
                 }
                 Ok(News::Saved(saved)) => self.saved = saved,
                 Ok(News::Offline(offline)) => self.offline = offline,
@@ -177,7 +210,7 @@ impl Session {
     pub fn sign_out(self) {
         // Queue logout first so an in-flight renewal can distinguish sign-out from rejection.
         let _ = self.orders.send(Order::SignOut);
-        let (origin, user_id, signed_out) = (self.origin, self.user_id, self.signed_out);
+        let (origin, user_id, signed_out) = (self.origin, self.user.id, self.signed_out);
         let _ = thread::Builder::new()
             .name("sign-out".to_owned())
             .spawn(move || forget(&origin, &user_id, &signed_out));
@@ -189,6 +222,7 @@ fn forget(origin: &str, user_id: &str, signed_out: &Mutex<bool>) {
     let mut signed_out = lock(signed_out);
     *signed_out = true;
     let _ = store::delete_if(origin, |saved| saved.user_id == user_id);
+    Photo::forget(origin, user_id);
 }
 
 impl fmt::Debug for Session {
@@ -240,6 +274,7 @@ struct Keeper {
     pending_from: Option<String>,
     origin: String,
     user: User,
+    photo: Photo,
     refresh_token: String,
     access_token: String,
     // Unix seconds, or zero until the first access token arrives.
@@ -318,23 +353,7 @@ impl Keeper {
         }
         let from = self.refresh_token.clone();
         match api::refresh(&self.origin, &from) {
-            Ok(grant) => {
-                if grant.user.id != self.user.id {
-                    return Err(Error::Unexpected);
-                }
-                let renamed = grant.user.username != self.user.username;
-                self.take(grant);
-                let expected = self.pending_from.as_ref().unwrap_or(&from);
-                if self.save(expected)? {
-                    self.set_pending(None);
-                } else if self.pending_from.is_none() {
-                    self.set_pending(Some(from));
-                }
-                if renamed {
-                    self.tell(News::Username(self.user.username.clone()));
-                }
-                Ok(())
-            }
+            Ok(grant) => self.apply_renewal(grant, from),
             Err(Error::Rejected) => {
                 // Preserve any replacement token saved while the request was in flight.
                 let expected = self.pending_from.as_ref().unwrap_or(&from);
@@ -343,6 +362,33 @@ impl Keeper {
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn apply_renewal(&mut self, grant: Grant, from: String) -> Result<(), Error> {
+        if grant.user.id != self.user.id {
+            return Err(Error::Unexpected);
+        }
+        let changed = grant.user != self.user;
+        let reload =
+            self.access_token.is_empty() || grant.user.avatar_url != self.user.avatar_url || self.photo.failed();
+        self.take(grant);
+        let expected = self.pending_from.as_ref().unwrap_or(&from);
+        if self.save(expected)? {
+            self.set_pending(None);
+        } else if self.pending_from.is_none() {
+            self.set_pending(Some(from));
+        }
+        if reload {
+            let signed_out = lock(&self.signed_out);
+            if *signed_out {
+                return Ok(());
+            }
+            self.photo.refresh(&self.user, &self.notify);
+        }
+        if changed || reload {
+            self.tell(News::Profile(self.user.clone(), self.photo.clone()));
+        }
+        Ok(())
     }
 
     // Refresh before expiry and retry logout once if the server rejects the access token.
@@ -465,6 +511,9 @@ mod tests {
             user: User {
                 id: "u".to_owned(),
                 username: "zorin".to_owned(),
+                display_name: None,
+                avatar_url: None,
+                login_provider: None,
             },
         }
     }
@@ -513,6 +562,79 @@ mod tests {
         let now = now();
         assert_eq!(renew_at(now + 3600), now + 3540);
         assert!((now + MIN_GAP..=now + MIN_GAP + 1).contains(&renew_at(now)));
+    }
+
+    #[test]
+    fn profile_changes_without_a_rename_reach_the_view() {
+        let (notify, _) = notifier();
+        let (news, changes) = std::sync::mpsc::channel();
+        let mut keeper = super::Keeper {
+            origin: "https://example.invalid".into(),
+            user: grant(LATER).user,
+            photo: Default::default(),
+            refresh_token: "r1".into(),
+            access_token: String::new(),
+            expires_at: 0,
+            saved: false,
+            offline: false,
+            pending_from: None,
+            renewal: Default::default(),
+            signed_out: Default::default(),
+            news,
+            notify,
+        };
+        for (name, url) in [
+            (Some("Luna"), None),
+            (Some("Luna"), Some("one")),
+            (Some("Luna"), Some("two")),
+            (Some("Luna"), None),
+            (None, None),
+        ] {
+            let mut next = grant(LATER);
+            next.user.display_name = name.map(str::to_owned);
+            next.user.avatar_url = url.map(str::to_owned);
+            keeper.apply_renewal(next, "r1".into()).unwrap();
+            let super::News::Profile(updated, _) = changes.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(updated.display_name.as_deref(), name);
+            assert_eq!(updated.avatar_url.as_deref(), url);
+        }
+        keeper.apply_renewal(grant(LATER), "r1".into()).unwrap();
+        assert!(changes.try_recv().is_err());
+        for provider in [Some("google"), Some("github"), Some("email"), None] {
+            let mut next = grant(LATER);
+            next.user.login_provider = provider.map(str::to_owned);
+            keeper.apply_renewal(next, "r1".into()).unwrap();
+            let super::News::Profile(updated, _) = changes.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(updated.login_provider.as_deref(), provider);
+        }
+    }
+
+    #[test]
+    fn optional_profile_fields_accept_legacy_and_blank_data() {
+        for (fields, expected) in [
+            ("", "demo"),
+            (r#","display_name":null,"avatar_url":null"#, "demo"),
+            (r#","display_name":"   ""#, "demo"),
+            (r#","display_name":" Luna Pérez ""#, "Luna Pérez"),
+        ] {
+            let user: User = serde_json::from_str(&format!(r#"{{"id":"u","username":"demo"{fields}}}"#)).unwrap();
+            let (notify, _) = notifier();
+            let session = Session::start(
+                "https://example.invalid",
+                user,
+                String::new(),
+                Some(("a".into(), LATER)),
+                false,
+                notify,
+            );
+            assert_eq!(session.display_name(), expected);
+            assert!(session.photo().is_none());
+            assert_eq!(session.profile_url(), "https://example.invalid/@demo");
+        }
     }
 
     #[test]
@@ -590,6 +712,7 @@ mod tests {
         let mut keeper = super::Keeper {
             origin: origin.clone(),
             user: grant(LATER).user,
+            photo: Default::default(),
             refresh_token: "r1".into(),
             access_token: String::new(),
             expires_at: 0,

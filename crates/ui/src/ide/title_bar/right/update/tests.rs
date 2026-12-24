@@ -473,7 +473,9 @@ fn live_offer_uses_the_same_primary_action_for_every_native_package() {
 fn update_button_text_stays_readable_in_both_themes() {
     for theme in [Theme::Light, Theme::Dark] {
         let palette = Palette::for_theme(theme);
-        assert!(contrast(style::accent(theme), palette.background) >= 4.5);
+        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            assert!(contrast(accent.color(theme), palette.background) >= 4.5);
+        }
     }
     for fill in [style::INSTALL_FILL, style::INSTALL_HOVER, style::INSTALL_ACTIVE] {
         assert!(contrast(fill, style::INSTALL_TEXT) >= 4.5, "{fill:?}");
@@ -524,4 +526,18 @@ fn the_update_panel_leaves_window_controls_and_edges_active() {
         }
         assert_eq!(commands, [expected]);
     }
+}
+
+#[test]
+fn dismissing_the_popup_for_the_quick_menu_keeps_the_download_running() {
+    let mut updates = Updates::with_panel(offer(Scenario::Slow));
+    updates.preview.act(Action::Open, 1.);
+    updates.preview.act(Action::Start, 2.);
+    updates.dismiss();
+    assert!(!updates.is_open());
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    window.run_at(17., vec![], |ui| updates.tick(ui, MotionPreference::Reduced));
+    assert_eq!(updates.preview.progress(17.), 0.5);
+    window.run_at(32., vec![], |ui| updates.tick(ui, MotionPreference::Reduced));
+    assert_eq!(updates.preview.step, Step::Verifying);
 }

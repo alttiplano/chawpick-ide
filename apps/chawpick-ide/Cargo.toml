@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+app-assets.workspace = true
 eframe.workspace = true
 app-brand.workspace = true
 app-update.workspace = true

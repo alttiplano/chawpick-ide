@@ -5,7 +5,7 @@ use symphonia::core::formats::{FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::default::{codecs::VorbisDecoder, formats::OggReader};
 
-const MUSIC: &[u8] = include_bytes!("../../../assets/audio/ambient/melody.ogg");
+const MUSIC: &[u8] = app_assets::audio!("ambient/melody.ogg");
 pub(super) const RATE: u32 = 48_000;
 pub(super) const CHANNELS: usize = 2;
 

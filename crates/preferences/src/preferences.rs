@@ -3,6 +3,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum AccentChoice {
+    #[default]
+    Blue,
+    Orange,
+    Green,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
     #[default]
     System,
@@ -30,6 +39,7 @@ pub struct Preferences {
     /// Only first installs that haven't reached the editor need recovery.
     pub voice_pending: bool,
     pub theme: ThemeChoice,
+    pub accent: AccentChoice,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
     pub music_paused: bool,

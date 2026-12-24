@@ -10,14 +10,11 @@ use eframe::egui::{
 };
 
 use app_design::motion::MotionPreference;
-use app_design::theme::{self, Palette};
+use app_design::theme::{self, Accent, Palette};
 use app_window::frame;
 use state::{Action, Preview, Step};
 
-const ICON: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../assets/app-icon/hicolor/64x64/apps/chawpick-ide.png"
-));
+const ICON: &[u8] = app_assets::app_icon!("hicolor/64x64/apps/chawpick-ide.png");
 
 fn preview_target() -> &'static str {
     static TARGET: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -67,6 +64,10 @@ impl Updates {
         }
     }
 
+    pub(in crate::ide) fn has_title_action(&self) -> bool {
+        self.preview.title_action().is_some()
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.preview.open
     }
@@ -102,7 +103,7 @@ impl Updates {
         if let Some(key) = self.preview.title_action() {
             let theme = ui.ctx().theme();
             let palette = Palette::for_theme(theme);
-            let accent = style::accent(theme);
+            let accent = Accent::of(ui.ctx());
             let label = egui::WidgetText::from(RichText::new(language.text(key)).color(accent).strong()).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Extend),
@@ -385,7 +386,7 @@ impl Updates {
         let step = self.preview.step;
         let theme = ui.ctx().theme();
         let palette = Palette::for_theme(theme);
-        let accent = style::accent(theme);
+        let accent = Accent::of(ui.ctx());
         if self.preview.title_action().is_some() {
             ui.horizontal(|ui| {
                 ui.label(
@@ -457,7 +458,7 @@ impl Updates {
     }
 
     fn actions(&self, ui: &mut Ui, language: Language, palette: &Palette) -> Option<Action> {
-        let accent = style::accent(ui.ctx().theme());
+        let accent = Accent::of(ui.ctx());
         use Action::*;
         let (primary, secondary) = match self.preview.step {
             Step::Available => (Some((Text::UpdateAndRestart, Start)), (Text::Later, Hide)),
