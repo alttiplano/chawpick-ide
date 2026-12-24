@@ -2,7 +2,6 @@ mod identicon;
 mod menu;
 
 use app_account::{PHOTO_SIDE, Session};
-use app_design::theme::{BUTTON_RADIUS, Palette};
 use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2};
 
 use super::style;
@@ -72,17 +71,17 @@ impl Avatar {
         if response.clicked() {
             self.open = !self.open;
         }
+        let center = rect.center();
+        let accent = style::accent(theme);
         if response.hovered() || response.has_focus() {
             ui.painter()
-                .rect_filled(rect, BUTTON_RADIUS, Palette::of(ui.ctx()).control_hover);
+                .circle_filled(center, rect.width() / 2., accent.gamma_multiply(0.18));
         }
-        let center = rect.center();
         Image::from_texture(&cached.texture)
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
         if self.open {
-            ui.painter()
-                .circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, style::accent(theme)));
+            ui.painter().circle_stroke(center, DIAMETER / 2. + 1.5, (1.5, accent));
         }
         if self.is_open() {
             return response;
