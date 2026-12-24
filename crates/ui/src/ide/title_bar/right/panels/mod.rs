@@ -33,6 +33,7 @@ impl Panels {
             (&mut visibility.bottom, Text::HideBottomPanel, Text::ShowBottomPanel),
             (&mut visibility.right, Text::HideRightPanel, Text::ShowRightPanel),
         ];
+        let mut hovered = None;
         let mut order = [0, 1, 2];
         let width = SIDE * 3. + gap * 2.;
         let pitch = (width + 2. * surface::control_padding(ui)) / controls.len() as f32;
@@ -41,6 +42,9 @@ impl Panels {
             let center = first_panel + vec2(index as f32 * pitch, 0.);
             let id = ui.scope_id().with(("panel_icon", index));
             let response = surface::control(ui, id, center, pitch, Sense::click());
+            if response.hovered() {
+                hovered = Some(index);
+            }
             if response.clicked() {
                 *visible = !*visible;
             }
@@ -52,7 +56,8 @@ impl Panels {
             response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
             response.on_hover_text(label);
         }
-        self.icons.paint(ui, RIGHT_ICONS, order, first_panel, pitch - SIDE);
+        self.icons
+            .paint(ui, RIGHT_ICONS, order, hovered, first_panel, pitch - SIDE);
         ui.add_space(width);
     }
 }

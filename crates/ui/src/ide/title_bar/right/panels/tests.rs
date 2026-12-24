@@ -151,3 +151,44 @@ fn tab_and_keyboard_toggle_all_three_panels_in_order() {
     find(&widgets, "Mostrar panel derecho");
     find(&widgets, "Mostrar panel izquierdo");
 }
+
+#[test]
+fn only_the_hovered_panel_icon_uses_the_foreground_color() {
+    use app_design::theme::Palette;
+    use egui::{Shape, TextureId};
+
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut controls = Panels::default();
+    let mut visibility = Visibility::default();
+    for theme in [Theme::Dark, Theme::Light] {
+        window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let idle = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
+        let mut draw = |pos| {
+            let out = window.run(pointer(pos, None), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    controls.show(ui, Language::English, &mut visibility);
+                });
+            });
+            out.shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    Shape::Mesh(mesh) if mesh.texture_id != TextureId::default() => {
+                        Some((mesh.calc_bounds().center(), mesh.vertices[0].color))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let outside = window.screen().center();
+        let icons = draw(outside);
+        assert_eq!(icons.len(), 3);
+        for (index, &(pos, tint)) in icons.iter().enumerate() {
+            assert_eq!(tint, idle);
+            let mut expected = icons.clone();
+            expected[index].1 = palette.foreground;
+            assert_eq!(draw(pos), expected);
+        }
+        assert_eq!(draw(outside), icons);
+    }
+}

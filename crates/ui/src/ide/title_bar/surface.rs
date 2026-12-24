@@ -106,20 +106,43 @@ pub(super) fn control_padding(ui: &Ui) -> f32 {
     theme::BUTTON_GAP + extra
 }
 
+// Each value is the foreground weight in a blend with the theme background.
+struct Bevel {
+    top: f32,
+    bottom: f32,
+    border: f32,
+}
+
+const IDLE: Bevel = Bevel {
+    top: 0.09,
+    bottom: 0.025,
+    border: 0.14,
+};
+const HOVERED: Bevel = Bevel {
+    top: 0.18,
+    bottom: 0.10,
+    border: 0.26,
+};
+const SELECTED: Bevel = Bevel {
+    top: 0.24,
+    bottom: 0.14,
+    border: 0.36,
+};
+
 pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool) {
     let palette = Palette::of(ui.ctx());
     let blend = |weight| palette.background.lerp_to_gamma(palette.foreground, weight);
-    let (top, bottom) = match (selected, response.hovered()) {
-        (true, _) => (blend(0.19), blend(0.11)),
-        (false, true) => (blend(0.12), blend(0.06)),
-        (false, false) => (blend(0.09), blend(0.025)),
+    let style = if selected {
+        SELECTED
+    } else if response.hovered() {
+        HOVERED
+    } else {
+        IDLE
     };
     let border = if response.has_focus() {
         palette.foreground
-    } else if selected {
-        blend(0.32)
     } else {
-        blend(0.14)
+        blend(style.border)
     };
     let painter = ui.painter();
     let shade = if ui.ctx().theme() == Theme::Dark { 100 } else { 34 };
@@ -127,7 +150,7 @@ pub(super) fn bevel(ui: &Ui, points: [Pos2; 4], response: &Response, selected: b
         points.to_vec(),
         (3., Color32::from_black_alpha(shade)),
     ));
-    gradient(painter, points, top, bottom);
+    gradient(painter, points, blend(style.top), blend(style.bottom));
     painter.add(Shape::closed_line(points.to_vec(), (1., border)));
 }
 

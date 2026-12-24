@@ -20,7 +20,15 @@ impl<const N: usize> Default for IconRow<N> {
 }
 
 impl<const N: usize> IconRow<N> {
-    pub(super) fn paint(&mut self, ui: &Ui, sources: [&str; N], order: [usize; 3], first: Pos2, gap: f32) -> Pos2 {
+    pub(super) fn paint(
+        &mut self,
+        ui: &Ui,
+        sources: [&str; N],
+        order: [usize; 3],
+        hovered: Option<usize>,
+        first: Pos2,
+        gap: f32,
+    ) -> Pos2 {
         let pixels = (SIDE * ui.pixels_per_point()).round().max(1.) as u32;
         if pixels != self.pixels {
             self.pixels = pixels;
@@ -31,11 +39,16 @@ impl<const N: usize> IconRow<N> {
             self.textures = sources.map(load);
         }
         let palette = Palette::of(ui.ctx());
-        let tint = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
+        let idle = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
         let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.));
         let mut center = first;
-        for index in order {
+        for (slot, index) in order.into_iter().enumerate() {
             if let Some(texture) = &self.textures[index] {
+                let tint = if hovered == Some(slot) {
+                    palette.foreground
+                } else {
+                    idle
+                };
                 let rect = Rect::from_center_size(center, Vec2::splat(SIDE));
                 ui.painter().image(texture.id(), rect, uv, tint);
             }
