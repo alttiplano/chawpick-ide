@@ -15,6 +15,29 @@ pub fn shortcut(key: Key, modifiers: Modifiers) -> Option<Shortcut> {
     (key.valid() && !modifiers.mac_cmd).then_some(key)
 }
 
+pub(crate) fn take_key(ctx: &Context) -> Option<(Key, Modifiers)> {
+    ctx.input_mut(|input| {
+        let mut pressed = None;
+        input.events.retain(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } => {
+                if !repeat && pressed.is_none() {
+                    pressed = Some((*key, *modifiers));
+                }
+                false
+            }
+            Event::Text(_) | Event::Copy | Event::Cut | Event::Paste(_) => false,
+            _ => true,
+        });
+        pressed
+    })
+}
+
 #[derive(Default)]
 pub(crate) struct Recorder {
     target: Option<Binding>,
@@ -37,27 +60,7 @@ impl Recorder {
     }
     pub fn listen(&mut self, ctx: &Context, store: &mut PreferenceStore) {
         let Some(target) = self.target else { return };
-        let event = ctx.input_mut(|input| {
-            let mut pressed = None;
-            input.events.retain(|event| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers,
-                    ..
-                } => {
-                    if !repeat && pressed.is_none() {
-                        pressed = Some((*key, *modifiers));
-                    }
-                    false
-                }
-                Event::Text(_) | Event::Copy | Event::Cut | Event::Paste(_) => false,
-                _ => true,
-            });
-            pressed
-        });
-        if let Some((key, mods)) = event {
+        if let Some((key, mods)) = take_key(ctx) {
             if key == Key::Escape {
                 self.cancel();
                 return;

@@ -48,6 +48,7 @@ IDE/
 │   │           ├── pet/               # Gallery, customization and behavior.
 │   │           ├── appearance/        # Theme, accent, typography and motion.
 │   │           ├── audio/             # Music, effects and voice.
+│   │           ├── chat/              # Send shortcut preview for the open dialog.
 │   │           ├── general/           # Language, startup and updates.
 │   │           └── account/           # Profile and session.
 │   │

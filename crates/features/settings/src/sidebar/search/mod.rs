@@ -40,6 +40,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
     }
     let extra: &[Text] = match group {
         Text::GlobalKeys => &[Text::ToggleLeft, Text::ToggleBottom, Text::ToggleRight],
+        Text::SendMessage => &[Text::Shortcuts, Text::ChatShortcutHint, Text::Customize],
         Text::SetupTheme => &[Text::SystemTheme, Text::LightTheme, Text::DarkTheme],
         Text::AccentColor => &[Text::AccentBlue, Text::AccentOrange, Text::AccentGreen],
         Text::SetupSession => &[Text::SignOut],

@@ -38,6 +38,7 @@ impl Settings {
             return true;
         }
         self.content.keys.recorder.listen(ctx, view.store);
+        self.content.chat.listen(ctx);
         let id = self.opener.with("settings_modal");
         let theme = ctx.theme();
         let viewport = ctx.content_rect().size();
@@ -74,6 +75,7 @@ impl Settings {
                 let jump = self.nav.show(&mut left, language);
                 if jump.is_some() {
                     self.content.keys.recorder.cancel();
+                    self.content.chat.cancel();
                 }
                 let mut right = ui.new_child(
                     egui::UiBuilder::new()

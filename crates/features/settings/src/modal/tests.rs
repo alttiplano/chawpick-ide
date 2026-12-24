@@ -178,6 +178,7 @@ fn collapsed_sidebar_spaces_categories_evenly_in_navigation_order() {
         Text::Appearance,
         Text::Wheel,
         Text::Audio,
+        Text::Chat,
         Text::Companion,
         Text::General,
         Text::Account,
@@ -188,6 +189,49 @@ fn collapsed_sidebar_spaces_categories_evenly_in_navigation_order() {
     for pair in rows.windows(2) {
         assert_eq!(pair[1].top() - pair[0].bottom(), gap);
     }
+}
+
+#[test]
+fn chat_send_shortcut_is_a_dialog_local_preview() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let original = h.store.preferences().controls.clone();
+    h.click("Chat");
+    find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");
+    let alt_enter = if cfg!(target_os = "macos") {
+        "Option+Enter"
+    } else {
+        "Alt+Enter"
+    };
+    h.click(alt_enter);
+    find(&h.draw(vec![]), "Press Enter to insert a line break.");
+    h.click("Customize");
+    h.press(Key::Escape, Modifiers::NONE);
+    find(&h.draw(vec![]), "Press Enter to insert a line break.");
+    h.click("Customize");
+    h.press(Key::J, Modifiers::CTRL);
+    find(&h.draw(vec![]), "Ctrl+J");
+    h.click("Appearance");
+    h.click("Chat");
+    find(&h.draw(vec![]), "Ctrl+J");
+    assert_eq!(h.store.preferences().controls, original);
+    h.window.resize(app_window::MIN_SIZE, 1., 1.);
+    for theme in [Theme::Light, Theme::Dark] {
+        h.window.set_theme(theme);
+        for language in Language::ALL {
+            let widgets = h.window.frame(vec![], |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, language));
+            });
+            for label in ["Enter", alt_enter, "Ctrl+Enter", "Ctrl+J"] {
+                assert!(h.window.screen().contains_rect(find(&widgets, label).rect));
+            }
+        }
+    }
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.dialog = Settings::open(Id::unique("gear"));
+    h.draw(vec![]);
+    h.click("Chat");
+    find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");
 }
 
 #[test]

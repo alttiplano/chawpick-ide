@@ -2,6 +2,7 @@ pub(crate) mod account;
 pub(crate) mod action_wheel;
 pub(crate) mod appearance;
 pub(crate) mod audio;
+pub(crate) mod chat;
 pub(crate) mod general;
 pub(crate) mod keybindings;
 pub(crate) mod pet;
@@ -15,16 +16,18 @@ pub(crate) enum Category {
     Pet,
     Appearance,
     Audio,
+    Chat,
     General,
     Account,
 }
 
 impl Category {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Keys,
         Self::Appearance,
         Self::Wheel,
         Self::Audio,
+        Self::Chat,
         Self::Pet,
         Self::General,
         Self::Account,
@@ -37,6 +40,7 @@ impl Category {
             Self::Pet => Text::Companion,
             Self::Appearance => Text::Appearance,
             Self::Audio => Text::Audio,
+            Self::Chat => Text::Chat,
             Self::General => Text::General,
             Self::Account => Text::Account,
         }
@@ -49,6 +53,7 @@ impl Category {
             Self::Pet => &[Text::Gallery, Text::Customize, Text::Behavior],
             Self::Appearance => &[Text::SetupTheme, Text::AccentColor, Text::Typography, Text::Motion],
             Self::Audio => &[Text::Music, Text::Effects, Text::Voice],
+            Self::Chat => &[Text::SendMessage],
             Self::General => &[Text::SetupLanguage, Text::Startup, Text::Updates],
             Self::Account => &[Text::Profile, Text::SetupSession],
         }

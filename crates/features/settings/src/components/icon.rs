@@ -58,6 +58,23 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
                 line(x, -h, x, h);
             }
         }
+        Text::Chat => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    at(-8., -7.),
+                    at(8., -7.),
+                    at(8., 5.),
+                    at(-1., 5.),
+                    at(-6., 9.),
+                    at(-6., 5.),
+                    at(-8., 5.),
+                ],
+                stroke,
+            ));
+            for x in [-4., 0., 4.] {
+                p.circle_filled(at(x, -1.), scale, color);
+            }
+        }
         Text::General => {
             for (x, y) in [(-3., -6.), (4., 0.), (-1., 6.)] {
                 line(-8., y, x - 2., y);

@@ -7,8 +7,8 @@ use crate::View;
 use app_i18n::Text;
 use egui::Ui;
 
-pub(crate) use recorder::Recorder;
 pub use recorder::shortcut;
+pub(crate) use recorder::{Recorder, take_key};
 
 #[derive(Default)]
 pub(crate) struct Keys {

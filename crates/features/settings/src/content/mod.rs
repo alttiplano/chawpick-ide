@@ -1,6 +1,6 @@
 mod header;
 
-use crate::sections::{account, appearance, audio, general};
+use crate::sections::{account, appearance, audio, chat, general};
 use crate::{
     Action, View,
     sections::{Category, keybindings::Keys},
@@ -13,6 +13,7 @@ use egui::{Align, RichText, ScrollArea, Ui, UiBuilder};
 #[derive(Default)]
 pub(crate) struct Content {
     pub keys: Keys,
+    pub chat: chat::Chat,
     wheel: crate::sections::action_wheel::Editor,
     audio: audio::Audio,
     sound: Option<app_audio::Sound>,
@@ -85,6 +86,7 @@ impl Content {
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
                             Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
+                            Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });
                         ui.add_space(22.);
