@@ -14,7 +14,7 @@ const RIGHT_ICONS: [&str; 3] = [
     include_str!("../../../../../assets/icons/layout/top/right/panel-right.svg"),
 ];
 const SIDE: f32 = 16.0;
-const TOOL_GAP: f32 = 20.0;
+const TOOL_GAP: f32 = 18.0;
 
 #[derive(Default)]
 pub(in crate::ide) struct LayoutIcons {
