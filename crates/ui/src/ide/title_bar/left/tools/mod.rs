@@ -52,6 +52,10 @@ impl Tools {
         gear.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), language.text(Text::Settings)));
         if gear.clicked() {
             self.settings_opened_by_pointer = gear.clicked_by(PointerButton::Primary);
+            if self.settings_opened_by_pointer {
+                // Only keyboard activation should transfer the gear's focus to the close button.
+                gear.surrender_focus();
+            }
         }
         // Restoring focus keeps Enter working without leaving a ring after a pointer click.
         let show_focus =
@@ -169,24 +173,29 @@ mod tests {
             })
         };
         let gear = find(&draw(vec![]).widgets, "Settings").rect;
-        let outlined = |output: &crate::test_support::Output| {
-            output
-                .shapes
-                .iter()
-                .any(|item| matches!(&item.shape, egui::Shape::Rect(r) if r.rect == gear && !r.stroke.is_empty()))
+        let outlined = |output: &crate::test_support::Output, button: Rect| {
+            output.shapes.iter().any(|item| {
+                matches!(&item.shape, egui::Shape::Rect(r) if button.contains_rect(r.rect) && !r.stroke.is_empty())
+            })
         };
-        draw(pointer(gear.center(), Some(true)));
-        draw(pointer(gear.center(), Some(false)));
-        let close = find(&draw(vec![]).widgets, "Close").rect.center();
-        draw(pointer(close, Some(true)));
-        draw(pointer(close, Some(false)));
-        assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
-        assert!(!outlined(&draw(vec![])));
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            draw(pointer(gear.center(), Some(true)));
+            draw(pointer(gear.center(), Some(false)));
+            let opened = draw(vec![]);
+            let close = find(&opened.widgets, "Close").rect;
+            assert!(!outlined(&opened, close));
+            draw(pointer(close.center(), Some(true)));
+            draw(pointer(close.center(), Some(false)));
+            assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
+            assert!(!outlined(&draw(vec![]), gear));
+        }
         draw(press(Key::Enter));
-        find(&draw(vec![]).widgets, "Close");
+        let opened = draw(vec![]);
+        assert!(outlined(&opened, find(&opened.widgets, "Close").rect));
         draw(press(Key::Escape));
         assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
-        assert!(outlined(&draw(vec![])));
+        assert!(outlined(&draw(vec![]), gear));
         draw(press(Key::Enter));
         find(&draw(vec![]).widgets, "Close");
     }
