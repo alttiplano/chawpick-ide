@@ -18,7 +18,7 @@ pub(super) struct Tools {
 impl Tools {
     pub(super) fn show(&mut self, ui: &Ui) -> Pos2 {
         let first = ui.available_rect_before_wrap().left_center() + vec2(theme::FRAME_MARGIN, 0.);
-        self.icons.paint(ui, LEFT_ICONS, first, TOOL_GAP)
+        self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], first, TOOL_GAP)
     }
 }
 

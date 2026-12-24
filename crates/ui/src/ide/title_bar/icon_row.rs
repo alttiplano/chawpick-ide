@@ -5,14 +5,22 @@ use crate::ide::svg;
 
 pub(super) const SIDE: f32 = 16.0;
 
-#[derive(Default)]
-pub(super) struct IconRow {
-    textures: [Option<TextureHandle>; 3],
+pub(super) struct IconRow<const N: usize = 3> {
+    textures: [Option<TextureHandle>; N],
     pixels: u32,
 }
 
-impl IconRow {
-    pub(super) fn paint(&mut self, ui: &Ui, sources: [&str; 3], first: Pos2, gap: f32) -> Pos2 {
+impl<const N: usize> Default for IconRow<N> {
+    fn default() -> Self {
+        Self {
+            textures: std::array::from_fn(|_| None),
+            pixels: 0,
+        }
+    }
+}
+
+impl<const N: usize> IconRow<N> {
+    pub(super) fn paint(&mut self, ui: &Ui, sources: [&str; N], order: [usize; 3], first: Pos2, gap: f32) -> Pos2 {
         let pixels = (SIDE * ui.pixels_per_point()).round().max(1.) as u32;
         if pixels != self.pixels {
             self.pixels = pixels;
@@ -26,8 +34,8 @@ impl IconRow {
         let tint = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
         let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.));
         let mut center = first;
-        for texture in &self.textures {
-            if let Some(texture) = texture {
+        for index in order {
+            if let Some(texture) = &self.textures[index] {
                 let rect = Rect::from_center_size(center, Vec2::splat(SIDE));
                 ui.painter().image(texture.id(), rect, uv, tint);
             }

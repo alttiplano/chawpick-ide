@@ -24,8 +24,10 @@ The [title bar](../top-panel/) uses individual SVGs, including the [Chawpick wor
 | Material U+EA08 | [settings.svg](../top-panel/left-icons/settings.svg) | Gear |
 | Test U+EB94 | [menu.svg](../top-panel/left-icons/menu.svg) | Three horizontal lines |
 | Test U+EBF3 | [panel-left.svg](../top-panel/right-icons/panel-left.svg) | Left filled |
+| Test U+EC02 | [panel-left-hidden.svg](../top-panel/right-icons/panel-left-hidden.svg) | Left outlined |
 | Test U+EC01 | [panel-bottom.svg](../top-panel/right-icons/panel-bottom.svg) | Bottom outlined |
 | Test U+EBF4 | [panel-right.svg](../top-panel/right-icons/panel-right.svg) | Right filled |
+| Test U+EC02, mirrored | [panel-right-hidden.svg](../top-panel/right-icons/panel-right-hidden.svg) | Right outlined |
 
 Keep the Lynx license with the exports. Document the workflow in `tools/icons/README.md`. Keep source catalogs out of application packages.
 

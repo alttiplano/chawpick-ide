@@ -2,6 +2,7 @@ mod avatar;
 pub(super) mod panels;
 mod update;
 
+use crate::ide::panels::Visibility;
 use app_account::Session;
 use app_design::motion::MotionPreference;
 use app_i18n::Language;
@@ -24,6 +25,7 @@ impl Right {
         mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
+        visibility: &mut Visibility,
     ) -> Option<Response> {
         let trigger = session.map(|session| {
             let response = self.avatar.show(ui, session);
@@ -34,7 +36,7 @@ impl Right {
                 updates.dismiss();
             }
             separator(ui, ui.spacing().item_spacing.x);
-            self.panels.show(ui);
+            self.panels.show(ui, language, visibility);
             response
         });
         if let Some(updates) = updates {

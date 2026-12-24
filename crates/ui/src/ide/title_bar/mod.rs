@@ -10,6 +10,7 @@ mod mid;
 mod right;
 mod surface;
 
+use crate::ide::panels::Visibility;
 use app_account::Session;
 use app_design::{motion::MotionPreference, theme};
 use app_i18n::Language;
@@ -39,6 +40,7 @@ impl TitleBar {
         updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
+        visibility: &mut Visibility,
     ) -> Option<Response> {
         let center = ui.max_rect().center().x;
         let mut trigger = None;
@@ -50,7 +52,7 @@ impl TitleBar {
                 separator(ui, 0.);
             }
             // Reserve the right side before sizing the mode selector.
-            trigger = self.right.show(ui, session, updates, language, motion);
+            trigger = self.right.show(ui, session, updates, language, motion, visibility);
             if session.is_some() {
                 self.left.show(ui, language);
             }

@@ -19,9 +19,13 @@ texts! {
     Restore,
     Close,
 
-    // Workspace modes
+    // Workspace modes and side panels
     CodeMode,
     ZenMode,
+    HideLeftPanel,
+    ShowLeftPanel,
+    HideRightPanel,
+    ShowRightPanel,
 
     // Onboarding
     ChooseYourLanguage,

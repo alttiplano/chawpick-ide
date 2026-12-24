@@ -1,0 +1,102 @@
+use super::*;
+use crate::ide::panels::Panels as WorkspacePanels;
+use crate::test_support::{Window, find, press};
+use app_window::test_support::pointer;
+use eframe::egui::{self, Event, Key, Theme};
+
+#[test]
+fn icons_show_the_correct_side_and_fill() {
+    use crate::ide::svg;
+    for scale in [1., 1.5, 2.] {
+        let [left, bottom, right, left_hidden, right_hidden] =
+            RIGHT_ICONS.map(|source| svg::render(source, scale).unwrap());
+        let alpha =
+            |image: &eframe::egui::ColorImage, x: f32, y: f32| image[((x * scale) as usize, (y * scale) as usize)].a();
+        assert!(alpha(&left, 3., 8.) > 200 && alpha(&left, 12., 8.) < 20);
+        assert!(alpha(&right, 12., 8.) > 200 && alpha(&right, 3., 8.) < 20);
+        for outline in [&left_hidden, &right_hidden] {
+            assert!(alpha(outline, 3., 8.) < 20 && alpha(outline, 12., 8.) < 20);
+        }
+        assert!(alpha(&left_hidden, 5., 8.) > 50 && alpha(&left_hidden, 11., 8.) < 20);
+        assert!(alpha(&right_hidden, 11., 8.) > 50 && alpha(&right_hidden, 5., 8.) < 20);
+        assert!(alpha(&bottom, 8., 11.) > 50 && alpha(&bottom, 8., 13.) < 20);
+    }
+}
+
+#[test]
+fn side_buttons_release_space_independently_and_keep_the_selection() {
+    for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5)] {
+        for theme in [Theme::Light, Theme::Dark] {
+            let window = Window::new(size * scale, scale, 1.);
+            window.set_theme(theme);
+            let mut panels = WorkspacePanels::default();
+            let mut controls = Panels::default();
+            let mut draw = |events| {
+                let mut space = egui::Rect::NOTHING;
+                let widgets = window.frame(events, |ui| {
+                    egui::Panel::top("bar").exact_size(32.).show(ui, |ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            controls.show(ui, Language::English, &mut panels.visibility);
+                        });
+                    });
+                    let selected = panels.show(ui);
+                    space = ui.available_rect_before_wrap();
+                    crate::ide::workspace::show(ui, selected);
+                });
+                (widgets, space)
+            };
+            let (_, original) = draw(vec![]);
+            for (start, delta) in [(original.left_center(), -32.), (original.right_center(), 48.)] {
+                let end = start + vec2(delta, 0.);
+                draw(pointer(start, Some(true)));
+                draw(pointer(end, None));
+                draw(pointer(end, Some(false)));
+            }
+            let (initial, both) = draw(vec![]);
+            assert!(both.left() < original.left() && both.right() > original.right());
+            let left = find(&initial, "Hide left panel").rect.center();
+            let right = find(&initial, "Hide right panel").rect.center();
+            let mut click = |pos| {
+                draw(pointer(pos, Some(true)));
+                draw(pointer(pos, Some(false)))
+            };
+            click(find(&initial, "Second item").rect.center());
+            assert_eq!(click(left.lerp(right, 0.5)).1, both);
+            for (pos, show_left, show_right) in [
+                (left, false, true),
+                (right, false, false),
+                (left, true, false),
+                (right, true, true),
+            ] {
+                let (widgets, space) = click(pos);
+                let has = |text| widgets.iter().any(|w| w.text == text);
+                assert_eq!(has("Left panel"), show_left);
+                assert_eq!(has("Selected: Second item"), show_right);
+                assert!(has("Second item is open"));
+                assert_eq!(space.left(), if show_left { both.left() } else { 0. });
+                assert_eq!(space.right(), if show_right { both.right() } else { size.x });
+            }
+        }
+    }
+}
+
+#[test]
+fn tab_skips_the_bottom_icon_and_keyboard_toggles_each_side() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut controls = Panels::default();
+    let mut visibility = Visibility::default();
+    let mut draw = |events: Vec<Event>| {
+        window.frame(events, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                controls.show(ui, Language::Spanish, &mut visibility);
+            });
+        })
+    };
+    draw(vec![]);
+    draw(press(Key::Tab));
+    find(&draw(press(Key::Enter)), "Mostrar panel izquierdo");
+    draw(press(Key::Tab));
+    let widgets = draw(press(Key::Space));
+    find(&widgets, "Mostrar panel derecho");
+    find(&widgets, "Mostrar panel izquierdo");
+}

@@ -34,9 +34,14 @@ impl Ide {
         motion: MotionPreference,
     ) -> Option<Clicked> {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
-        let trigger = self
-            .title_bar
-            .show(ui, session, updates.as_deref_mut(), language, motion);
+        let trigger = self.title_bar.show(
+            ui,
+            session,
+            updates.as_deref_mut(),
+            language,
+            motion,
+            &mut self.panels.visibility,
+        );
         let updating = updates.as_deref().is_some_and(Updates::is_open);
         let status = self.status_bar.show(
             ui,

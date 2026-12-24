@@ -21,7 +21,7 @@ fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
                     separator(ui, app_design::theme::BUTTON_GAP);
                     avatar.draw(ui, "demo", None, "Demo", "demo");
                     separator(ui, ui.spacing().item_spacing.x);
-                    panels.show(ui);
+                    panels.show(ui, Language::English, &mut Default::default());
                     left.show(ui, Language::English);
                 });
             });
@@ -87,7 +87,7 @@ fn avatar_fits_between_wordmark_and_window_controls() {
                     separator(ui, app_design::theme::BUTTON_GAP);
                     avatar.draw(ui, "demo", None, "Demo", "demo");
                     separator(ui, ui.spacing().item_spacing.x);
-                    panels.show(ui);
+                    panels.show(ui, language, &mut Default::default());
                     left.show(ui, language);
                     mark.show(ui, size.x / 2.);
                 });
