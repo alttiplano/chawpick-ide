@@ -1,6 +1,5 @@
 mod activation;
 mod editor;
-mod icons;
 mod preview;
 mod tabs;
 

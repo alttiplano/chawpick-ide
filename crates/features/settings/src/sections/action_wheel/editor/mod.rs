@@ -1,4 +1,5 @@
-use super::{Target, icons};
+use super::Target;
+use app_design::components::radial;
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, FontWeight, Panel, Typeface, Wheel, WheelAction};
@@ -190,7 +191,7 @@ fn action_row(
     if response.has_focus() {
         painter.rect_stroke(row, 9, (1., accent), StrokeKind::Inside);
     }
-    icons::paint(
+    radial::paint_action_icon(
         painter,
         row.left_center() + vec2(17., 0.),
         action,

@@ -12,5 +12,8 @@ app-i18n.workspace = true
 app-preferences.workspace = true
 egui.workspace = true
 
+[dev-dependencies]
+app-window = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

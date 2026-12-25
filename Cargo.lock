@@ -253,6 +253,7 @@ dependencies = [
  "app-design",
  "app-i18n",
  "app-preferences",
+ "app-window",
  "egui",
 ]
 

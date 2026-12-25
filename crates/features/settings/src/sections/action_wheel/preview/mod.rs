@@ -1,18 +1,19 @@
 mod geometry;
 
-use super::icons;
+use app_design::components::radial::{self, CENTER_RADIUS, Sector};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::{Wheel, WheelAction};
 use egui::{CursorIcon, FontId, Id, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
 pub(super) use geometry::Target;
-use geometry::{EmptySlot, Layout, Sector};
+use geometry::{EmptySlot, Layout};
 
 struct Canvas<'a> {
     id: Id,
     center: Pos2,
     radius: f32,
     layout: &'a Layout,
+    cutouts: Vec<(Vec2, f32)>,
     lang: Language,
 }
 
@@ -32,6 +33,7 @@ pub(super) fn show(
         id,
         center,
         radius,
+        cutouts: layout.cutouts(),
         layout: &layout,
         lang,
     };
@@ -52,9 +54,7 @@ pub(super) fn show(
     } else {
         None
     };
-    let base = p.background.lerp_to_gamma(p.foreground, 0.034);
-    let edge = p.background.lerp_to_gamma(p.foreground, 0.14);
-    ui.painter().circle(center, radius - 0.5, base, (1., edge));
+    radial::paint_housing(ui.painter(), center, radius, p);
 
     let mut focused_empty = None;
     if layout.sectors.is_empty() {
@@ -73,7 +73,8 @@ pub(super) fn show(
             }
         }
     } else {
-        for sector in &layout.sectors {
+        for entry in &layout.sectors {
+            let sector = &entry.sector;
             let Some(action) = wheel.slots[sector.slot] else {
                 continue;
             };
@@ -87,7 +88,7 @@ pub(super) fn show(
             ) {
                 pick = Some(Some(target));
             }
-            if let Some(empty_index) = sector.trailing_empty {
+            if let Some(empty_index) = entry.trailing_empty {
                 let slot = &layout.empty[empty_index];
                 let (clicked, focused) = canvas.empty_button(
                     ui,
@@ -150,7 +151,6 @@ impl Canvas<'_> {
         let p = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
-        let base = p.background.lerp_to_gamma(p.foreground, 0.034);
         let offset = sector.content_offset(self.layout.sectors.len());
         let pos = self.center + offset * self.radius;
         let label = action.label(self.lang);
@@ -160,37 +160,20 @@ impl Canvas<'_> {
             Sense::click(),
         );
         button.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
-        let highlight = hovered || button.has_focus();
-        let fill = if active {
-            ui.visuals().selection.bg_fill
-        } else {
-            p.background
-                .lerp_to_gamma(p.foreground, if highlight { 0.18 } else { 0.113 })
-        };
-        let outline = if active || button.has_focus() {
-            base.lerp_to_gamma(accent, 0.68)
-        } else {
-            fill
-        };
+        let focused = button.has_focus();
+        let highlight = hovered || focused;
+        let (fill, outline) = radial::sector_colors(ui.ctx(), active, hovered, focused);
         sector.paint(painter, self.center, self.radius, fill, outline);
         let ink = if action.needs_project() { p.muted } else { p.foreground };
-        icons::paint(
+        radial::paint_action_icon(
             painter,
             pos - vec2(0., self.radius * 0.067),
             action,
             if active { accent } else { ink },
             self.radius * 0.116,
         );
-        let limit =
-            sector.label_limit(offset + vec2(0., 0.073), &self.layout.empty, self.layout.cutout_radius) * self.radius;
-        let size = (self.radius * 0.075).clamp(11., 14.);
-        let text = painter.layout_no_wrap(label.into(), FontId::proportional(size), ink);
-        let text = if text.size().x > limit {
-            painter.layout_no_wrap(label.into(), FontId::proportional(size * limit / text.size().x), ink)
-        } else {
-            text
-        };
-        painter.galley(pos + vec2(0., self.radius * 0.073) - text.size() / 2., text, ink);
+        let limit = sector.label_limit(offset + vec2(0., 0.073), &self.cutouts) * self.radius;
+        radial::paint_sector_label(painter, pos, self.radius, label, limit, ink);
         let clicked = button.clicked();
         if highlight {
             button.on_hover_text(label);
@@ -203,11 +186,11 @@ impl Canvas<'_> {
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
         let pos = self.center + slot.offset() * self.radius;
-        let base = p.background.lerp_to_gamma(p.foreground, 0.034);
-        let edge = p.background.lerp_to_gamma(p.foreground, 0.14);
+        let base = radial::base_fill(p);
+        let edge = radial::edge_stroke(p);
         painter.circle_filled(pos, self.radius * self.layout.cutout_radius, base);
         let fill = if active {
-            ui.visuals().selection.bg_fill
+            p.background.lerp_to_gamma(accent, 0.27)
         } else if highlight {
             p.control_pressed
         } else {
@@ -230,8 +213,8 @@ impl Canvas<'_> {
         let p = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
-        let base = p.background.lerp_to_gamma(p.foreground, 0.034);
-        let edge = p.background.lerp_to_gamma(p.foreground, 0.14);
+        let base = radial::base_fill(p);
+        let edge = radial::edge_stroke(p);
         let cancel = ui.interact(
             Rect::from_center_size(self.center, Vec2::splat(self.radius * 0.445)),
             self.id.with("cancel"),
@@ -248,7 +231,7 @@ impl Canvas<'_> {
         let ink = if highlight { p.foreground } else { p.muted };
         painter.circle(
             self.center,
-            self.radius * 0.315,
+            self.radius * CENTER_RADIUS,
             fill,
             (1., if cancel.has_focus() { accent } else { edge }),
         );
@@ -293,7 +276,8 @@ mod tests {
             assert_eq!(n, (mask as u32).count_ones() as usize);
             let expected_plus = if n == 0 { 8 } else { n.min(8 - n) };
             assert_eq!(layout.empty.len(), expected_plus, "mask={mask:#010b}");
-            for sector in &layout.sectors {
+            for entry in &layout.sectors {
+                let sector = &entry.sector;
                 let expected = TAU / n as f32;
                 assert!((sector.end - sector.start - expected).abs() < 1e-4);
                 assert_eq!(
@@ -330,21 +314,18 @@ mod tests {
         ];
         let mut wheel = Wheel::empty("Custom".into());
         wheel.slots = actions.map(Some);
-        // Delete 4 consecutive slots from a full wheel: 8 -> 7 -> 6 -> 5 -> 4.
         for (drop, expected_plus) in [(1, 1), (2, 2), (3, 3), (4, 4)] {
             wheel.slots[drop] = None;
             let layout = Layout::new(&wheel, Some(Target::Slot(drop)));
             assert_eq!(layout.empty.len(), expected_plus);
         }
-        // At 4 remaining actions ([0, 5, 6, 7]), all 4 boundaries have '+' and sectors sit on cardinal axes.
         let layout = Layout::new(&wheel, Some(Target::Slot(4)));
         assert_eq!(layout.sectors.len(), 4);
         assert_eq!(layout.empty.len(), 4);
-        for sector in &layout.sectors {
-            let cardinal = (sector.center / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
-            assert!((sector.center - cardinal).abs() < 1e-4);
+        for entry in &layout.sectors {
+            let cardinal = (entry.sector.center / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
+            assert!((entry.sector.center - cardinal).abs() < 1e-4);
         }
-        // Clicking an InsertAfter '+' button (between slot 6 and slot 7) inserts strictly between them.
         let insert = layout
             .empty
             .iter()
@@ -373,13 +354,12 @@ mod tests {
         let mut wheel = Wheel::empty("Solo".into());
         wheel.slots[0] = Some(WheelAction::Settings);
         let layout = Layout::new(&wheel, Some(Target::Slot(0)));
-        // The ray opposite slot 0 (between Cancel and the '+' button) still belongs to slot 0.
         assert_eq!(
-            layout.hit(Vec2::angled(geometry::angle(4)) * 0.45),
+            layout.hit(Vec2::angled(radial::angle(4)) * 0.45),
             Some(Some(Target::Slot(0)))
         );
         assert_eq!(
-            layout.hit(Vec2::angled(geometry::angle(4)) * 0.90),
+            layout.hit(Vec2::angled(radial::angle(4)) * 0.90),
             Some(Some(Target::Slot(0)))
         );
         let rect = Rect::from_center_size(pos2(240., 240.), Vec2::splat(384.));
@@ -392,8 +372,8 @@ mod tests {
             .iter()
             .filter(|item| {
                 matches!(&item.shape, Shape::Circle(c) if c.center == rect.center()
-                    && ((c.radius - radius * geometry::OUTER_RADIUS).abs() < 0.1
-                        || (c.radius - radius * geometry::INNER_RADIUS).abs() < 0.1))
+                    && ((c.radius - radius * radial::OUTER_RADIUS).abs() < 0.1
+                        || (c.radius - radius * radial::INNER_RADIUS).abs() < 0.1))
             })
             .count();
         assert_eq!(stroked_circles, 2);
@@ -443,9 +423,9 @@ mod tests {
                             ];
                             let is_cancel = t.galley.text() == lang.text(Text::Cancel);
                             let max_r = if is_cancel {
-                                radius * 0.315
+                                radius * CENTER_RADIUS
                             } else {
-                                radius * geometry::OUTER_RADIUS
+                                radius * radial::OUTER_RADIUS
                             };
                             for corner in corners {
                                 assert!(

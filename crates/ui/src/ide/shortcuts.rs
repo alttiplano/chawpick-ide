@@ -1,12 +1,19 @@
-use app_preferences::{Binding, Controls};
-use eframe::egui::{Context, Event};
+use app_preferences::{Binding, Controls, Shortcut};
+use eframe::egui::{Context, Event, Key};
 
-pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Binding> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Triggered {
+    pub binding: Binding,
+    pub key: Key,
+    pub shortcut: Shortcut,
+}
+
+pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
     if ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return None;
     }
     ctx.input_mut(|input| {
-        let mut binding = None;
+        let mut triggered = None;
         input.events.retain(|e| {
             if let Event::Key {
                 key,
@@ -15,17 +22,21 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Binding> {
                 modifiers,
                 ..
             } = e
-                && let Some(combo) = app_settings::shortcut(*key, *modifiers)
-                && let Some(action) = controls.lookup(combo)
+                && let Some(shortcut) = app_settings::shortcut(*key, *modifiers)
+                && let Some(binding) = controls.lookup(shortcut)
             {
                 if !repeat {
-                    binding.get_or_insert(action);
+                    triggered.get_or_insert(Triggered {
+                        binding,
+                        key: *key,
+                        shortcut,
+                    });
                 }
                 return false;
             }
             true
         });
-        binding
+        triggered
     })
 }
 
@@ -34,7 +45,7 @@ mod tests {
     use super::*;
     use crate::test_support::Window;
     use app_preferences::Panel;
-    use eframe::egui::{Key, Modifiers};
+    use eframe::egui::Modifiers;
     #[test]
     fn exact_non_repeating_panel_and_wheel_keys() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
@@ -50,7 +61,9 @@ mod tests {
                 modifiers,
                 physical_key: None,
             };
-            window.frame(vec![event], |ui| result = pressed(ui.ctx(), &controls));
+            window.frame(vec![event], |ui| {
+                result = pressed(ui.ctx(), &controls).map(|t| t.binding);
+            });
             result
         };
         for (key, panel) in [Key::Q, Key::W, Key::E].into_iter().zip(Panel::ALL) {
