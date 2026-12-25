@@ -586,3 +586,34 @@ fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
         assert_eq!(h.store.preferences().theme, ThemeChoice::System);
     }
 }
+
+#[test]
+fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
+    use app_preferences::AccentChoice;
+    let mut h = Harness::new();
+    h.click("Appearance");
+    for (theme, label, choice, offset) in [
+        (Theme::Light, "Orange", AccentChoice::Orange, 19.),
+        (Theme::Dark, "Green", AccentChoice::Green, 5.),
+    ] {
+        h.window.set_theme(theme);
+        let rect = find(&h.draw(vec![]), label).rect;
+        assert_eq!(rect.height(), 32.);
+        let pos = rect.left_center() + vec2(offset, 0.);
+        let output = h.window.run(pointer(pos, None), |ui| {
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        assert_eq!(output.cursor, egui::CursorIcon::PointingHand);
+        assert_ne!(h.store.preferences().accent, choice);
+        h.draw(pointer(pos, Some(true)));
+        h.draw(pointer(pos, Some(false)));
+        assert_eq!(h.store.preferences().accent, choice);
+    }
+    h.click("Pet");
+    h.click("Orange");
+    assert_eq!(h.store.preferences().pet.color, AccentChoice::Blue);
+    h.click("Pixel");
+    h.click("Orange");
+    assert_eq!(h.store.preferences().pet.color, AccentChoice::Orange);
+    assert_eq!(h.store.preferences().accent, AccentChoice::Green);
+}
