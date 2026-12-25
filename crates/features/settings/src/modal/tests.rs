@@ -218,25 +218,63 @@ fn agent_picker_and_shared_slots_preserve_individual_layouts() {
 }
 
 #[test]
-fn shortcut_recording_rejects_conflicts_allows_escape_and_restores_defaults() {
+fn shortcut_recording_transfers_keys_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     let left = Language::English.text(Text::ToggleLeft);
     h.click(left);
-    h.press(Key::W, Modifiers::ALT);
-    assert_eq!(h.dialog.content.keys.recorder.error, Some(Text::DuplicateKeys));
     h.press(Key::D, Modifiers::NONE);
-    assert_eq!(h.dialog.content.keys.recorder.error, Some(Text::InvalidKeys));
-    h.press(Key::Escape, Modifiers::NONE);
-    assert!(!h.dialog.closing);
-    assert_eq!(h.store.preferences().controls.panels[0].key, 'Q');
+    h.press(Key::Num2, Modifiers::CTRL);
+    let combo = h.store.preferences().controls.panels[0].unwrap();
+    assert!(combo.ctrl);
+    assert_eq!(combo.key, '2');
+    h.click(Language::English.text(Text::ToggleBottom));
+    h.press(Key::Num2, Modifiers::CTRL);
+    assert_eq!(h.store.preferences().controls.panels[0], None);
+    assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(left);
     h.press(Key::R, Modifiers::ALT | Modifiers::SHIFT);
-    let combo = h.store.preferences().controls.panels[0];
-    assert_eq!(combo.key, 'R');
-    assert!(combo.shift);
+    let replacement = h.store.preferences().controls.panels[0].unwrap();
+    assert_eq!(replacement.key, 'R');
+    assert!(replacement.shift);
+    assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(Language::English.text(Text::ResetKeys));
     assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+}
+
+#[test]
+fn shortcut_recording_cancels_with_escape_or_empty_space() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    let row = find(&h.draw(vec![]), left).rect;
+    for pos in [None, Some(row.center_top() - vec2(0., 4.))] {
+        h.click(left);
+        if let Some(pos) = pos {
+            h.draw(pointer(pos, Some(true)));
+            h.draw(pointer(pos, Some(false)));
+        } else {
+            h.press(Key::Escape, Modifiers::NONE);
+        }
+        h.press(Key::R, Modifiers::ALT);
+        assert!(!h.dialog.closing);
+        assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+    }
+}
+
+#[test]
+fn shortcut_cross_clears_only_the_active_binding() {
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    h.click(left);
+    h.click(Language::English.text(Text::ClearSlot));
+    h.press(egui::Key::R, egui::Modifiers::ALT);
+    let mut expected = app_preferences::Controls::default();
+    expected.panels[0] = None;
+    assert_eq!(h.store.preferences().controls, expected);
+    h.click(left);
+    h.press(egui::Key::R, egui::Modifiers::ALT);
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'R');
 }
 
 #[test]
@@ -325,7 +363,7 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
 }
 
 #[test]
-fn wheel_edits_are_isolated_and_cannot_capture_a_panel_key() {
+fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     let mut h = Harness::new();
     h.click(Language::English.text(Text::Wheel));
     h.click("Mobile");
@@ -348,9 +386,8 @@ fn wheel_edits_are_isolated_and_cannot_capture_a_panel_key() {
     h.draw(pointer(binding, Some(true)));
     h.draw(pointer(binding, Some(false)));
     h.press(egui::Key::Q, egui::Modifiers::ALT);
-    assert_eq!(h.dialog.content.keys.recorder.error, Some(Text::DuplicateKeys));
-    h.press(egui::Key::B, egui::Modifiers::ALT);
-    assert_eq!(h.store.preferences().controls.wheels[1].shortcut.unwrap().key, 'B');
+    assert_eq!(h.store.preferences().controls.panels[0], None);
+    assert_eq!(h.store.preferences().controls.wheels[1].shortcut.unwrap().key, 'Q');
 }
 
 #[test]
@@ -374,17 +411,14 @@ fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
 }
 
 #[test]
-fn reset_cannot_overwrite_a_wheel_binding() {
-    use app_preferences::{Controls, Shortcut};
+fn reset_reclaims_default_panel_keys_from_wheels() {
+    use app_preferences::{Binding, Controls};
     let mut h = Harness::new();
     let mut controls = Controls::default();
-    let default = controls.panels[0];
-    controls.panels[0] = Shortcut { key: 'B', ..default };
-    controls.wheels[0].shortcut = Some(default);
-    h.store.set_controls(controls.clone());
+    controls.set_shortcut(Binding::Wheel(0), controls.panels[0]);
+    h.store.set_controls(controls);
     h.click(Language::English.text(Text::ResetKeys));
-    assert_eq!(h.dialog.content.keys.recorder.error, Some(Text::ResetBlocked));
-    assert_eq!(h.store.preferences().controls, controls);
+    assert_eq!(h.store.preferences().controls, Controls::default());
 }
 
 #[test]

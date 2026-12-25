@@ -1,5 +1,5 @@
-use app_i18n::{Language, Text};
-use app_preferences::{Binding, Controls, PreferenceStore, Shortcut};
+use app_i18n::Text;
+use app_preferences::{Binding, Controls, Panel, PreferenceStore, Shortcut};
 use egui::{Context, Event, Key, Modifiers, Ui};
 
 /// The recorder and the workspace use the same rules. Exclude Ctrl+Alt
@@ -41,7 +41,6 @@ pub(crate) fn take_key(ctx: &Context) -> Option<(Key, Modifiers)> {
 #[derive(Default)]
 pub(crate) struct Recorder {
     target: Option<Binding>,
-    pub(crate) error: Option<Text>,
 }
 
 impl Recorder {
@@ -52,13 +51,12 @@ impl Recorder {
     pub fn reset(&mut self, store: &mut PreferenceStore) {
         self.cancel();
         let mut controls = store.preferences().controls.clone();
-        controls.panels = Controls::default().panels;
-        if controls.valid() {
-            store.set_controls(controls);
-        } else {
-            self.error = Some(Text::ResetBlocked);
+        for (panel, key) in Panel::ALL.into_iter().zip(Controls::default().panels) {
+            controls.set_shortcut(Binding::Panel(panel), key);
         }
+        store.set_controls(controls);
     }
+
     pub fn cancel(&mut self) {
         *self = Self::default();
     }
@@ -69,43 +67,34 @@ impl Recorder {
                 self.cancel();
                 return;
             }
-            let Some(value) = shortcut(key, mods) else {
-                self.error = Some(Text::InvalidKeys);
-                return;
-            };
-            let mut controls = store.preferences().controls.clone();
-            if controls.lookup(value).is_some_and(|existing| existing != target) {
-                self.error = Some(Text::DuplicateKeys);
-                return;
+            if let Some(value) = shortcut(key, mods) {
+                self.apply(store, target, Some(value));
             }
-            match target {
-                Binding::Panel(panel) => controls.panels[panel as usize] = value,
-                Binding::Wheel(i) => controls.wheels[i].shortcut = Some(value),
-            }
-            store.set_controls(controls);
-            self.cancel();
         }
     }
-    pub fn hint(&mut self, ui: &mut Ui, language: Language) {
-        if let Some(error) = self.error {
-            ui.colored_label(ui.visuals().error_fg_color, language.text(error));
-        }
-        if self.target.is_some() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(language.text(Text::CaptureKeys));
-                if ui.button(language.text(Text::Cancel)).clicked() {
-                    self.cancel();
-                }
-            });
-        }
+
+    fn apply(&mut self, store: &mut PreferenceStore, target: Binding, value: Option<Shortcut>) {
+        let mut controls = store.preferences().controls.clone();
+        controls.set_shortcut(target, value);
+        store.set_controls(controls);
+        self.cancel();
     }
-    pub fn row(&mut self, ui: &mut Ui, lang: Language, binding: Binding, value: Option<Shortcut>, label: Text) {
+
+    pub fn row(
+        &mut self,
+        ui: &mut Ui,
+        view: &mut crate::View<'_>,
+        binding: Binding,
+        value: Option<Shortcut>,
+        label: Text,
+    ) {
         let recording = self.target == Some(binding);
-        if super::shortcut_row::show(ui, lang, label, value, recording) {
-            self.cancel();
-            if !recording {
-                self.target = Some(binding);
-            }
+        let (row, clear) = super::shortcut_row::show(ui, view.language, label, value, recording);
+        if clear {
+            self.apply(view.store, binding, None);
+            ui.ctx().request_repaint();
+        } else if row.clicked() || (recording && row.clicked_elsewhere()) {
+            self.target = (!recording).then_some(binding);
             ui.ctx().request_repaint();
         }
     }

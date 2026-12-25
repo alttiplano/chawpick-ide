@@ -575,8 +575,8 @@ mod editor_tests {
         let mut controls = Controls::default();
         assert_eq!(store.preferences().controls, controls);
         let old = controls.panels[0];
-        controls.panels[0].key = 'D';
-        controls.wheels[0].shortcut = Some(old);
+        controls.panels[0].as_mut().unwrap().key = 'D';
+        controls.wheels[0].shortcut = old;
         controls.wheels[1].slots[1] = Some(WheelAction::BunDev);
         store.set_controls(controls.clone());
         store.set_pet(Pet {
@@ -603,9 +603,35 @@ mod editor_tests {
     }
 
     #[test]
-    fn rejects_ambiguous_or_missing_bindings() {
+    fn transferred_shortcuts_survive_restart_and_load_legacy_panels() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"format":1,"controls":{"panels":[
+            {"key":"2","alt":false,"ctrl":true,"shift":false},
+            {"key":"W","alt":true,"ctrl":false,"shift":false},
+            {"key":"E","alt":true,"ctrl":false,"shift":false}],
+            "wheels":[{"name":"Web","shortcut":null,"slots":[null,null,null,null,null,null,null,null]}]}}"#,
+        )
+        .unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = store.preferences().controls.clone();
+        let key = controls.panels[0].unwrap();
+        assert_eq!(key.key, '2');
+        controls.set_shortcut(Binding::Wheel(0), Some(key));
+        store.set_controls(controls);
+        drop(store);
+        let restored = PreferenceStore::load_from(path);
+        let controls = &restored.preferences().controls;
+        assert_eq!(controls.panels[0], None);
+        assert_eq!(controls.lookup(key), Some(Binding::Wheel(0)));
+    }
+
+    #[test]
+    fn rejects_ambiguous_bindings_or_missing_wheels() {
         let mut controls = Controls::default();
-        controls.wheels[1].shortcut = Some(controls.panels[0]);
+        controls.wheels[1].shortcut = controls.panels[0];
         assert!(!controls.valid());
         controls.wheels.clear();
         assert!(!controls.valid());

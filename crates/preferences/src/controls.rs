@@ -57,7 +57,7 @@ impl Wheel {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Controls {
-    pub panels: [Shortcut; 3],
+    pub panels: [Option<Shortcut>; 3],
     pub wheels: Vec<Wheel>,
 }
 
@@ -78,11 +78,13 @@ impl Default for Controls {
             ..Wheel::empty(name.to_owned())
         });
         Self {
-            panels: ['Q', 'W', 'E'].map(|key| Shortcut {
-                key,
-                alt: true,
-                ctrl: false,
-                shift: false,
+            panels: ['Q', 'W', 'E'].map(|key| {
+                Some(Shortcut {
+                    key,
+                    alt: true,
+                    ctrl: false,
+                    shift: false,
+                })
             }),
             wheels: wheels.into(),
         }
@@ -101,7 +103,7 @@ impl Controls {
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
         Panel::ALL
             .into_iter()
-            .find(|&panel| self.panels[panel as usize] == key)
+            .find(|&panel| self.panels[panel as usize] == Some(key))
             .map(Binding::Panel)
             .or_else(|| {
                 self.wheels
@@ -109,6 +111,21 @@ impl Controls {
                     .position(|w| w.shortcut == Some(key))
                     .map(Binding::Wheel)
             })
+    }
+
+    /// Assigning an occupied shortcut clears its previous binding.
+    pub fn set_shortcut(&mut self, target: Binding, key: Option<Shortcut>) {
+        if let Some(previous) = key.and_then(|key| self.lookup(key)) {
+            *self.shortcut_mut(previous) = None;
+        }
+        *self.shortcut_mut(target) = key;
+    }
+
+    fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
+        match binding {
+            Binding::Panel(panel) => &mut self.panels[panel as usize],
+            Binding::Wheel(index) => &mut self.wheels[index].shortcut,
+        }
     }
 
     pub fn can_add_wheel(&self, name: &str) -> bool {
@@ -126,8 +143,8 @@ impl Controls {
     pub fn valid(&self) -> bool {
         (1..=Self::MAX_WHEELS).contains(&self.wheels.len())
             && Panel::ALL.into_iter().all(|panel| {
-                let key = self.panels[panel as usize];
-                key.valid() && self.lookup(key) == Some(Binding::Panel(panel))
+                self.panels[panel as usize]
+                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
             })
             && self.wheels.iter().enumerate().all(|(index, w)| {
                 Self::unique_name(&self.wheels[..index], &w.name)

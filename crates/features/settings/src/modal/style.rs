@@ -1,5 +1,5 @@
 use app_design::theme::Palette;
-use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shadow, StrokeKind, Theme, vec2};
+use egui::{Color32, CornerRadius, Painter, Rect, Shadow, StrokeKind, Theme};
 
 const RADIUS: u8 = 14;
 
@@ -35,10 +35,4 @@ pub(super) fn paint_panels(painter: &Painter, bounds: Rect, sidebar: Rect, theme
         (1., palette.muted.gamma_multiply(0.38)),
         StrokeKind::Inside,
     );
-}
-
-pub(super) fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
-    for offset in [vec2(6., 6.), vec2(6., -6.)] {
-        painter.line_segment([center - offset, center + offset], (1.5, color));
-    }
 }

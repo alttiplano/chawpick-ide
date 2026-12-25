@@ -102,7 +102,7 @@ impl Settings {
             close.request_focus();
         }
         if let Some(color) = color {
-            style::paint_close_icon(ui.painter(), rect.center(), color);
+            crate::components::paint_close_icon(ui.painter(), rect.center(), color);
         }
         close.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }

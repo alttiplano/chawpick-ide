@@ -4,7 +4,13 @@ use app_i18n::{Language, Text};
 use app_preferences::Shortcut;
 use egui::{Align2, FontId, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
 
-pub(super) fn show(ui: &mut Ui, lang: Language, label: Text, value: Option<Shortcut>, recording: bool) -> bool {
+pub(super) fn show(
+    ui: &mut Ui,
+    lang: Language,
+    label: Text,
+    value: Option<Shortcut>,
+    recording: bool,
+) -> (egui::Response, bool) {
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     let narrow = ui.available_width() < 460.;
@@ -31,16 +37,27 @@ pub(super) fn show(ui: &mut Ui, lang: Language, label: Text, value: Option<Short
         p.foreground,
     );
     let pen = rect.right_center() + vec2(-19., if narrow { 14. } else { 0. });
-    painter.add(egui::Shape::closed_line(
-        vec![
-            pen + vec2(-6., 6.),
-            pen + vec2(-5., 2.),
-            pen + vec2(4., -7.),
-            pen + vec2(7., -4.),
-            pen + vec2(-2., 5.),
-        ],
-        (1.35, p.muted),
-    ));
+    let mut clear = false;
+    if recording {
+        let hit = Rect::from_center_size(pen, vec2(30., 30.));
+        let remove = ui
+            .interact(hit, button.id.with("clear"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        remove.widget_info(|| WidgetInfo::labeled(Role::Button, true, lang.text(Text::ClearSlot)));
+        crate::components::paint_close_icon(painter, pen, p.foreground);
+        clear = remove.clicked();
+    } else {
+        painter.add(egui::Shape::closed_line(
+            vec![
+                pen + vec2(-6., 6.),
+                pen + vec2(-5., 2.),
+                pen + vec2(4., -7.),
+                pen + vec2(7., -4.),
+                pen + vec2(-2., 5.),
+            ],
+            (1.35, p.muted),
+        ));
+    }
     let mut end = pen - vec2(23., 0.);
     if recording || value.is_none() {
         painter.text(
@@ -86,5 +103,5 @@ pub(super) fn show(ui: &mut Ui, lang: Language, label: Text, value: Option<Short
             end.x -= width;
         }
     }
-    button.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    (button.on_hover_cursor(egui::CursorIcon::PointingHand), clear)
 }
