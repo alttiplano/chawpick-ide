@@ -38,10 +38,17 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
             }
         }
         Text::Companion => {
-            for (x, y) in [(-7., -1.), (-3., -5.), (3., -5.), (7., -1.)] {
-                circle(x, y, 1.6);
+            for side in [-1., 1.] {
+                for (x, y) in [(2.6, -5.8), (7.1, -1.8)] {
+                    p.add(egui::Shape::ellipse_filled(
+                        at(side * x, y),
+                        vec2(2., 2.7) * scale,
+                        color,
+                    ));
+                }
+                p.circle_filled(at(side * 2.7, 5.), 3.3 * scale, color);
             }
-            circle(0., 4., 4.);
+            p.add(egui::Shape::ellipse_filled(at(0., 3.3), vec2(4.1, 4.2) * scale, color));
         }
         Text::Appearance => {
             circle(0., 0., 8.);
@@ -59,28 +66,26 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
             }
         }
         Text::Chat => {
-            p.add(egui::Shape::closed_line(
-                vec![
-                    at(-8., -7.),
-                    at(8., -7.),
-                    at(8., 5.),
-                    at(-1., 5.),
-                    at(-6., 9.),
-                    at(-6., 5.),
-                    at(-8., 5.),
-                ],
-                stroke,
-            ));
-            for x in [-4., 0., 4.] {
-                p.circle_filled(at(x, -1.), scale, color);
-            }
+            let bubble = |x, y, u, v| {
+                p.rect_filled(Rect::from_min_max(at(x, y), at(u, v)), scale, color);
+            };
+            let tail = |x: f32, y: f32, direction: f32| {
+                p.add(egui::Shape::convex_polygon(
+                    vec![at(x, y - 1.), at(x + direction * 5., y - 1.), at(x, y + 4.)],
+                    color,
+                    egui::Stroke::NONE,
+                ));
+            };
+            bubble(-9., -8., 5., 1.);
+            tail(-7., 1., 1.);
+            bubble(7., -4., 9., 5.);
+            bubble(-2., 3., 9., 5.);
+            tail(6., 5., -1.);
         }
         Text::General => {
-            for (x, y) in [(-3., -6.), (4., 0.), (-1., 6.)] {
-                line(-8., y, x - 2., y);
-                circle(x, y, 2.);
-                line(x + 2., y, 8., y);
-            }
+            circle(0., 0., 8.5);
+            p.add(egui::Shape::ellipse_stroke(center, vec2(4., 8.5) * scale, stroke));
+            line(-8.5, 0., 8.5, 0.);
         }
         Text::Account => {
             circle(0., -4., 3.5);
@@ -128,6 +133,29 @@ mod tests {
     use super::*;
     use app_window::test_support::Window;
     use egui::{Shape, pos2};
+
+    #[test]
+    fn category_icons_fit_sidebar_and_header_sizes() {
+        let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        let center = pos2(50., 50.);
+        for key in [Text::Chat, Text::Companion, Text::General] {
+            for size in [16., 18., 19., 24.] {
+                let bounds = Rect::from_center_size(center, egui::Vec2::splat(size));
+                let output = window.run(vec![], |ui| {
+                    icon(&ui.painter().with_clip_rect(bounds), center, key, Color32::WHITE, size);
+                });
+                let drawn = output
+                    .shapes
+                    .iter()
+                    .filter(|item| item.clip_rect == bounds)
+                    .fold(Rect::NOTHING, |rect, item| {
+                        rect.union(item.shape.visual_bounding_rect())
+                    });
+                assert!(bounds.contains_rect(drawn));
+                assert!(drawn.width() >= size * 0.8 && drawn.height() >= size * 0.8);
+            }
+        }
+    }
 
     #[test]
     fn panel_icons_fill_the_matching_side_and_outline_the_bottom() {
