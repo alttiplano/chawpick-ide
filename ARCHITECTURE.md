@@ -1,6 +1,6 @@
 # Chawpick IDE architecture
 
-Chawpick is a modular monolith with shared tasks. A single native Rust application combines the workspace crates. The planned features and sidebar are reserved with `future.md` files. They have no runtime behavior yet.
+Chawpick is a modular monolith with shared tasks. A single native Rust application combines the workspace crates. Unimplemented features and sections are reserved with `future.md` files.
 
 ```plaintext
 IDE/
@@ -11,25 +11,46 @@ IDE/
 │   ├── brand/                         # Product identity, version and service origins.
 │   ├── i18n/                          # Language detection and translated messages.
 │   ├── preferences/                   # Read and save user choices in settings.json.
-│   ├── account/                       # Sign-in, credentials and session renewal.
+│   ├── account/                       # Sign-in, credentials, session renewal and cached avatars.
 │   ├── audio/                         # Music, sound effects and voice preview playback.
-│   ├── voice/                         # Voice catalog, downloads and installation.
+│   ├── voice/                         # Voice catalog, local availability, downloads and installation.
 │   ├── update/                        # Discover, download, verify and install updates.
 │   │
 │   ├── shared/                        # Code reused across views and applications.
+│   │   ├── assets/                    # Compile-time access to bundled artwork and audio.
 │   │   ├── design/src/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
+│   │   │   │   └── accent.rs          # Accent colors for both themes and link styling.
 │   │   │   ├── components/            # Reusable visual controls.
 │   │   │   └── motion/                # Motion preferences and easing.
 │   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
 │   │
-│   ├── features/                      # Planned IDE capabilities.
+│   ├── features/                      # IDE capabilities.
 │   │   ├── terminal/
 │   │   │   ├── engine/                # PTY processes and sessions.
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   └── settings/                  # General, appearance and keyboard shortcut views.
+│   │   ├── action_wheel/              # Workspace radial menu (app-action-wheel).
+│   │   └── settings/src/              # Settings dialog (app-settings).
+│   │       ├── lib.rs                 # Public Settings API.
+│   │       ├── modal/
+│   │       │   ├── mod.rs             # Compose the dialog, dismiss it and return focus.
+│   │       │   ├── layout.rs          # Dialog size, sidebar width and close button position.
+│   │       │   ├── style.rs           # Backdrop, panel surfaces, divider and close icon.
+│   │       │   └── tests.rs           # Resize, scaling and pointer interaction.
+│   │       ├── sidebar/               # Search, expanded categories and scroll targets.
+│   │       ├── content/               # Heading, scrolling pane and section state.
+│   │       ├── components/            # Local icons, surfaces and accent lighting.
+│   │       └── sections/              # Category registry and settings controls.
+│   │           ├── keybindings/       # Agents, global shortcuts, Code and Zen.
+│   │           ├── action_wheel/      # Editor, preview and activation.
+│   │           ├── pet/               # Gallery, customization and behavior.
+│   │           ├── appearance/        # Theme, accent, typography and motion.
+│   │           ├── audio/             # Music, effects and voice.
+│   │           ├── chat/              # Send shortcut preview for the open dialog.
+│   │           ├── general/           # Language, startup and updates.
+│   │           └── account/           # Profile and session.
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
@@ -38,11 +59,24 @@ IDE/
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.
 │           ├── mod.rs                 # Compose the IDE and return user actions.
-│           ├── title_bar/             # Wordmark, notch and top bar actions.
-│           │   └── update/            # Update button, popup, progress and client integration.
-│           ├── status_bar/            # Version, account and update check action.
-│           ├── sidebar/               # Planned navigation and panel switching.
-│           ├── panels/                # Left and right containers.
+│           ├── title_bar/             # Compose the three regions and coordinate overlays.
+│           │   ├── left/
+│           │   │   ├── tools/         # Upload, settings and menu icons.
+│           │   │   │   └── menu/      # Quick preferences and manual update checks.
+│           │   │   │       ├── voice.rs  # Installed voices for the current language.
+│           │   │   │       └── about/    # About window, technical details and artwork.
+│           │   │   └── mode/          # Code and Zen selector.
+│           │   ├── mid/               # Centered wordmark and expandable notch.
+│           │   └── right/
+│           │       ├── update/        # Update button, popup, progress and client integration.
+│           │       ├── panels/        # Left, bottom and right panel toggles.
+│           │       └── avatar/        # Profile picture, account menu and sign-out action.
+│           ├── status_bar/            # Accent logo and offline indicator.
+│           ├── panels/                # Panel visibility and layout order.
+│           │   ├── left_panel/        # Item selection.
+│           │   │   └── sidebar/       # Planned navigation and panel switching.
+│           │   ├── right_panel/       # Details for the current selection.
+│           │   └── bottom_panel/      # Resizable area below the central workspace.
 │           └── workspace/             # Central area after the edge panels.
 ├── assets/                            # Application icons, artwork and bundled audio.
 ├── public/                            # Repository artwork and translated READMEs.
@@ -55,10 +89,36 @@ IDE/
 
 - The launcher starts `app-ui`. The UI coordinates services through their public APIs.
   Services and shared crates stay independent of `app-ui` and feature implementations.
+- The launcher, UI, settings, audio and voice crates use `app-assets` to embed individual files from
+  `assets/`. Its build script resolves the root once for all callers. Decoding, rendering
+  and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
+- The title bar reports the settings gear activation to `Ide`, which keeps `app-settings`
+  open over the workspace. The dialog returns focus to the gear when dismissed.
+- The [settings sections](crates/features/settings/src/sections/mod.rs) use the existing
+  preferences store for saved choices. The dialog owns search, selection, shortcut capture
+  and confirmation. It passes profile, sign-out and update requests back to the application.
+  The account service retains the session and credentials.
+- [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
+  together. Only the left, bottom and right panel toggles have default bindings.
+  The IDE ignores them in text inputs, modal dialogs and open menus.
+- The [agent card](crates/features/settings/src/sections/keybindings/agents/mod.rs) saves the
+  selected agent and sharing preference through `app-preferences`. The view displays six
+  fixed shortcut slots for every agent.
+- The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
+  slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
+  returns selections to the IDE. Both use the [radial control](crates/shared/design/src/components/radial.rs).
+  Project commands remain unavailable until the workspace has an execution context.
+- Settings and the quick menu request installed voices through the same asynchronous
+  [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.
+  Settings starts audio only on an explicit preview or language change with effects enabled.
 - The title bar owns the update popup. `App` keeps the client alive when the popup
   closes. The update engine owns package verification and installation.
+- The quick menu sends accent and voice selections through `Ide` to `App`.
+  `App` maps the saved accent to the design theme. The voice submenu queries
+  `app-voice` off the UI thread and drops its receiver on close. The About window
+  stays open independently of the menu through [app-window](crates/shared/window/src/dialog.rs).
 
 See [AGENTS.md](AGENTS.md) for change rules and [shared code](crates/shared/README.md)
 for when to promote a component.

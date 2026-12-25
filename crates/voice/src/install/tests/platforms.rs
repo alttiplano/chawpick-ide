@@ -35,6 +35,7 @@ fn candidate_installs_and_reopens_without_network() {
     }
     let offline = Server::new(|_, _| panic!("offline install attempted a request"));
     for (pin, installed) in seen {
+        assert!(store::present(tmp.path(), &pin).unwrap());
         assert_eq!(run(tmp.path(), &offline, &pin).unwrap(), installed);
     }
     assert_eq!(offline.count(), 0);

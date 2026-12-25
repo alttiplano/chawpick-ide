@@ -1,3 +1,6 @@
+mod accent;
+
+pub use accent::Accent;
 use egui::{Color32, Theme, Vec2, vec2};
 
 pub struct Palette {

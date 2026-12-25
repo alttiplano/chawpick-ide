@@ -1,3 +1,4 @@
+mod controls;
 mod file;
 mod location;
 mod preferences;
@@ -6,8 +7,11 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
+pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
 use file::Change;
-pub use preferences::{OnboardingStep, Preferences, ThemeChoice};
+pub use preferences::{
+    AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice, Typography,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveState {
@@ -86,6 +90,10 @@ impl PreferenceStore {
         self.change(Change::VoicePending(pending));
     }
 
+    pub fn set_accent(&mut self, accent: AccentChoice) {
+        self.change(Change::Accent(accent));
+    }
+
     pub fn set_theme(&mut self, theme: ThemeChoice) {
         self.change(Change::Theme(theme));
     }
@@ -100,6 +108,43 @@ impl PreferenceStore {
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.change(Change::MusicPaused(paused));
+    }
+
+    pub fn set_controls(&mut self, value: Controls) {
+        if !value.valid() {
+            return;
+        }
+        self.change(Change::Controls(value));
+    }
+
+    pub fn set_agent_shortcuts(&mut self, value: AgentShortcuts) {
+        self.change(Change::AgentShortcuts(value));
+    }
+
+    pub fn set_pet(&mut self, value: Pet) {
+        if !(value.name.chars().count() <= 24 && !value.name.chars().any(char::is_control)) {
+            return;
+        }
+        self.change(Change::Pet(value));
+    }
+
+    pub fn set_typography(&mut self, value: Typography) {
+        if !(12..=20).contains(&value.size) {
+            return;
+        }
+        self.change(Change::Typography(value));
+    }
+
+    pub fn set_reduce_motion(&mut self, value: bool) {
+        self.change(Change::ReduceMotion(value));
+    }
+
+    pub fn set_effects_muted(&mut self, value: bool) {
+        self.change(Change::EffectsMuted(value));
+    }
+
+    pub fn set_start_bottom(&mut self, value: bool) {
+        self.change(Change::StartBottom(value));
     }
 
     fn change(&mut self, change: Change) {
@@ -170,12 +215,43 @@ mod tests {
     }
 
     #[test]
+    fn agent_sharing_starts_enabled_and_remembers_opt_out() {
+        let folder = Folder::new();
+        let mut store = folder.open();
+        let mut layout = store.preferences().agent_shortcuts.clone();
+        assert!(layout.is_shared());
+        layout.toggle_shared();
+        store.set_agent_shortcuts(layout);
+        drop(store);
+        assert!(!folder.open().preferences().agent_shortcuts.is_shared());
+    }
+
+    #[test]
+    fn legacy_agent_counts_preserve_selection_and_sharing() {
+        let folder = Folder::new();
+        folder.write(r#"{"format":1,"language":"es"}"#);
+        assert_eq!(folder.open().preferences().agent_shortcuts, AgentShortcuts::default());
+        for (shared, expected) in [("65535", true), ("null", false)] {
+            folder.write(&format!(r#"{{"format":1,"agent_shortcuts":{{"selected":"claude_code","individual":{{"codex":8}},"shared":{shared}}}}}"#));
+            let mut store = folder.open();
+            let mut layout = store.preferences().agent_shortcuts.clone();
+            assert_eq!(layout.selected, Agent::ClaudeCode);
+            assert_eq!(layout.is_shared(), expected);
+            layout.toggle_shared();
+            store.set_agent_shortcuts(layout.clone());
+            drop(store);
+            assert_eq!(folder.open().preferences().agent_shortcuts, layout);
+        }
+    }
+
+    #[test]
     fn a_failed_save_retries_local_fields_and_preserves_another_windows_edits() {
         let folder = Folder::new();
         let mut store = folder.open();
         let lock = folder.file().with_extension("lock");
         fs::create_dir_all(&lock).unwrap();
         store.set_theme(ThemeChoice::Dark);
+        store.set_accent(AccentChoice::Green);
         store.set_voice("es-1");
         assert_eq!(settle(&store), SaveState::Failed);
 
@@ -184,6 +260,7 @@ mod tests {
         store.set_voice("es-2");
         assert_eq!(settle(&store), SaveState::Saved);
         let disk = folder.open();
+        assert_eq!(disk.preferences().accent, AccentChoice::Green);
         assert_eq!(disk.preferences().theme, ThemeChoice::Dark);
         assert_eq!(disk.preferences().voice.as_deref(), Some("es-2"));
         assert_eq!(disk.preferences().language, Some(Language::Spanish));
@@ -273,6 +350,17 @@ mod tests {
     }
 
     #[test]
+    fn missing_or_unknown_accent_preserves_the_profile() {
+        let folder = Folder::new();
+        for json in [r#"{"theme":"dark"}"#, r#"{"theme":"dark","accent":"future"}"#] {
+            folder.write(json);
+            let store = folder.open();
+            assert_eq!(store.preferences().accent, AccentChoice::Blue);
+            assert_eq!(store.preferences().theme, ThemeChoice::Dark);
+        }
+    }
+
+    #[test]
     fn choices_survive_a_restart() {
         let folder = Folder::new();
         let mut store = folder.open();
@@ -280,6 +368,7 @@ mod tests {
         store.set_language(Language::Spanish);
         store.set_voice("es-3");
         store.set_theme(ThemeChoice::Light);
+        store.set_accent(AccentChoice::Orange);
         store.set_onboarding_step(OnboardingStep::Appearance);
         store.set_animation_paused(true);
         store.set_music_paused(true);
@@ -292,9 +381,11 @@ mod tests {
             voice: Some("es-3".to_owned()),
             voice_pending: false,
             theme: ThemeChoice::Light,
+            accent: AccentChoice::Orange,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: true,
+            ..Preferences::default()
         };
         assert_eq!(store.preferences(), &expected);
     }
@@ -458,5 +549,84 @@ mod tests {
         store.set_language(Language::English);
         assert!(!store.was_found());
         assert_eq!(store.preferences().language, Some(Language::English));
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    #[test]
+    fn existing_profile_accepts_new_settings_and_restores_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"format":1,"language":"es","accent":"orange","unknown":54}"#).unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = Controls::default();
+        assert_eq!(store.preferences().controls, controls);
+        let old = controls.panels[0];
+        controls.panels[0].as_mut().unwrap().key = 'D';
+        controls.wheels[0].shortcut = old;
+        controls.wheels[1].slots[1] = Some(WheelAction::BunDev);
+        store.set_controls(controls.clone());
+        store.set_pet(Pet {
+            companion: Companion::Orbit,
+            ..Pet::default()
+        });
+        store.set_typography(Typography {
+            monospace: true,
+            size: 17,
+        });
+        store.set_start_bottom(true);
+        store.set_effects_muted(true);
+        store.set_reduce_motion(true);
+        drop(store);
+        let store = PreferenceStore::load_from(path.clone());
+        let p = store.preferences();
+        assert_eq!(p.language, Some(Language::Spanish));
+        assert_eq!(p.accent, AccentChoice::Orange);
+        assert_eq!(p.controls, controls);
+        assert_eq!(p.pet.companion, Companion::Orbit);
+        assert!(p.start_bottom && p.effects_muted && p.reduce_motion && p.typography.monospace);
+        assert_eq!(p.typography.size, 17);
+        assert!(std::fs::read_to_string(path).unwrap().contains("unknown"));
+    }
+
+    #[test]
+    fn transferred_shortcuts_survive_restart_and_load_legacy_panels() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"format":1,"controls":{"panels":[
+            {"key":"2","alt":false,"ctrl":true,"shift":false},
+            {"key":"W","alt":true,"ctrl":false,"shift":false},
+            {"key":"E","alt":true,"ctrl":false,"shift":false}],
+            "wheels":[{"name":"Web","shortcut":null,"slots":[null,null,null,null,null,null,null,null]}]}}"#,
+        )
+        .unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = store.preferences().controls.clone();
+        let key = controls.panels[0].unwrap();
+        assert_eq!(key.key, '2');
+        controls.set_shortcut(Binding::Wheel(0), Some(key));
+        store.set_controls(controls);
+        drop(store);
+        let restored = PreferenceStore::load_from(path);
+        let controls = &restored.preferences().controls;
+        assert_eq!(controls.panels[0], None);
+        assert_eq!(controls.lookup(key), Some(Binding::Wheel(0)));
+    }
+
+    #[test]
+    fn rejects_ambiguous_bindings_or_missing_wheels() {
+        let mut controls = Controls::default();
+        controls.wheels[1].shortcut = controls.panels[0];
+        assert!(!controls.valid());
+        controls.wheels.clear();
+        assert!(!controls.valid());
+        let mut controls = Controls::default();
+        controls.panels[0] = controls.panels[1];
+        assert!(!controls.valid());
     }
 }

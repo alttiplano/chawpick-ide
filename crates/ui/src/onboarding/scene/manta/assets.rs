@@ -7,7 +7,7 @@ use super::svg_path::{self, LogoError};
 
 // ----------------------------- MARK: Constants
 
-const APP_ICON_SVG: &str = include_str!("../../../../../../assets/app-icon/app-icon.svg");
+const LOGO_SVG: &str = app_assets::icon!("chawpick.svg");
 
 // Two mask pixels per logo unit over the 100×100 source coordinates.
 const MASK_SIZE: usize = 200;
@@ -88,7 +88,7 @@ impl StaticAssets {
     }
 
     fn build() -> Self {
-        let logo = build_logo_assets(APP_ICON_SVG).ok();
+        let logo = build_logo_assets(LOGO_SVG).ok();
         let version = version_label(app_brand::VERSION);
         let label_map = build_label_map(&version);
         Self { logo, label_map }

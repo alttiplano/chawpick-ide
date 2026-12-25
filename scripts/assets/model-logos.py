@@ -32,7 +32,7 @@ for index, name in enumerate(LOGOS):
     ctx.restore()
 
 # The central mark occupies the third cell of the last row.
-logo = ElementTree.parse(ASSETS / "app-icon" / "app-icon.svg").find(".//*[@id='logo']")
+logo = ElementTree.parse(ASSETS / "icons" / "chawpick.svg").find(".//*[@id='logo']")
 mark = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="white" fill-rule="evenodd" d="{logo.attrib["d"]}"/></svg>'
 box = Rsvg.Rectangle()
 box.x = 2 * CELL + 4

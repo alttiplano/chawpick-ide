@@ -5,8 +5,11 @@ members = [
     "crates/account",
     "crates/audio",
     "crates/brand",
+    "crates/features/action_wheel",
+    "crates/features/settings",
     "crates/i18n",
     "crates/preferences",
+    "crates/shared/assets",
     "crates/shared/design",
     "crates/shared/window",
     "crates/ui",
@@ -26,11 +29,14 @@ repository = "https://github.com/alttiplano/chawpick-ide"
 # Shared dependency versions: declared once here, used with `name.workspace = true`.
 [workspace.dependencies]
 app-account = { path = "crates/account" }
+app-assets = { path = "crates/shared/assets" }
 app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
+app-action-wheel = { path = "crates/features/action_wheel" }
+app-settings = { path = "crates/features/settings" }
 app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
@@ -57,6 +63,8 @@ keyring = { version = "4", default-features = false, features = ["v1"] }
 serde = { version = "1", default-features = false, features = ["std", "derive"] } # the website's JSON, the preferences file
 serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session, the preferences file; ureq already builds it
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
+# Public profile photos, decoded off the UI thread.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "webp"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] } # blocking HTTPS, no async runtime
 windows-registry = "0.6.1" # Read the per-user Inno Setup installation record without unsafe code.
 zstd = { version = "0.13", default-features = false } # streaming voice package decompression

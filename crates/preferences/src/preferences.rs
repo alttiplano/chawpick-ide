@@ -1,5 +1,15 @@
+use crate::Controls;
 use app_i18n::Language;
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccentChoice {
+    #[default]
+    Blue,
+    Orange,
+    Green,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,7 +40,108 @@ pub struct Preferences {
     /// Only first installs that haven't reached the editor need recovery.
     pub voice_pending: bool,
     pub theme: ThemeChoice,
+    pub accent: AccentChoice,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
+    pub controls: Controls,
+    pub agent_shortcuts: AgentShortcuts,
+    pub pet: Pet,
+    pub typography: Typography,
+    pub reduce_motion: bool,
+    pub effects_muted: bool,
+    pub start_bottom: bool,
     pub music_paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Agent {
+    #[default]
+    Codex,
+    ClaudeCode,
+    OpenCode,
+    Antigravity,
+    GitHubCopilot,
+    Cursor,
+    Grok,
+    Kiro,
+    DeepSeek,
+    KiloCode,
+    Qwen,
+    Kimi,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentShortcuts {
+    pub selected: Agent,
+    #[serde(deserialize_with = "deserialize_sharing")]
+    shared: bool,
+}
+
+// Older profiles stored the shared slot count, or null when sharing was off.
+fn deserialize_sharing<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Sharing {
+        Enabled(bool),
+        Legacy(Option<u16>),
+    }
+    Ok(match Sharing::deserialize(deserializer)? {
+        Sharing::Enabled(enabled) => enabled,
+        Sharing::Legacy(count) => count.is_some(),
+    })
+}
+
+impl Default for AgentShortcuts {
+    fn default() -> Self {
+        Self {
+            selected: Agent::default(),
+            shared: true,
+        }
+    }
+}
+
+impl AgentShortcuts {
+    pub fn is_shared(&self) -> bool {
+        self.shared
+    }
+
+    pub fn toggle_shared(&mut self) {
+        self.shared = !self.shared;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Companion {
+    #[default]
+    None,
+    Pixel,
+    Orbit,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pet {
+    pub companion: Companion,
+    pub name: String,
+    pub color: AccentChoice,
+    pub follow: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Typography {
+    pub monospace: bool,
+    pub size: u8,
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self {
+            monospace: false,
+            size: 14,
+        }
+    }
 }

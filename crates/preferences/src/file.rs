@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use app_i18n::Language;
 
-use crate::{OnboardingStep, Preferences, ThemeChoice};
+use crate::{AccentChoice, AgentShortcuts, Controls, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
 
 // ----------------------------- MARK: File format
 
@@ -27,8 +27,16 @@ pub(super) enum Change {
     Voice(String),
     VoicePending(bool),
     Theme(ThemeChoice),
+    Accent(AccentChoice),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
+    Controls(Controls),
+    AgentShortcuts(AgentShortcuts),
+    Pet(Pet),
+    Typography(Typography),
+    ReduceMotion(bool),
+    EffectsMuted(bool),
+    StartBottom(bool),
     MusicPaused(bool),
 }
 
@@ -46,9 +54,17 @@ impl Change {
             Self::Language(language) => replace(&mut preferences.language, Some(*language)),
             Self::VoicePending(value) => replace(&mut preferences.voice_pending, *value),
             Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
+            Self::Accent(accent) => replace(&mut preferences.accent, *accent),
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
+            Self::Controls(value) => replace(&mut preferences.controls, value.clone()),
+            Self::AgentShortcuts(value) => replace(&mut preferences.agent_shortcuts, value.clone()),
+            Self::Pet(value) => replace(&mut preferences.pet, value.clone()),
+            Self::Typography(value) => replace(&mut preferences.typography, *value),
+            Self::ReduceMotion(value) => replace(&mut preferences.reduce_motion, *value),
+            Self::EffectsMuted(value) => replace(&mut preferences.effects_muted, *value),
+            Self::StartBottom(value) => replace(&mut preferences.start_bottom, *value),
             Self::MusicPaused(paused) => replace(&mut preferences.music_paused, *paused),
         }
     }
@@ -59,9 +75,17 @@ impl Change {
             Self::Language(language) => ("language", language.tag().into()),
             Self::VoicePending(value) => ("voice_pending", (*value).into()),
             Self::Voice(id) => ("voice", id.as_str().into()),
+            Self::Accent(accent) => ("accent", serde_json::json!(accent)),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
+            Self::Controls(value) => ("controls", serde_json::json!(value)),
+            Self::AgentShortcuts(value) => ("agent_shortcuts", serde_json::json!(value)),
+            Self::Pet(value) => ("pet", serde_json::json!(value)),
+            Self::Typography(value) => ("typography", serde_json::json!(value)),
+            Self::ReduceMotion(value) => ("reduce_motion", serde_json::json!(value)),
+            Self::EffectsMuted(value) => ("effects_muted", serde_json::json!(value)),
+            Self::StartBottom(value) => ("start_bottom", serde_json::json!(value)),
             Self::MusicPaused(paused) => ("music_paused", (*paused).into()),
         }
     }
@@ -113,6 +137,10 @@ fn parse(text: &str) -> Preferences {
             .and_then(Language::from_tag),
         voice_pending: flag("voice_pending"),
         voice: fields.get("voice").and_then(Value::as_str).map(str::to_owned),
+        accent: fields
+            .get("accent")
+            .and_then(|value| AccentChoice::deserialize(value).ok())
+            .unwrap_or_default(),
         theme: fields
             .get("theme")
             .and_then(|value| ThemeChoice::deserialize(value).ok())
@@ -122,6 +150,28 @@ fn parse(text: &str) -> Preferences {
             .and_then(|value| OnboardingStep::deserialize(value).ok())
             .unwrap_or_default(),
         animation_paused: flag("animation_paused"),
+        controls: fields
+            .get("controls")
+            .and_then(|v| Controls::deserialize(v).ok())
+            .filter(|value| value.valid())
+            .unwrap_or_default(),
+        agent_shortcuts: fields
+            .get("agent_shortcuts")
+            .and_then(|v| AgentShortcuts::deserialize(v).ok())
+            .unwrap_or_default(),
+        pet: fields
+            .get("pet")
+            .and_then(|v| Pet::deserialize(v).ok())
+            .filter(|value| value.name.chars().count() <= 24 && !value.name.chars().any(char::is_control))
+            .unwrap_or_default(),
+        typography: fields
+            .get("typography")
+            .and_then(|v| Typography::deserialize(v).ok())
+            .filter(|value| (12..=20).contains(&value.size))
+            .unwrap_or_default(),
+        reduce_motion: flag("reduce_motion"),
+        effects_muted: flag("effects_muted"),
+        start_bottom: flag("start_bottom"),
         music_paused: flag("music_paused"),
     }
 }
@@ -372,6 +422,7 @@ mod tests {
             Change::Language(Language::SimplifiedChinese),
             Change::Voice("zh-2".to_owned()),
             Change::Theme(ThemeChoice::Dark),
+            Change::Accent(AccentChoice::Green),
             Change::OnboardingStep(OnboardingStep::Appearance),
             Change::AnimationPaused(true),
             Change::MusicPaused(false),
@@ -381,9 +432,11 @@ mod tests {
             language: Some(Language::SimplifiedChinese),
             voice: Some("zh-2".to_owned()),
             theme: ThemeChoice::Dark,
+            accent: AccentChoice::Green,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: false,
+            ..Preferences::default()
         };
         assert_eq!(parse(&saved_over(None, &changes).unwrap()), expected);
     }

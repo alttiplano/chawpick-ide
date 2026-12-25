@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::track::{CHANNELS, RATE};
 
-pub(super) const LANGUAGE: &[u8] = include_bytes!("../../../assets/audio/notifications/language.ogg");
+pub(super) const LANGUAGE: &[u8] = app_assets::audio!("notifications/language.ogg");
 // Twice the music's level, so a short sound stands out over it.
 const VOLUME: f32 = 0.3;
 // A request during playback fades the old sound out over 3 ms, so the restart never clicks.

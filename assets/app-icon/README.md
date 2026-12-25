@@ -1,8 +1,8 @@
 # App icon
 
-Edit only [app-icon.svg](app-icon.svg). Keep the path with `id="logo"` in its
-100 × 100 coordinate system. The onboarding animation and the Get Started
-image generator read that path directly.
+Edit [app-icon.svg](app-icon.svg) for the desktop icon. Keep its `id="logo"` path
+in sync with [chawpick.svg](../icons/chawpick.svg) in 100 × 100 coordinates.
+The status bar, onboarding animation and Get Started image generator use the latter.
 
 ## Regenerate the icons
 

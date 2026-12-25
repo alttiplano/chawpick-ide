@@ -1,0 +1,588 @@
+use super::Settings;
+use crate::View;
+use app_i18n::{Language, Text};
+use app_preferences::PreferenceStore;
+use app_window::test_support::{Window, find, pointer};
+use egui::{Color32, Event, Id, Rect, Shape, Theme, Ui, pos2, vec2};
+
+fn view(store: &mut PreferenceStore, language: Language) -> View<'_> {
+    View {
+        language,
+        store,
+        profile: None,
+        updates: false,
+    }
+}
+
+#[test]
+fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
+    let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let mut settings = Settings::open(Id::unique("gear"));
+    window.run(vec![], |ui| {
+        assert!(!settings.show(ui.ctx(), view(&mut store, Language::English)))
+    });
+    for theme in [Theme::Dark, Theme::Light] {
+        window.set_theme(theme);
+        for (size, scale, sidebar_width) in [
+            (app_window::INITIAL_SIZE, 1., 299.52),
+            (app_window::MIN_SIZE, 1.5, 182.),
+            (vec2(848., 600.), 1.25, 208.),
+            (vec2(1920., 1080.), 2., 308.),
+        ] {
+            window.resize(size * scale, scale, 1.);
+            let expected =
+                Rect::from_center_size(window.screen().center(), (size - vec2(48., 80.)).min(vec2(1360., 840.)));
+            for language in Language::ALL {
+                let draw = |ui: &mut Ui| assert!(!settings.show(ui.ctx(), view(&mut store, language)));
+                let output = window.run(vec![], draw);
+                let close = find(&output.widgets, language.text(Text::Close)).rect;
+                let reset = find(&output.widgets, language.text(Text::ResetKeys)).rect;
+                assert!((reset.center().y - close.center().y).abs() < 1.);
+                assert!(reset.right() < close.left());
+                assert!(expected.contains_rect(close));
+                assert_eq!(close.size(), vec2(32., 32.));
+                assert!((close.center() - (expected.right_top() + vec2(-28., 28.))).length() < 1.);
+                let panels: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        Shape::Rect(r)
+                            if r.corner_radius.nw == 14 && r.fill != Color32::TRANSPARENT && r.blur_width == 0. =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(panels.len(), 2);
+                assert_eq!(panels[0], expected);
+                assert_eq!(panels[1].left_top(), expected.left_top());
+                assert_eq!(panels[1].bottom(), expected.bottom());
+                assert!((panels[1].width() - sidebar_width).abs() < 0.01);
+            }
+        }
+    }
+}
+
+#[test]
+fn backdrop_blocks_the_editor_and_only_outside_clicks_dismiss() {
+    let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+    let outside = pos2(10., 200.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let mut settings = Settings::open(Id::unique("gear"));
+    let mut draw = |events: Vec<Event>| {
+        let mut closed = false;
+        window.run(events, |ui| {
+            let editor = ui.interact(window.screen(), Id::unique("editor"), egui::Sense::click());
+            assert!(!editor.clicked());
+            closed |= settings.show(ui.ctx(), view(&mut store, Language::English));
+        });
+        closed
+    };
+    assert!(!draw(vec![]));
+    assert!(!draw(vec![]));
+    for pos in [pos2(64., 100.), window.screen().center(), outside] {
+        assert!(!draw(pointer(pos, None)));
+        assert!(!draw(pointer(pos, Some(true))));
+        assert!(!draw(pointer(pos, Some(false))));
+        assert_eq!(draw(vec![]), pos == outside);
+    }
+}
+
+struct Harness {
+    dialog: Settings,
+    window: Window,
+    store: PreferenceStore,
+    _folder: tempfile::TempDir,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let mut h = Self {
+            dialog: Settings::open(Id::unique("gear")),
+            window: Window::new(app_window::INITIAL_SIZE, 1., 1.),
+            store: PreferenceStore::load_from(folder.path().join("settings.json")),
+            _folder: folder,
+        };
+        h.draw(vec![]);
+        h
+    }
+
+    fn draw(&mut self, events: Vec<Event>) -> Vec<app_window::test_support::Widget> {
+        self.window.frame(events, |ui| {
+            let mut v = view(&mut self.store, Language::English);
+            v.profile = Some(crate::Profile {
+                name: "Test",
+                offline: true,
+                saved: false,
+            });
+            assert!(!self.dialog.show(ui.ctx(), v));
+        })
+    }
+
+    fn click(&mut self, label: &str) {
+        let widgets = self.draw(vec![]);
+        let pos = widgets
+            .iter()
+            .filter(|w| w.text == label)
+            .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+            .unwrap_or_else(|| panic!("missing {label}"))
+            .rect
+            .center();
+        self.draw(pointer(pos, Some(true)));
+        self.draw(pointer(pos, Some(false)));
+        self.draw(vec![]);
+    }
+    fn press(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+        let event = |pressed| Event::Key {
+            key,
+            pressed,
+            repeat: false,
+            physical_key: None,
+            modifiers,
+        };
+        self.draw(vec![event(true), event(false)]);
+    }
+}
+
+#[test]
+fn agent_picker_filters_selects_and_clears_when_reopened() {
+    let mut h = Harness::new();
+    h.click("Codex");
+    h.draw(vec![Event::Text("kIm".into())]);
+    let results = h.draw(vec![]);
+    find(&results, "Kimi");
+    assert!(!results.iter().any(|item| item.text == "Claude Code"));
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::Kimi
+    );
+    h.click("Kimi");
+    find(&h.draw(vec![]), "Claude Code");
+    h.draw(vec![Event::Text("zzzz".into())]);
+    find(&h.draw(vec![]), "No matches");
+    h.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.draw(vec![]).iter().any(|item| item.text == "No matches"));
+}
+
+#[test]
+fn clearing_an_empty_agent_search_restores_six_visible_rows() {
+    let mut h = Harness::new();
+    h.click("Codex");
+    h.draw(vec![Event::Text("z".into())]);
+    find(&h.draw(vec![]), "No matches");
+    h.press(egui::Key::Backspace, egui::Modifiers::NONE);
+    h.click("Cursor");
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::Cursor
+    );
+}
+
+#[test]
+fn agent_picker_and_sharing_keep_six_fixed_slots() {
+    let mut h = Harness::new();
+    let last = "Shortcut 6";
+    let share = Language::English.text(Text::ApplyToAllAgents);
+    h.click(share);
+    assert!(!h.store.preferences().agent_shortcuts.is_shared());
+    let initial = h.draw(vec![]);
+    assert!(!initial.iter().any(|item| item.text == "Claude Code"));
+    h.click("Codex");
+    let picker = h.draw(vec![]);
+    let panel = Language::English.text(Text::ToggleLeft);
+    assert_eq!(find(&picker, panel).rect, find(&initial, panel).rect);
+    assert_eq!(find(&picker, last).rect, find(&initial, last).rect);
+    h.click("Claude Code");
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::ClaudeCode
+    );
+    assert!(!h.store.preferences().agent_shortcuts.is_shared());
+    h.click(share);
+    assert!(h.store.preferences().agent_shortcuts.is_shared());
+    h.click("Claude Code");
+    h.press(egui::Key::Escape, egui::Modifiers::NONE);
+    find(&h.draw(vec![]), last);
+    h.click("Claude Code");
+    h.click("Codex");
+    let widgets = h.draw(vec![]);
+    assert_eq!(find(&widgets, last).rect, find(&initial, last).rect);
+    assert!(!widgets.iter().any(|item| item.text == "Shortcut 7"));
+}
+
+#[test]
+fn agent_slot_dismisses_on_escape_blank_space_or_clear_without_removing_the_slot() {
+    let mut h = Harness::new();
+    let clear = Language::English.text(Text::ClearSlot);
+    let initial = h.store.preferences().agent_shortcuts.clone();
+    for action in 0..3 {
+        h.click("Shortcut 1");
+        let widgets = h.draw(vec![]);
+        let rect = find(&widgets, "Shortcut 1").rect;
+        assert!(rect.contains_rect(find(&widgets, clear).rect));
+        match action {
+            0 => h.press(egui::Key::Escape, egui::Modifiers::NONE),
+            1 => {
+                let gap = rect.center_bottom() + vec2(0., 6.);
+                h.draw(pointer(gap, Some(true)));
+                h.draw(pointer(gap, Some(false)));
+            }
+            _ => h.click(clear),
+        }
+        assert!(!h.dialog.closing);
+        assert!(!h.draw(vec![]).iter().any(|widget| widget.text == clear));
+        assert_eq!(h.store.preferences().agent_shortcuts, initial);
+    }
+}
+
+#[test]
+fn shortcut_recording_transfers_keys_and_restores_defaults() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    h.click(left);
+    h.press(Key::D, Modifiers::NONE);
+    h.press(Key::Num2, Modifiers::CTRL);
+    let combo = h.store.preferences().controls.panels[0].unwrap();
+    assert!(combo.ctrl);
+    assert_eq!(combo.key, '2');
+    h.click(Language::English.text(Text::ToggleBottom));
+    h.press(Key::Num2, Modifiers::CTRL);
+    assert_eq!(h.store.preferences().controls.panels[0], None);
+    assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
+    h.click(left);
+    h.press(Key::R, Modifiers::ALT | Modifiers::SHIFT);
+    let replacement = h.store.preferences().controls.panels[0].unwrap();
+    assert_eq!(replacement.key, 'R');
+    assert!(replacement.shift);
+    assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
+    h.click(Language::English.text(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+}
+
+#[test]
+fn shortcut_recording_cancels_with_escape_or_empty_space() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    let row = find(&h.draw(vec![]), left).rect;
+    for pos in [None, Some(row.center_top() - vec2(0., 4.))] {
+        h.click(left);
+        if let Some(pos) = pos {
+            h.draw(pointer(pos, Some(true)));
+            h.draw(pointer(pos, Some(false)));
+        } else {
+            h.press(Key::Escape, Modifiers::NONE);
+        }
+        h.press(Key::R, Modifiers::ALT);
+        assert!(!h.dialog.closing);
+        assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+    }
+}
+
+#[test]
+fn shortcut_cross_clears_only_the_active_binding() {
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    h.click(left);
+    h.click(Language::English.text(Text::ClearSlot));
+    h.press(egui::Key::R, egui::Modifiers::ALT);
+    let mut expected = app_preferences::Controls::default();
+    expected.panels[0] = None;
+    assert_eq!(h.store.preferences().controls, expected);
+    h.click(left);
+    h.press(egui::Key::R, egui::Modifiers::ALT);
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'R');
+}
+
+#[test]
+fn collapsed_sidebar_spaces_categories_evenly_in_navigation_order() {
+    let mut h = Harness::new();
+    h.click("Keyboard shortcuts");
+    let widgets = h.draw(vec![]);
+    let rows = [
+        Text::Shortcuts,
+        Text::Appearance,
+        Text::Wheel,
+        Text::Audio,
+        Text::Chat,
+        Text::Companion,
+        Text::General,
+        Text::Account,
+    ]
+    .map(|key| find(&widgets, Language::English.text(key)).rect);
+    let gap = rows[1].top() - rows[0].bottom();
+    assert!(gap >= 0.);
+    for pair in rows.windows(2) {
+        assert_eq!(pair[1].top() - pair[0].bottom(), gap);
+    }
+}
+
+#[test]
+fn chat_send_shortcut_is_a_dialog_local_preview() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let original = h.store.preferences().controls.clone();
+    h.click("Chat");
+    find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");
+    let alt_enter = if cfg!(target_os = "macos") {
+        "Option+Enter"
+    } else {
+        "Alt+Enter"
+    };
+    h.click(alt_enter);
+    find(&h.draw(vec![]), "Press Enter to insert a line break.");
+    h.click("Customize");
+    h.press(Key::Escape, Modifiers::NONE);
+    find(&h.draw(vec![]), "Press Enter to insert a line break.");
+    h.click("Customize");
+    h.press(Key::J, Modifiers::CTRL);
+    find(&h.draw(vec![]), "Ctrl+J");
+    h.click("Appearance");
+    h.click("Chat");
+    find(&h.draw(vec![]), "Ctrl+J");
+    assert_eq!(h.store.preferences().controls, original);
+    h.window.resize(app_window::MIN_SIZE, 1., 1.);
+    for theme in [Theme::Light, Theme::Dark] {
+        h.window.set_theme(theme);
+        for language in Language::ALL {
+            let widgets = h.window.frame(vec![], |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, language));
+            });
+            for label in ["Enter", alt_enter, "Ctrl+Enter", "Ctrl+J"] {
+                assert!(h.window.screen().contains_rect(find(&widgets, label).rect));
+            }
+        }
+    }
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.dialog = Settings::open(Id::unique("gear"));
+    h.draw(vec![]);
+    h.click("Chat");
+    find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");
+}
+
+#[test]
+fn accent_dot_follows_the_active_content_heading() {
+    use app_design::theme::Accent;
+    let mut h = Harness::new();
+    for (group, accent, theme) in [
+        (Text::Agents, Accent::Blue, Theme::Dark),
+        (Text::GlobalKeys, Accent::Orange, Theme::Light),
+        (Text::CodeMode, Accent::Green, Theme::Dark),
+    ] {
+        h.window.set_theme(theme);
+        let label = Language::English.text(group);
+        h.click(label);
+        let output = h.window.run(vec![], |ui| {
+            accent.apply(ui.ctx());
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        let heading = output
+            .widgets
+            .iter()
+            .filter(|widget| widget.text == label)
+            .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+            .unwrap()
+            .rect;
+        let dots: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                Shape::Circle(c) if c.radius == 2.5 && c.fill == accent.color(theme) => Some(c.center),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dots.len(), 1);
+        assert!(dots[0].distance(heading.right_center() + vec2(10.5, 0.)) < 1.);
+    }
+}
+
+#[test]
+fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() {
+    let mut h = Harness::new();
+    h.click("CODE");
+    h.draw(vec![]);
+    assert_eq!(h.dialog.nav.group, Text::CodeMode);
+    h.click("ZEN");
+    assert_eq!(h.dialog.nav.group, Text::ZenMode);
+    let pos = pos2(106., 125.);
+    h.draw(pointer(pos, Some(true)));
+    h.draw(pointer(pos, Some(false)));
+    h.draw(vec![Event::Text("orange".to_owned())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    h.draw(vec![]);
+    assert_eq!(h.dialog.nav.group, Text::AccentColor);
+    h.click("Orange");
+    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Orange);
+}
+
+#[test]
+fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
+    let mut h = Harness::new();
+    h.click(Language::English.text(Text::Wheel));
+    h.click("Mobile");
+    h.click("cargo run");
+    let controls = &h.store.preferences().controls;
+    assert_eq!(
+        controls.wheels[1].slots[0],
+        Some(app_preferences::WheelAction::CargoRun)
+    );
+    assert_eq!(controls.wheels[0], app_preferences::Controls::default().wheels[0]);
+    assert_eq!(h.dialog.take_action(), None);
+    h.click(Language::English.text(Text::WheelKey));
+    let widgets = h.draw(vec![]);
+    let binding = widgets
+        .iter()
+        .find(|w| w.text == Language::English.text(Text::Wheel) && w.rect.left() > 300.)
+        .unwrap()
+        .rect
+        .center();
+    h.draw(pointer(binding, Some(true)));
+    h.draw(pointer(binding, Some(false)));
+    h.press(egui::Key::Q, egui::Modifiers::ALT);
+    assert_eq!(h.store.preferences().controls.panels[0], None);
+    assert_eq!(h.store.preferences().controls.wheels[1].shortcut.unwrap().key, 'Q');
+}
+
+#[test]
+fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
+    let mut h = Harness::new();
+    let label = |key| Language::English.text(key);
+    h.click(label(Text::Companion));
+    h.click("Orbit");
+    assert_eq!(h.store.preferences().pet.companion, app_preferences::Companion::Orbit);
+    h.click(label(Text::General));
+    h.click(label(Text::StartBottom));
+    assert!(h.store.preferences().start_bottom);
+    h.click(label(Text::Account));
+    h.click(label(Text::SignOut));
+    assert_eq!(h.dialog.take_action(), None);
+    h.click(label(Text::Cancel));
+    assert_eq!(h.dialog.take_action(), None);
+    h.click(label(Text::SignOut));
+    h.click(label(Text::SignOut));
+    assert_eq!(h.dialog.take_action(), Some(crate::Action::SignOut));
+}
+
+#[test]
+fn reset_only_highlights_when_panel_shortcuts_differ() {
+    use app_design::theme::{Accent, Palette};
+    let mut h = Harness::new();
+    let reset = Language::English.text(Text::ResetKeys);
+    let button = find(&h.draw(vec![]), reset).rect;
+    assert_eq!(button.width(), 136.);
+    for theme in [Theme::Dark, Theme::Light] {
+        h.window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let check = |h: &mut Harness, hovered, color, pointer_hand| {
+            let pos = if hovered {
+                button.center()
+            } else {
+                h.window.screen().center()
+            };
+            let output = h.window.run(pointer(pos, None), |ui| {
+                Accent::Orange.apply(ui.ctx());
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            assert_eq!(output.cursor == egui::CursorIcon::PointingHand, pointer_hand);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Rect(r) if r.rect == button && r.fill == palette.control_hover.gamma_multiply(0.5)
+            )));
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
+            )));
+        };
+        check(&mut h, true, palette.muted, false);
+        h.click(Language::English.text(Text::ToggleLeft));
+        h.click(Language::English.text(Text::ClearSlot));
+        check(&mut h, false, palette.foreground, false);
+        check(&mut h, true, Accent::Orange.color(theme), true);
+        h.click(reset);
+        check(&mut h, true, palette.muted, false);
+    }
+}
+
+#[test]
+fn reset_reclaims_default_panel_keys_from_wheels() {
+    use app_preferences::{Binding, Controls};
+    let mut h = Harness::new();
+    let mut controls = Controls::default();
+    controls.set_shortcut(Binding::Wheel(0), controls.panels[0]);
+    h.store.set_controls(controls);
+    h.click(Language::English.text(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, Controls::default());
+}
+
+#[test]
+fn named_wheels_are_created_with_no_shortcut_and_removal_needs_confirmation() {
+    let mut h = Harness::new();
+    let label = |key| Language::English.text(key);
+    h.click(label(Text::Wheel));
+    h.click(label(Text::AddWheel));
+    h.draw(vec![Event::Text("Desktop".to_owned())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    let controls = &h.store.preferences().controls;
+    assert_eq!(controls.wheels.len(), 3);
+    assert_eq!(controls.wheels[2], app_preferences::Wheel::empty("Desktop".into()));
+    assert!(!controls.can_add_wheel("desktop"));
+    h.click(label(Text::RemoveWheel));
+    h.click(label(Text::Cancel));
+    assert_eq!(h.store.preferences().controls.wheels.len(), 3);
+    h.click(label(Text::RemoveWheel));
+    h.click(label(Text::RemoveWheel));
+    assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+}
+
+#[test]
+fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
+    use app_preferences::ThemeChoice;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.store.set_reduce_motion(true);
+    h.click("Appearance");
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+    for (size, theme) in [
+        (app_window::INITIAL_SIZE, Theme::Dark),
+        (app_window::MIN_SIZE, Theme::Light),
+    ] {
+        h.window.resize(size, 1., 1.);
+        h.window.set_theme(theme);
+        let widgets = h.draw(vec![]);
+        let [system, light, dark] = ["System", "Light", "Dark"].map(|label| find(&widgets, label).rect);
+        assert!(system.right() < light.left() && light.right() < dark.left());
+        assert!(dark.right() < size.x - 24.);
+        for card in [light, dark, system] {
+            let output = h.window.run(pointer(card.center(), None), |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            let samples = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text().contains("fn main()") => Some(t.pos),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if card == system {
+                assert!(samples.is_empty());
+            } else {
+                assert_eq!(samples.len(), 1);
+                assert!(card.contains(samples[0]));
+            }
+            assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+        }
+        h.click("Light");
+        assert_eq!(h.store.preferences().theme, ThemeChoice::Light);
+        h.press(Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(h.store.preferences().theme, ThemeChoice::Dark);
+        h.press(Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+    }
+}

@@ -126,6 +126,20 @@ impl Drop for VoiceInstall {
     }
 }
 
+/// List local choices in catalog order. Call off the UI thread. This reads
+/// installation metadata only and does not authorize execution of a model.
+pub fn installed(language: app_i18n::Language) -> Result<Vec<&'static crate::Voice>> {
+    let root = data_directory().ok_or(InstallError::Storage(io::ErrorKind::NotFound))?;
+    let mut available = Vec::new();
+    for voice in crate::voices(language) {
+        let pin = manifest::lookup(voice.id)?;
+        if store::present(&root, &pin)? {
+            available.push(voice);
+        }
+    }
+    Ok(available)
+}
+
 fn data_directory() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);

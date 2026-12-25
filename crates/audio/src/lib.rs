@@ -556,7 +556,7 @@ mod tests {
 
     // ----------------------------- MARK: Preview requests
 
-    const GREETING: &[u8] = include_bytes!("../../../assets/audio/previews/es/coral.ogg");
+    const GREETING: &[u8] = app_assets::audio!("previews/es/coral.ogg");
 
     #[test]
     fn a_preview_plays_with_the_music_muted_from_request_to_end() {

@@ -1,0 +1,230 @@
+use super::*;
+use crate::test_support::{Output, Window, find, press};
+use app_window::test_support::pointer;
+use egui::{Event, Theme};
+
+struct Harness {
+    window: Window,
+    menu: Menu,
+    language: Language,
+    updates: bool,
+    action: Option<Clicked>,
+}
+
+impl Harness {
+    fn new(language: Language) -> Self {
+        Self {
+            window: Window::new(crate::MIN_SIZE, 1., 1.),
+            menu: Menu::default(),
+            language,
+            updates: true,
+            action: None,
+        }
+    }
+
+    fn draw(&mut self, events: Vec<Event>) -> Output {
+        self.window.run(events, |ui| {
+            egui::Panel::top("test_bar").exact_size(32.).show(ui, |ui| {
+                self.menu.button(ui, pos2(92., 16.), self.language);
+            });
+            if let Some(action) = self.menu.overlay(
+                ui,
+                self.language,
+                self.updates,
+                false,
+                Some("en-2"),
+                MotionPreference::Reduced,
+            ) {
+                self.action = Some(action);
+            }
+        })
+    }
+
+    fn click(&mut self, pos: Pos2) {
+        self.draw(pointer(pos, Some(true)));
+        self.draw(pointer(pos, Some(false)));
+    }
+
+    fn open(&mut self) -> Output {
+        self.draw(vec![]);
+        self.click(pos2(92., 16.));
+        self.draw(vec![])
+    }
+}
+
+#[test]
+fn menu_fits_and_only_exposes_available_updates() {
+    for language in Language::ALL {
+        for theme in [Theme::Dark, Theme::Light] {
+            for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
+                let mut h = Harness::new(language);
+                h.window.resize(size * scale, scale, 1.);
+                h.window.set_theme(theme);
+                let out = h.open();
+                for text in [Text::AccentColor, Text::LanguageName, Text::CheckForUpdates] {
+                    assert!(
+                        h.window
+                            .screen()
+                            .contains_rect(find(&out.widgets, language.text(text)).rect)
+                    );
+                }
+                let theme_key = if theme == Theme::Dark {
+                    Text::DarkTheme
+                } else {
+                    Text::LightTheme
+                };
+                for text in [theme_key, Text::LanguageName] {
+                    h.click(find(&out.widgets, language.text(text)).rect.center());
+                    assert!(h.menu.open && h.action.is_none());
+                }
+                h.updates = false;
+                assert!(
+                    !h.draw(vec![])
+                        .widgets
+                        .iter()
+                        .any(|w| w.text == language.text(Text::CheckForUpdates))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn accent_keeps_menu_open_update_closes_it_and_escape_restores_focus() {
+    let mut h = Harness::new(Language::English);
+    let out = h.open();
+    h.click(find(&out.widgets, "Green").rect.center());
+    assert!(matches!(h.action.take(), Some(Clicked::SetAccent(AccentChoice::Green))));
+    assert!(h.menu.open);
+    h.click(find(&out.widgets, "Check for updates").rect.center());
+    assert!(matches!(h.action.take(), Some(Clicked::CheckForUpdates)));
+    assert!(!h.menu.open);
+    h.draw(press(Key::Enter));
+    assert!(h.menu.open);
+    h.draw(press(Key::Escape));
+    assert!(!h.menu.open);
+    h.draw(press(Key::Enter));
+    assert!(h.menu.open);
+    h.click(pos2(450., 310.));
+    assert!(!h.menu.open);
+}
+
+#[test]
+fn voice_submenu_selects_by_stable_id_and_escape_only_closes_one_level() {
+    let mut h = Harness::new(Language::English);
+    let out = h.open();
+    let row = find(&out.widgets, "Voice").rect;
+    let voices = app_voice::voices(Language::English);
+    h.menu.voices = voice::Picker::fixture(Ok(voices.iter().collect()));
+    h.draw(vec![]);
+    let out = h.draw(vec![]);
+    let target = find(&out.widgets, "Kai").rect;
+    assert!(target.left() > row.right());
+    h.draw(pointer(row.right_center() + vec2(5., 0.), None));
+    h.click(target.center());
+    assert!(matches!(h.action.take(), Some(Clicked::SetVoice("en-4"))));
+    assert!(h.menu.open && !h.menu.voices.is_open());
+    h.menu.voices = voice::Picker::fixture(Ok(vec![&voices[1]]));
+    h.draw(vec![]);
+    h.draw(press(Key::Escape));
+    assert!(h.menu.open && !h.menu.voices.is_open());
+    h.draw(press(Key::Escape));
+    assert!(!h.menu.open);
+}
+
+#[test]
+fn voice_picker_reports_empty_or_failed_lookup_and_accepts_the_only_choice() {
+    let mut h = Harness::new(Language::Spanish);
+    h.open();
+    h.menu.voices = voice::Picker::fixture(Ok(vec![]));
+    h.draw(vec![]);
+    find(&h.draw(vec![]).widgets, "Sin voces instaladas");
+    h.menu.voices = voice::Picker::fixture(Err(app_voice::InstallError::WorkerStopped));
+    find(&h.draw(vec![]).widgets, Language::Spanish.text(Text::TryAgain));
+    h.menu.voices = voice::Picker::fixture(Ok(vec![app_voice::find("es-1").unwrap()]));
+    h.draw(vec![]);
+    h.draw(press(Key::Enter));
+    assert!(matches!(h.action.take(), Some(Clicked::SetVoice("es-1"))));
+}
+
+#[test]
+fn about_survives_the_dropdown_and_reopens_after_close() {
+    for language in Language::ALL {
+        let mut h = Harness::new(language);
+        for theme in [Theme::Dark, Theme::Light] {
+            h.window.set_theme(theme);
+            let out = h.open();
+            let about = find(&out.widgets, &about::title(language)).rect;
+            assert!(about.top() > find(&out.widgets, language.text(Text::CheckForUpdates)).rect.bottom());
+            h.click(about.center());
+            assert!(h.menu.about.is_some() && !h.menu.open);
+            let out = h.draw(vec![]);
+            let details = find(&out.widgets, language.text(Text::TechnicalDetails)).rect;
+            for key in [Text::TechnicalDetails, Text::CopyDetails, Text::AboutOk] {
+                let pos = find(&out.widgets, language.text(key)).rect.center();
+                assert_eq!(h.draw(pointer(pos, None)).cursor, egui::CursorIcon::PointingHand);
+            }
+            h.click(details.center());
+            let out = h.draw(vec![]);
+            for text in [
+                Text::AboutArchitecture,
+                Text::AboutSystem,
+                Text::CopyDetails,
+                Text::AboutOk,
+            ] {
+                assert!(
+                    h.window
+                        .screen()
+                        .contains_rect(find(&out.widgets, language.text(text)).rect)
+                );
+            }
+            h.click(find(&out.widgets, language.text(Text::CopyDetails)).rect.center());
+            let out = h.draw(vec![]);
+            find(&out.widgets, language.text(Text::DetailsCopied));
+            let ok = find(&out.widgets, language.text(Text::AboutOk)).rect;
+            let close = find(&out.widgets, language.text(Text::Close)).rect;
+            assert!(close.bottom() < details.top());
+            assert!((close.right() - ok.right()).abs() < 16.);
+            assert!(find(&out.widgets, language.text(Text::DetailsCopied)).rect.right() < ok.left());
+            h.click(if theme == Theme::Dark {
+                close.center()
+            } else {
+                ok.center()
+            });
+            assert!(h.menu.about.is_none());
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn dragging_the_menu_button_does_not_move_the_window_or_open_the_menu() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut tools = super::super::Tools::default();
+    let start = pos2(92., 16.);
+    let end = pos2(170., 120.);
+    for (position, pressed) in [(start, None), (start, Some(true)), (end, None), (end, Some(false))] {
+        let out = window.run(pointer(position, pressed), |ui| {
+            app_window::frame::main_bar(ui, Language::English, |ui| {
+                tools.show(ui, Language::English);
+            });
+        });
+        assert!(!out.commands.contains(&egui::ViewportCommand::StartDrag));
+        assert!(!tools.menu.is_open());
+    }
+}
+
+#[test]
+fn keyboard_switches_accent_and_trigger_toggles_the_menu() {
+    let mut h = Harness::new(Language::English);
+    h.draw(vec![]);
+    h.draw(press(Key::Tab));
+    h.draw(press(Key::Enter));
+    h.draw(vec![]);
+    assert!(h.menu.is_open());
+    h.draw(press(Key::ArrowRight));
+    h.draw(press(Key::Enter));
+    assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Orange))));
+    h.click(pos2(92., 16.));
+    assert!(!h.menu.is_open());
+}

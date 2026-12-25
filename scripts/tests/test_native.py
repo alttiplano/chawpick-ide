@@ -1,7 +1,30 @@
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from struct import pack_into
 
 from scripts.check_native import matches_header
+from scripts.package_app import ROOT
+
+
+class NativeUpgrade(unittest.TestCase):
+    def test_bundled_assets_follow_the_checkout_with_a_shared_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "first"
+            for name in ("apps", "crates", "assets"):
+                shutil.copytree(ROOT / name, work / name)
+            for name in ("Cargo.toml", "Cargo.lock"):
+                shutil.copyfile(ROOT / name, work / name)
+
+            # Installer scenarios discard each checkout but reuse Cargo's build outputs.
+            command = ["cargo", "test", "--locked", "-p", "app-assets", "--test", "assets",
+                       "--target-dir", str(root / "target")]
+            subprocess.run(command, cwd=work, check=True)
+            moved = work.rename(root / "second")
+            subprocess.run(command, cwd=moved, check=True)
 
 
 class NativeHeaders(unittest.TestCase):

@@ -1,22 +1,34 @@
 mod panels;
+mod shortcuts;
 mod status_bar;
+mod svg;
 mod title_bar;
 mod workspace;
 
 use app_account::Session;
 use app_design::motion::MotionPreference;
-use app_design::theme::{self, Palette};
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
+use app_preferences::{Binding, PreferenceStore, WheelAction};
 use eframe::egui;
 
-use app_window::frame;
-pub(super) use status_bar::Clicked;
 pub(super) use title_bar::Updates;
+
+pub(super) enum Clicked {
+    CheckForUpdates,
+    SetVoice(&'static str),
+    SetAccent(app_preferences::AccentChoice),
+    SignOut,
+}
 
 #[derive(Default)]
 pub(super) struct Ide {
-    wordmark: title_bar::Wordmark,
+    title_bar: title_bar::TitleBar,
+    status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    settings: Option<app_settings::Settings>,
+    started: bool,
+    wheel: Option<(usize, egui::Id)>,
 }
 
 impl Ide {
@@ -27,29 +39,52 @@ impl Ide {
         mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
+        store: &mut PreferenceStore,
     ) -> Option<Clicked> {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
-        let center = ui.max_rect().center().x;
-        let actions = |ui: &mut egui::Ui| {
-            if let Some(updates) = &mut updates {
-                updates.title(ui, language, motion);
+        let preferences = store.preferences();
+        let mut settings_opener = None;
+        if session.is_some() {
+            if !self.started {
+                self.started = true;
+                self.panels.visibility.bottom = preferences.start_bottom;
             }
-            self.wordmark.show(ui, center);
-        };
-        if frame::NATIVE_TITLE_BAR {
-            egui::Panel::top("update_action")
-                .exact_size(theme::WINDOW_BAR_HEIGHT)
-                .show_separator_line(false)
-                .show(ui, |ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions)
-                });
-        } else {
-            frame::main_bar(ui, language, actions);
+            if self.settings.is_none()
+                && self.wheel.is_none()
+                && !self.title_bar.menu_open()
+                && !updates.as_ref().is_some_and(|u| u.is_open())
+                && let Some(binding) = shortcuts::pressed(ui.ctx(), &preferences.controls)
+            {
+                match binding {
+                    Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                    Binding::Wheel(index) => self.wheel = Some((index, egui::Id::unique("wheel_key"))),
+                }
+            }
         }
-        self.wordmark
-            .overlay(ui, motion, updates.as_deref().is_some_and(Updates::is_open));
-
-        let clicked = status_bar::show(ui, session, language, updates.is_some());
+        let triggers = self.title_bar.show(
+            ui,
+            session,
+            updates.as_deref_mut(),
+            language,
+            motion,
+            &mut self.panels.visibility,
+        );
+        if let Some(id) = self.status_bar.show(
+            ui,
+            session.is_some_and(Session::is_offline),
+            language,
+            session.is_some(),
+        ) {
+            self.wheel = Some((0, id));
+        }
+        let clicked = self.title_bar.overlays(
+            ui,
+            session.zip(triggers.avatar),
+            language,
+            motion,
+            updates.as_deref(),
+            preferences.voice.as_deref(),
+        );
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
@@ -58,15 +93,78 @@ impl Ide {
                     ui.label(language.text(Text::SessionNotSaved));
                 });
             }
-            self.show_workspace(ui);
+            let font = preferences.typography;
+            if font != Default::default() {
+                let family = if font.monospace {
+                    egui::FontFamily::Monospace
+                } else {
+                    egui::FontFamily::Proportional
+                };
+                ui.style_mut()
+                    .text_styles
+                    .insert(egui::TextStyle::Body, egui::FontId::new(font.size.into(), family));
+            }
+            let bounds = self.show_workspace(ui, language);
+            workspace::companion(ui, bounds, &preferences.pet, motion);
+            if let Some((index, id)) = &mut self.wheel {
+                let result = app_action_wheel::show(ui.ctx(), language, &preferences.controls.wheels, index);
+                if let app_action_wheel::Outcome::Run(action) = result {
+                    match action {
+                        WheelAction::Panel(panel) => self.panels.visibility.toggle(panel),
+                        WheelAction::Settings => settings_opener = Some(*id),
+                        _ => {}
+                    }
+                }
+                if result != app_action_wheel::Outcome::Open {
+                    self.wheel = None;
+                    ui.ctx().request_repaint();
+                }
+            }
+            let view = app_settings::View {
+                language,
+                store,
+                profile: Some(app_settings::Profile {
+                    name: session.display_name(),
+                    offline: session.is_offline(),
+                    saved: session.is_saved(),
+                }),
+                updates: updates.is_some(),
+            };
+            match self.show_settings(ui.ctx(), triggers.settings.or(settings_opener), view) {
+                Some(app_settings::Action::CheckForUpdates) => return Some(Clicked::CheckForUpdates),
+                Some(app_settings::Action::ViewProfile) => {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(session.profile_url()))
+                }
+                Some(app_settings::Action::SignOut) => return Some(Clicked::SignOut),
+                None => {}
+            }
         }
         clicked
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui) {
+    fn show_settings(
+        &mut self,
+        ctx: &egui::Context,
+        opener: Option<egui::Id>,
+        view: app_settings::View<'_>,
+    ) -> Option<app_settings::Action> {
+        if let Some(id) = opener {
+            self.settings = Some(app_settings::Settings::open(id));
+        }
+        let settings = self.settings.as_mut()?;
+        let closed = settings.show(ctx, view);
+        let action = settings.take_action();
+        if closed || matches!(action, Some(app_settings::Action::CheckForUpdates)) {
+            self.settings = None;
+            ctx.request_repaint();
+        }
+        action
+    }
+
+    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let selected = self.panels.show(ui);
-        workspace::show(ui, selected);
+        let selected = self.panels.show(ui, language);
+        workspace::show(ui, selected)
     }
 }
 

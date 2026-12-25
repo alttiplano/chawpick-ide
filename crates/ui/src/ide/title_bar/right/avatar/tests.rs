@@ -1,0 +1,144 @@
+use super::*;
+use crate::test_support::Window;
+use eframe::egui::{Align, Layout};
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
+    use crate::ide::title_bar::{left::Left, right::panels::Panels, separator};
+    use app_i18n::Language;
+    use app_window::test_support::pointer;
+    use egui::{CursorIcon, Shape, TextureId};
+
+    for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5)] {
+        let window = Window::new(size * scale, scale, 1.);
+        let mut avatar = Avatar::default();
+        let mut panels = Panels::default();
+        let mut left = Left::default();
+        let mut draw = |events| {
+            let out = window.run(events, |ui| {
+                app_window::frame::main_bar(ui, Language::English, |ui| {
+                    separator(ui, app_design::theme::BUTTON_GAP);
+                    avatar.draw(ui, "demo", None, "Demo", "demo");
+                    separator(ui, ui.spacing().item_spacing.x);
+                    panels.show(ui, Language::English, &mut Default::default());
+                    left.show(ui, Language::English);
+                });
+            });
+            let mut faces = Vec::new();
+            for item in out.shapes {
+                if let Shape::Mesh(mesh) = item.shape
+                    && mesh.texture_id == TextureId::default()
+                    && mesh.vertices.len() == 4
+                    && mesh.calc_bounds().height() == 26.
+                {
+                    faces.push((
+                        mesh.calc_bounds().center(),
+                        [mesh.vertices[0].color, mesh.vertices[2].color],
+                    ));
+                }
+            }
+            faces.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+            (faces, out.cursor, avatar.open)
+        };
+        for theme in [Theme::Dark, Theme::Light] {
+            window.set_theme(theme);
+            let (idle, _, _) = draw(pointer(window.screen().center(), None));
+            assert_eq!(idle.len(), 6);
+            let hover = draw(pointer(idle[1].0, None)).0[1].1;
+            assert_ne!(hover, idle[1].1);
+            // The outer part of the avatar face is outside the original 28-point button.
+            let edge = idle[5].0 - egui::vec2(19., 0.);
+            for index in 2..6 {
+                let pos = if index == 5 { edge } else { idle[index].0 };
+                let (faces, cursor, open) = draw(pointer(pos, None));
+                assert_eq!(cursor, CursorIcon::PointingHand);
+                assert!(!open);
+                let mut expected = idle.clone();
+                expected[index].1 = hover;
+                assert_eq!(faces, expected);
+            }
+            assert_eq!(draw(pointer(window.screen().center(), None)).0, idle);
+            for open in [true, false] {
+                draw(pointer(edge, Some(true)));
+                assert_eq!(draw(pointer(edge, Some(false))).2, open);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn avatar_fits_between_wordmark_and_window_controls() {
+    use crate::ide::title_bar::{left::Left, mid::Wordmark, right::panels::Panels, separator, surface::background};
+    use crate::test_support::find;
+    use app_i18n::{Language, Text};
+
+    let mut avatar = Avatar::default();
+    let mut mark = Wordmark::default();
+    let mut panels = Panels::default();
+    let mut left = Left::default();
+    for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
+        let window = Window::new(size, 1., 1.);
+        for language in Language::ALL {
+            let widgets = window.frame(vec![], |ui| {
+                app_window::frame::main_bar(ui, language, |ui| {
+                    background(ui);
+                    separator(ui, app_design::theme::BUTTON_GAP);
+                    avatar.draw(ui, "demo", None, "Demo", "demo");
+                    separator(ui, ui.spacing().item_spacing.x);
+                    panels.show(ui, language, &mut Default::default());
+                    left.show(ui, language);
+                    mark.show(ui, size.x / 2.);
+                });
+            });
+            let rect = find(&widgets, "Demo").rect;
+            let padding = if size == crate::MIN_SIZE { 12. } else { 18. };
+            assert_eq!(rect.size(), BUTTON_SIZE + egui::vec2(2. * padding - 4., 0.));
+            let [left, bottom, right] = [Text::HideLeftPanel, Text::ShowBottomPanel, Text::HideRightPanel]
+                .map(|key| find(&widgets, language.text(key)).rect);
+            for pair in [left, bottom, right, rect].windows(2) {
+                assert!((pair[1].left() - pair[0].right() - 4.).abs() < 0.01);
+            }
+            let wordmark = find(&widgets, app_brand::DISPLAY_NAME).rect;
+            assert_eq!(wordmark.center().x, size.x / 2.);
+            assert!(find(&widgets, language.text(Text::ZenMode)).rect.right() < wordmark.left());
+            assert!(wordmark.right() < rect.left());
+            let minimize = find(&widgets, language.text(Text::Minimize)).rect;
+            assert_eq!(minimize.left() - rect.center().x, BUTTON_SIZE.x / 2. + 2. * padding);
+        }
+    }
+}
+
+#[test]
+fn texture_follows_the_account_photo_theme_and_scale() {
+    let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut avatar = Avatar::default();
+    let rgba = vec![255; PHOTO_SIDE * PHOTO_SIDE * 4];
+    let mut draw = |window: &Window, id: &str, url: Option<&str>| {
+        window.frame(vec![], |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                avatar.draw(ui, id, url.map(|s| (s, rgba.as_slice())), "Demo", "demo");
+            });
+        });
+        avatar.cached.as_ref().unwrap().texture.id()
+    };
+    window.set_theme(Theme::Dark);
+    let dots = draw(&window, "a", None);
+    assert_eq!(draw(&window, "a", None), dots);
+    window.set_theme(Theme::Light);
+    let light = draw(&window, "a", None);
+    assert_ne!(dots, light);
+    window.resize(crate::INITIAL_SIZE * 1.5, 1.5, 1.);
+    let scaled = draw(&window, "a", None);
+    assert_ne!(light, scaled);
+    let first = draw(&window, "a", Some("one"));
+    assert_ne!(scaled, first);
+    window.set_theme(Theme::Dark);
+    assert_eq!(draw(&window, "a", Some("one")), first);
+    let replaced = draw(&window, "a", Some("two"));
+    assert_ne!(replaced, first);
+    let removed = draw(&window, "a", None);
+    assert_ne!(removed, replaced);
+    assert_ne!(draw(&window, "b", None), removed);
+}

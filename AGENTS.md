@@ -39,6 +39,9 @@ Check the actual code and Cargo manifests before assuming a planned module exist
    the desktop entry, Wayland ID and icon filename. Use OS directories for user data.
 6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
    Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
+7. Embed bundled artwork and audio through `app-assets` with paths relative to the asset
+   category. Use `title_icon!` inside the title bar. See [asset conventions](crates/shared/README.md#bundled-assets).
+   Keep generated files, package metadata and runtime paths with their owners.
 
 ## Component growth
 
@@ -48,7 +51,7 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   state together. The parent places the control and handles actions that affect other views.
 - Start with `mod.rs`. Split out state, styles, service integration or tests only when
   separating them makes the control easier to follow. See the
-  [update control](crates/ui/src/ide/title_bar/update/) for an example.
+  [update control](crates/ui/src/ide/title_bar/right/update/) for an example.
 
 ## Architecture boundaries
 
