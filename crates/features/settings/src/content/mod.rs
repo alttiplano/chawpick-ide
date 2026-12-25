@@ -69,7 +69,7 @@ impl Content {
                     }
                     for (index, &group) in nav.category.groups().iter().enumerate() {
                         if index > 0 {
-                            ui.add_space(36.);
+                            ui.add_space(29.);
                         }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
