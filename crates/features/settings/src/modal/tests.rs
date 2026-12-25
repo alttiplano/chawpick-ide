@@ -19,7 +19,7 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
     let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
-    let mut settings = Settings::open(Id::unique("gear"));
+    let mut settings = Settings::open(window.context(), Id::unique("gear"));
     window.run(vec![], |ui| {
         assert!(!settings.show(ui.ctx(), view(&mut store, Language::English)))
     });
@@ -72,7 +72,7 @@ fn backdrop_blocks_the_editor_and_only_outside_clicks_dismiss() {
     let outside = pos2(10., 200.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
-    let mut settings = Settings::open(Id::unique("gear"));
+    let mut settings = Settings::open(window.context(), Id::unique("gear"));
     let mut draw = |events: Vec<Event>| {
         let mut closed = false;
         window.run(events, |ui| {
@@ -102,9 +102,10 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
+        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
         let mut h = Self {
-            dialog: Settings::open(Id::unique("gear")),
-            window: Window::new(app_window::INITIAL_SIZE, 1., 1.),
+            dialog: Settings::open(window.context(), Id::unique("gear")),
+            window,
             store: PreferenceStore::load_from(folder.path().join("settings.json")),
             _folder: folder,
         };
@@ -361,7 +362,7 @@ fn chat_send_shortcut_is_a_dialog_local_preview() {
         }
     }
     h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
-    h.dialog = Settings::open(Id::unique("gear"));
+    h.dialog = Settings::open(h.window.context(), Id::unique("gear"));
     h.draw(vec![]);
     h.click("Chat");
     find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");

@@ -40,6 +40,10 @@ impl App {
         launch: app_update::Launcher,
     ) -> Self {
         let ctx = &cc.egui_ctx;
+        fonts::install_system(
+            ctx,
+            std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()),
+        );
         let account = Account::new(web, ctx);
         let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.

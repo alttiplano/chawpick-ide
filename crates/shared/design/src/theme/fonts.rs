@@ -1,6 +1,17 @@
 use app_assets::font;
 use app_preferences::{FontChoice, FontWeight, Typeface, Typography};
-use egui::{Context, FontData, FontDefinitions, FontFamily, FontId, TextStyle, Ui};
+use egui::epaint::text::FontProvider;
+use egui::{Context, FontData, FontDefinitions, FontFamily, FontId, Id, TextStyle, Ui};
+use std::sync::Arc;
+
+pub fn install_system(ctx: &Context, provider: Arc<dyn FontProvider>) {
+    ctx.add_font_provider(provider.clone());
+    ctx.data_mut(|data| data.insert_temp(Id::unique("system_fonts"), provider));
+}
+
+pub fn system_provider(ctx: &Context) -> Option<Arc<dyn FontProvider>> {
+    ctx.data(|data| data.get_temp(Id::unique("system_fonts")))
+}
 
 fn data(family: Typeface, weight: FontWeight) -> FontData {
     use FontWeight::*;

@@ -15,7 +15,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn open(opener: Id) -> Self {
+    pub fn open(ctx: &Context, opener: Id) -> Self {
+        crate::sections::general::prepare_language_font(ctx);
         Self {
             opener,
             closing: false,

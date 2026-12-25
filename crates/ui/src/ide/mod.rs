@@ -139,7 +139,7 @@ impl Ide {
         view: app_settings::View<'_>,
     ) -> Option<app_settings::Action> {
         if let Some(id) = opener {
-            self.settings = Some(app_settings::Settings::open(id));
+            self.settings = Some(app_settings::Settings::open(ctx, id));
         }
         let settings = self.settings.as_mut()?;
         let closed = settings.show(ctx, view);

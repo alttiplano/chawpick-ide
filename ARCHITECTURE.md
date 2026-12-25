@@ -105,7 +105,9 @@ IDE/
   The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
   when the selected family or weight changes. Settings previews named faces without changing
-  the active fonts.
+  the active fonts. `App` registers a single system font provider with egui. When Settings
+  opens, a background thread looks up the [Chinese language label](crates/features/settings/src/sections/general/language/mod.rs)
+  in that provider. The egui context tracks the result across dialog openings.
 - [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
   together. Only the left, bottom and right panel toggles have default bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.

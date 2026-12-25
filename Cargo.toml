@@ -44,6 +44,7 @@ app-voice = { path = "crates/voice" }
 app-window = { path = "crates/shared/window" }
 eframe = { version = "0.38.1", features = ["persistence"] }
 egui = { version = "0.38.1", default-features = false } # Shared controls only need egui.
+egui_system_font_provider = "0.38.1" # Share eframe's native fallback cache with background font lookups.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 xml-rs = "0.8.29"
 # Shared PCM queue and Ogg/Vorbis decoder. Windows uses WASAPI without C bindings.
