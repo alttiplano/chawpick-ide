@@ -168,6 +168,20 @@ fn agent_picker_filters_selects_and_clears_when_reopened() {
 }
 
 #[test]
+fn clearing_an_empty_agent_search_restores_six_visible_rows() {
+    let mut h = Harness::new();
+    h.click("Codex");
+    h.draw(vec![Event::Text("z".into())]);
+    find(&h.draw(vec![]), "No matches");
+    h.press(egui::Key::Backspace, egui::Modifiers::NONE);
+    h.click("Cursor");
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::Cursor
+    );
+}
+
+#[test]
 fn agent_picker_and_shared_slots_preserve_individual_layouts() {
     let mut h = Harness::new();
     let add = "Add shortcut";

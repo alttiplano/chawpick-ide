@@ -5,6 +5,9 @@ use app_preferences::Agent;
 use egui::{Align2, Frame, Key, Popup, PopupCloseBehavior, ScrollArea};
 use egui::{Color32, FontId, Rect, Response, Role, Sense, Shape, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
+const ROW_HEIGHT: f32 = 36.;
+const LIST_HEIGHT: f32 = 6. * ROW_HEIGHT;
+
 fn image(ui: &Ui, logos: &mut Logos, index: usize, rect: Rect) {
     if let Some(handle) = logos.get(ui, index) {
         ui.painter().image(
@@ -63,6 +66,7 @@ pub(super) fn trigger(ui: &Ui, logos: &mut Logos, left: Rect, index: usize) -> R
 
 pub(super) fn popup(
     trigger: &Response,
+    card_left: f32,
     logos: &mut Logos,
     query: &mut String,
     lang: Language,
@@ -80,6 +84,7 @@ pub(super) fn popup(
         .fill(palette.background.lerp_to_gamma(palette.foreground, 0.035))
         .stroke((1., palette.muted.gamma_multiply(0.36)));
     let popup = Popup::from_toggle_button_response(trigger)
+        .anchor(trigger.rect.with_min_x(card_left))
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(5.)
         .width(296.)
@@ -108,7 +113,8 @@ pub(super) fn popup(
         let mut choice = enter.then_some(AGENTS[first].0);
         let mut list = ScrollArea::vertical()
             .id_salt("agents")
-            .max_height(216.)
+            .min_scrolled_height(LIST_HEIGHT)
+            .max_height(LIST_HEIGHT)
             .auto_shrink([false, true])
             .animated(false);
         if trigger.clicked() || search.changed() {
@@ -137,7 +143,7 @@ pub(super) fn popup(
 
 fn row(ui: &mut Ui, logos: &mut Logos, index: usize, selected: bool) -> bool {
     let (agent, name, _) = AGENTS[index];
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 36.));
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
     let button = ui.interact(rect, ui.scope_id().with(agent), Sense::click());
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name));
     if button.gained_focus() {

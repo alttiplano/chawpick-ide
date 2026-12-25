@@ -35,6 +35,7 @@ pub(crate) struct Agents {
 
 impl Agents {
     pub(crate) fn show(&mut self, ui: &mut Ui, lang: Language, store: &mut PreferenceStore) {
+        let card_left = ui.available_rect_before_wrap().left();
         crate::components::card(ui).inner_margin(0).show(ui, |ui| {
             let width = ui.available_width();
             let compact = width < 540.;
@@ -49,7 +50,8 @@ impl Agents {
             let selected = store.preferences().agent_shortcuts.selected;
             let index = AGENTS.iter().position(|item| item.0 == selected).unwrap_or_default();
             let trigger = selector::trigger(ui, &mut self.logos, left, index);
-            if let Some(agent) = selector::popup(&trigger, &mut self.logos, &mut self.query, lang, selected) {
+            if let Some(agent) = selector::popup(&trigger, card_left, &mut self.logos, &mut self.query, lang, selected)
+            {
                 let mut layout = store.preferences().agent_shortcuts.clone();
                 layout.selected = agent;
                 store.set_agent_shortcuts(layout);
