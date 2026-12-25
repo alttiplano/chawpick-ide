@@ -5,30 +5,30 @@ use egui::{Context, FontData, FontDefinitions, FontFamily, FontId, TextStyle, Ui
 fn data(family: Typeface, weight: FontWeight) -> FontData {
     use FontWeight::*;
     let variable: &'static [u8] = match family {
-        Typeface::Geist => font!("interface/Geist.ttf"),
-        Typeface::Inter => font!("interface/Inter.ttf"),
-        Typeface::PlexSans => font!("interface/IBMPlexSans.ttf"),
-        Typeface::JetBrainsMono => font!("code/JetBrainsMono.ttf"),
-        Typeface::FiraCode => font!("code/FiraCode.ttf"),
+        Typeface::Geist => font!("interface/ReefSans.ttf"),
+        Typeface::Inter => font!("interface/TideSans.ttf"),
+        Typeface::PlexSans => font!("interface/CoralSans.ttf"),
+        Typeface::JetBrainsMono => font!("code/JetOcean.ttf"),
+        Typeface::FiraCode => font!("code/FiraWave.ttf"),
         Typeface::JetBrainsMonoNl => {
             return FontData::from_static(match weight {
-                Bold => font!("code/JetBrainsMonoNL-Bold.ttf"),
-                SemiBold => font!("code/JetBrainsMonoNL-SemiBold.ttf"),
-                _ => font!("code/JetBrainsMonoNL-Regular.ttf"),
+                Bold => font!("code/JetOceanNL-Bold.ttf"),
+                SemiBold => font!("code/JetOceanNL-SemiBold.ttf"),
+                _ => font!("code/JetOceanNL-Regular.ttf"),
             });
         }
         Typeface::SpaceMono => {
             return FontData::from_static(match weight {
-                Bold => font!("code/SpaceMono-Bold.ttf"),
-                _ => font!("code/SpaceMono-Regular.ttf"),
+                Bold => font!("code/SpaceAtún-Bold.ttf"),
+                _ => font!("code/SpaceAtún-Regular.ttf"),
             });
         }
         Typeface::PlexMono => {
             return FontData::from_static(match weight {
-                Regular => font!("code/IBMPlexMono-Regular.ttf"),
-                Medium => font!("code/IBMPlexMono-Medium.ttf"),
-                SemiBold => font!("code/IBMPlexMono-SemiBold.ttf"),
-                Bold => font!("code/IBMPlexMono-Bold.ttf"),
+                Regular => font!("code/CoralMono-Regular.ttf"),
+                Medium => font!("code/CoralMono-Medium.ttf"),
+                SemiBold => font!("code/CoralMono-SemiBold.ttf"),
+                Bold => font!("code/CoralMono-Bold.ttf"),
             });
         }
         Typeface::Default | Typeface::Monospace => unreachable!(),
