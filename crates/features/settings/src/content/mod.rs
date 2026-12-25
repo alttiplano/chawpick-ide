@@ -67,7 +67,10 @@ impl Content {
                             }
                         });
                     }
-                    for &group in nav.category.groups() {
+                    for (index, &group) in nav.category.groups().iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(36.);
+                        }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
                             active = group;
@@ -96,8 +99,8 @@ impl Content {
                             Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });
-                        ui.add_space(22.);
                     }
+                    ui.add_space(22.);
                 });
         });
         if crate::components::at_bottom(&output) {
