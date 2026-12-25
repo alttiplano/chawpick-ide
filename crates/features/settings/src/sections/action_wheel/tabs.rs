@@ -90,18 +90,33 @@ impl Editor {
         ui.spacing_mut().button_padding.x = 18.;
         let mut focus = false;
         for (i, wheel) in controls.wheels.iter().enumerate() {
-            let tab = ui
-                .add(
-                    Button::selectable(i == self.index, RichText::new(&wheel.name).size(16.))
-                        .min_size(vec2(82., HEIGHT))
-                        .corner_radius(13)
-                        .wrap_mode(egui::TextWrapMode::Extend),
-                )
-                .on_hover_cursor(CursorIcon::PointingHand);
+            let selected = i == self.index;
+            let button = Button::selectable(selected, RichText::new(&wheel.name).size(16.))
+                .min_size(vec2(82., HEIGHT))
+                .corner_radius(13)
+                .wrap_mode(egui::TextWrapMode::Extend);
+            let tab = if selected {
+                ui.scope(|ui| {
+                    // egui adjusts padding for the stroke before applying button overrides.
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    widgets.hovered = widgets.inactive;
+                    widgets.active = widgets.inactive;
+                    ui.add(button.stroke(egui::Stroke::NONE))
+                })
+                .inner
+                .on_hover_cursor(CursorIcon::Default)
+            } else {
+                ui.add(button).on_hover_cursor(CursorIcon::PointingHand)
+            };
+            if selected && tab.has_focus() && !tab.hovered() {
+                let center = tab.rect.center_bottom() - vec2(0., 4.);
+                ui.painter()
+                    .hline(center.x - 10. ..=center.x + 10., center.y, (2., Accent::of(ui.ctx())));
+            }
             if tab.gained_focus() {
                 tab.scroll_to_me(None);
             }
-            if tab.clicked() {
+            if (!selected && tab.clicked()) || (i != 0 && tab.double_clicked()) {
                 *self = Self {
                     index: i,
                     ..Self::default()

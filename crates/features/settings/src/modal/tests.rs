@@ -919,3 +919,35 @@ fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
     }
     assert!(reached);
 }
+
+#[test]
+fn selected_wheel_keeps_its_size_and_default_cursor_on_hover() {
+    let mut h = Harness::new();
+    let mut controls = app_preferences::Controls::default();
+    controls.wheels.push(app_preferences::Wheel::empty("Desktop".into()));
+    h.store.set_controls(controls);
+    h.click("Action wheel");
+    let widgets = h.draw(vec![]);
+    let tab = |widgets: &[app_window::test_support::Widget], name: &str| {
+        widgets
+            .iter()
+            .find(|w| w.text == name && w.rect.height() == 40.)
+            .unwrap()
+            .rect
+    };
+    let selected = tab(&widgets, "Default");
+    let other = tab(&widgets, "Desktop");
+    for (rect, cursor) in [
+        (selected, egui::CursorIcon::Default),
+        (other, egui::CursorIcon::PointingHand),
+    ] {
+        for _ in 0..2 {
+            let output = h.window.run(pointer(rect.center(), None), |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            assert_eq!(output.cursor, cursor);
+            assert_eq!(tab(&output.widgets, "Default"), selected);
+            assert_eq!(tab(&output.widgets, "Desktop"), other);
+        }
+    }
+}
