@@ -138,6 +138,18 @@ impl Harness {
         self.draw(pointer(pos, Some(false)));
         self.draw(vec![]);
     }
+    fn click_wheel_tab(&mut self, name: &str) {
+        let widgets = self.draw(vec![]);
+        let tab = widgets
+            .iter()
+            .find(|w| w.text == name && w.rect.height() < 40.)
+            .unwrap();
+        let pos = tab.rect.center();
+        self.draw(pointer(pos, Some(true)));
+        self.draw(pointer(pos, Some(false)));
+        self.draw(vec![]);
+    }
+
     fn press(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
         let event = |pressed| Event::Key {
             key,
@@ -427,7 +439,9 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
 fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     let mut h = Harness::new();
     h.click(Language::English.text(Text::Wheel));
-    h.click("Mobile");
+    h.click(Language::English.text(Text::AddWheel));
+    h.draw(vec![Event::Text("Mobile".into())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
     h.click("cargo run");
     let controls = &h.store.preferences().controls;
     assert_eq!(
@@ -436,11 +450,12 @@ fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     );
     assert_eq!(controls.wheels[0], app_preferences::Controls::default().wheels[0]);
     assert_eq!(h.dialog.take_action(), None);
+    h.click_wheel_tab("Default");
     h.click(Language::English.text(Text::WheelKey));
     let widgets = h.draw(vec![]);
     let binding = widgets
         .iter()
-        .find(|w| w.text == Language::English.text(Text::Wheel) && w.rect.left() > 300.)
+        .find(|w| w.text == "Mobile" && w.rect.height() >= 48.)
         .unwrap()
         .rect
         .center();
@@ -517,7 +532,9 @@ fn reset_reclaims_default_panel_keys_from_wheels() {
     controls.set_shortcut(Binding::Wheel(0), controls.panels[0]);
     h.store.set_controls(controls);
     h.click(Language::English.text(Text::ResetKeys));
-    assert_eq!(h.store.preferences().controls, Controls::default());
+    let mut expected = Controls::default();
+    expected.wheels[0].shortcut = None;
+    assert_eq!(h.store.preferences().controls, expected);
 }
 
 #[test]
@@ -529,12 +546,12 @@ fn named_wheels_are_created_with_no_shortcut_and_removal_needs_confirmation() {
     h.draw(vec![Event::Text("Desktop".to_owned())]);
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     let controls = &h.store.preferences().controls;
-    assert_eq!(controls.wheels.len(), 3);
-    assert_eq!(controls.wheels[2], app_preferences::Wheel::empty("Desktop".into()));
+    assert_eq!(controls.wheels.len(), 2);
+    assert_eq!(controls.wheels[1], app_preferences::Wheel::empty("Desktop".into()));
     assert!(!controls.can_add_wheel("desktop"));
     h.click(label(Text::RemoveWheel));
     h.click(label(Text::Cancel));
-    assert_eq!(h.store.preferences().controls.wheels.len(), 3);
+    assert_eq!(h.store.preferences().controls.wheels.len(), 2);
     h.click(label(Text::RemoveWheel));
     h.click(label(Text::RemoveWheel));
     assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
@@ -745,4 +762,42 @@ fn typography_defaults_to_code_and_supports_keyboard_selection() {
         h.store.preferences().typography.code.family,
         app_preferences::Typeface::JetBrainsMono
     );
+}
+
+#[test]
+fn default_reset_requires_confirmation_and_preserves_the_binding() {
+    let mut h = Harness::new();
+    let mut expected = app_preferences::Controls::default();
+    expected.wheels[0].shortcut = None;
+    h.store.set_controls(expected.clone());
+    h.click("Action wheel");
+    h.click("cargo run");
+    assert_ne!(h.store.preferences().controls, expected);
+    h.click("Reset");
+    h.click("Cancel");
+    assert_ne!(h.store.preferences().controls, expected);
+    h.click("Reset");
+    h.click("Reset");
+    assert_eq!(h.store.preferences().controls, expected);
+}
+
+#[test]
+fn double_click_renames_a_custom_wheel_in_both_sections() {
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    h.click("Add wheel");
+    h.draw(vec![Event::Text("Desktop".into())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    // Separate the creation click from the double-click on the new tab.
+    h.window.run_at(2., vec![], |ui| {
+        h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+    });
+    h.click_wheel_tab("Desktop");
+    h.click_wheel_tab("Desktop");
+    assert!(h.draw(vec![]).iter().any(|w| w.text == "Rename"));
+    h.press(egui::Key::A, egui::Modifiers::COMMAND);
+    h.draw(vec![Event::Text("Backend".into())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(h.store.preferences().controls.wheels[1].name, "Backend");
+    assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Backend").count(), 2);
 }

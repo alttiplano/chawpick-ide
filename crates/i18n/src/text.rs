@@ -133,6 +133,8 @@ texts! {
     WheelKey,
     AddWheel,
     RemoveWheel,
+    ResetWheel,
+    RenameWheel,
     WheelName,
     WheelHelp,
     WheelActions,

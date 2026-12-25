@@ -36,9 +36,10 @@ mod tests {
     use app_preferences::Panel;
     use eframe::egui::{Key, Modifiers};
     #[test]
-    fn exact_non_repeating_panel_keys_and_opt_in_wheel() {
+    fn exact_non_repeating_panel_and_wheel_keys() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         let mut controls = Controls::default();
+        controls.wheels.push(app_preferences::Wheel::empty("Desktop".into()));
         controls.wheels[1].shortcut = app_settings::shortcut(Key::B, Modifiers::ALT);
         let draw = |key, modifiers| {
             let mut result = None;
@@ -56,6 +57,7 @@ mod tests {
             assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Panel(panel)));
             assert_eq!(draw(key, Modifiers::ALT), None);
         }
+        assert_eq!(draw(Key::R, Modifiers::ALT), Some(Binding::Wheel(0)));
         assert_eq!(draw(Key::B, Modifiers::ALT), Some(Binding::Wheel(1)));
         assert_eq!(draw(Key::C, Modifiers::CTRL | Modifiers::ALT), None);
         assert_eq!(draw(Key::D, Modifiers::NONE), None);

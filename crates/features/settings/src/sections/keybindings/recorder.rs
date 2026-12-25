@@ -89,7 +89,11 @@ impl Recorder {
         label: Text,
     ) {
         let recording = self.target == Some(binding);
-        let (row, clear) = super::shortcut_row::show(ui, view.language, label, value, recording);
+        let title = match binding {
+            Binding::Panel(_) => view.language.text(label),
+            Binding::Wheel(index) => &view.store.preferences().controls.wheels[index].name,
+        };
+        let (row, clear) = super::shortcut_row::show(ui, view.language, label, title, value, recording);
         if clear {
             self.apply(view.store, binding, None);
             ui.ctx().request_repaint();

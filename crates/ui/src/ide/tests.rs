@@ -70,6 +70,10 @@ fn workspace_wheel_switches_tabs_ignores_unavailable_actions_and_dispatches_a_pa
     use app_window::test_support::pointer;
     let language = Language::Spanish;
     let mut controls = Controls::default();
+    controls.wheels.push(app_preferences::Wheel {
+        slots: controls.wheels[0].slots,
+        ..app_preferences::Wheel::empty("Mobile".into())
+    });
     controls.wheels[1].slots[0] = Some(WheelAction::BunDev);
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
         let window = Window::new(size, 1., 1.);

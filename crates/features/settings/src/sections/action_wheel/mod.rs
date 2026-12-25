@@ -8,11 +8,16 @@ use crate::View;
 use app_i18n::Text;
 use egui::Ui;
 
+enum Edit {
+    Add(String),
+    Rename(String),
+    Confirm,
+}
+
 pub(crate) struct Editor {
     index: usize,
     slot: Option<usize>,
-    draft: Option<String>,
-    removing: bool,
+    edit: Option<Edit>,
 }
 
 impl Default for Editor {
@@ -20,8 +25,7 @@ impl Default for Editor {
         Self {
             index: 0,
             slot: Some(0),
-            draft: None,
-            removing: false,
+            edit: None,
         }
     }
 }
@@ -29,7 +33,7 @@ impl Default for Editor {
 impl Editor {
     pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>, recorder: &mut Recorder) {
         if group == Text::WheelKey {
-            activation::show(ui, view, self.index, recorder);
+            activation::show(ui, view, recorder);
             return;
         }
         self.tabs(ui, view, recorder);
