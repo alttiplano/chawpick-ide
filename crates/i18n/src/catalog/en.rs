@@ -84,7 +84,6 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ResetWheel => "Reset",
         Text::RenameWheel => "Rename",
         Text::WheelName => "Wheel name",
-        Text::WheelHelp => "Select a segment and then an action.",
         Text::WheelActions => "Available actions",
         Text::WheelUnavailable => "Requires an open project and terminal or Git support.",
         Text::Unassigned => "Unassigned",

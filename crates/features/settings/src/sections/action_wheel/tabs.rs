@@ -1,119 +1,240 @@
 use super::{Edit, Editor, Recorder};
 use crate::View;
-use app_i18n::Text;
+use app_design::theme::{Accent, Palette};
+use app_i18n::{Language, Text};
 use app_preferences::{Controls, Wheel};
-use egui::{Align, Layout, Ui};
+use egui::{
+    Align, Align2, Button, CursorIcon, FontId, Frame, Key, Layout, Modifiers, Response, RichText, Sense, Ui,
+    WidgetInfo, vec2,
+};
+
+const HEIGHT: f32 = 40.;
 
 impl Editor {
     pub(super) fn tabs(&mut self, ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder) {
         let lang = view.language;
         let controls = &view.store.preferences().controls;
-        let mut focus_name = false;
-        let action = lang.text(if self.index == 0 {
-            Text::ResetWheel
-        } else {
-            Text::RemoveWheel
-        });
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if !matches!(self.edit, Some(Edit::Confirm)) && ui.button(action).clicked() {
-                    recorder.cancel();
-                    self.edit = Some(Edit::Confirm);
-                }
+        if self.edit.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.edit = None;
+        }
+        let mut pending = None;
+        crate::components::card(ui)
+            .inner_margin(6)
+            .corner_radius(16)
+            .show(ui, |ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-                    Layout::left_to_right(Align::Center).with_main_wrap(true),
+                    vec2(ui.available_width(), HEIGHT),
+                    Layout::right_to_left(Align::Center),
                     |ui| {
-                        for (i, wheel) in controls.wheels.iter().enumerate() {
-                            let tab = ui.selectable_label(i == self.index, &wheel.name);
-                            if tab.clicked() {
-                                *self = Self {
-                                    index: i,
-                                    ..Self::default()
-                                };
-                                recorder.cancel();
-                                if i != 0 && tab.double_clicked() {
-                                    self.edit = Some(Edit::Rename(wheel.name.clone()));
-                                    focus_name = true;
-                                }
+                        pending = self.action(ui, controls, lang, recorder);
+                        let width = ui.available_width();
+                        ui.allocate_ui_with_layout(vec2(width, HEIGHT), Layout::left_to_right(Align::Center), |ui| {
+                            let mut scroll = egui::ScrollArea::horizontal()
+                                .animated(false)
+                                .min_scrolled_width(0.)
+                                .auto_shrink([false, false]);
+                            if pending.is_some() {
+                                scroll = scroll.horizontal_scroll_offset(0.);
                             }
-                        }
-                        let available = controls.wheels.len() < Controls::MAX_WHEELS;
-                        let add = ui.add_enabled(available, egui::Button::new("+"));
-                        add.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::Button, available, lang.text(Text::AddWheel))
+                            scroll.show(ui, |ui| {
+                                let focus = self.choices(ui, controls, lang, recorder);
+                                if let Some(changed) = self.name_field(ui, controls, lang, width, focus) {
+                                    pending = Some(changed);
+                                    recorder.cancel();
+                                }
+                            });
                         });
-                        if add.on_hover_text(lang.text(Text::AddWheel)).clicked() {
-                            recorder.cancel();
-                            focus_name = true;
-                            self.edit = Some(Edit::Add(String::new()));
-                        }
                     },
                 );
             });
-        });
-        let renaming = matches!(self.edit, Some(Edit::Rename(_)));
-        let mut close = false;
-        let mut pending = None;
-        match &mut self.edit {
-            Some(Edit::Add(name) | Edit::Rename(name)) => {
-                ui.horizontal_wrapped(|ui| {
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .char_limit(24)
-                            .desired_width(152.)
-                            .hint_text(lang.text(Text::WheelName)),
-                    );
-                    if focus_name {
-                        edit.request_focus();
-                    }
-                    let name = name.trim();
-                    let (valid, label) = if renaming {
-                        (controls.can_rename_wheel(self.index, name), Text::RenameWheel)
-                    } else {
-                        (controls.can_add_wheel(name), Text::AddWheel)
-                    };
-                    let submit = ui.add_enabled(valid, egui::Button::new(lang.text(label))).clicked();
-                    if valid && (submit || edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
-                        let mut changed = controls.clone();
-                        if renaming {
-                            changed.rename_wheel(self.index, name);
-                        } else {
-                            changed.wheels.push(Wheel::empty(name.to_owned()));
-                            self.index = changed.wheels.len() - 1;
-                            self.slot = Some(0);
-                        }
-                        pending = Some(changed);
-                        recorder.cancel();
-                        close = true;
-                    }
-                    close |= ui.button(lang.text(Text::Cancel)).clicked();
-                });
-            }
-            Some(Edit::Confirm) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(&controls.wheels[self.index].name);
-                    if ui.button(action).clicked() {
-                        let mut changed = controls.clone();
-                        if self.index == 0 {
-                            changed.reset_default_wheel();
-                        } else {
-                            changed.delete_wheel(self.index);
-                        }
-                        pending = Some(changed);
-                        recorder.cancel();
-                        *self = Self::default();
-                    }
-                    close |= ui.button(lang.text(Text::Cancel)).clicked();
-                });
-            }
-            None => {}
-        }
         if let Some(changed) = pending {
             view.store.set_controls(changed);
+            ui.ctx().request_repaint();
         }
-        if close {
+    }
+
+    fn action(
+        &mut self,
+        ui: &mut Ui,
+        controls: &Controls,
+        lang: Language,
+        recorder: &mut Recorder,
+    ) -> Option<Controls> {
+        let default = self.index == 0;
+        let enabled = !default || controls.wheels[0].slots != Wheel::DEFAULT_SLOTS;
+        let action = lang.text(if default { Text::ResetWheel } else { Text::RemoveWheel });
+        if matches!(self.edit, Some(Edit::Confirm))
+            && (!enabled || text_button(ui, lang.text(Text::Cancel), true).clicked())
+        {
             self.edit = None;
         }
+        if !text_button(ui, action, enabled).clicked() || !enabled {
+            return None;
+        }
+        recorder.cancel();
+        if !matches!(self.edit, Some(Edit::Confirm)) {
+            self.edit = Some(Edit::Confirm);
+            return None;
+        }
+        let mut changed = controls.clone();
+        if default {
+            changed.reset_default_wheel();
+        } else {
+            changed.delete_wheel(self.index);
+        }
+        *self = Self::default();
+        Some(changed)
+    }
+
+    fn choices(&mut self, ui: &mut Ui, controls: &Controls, lang: Language, recorder: &mut Recorder) -> bool {
+        ui.spacing_mut().button_padding.x = 18.;
+        let mut focus = false;
+        for (i, wheel) in controls.wheels.iter().enumerate() {
+            let tab = ui
+                .add(
+                    Button::selectable(i == self.index, RichText::new(&wheel.name).size(16.))
+                        .min_size(vec2(82., HEIGHT))
+                        .corner_radius(13)
+                        .wrap_mode(egui::TextWrapMode::Extend),
+                )
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if tab.gained_focus() {
+                tab.scroll_to_me(None);
+            }
+            if tab.clicked() {
+                *self = Self {
+                    index: i,
+                    ..Self::default()
+                };
+                recorder.cancel();
+                if i != 0 && tab.double_clicked() {
+                    self.edit = Some(Edit::Rename(wheel.name.clone()));
+                    focus = true;
+                }
+            }
+        }
+        let available = controls.wheels.len() < Controls::MAX_WHEELS;
+        let label = lang.text(Text::AddWheel);
+        ui.spacing_mut().button_padding.x = 6.;
+        let add = ui.add_enabled(
+            available,
+            Button::new(RichText::new("+").size(23.).color(Accent::of(ui.ctx())))
+                .frame(false)
+                .min_size(vec2(HEIGHT, HEIGHT)),
+        );
+        add.widget_info(|| WidgetInfo::labeled(egui::Role::Button, available, label));
+        if add
+            .on_hover_text(label)
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
+            recorder.cancel();
+            self.edit = Some(Edit::Add(String::new()));
+            focus = true;
+        }
+        focus
+    }
+
+    fn name_field(
+        &mut self,
+        ui: &mut Ui,
+        controls: &Controls,
+        lang: Language,
+        width: f32,
+        focus: bool,
+    ) -> Option<Controls> {
+        let renaming = matches!(self.edit, Some(Edit::Rename(_)));
+        let Some(Edit::Add(name) | Edit::Rename(name)) = &mut self.edit else {
+            return None;
+        };
+        let palette = Palette::of(ui.ctx());
+        let accent = Accent::of(ui.ctx());
+        let mut submit = false;
+        let field = Frame::new()
+            .fill(palette.background)
+            .stroke((1., accent))
+            .corner_radius(12)
+            .inner_margin(egui::Margin::symmetric(8, 5))
+            .show(ui, |ui| {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(name)
+                        .char_limit(24)
+                        .frame(Frame::NONE)
+                        .desired_width((width - 195.).clamp(96., 210.))
+                        .min_size(vec2(0., 28.))
+                        .align(Align2::LEFT_CENTER)
+                        .hint_text(lang.text(Text::WheelName)),
+                );
+                if focus {
+                    edit.request_focus();
+                }
+                let name = name.trim();
+                let (valid, label) = if renaming {
+                    (controls.can_rename_wheel(self.index, name), Text::RenameWheel)
+                } else {
+                    (controls.can_add_wheel(name), Text::AddWheel)
+                };
+                let enter = ui.add_enabled(
+                    valid,
+                    Button::new(Key::Enter.name())
+                        .corner_radius(6)
+                        .min_size(vec2(60., 26.))
+                        .fill(palette.control_hover)
+                        .stroke(egui::Stroke::NONE),
+                );
+                enter.widget_info(|| WidgetInfo::labeled(egui::Role::Button, valid, lang.text(label)));
+                let clicked = enter.on_hover_cursor(CursorIcon::PointingHand).clicked();
+                let pressed = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                if pressed && !valid {
+                    edit.request_focus();
+                }
+                submit = valid && (clicked || pressed);
+            });
+        let cancel = text_button(ui, lang.text(Text::Cancel), true);
+        if focus {
+            ui.scroll_to_rect(field.response.rect.union(cancel.rect), None);
+        }
+        if submit {
+            let mut changed = controls.clone();
+            if renaming {
+                changed.rename_wheel(self.index, name.trim());
+            } else {
+                changed.wheels.push(Wheel::empty(name.trim().to_owned()));
+                self.index = changed.wheels.len() - 1;
+                self.slot = Some(0);
+            }
+            self.edit = None;
+            return Some(changed);
+        }
+        if cancel.clicked() {
+            self.edit = None;
+        }
+        None
+    }
+}
+
+fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
+    let palette = Palette::of(ui.ctx());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), FontId::proportional(16.), palette.foreground);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(galley.size().x + 24., HEIGHT),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    let ink = if !enabled {
+        palette.muted
+    } else if response.hovered() || response.has_focus() {
+        Accent::of(ui.ctx())
+    } else {
+        palette.foreground
+    };
+    let pos = Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min;
+    ui.painter().galley_with_override_text_color(pos, galley, ink);
+    if enabled {
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        response
     }
 }

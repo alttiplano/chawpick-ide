@@ -136,7 +136,6 @@ texts! {
     ResetWheel,
     RenameWheel,
     WheelName,
-    WheelHelp,
     WheelActions,
     WheelUnavailable,
     Unassigned,

@@ -38,9 +38,7 @@ impl Editor {
         }
         self.tabs(ui, view, recorder);
         let lang = view.language;
-        ui.add_space(8.);
-        ui.weak(lang.text(Text::WheelHelp));
-        ui.add_space(6.);
+        ui.add_space(16.);
         let wheel = &view.store.preferences().controls.wheels[self.index];
         let selected = if ui.available_width() > 600. {
             let d = (ui.available_width() * 0.53).min(388.);

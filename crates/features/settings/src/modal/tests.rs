@@ -138,11 +138,12 @@ impl Harness {
         self.draw(pointer(pos, Some(false)));
         self.draw(vec![]);
     }
-    fn click_wheel_tab(&mut self, name: &str) {
+    fn click_wheel_control(&mut self, name: &str) {
         let widgets = self.draw(vec![]);
         let tab = widgets
             .iter()
-            .find(|w| w.text == name && w.rect.height() < 40.)
+            .filter(|w| w.text == name)
+            .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
             .unwrap();
         let pos = tab.rect.center();
         self.draw(pointer(pos, Some(true)));
@@ -450,7 +451,7 @@ fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     );
     assert_eq!(controls.wheels[0], app_preferences::Controls::default().wheels[0]);
     assert_eq!(h.dialog.take_action(), None);
-    h.click_wheel_tab("Default");
+    h.click_wheel_control("Default");
     h.click(Language::English.text(Text::WheelKey));
     let widgets = h.draw(vec![]);
     let binding = widgets
@@ -550,7 +551,7 @@ fn named_wheels_are_created_with_no_shortcut_and_removal_needs_confirmation() {
     assert_eq!(controls.wheels[1], app_preferences::Wheel::empty("Desktop".into()));
     assert!(!controls.can_add_wheel("desktop"));
     h.click(label(Text::RemoveWheel));
-    h.click(label(Text::Cancel));
+    h.click_wheel_control(label(Text::Cancel));
     assert_eq!(h.store.preferences().controls.wheels.len(), 2);
     h.click(label(Text::RemoveWheel));
     h.click(label(Text::RemoveWheel));
@@ -774,7 +775,7 @@ fn default_reset_requires_confirmation_and_preserves_the_binding() {
     h.click("cargo run");
     assert_ne!(h.store.preferences().controls, expected);
     h.click("Reset");
-    h.click("Cancel");
+    h.click_wheel_control("Cancel");
     assert_ne!(h.store.preferences().controls, expected);
     h.click("Reset");
     h.click("Reset");
@@ -792,12 +793,129 @@ fn double_click_renames_a_custom_wheel_in_both_sections() {
     h.window.run_at(2., vec![], |ui| {
         h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
     });
-    h.click_wheel_tab("Desktop");
-    h.click_wheel_tab("Desktop");
+    h.click_wheel_control("Desktop");
+    h.click_wheel_control("Desktop");
     assert!(h.draw(vec![]).iter().any(|w| w.text == "Rename"));
     h.press(egui::Key::A, egui::Modifiers::COMMAND);
     h.draw(vec![Event::Text("Backend".into())]);
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(h.store.preferences().controls.wheels[1].name, "Backend");
     assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Backend").count(), 2);
+}
+
+#[test]
+fn wheel_creation_stays_inline_and_escape_only_closes_the_field() {
+    for size in [app_window::INITIAL_SIZE, app_window::MIN_SIZE] {
+        let mut h = Harness::new();
+        h.click("Action wheel");
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        h.click("Add wheel");
+        let widgets = h.draw(vec![]);
+        let reset = find(&widgets, "Reset").rect;
+        let cancel = widgets
+            .iter()
+            .find(|w| w.text == "Cancel" && (w.rect.center().y - reset.center().y).abs() < 1.)
+            .unwrap();
+        let enter = widgets
+            .iter()
+            .find(|w| w.text == "Add wheel" && w.rect.height() < 40.)
+            .unwrap();
+        assert!((enter.rect.center().y - reset.center().y).abs() < 1.);
+        assert!(enter.rect.right() <= cancel.rect.left());
+        assert!(cancel.rect.right() <= reset.left());
+        h.press(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!h.dialog.closing);
+        assert_eq!(h.store.preferences().controls.wheels.len(), 1);
+        assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
+    }
+}
+
+#[test]
+fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
+    use app_design::theme::{Accent, Palette};
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        h.click("Action wheel");
+        let palette = Palette::for_theme(theme);
+        let button = find(&h.draw(vec![]), "Reset").rect;
+        let check = |h: &mut Harness, hover, ink, hand| {
+            let pos = if hover {
+                button.center()
+            } else {
+                button.center() - vec2(100., 0.)
+            };
+            let output = h.window.run(pointer(pos, None), |ui| {
+                Accent::Orange.apply(ui.ctx());
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            assert_eq!(output.cursor == egui::CursorIcon::PointingHand, hand);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Text(t) if t.galley.text() == "Reset" && t.override_text_color == Some(ink)
+            )));
+            assert!(!output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Rect(r) if r.rect == button && r.fill != Color32::TRANSPARENT
+            )));
+        };
+        check(&mut h, true, palette.muted, false);
+        h.click("Reset");
+        assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
+        h.click("cargo run");
+        check(&mut h, false, palette.foreground, false);
+        check(&mut h, true, Accent::Orange.color(theme), true);
+        let widgets = h.draw(vec![]);
+        let settings = widgets
+            .iter()
+            .filter(|w| w.text == "Settings")
+            .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+            .unwrap()
+            .rect
+            .center();
+        h.draw(pointer(settings, Some(true)));
+        h.draw(pointer(settings, Some(false)));
+        h.draw(vec![]);
+        assert_eq!(
+            h.store.preferences().controls.wheels[0].slots,
+            app_preferences::Wheel::DEFAULT_SLOTS
+        );
+        check(&mut h, true, palette.muted, false);
+    }
+}
+
+#[test]
+fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
+    use app_preferences::{Controls, Wheel};
+    let mut h = Harness::new();
+    let mut controls = Controls::default();
+    for i in 1..Controls::MAX_WHEELS {
+        controls.wheels.push(Wheel::empty(format!("Workspace {i}")));
+    }
+    h.store.set_controls(controls);
+    h.click("Action wheel");
+    h.window.resize(app_window::MIN_SIZE, 1., 1.);
+    h.draw(vec![]);
+    let widgets = h.draw(vec![]);
+    let reset = find(&widgets, "Reset").rect;
+    let tab = |widgets: &[app_window::test_support::Widget], name: &str| {
+        widgets
+            .iter()
+            .find(|w| w.text == name && (w.rect.center().y - reset.center().y).abs() < 1.)
+            .unwrap()
+            .rect
+    };
+    let last = "Workspace 11";
+    assert!(tab(&widgets, last).left() > reset.right());
+    let mut reached = false;
+    for _ in 0..32 {
+        h.press(egui::Key::Tab, egui::Modifiers::NONE);
+        let widgets = h.draw(vec![]);
+        let current = find(&widgets, "Reset").rect;
+        if tab(&widgets, last).right() <= current.left() {
+            assert_eq!(current.right(), reset.right());
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached);
 }

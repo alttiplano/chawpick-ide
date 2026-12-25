@@ -85,7 +85,6 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ResetWheel => "重置",
         Text::RenameWheel => "重命名",
         Text::WheelName => "转盘名称",
-        Text::WheelHelp => "选择扇区，然后选择操作。",
         Text::WheelActions => "可用操作",
         Text::WheelUnavailable => "需要打开项目并启用终端或 Git。",
         Text::Unassigned => "未分配",

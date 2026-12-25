@@ -46,6 +46,17 @@ pub struct Wheel {
 }
 
 impl Wheel {
+    pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
+        Some(WheelAction::Settings),
+        None,
+        Some(WheelAction::Panel(Panel::Right)),
+        None,
+        Some(WheelAction::Panel(Panel::Bottom)),
+        None,
+        Some(WheelAction::Panel(Panel::Left)),
+        None,
+    ];
+
     pub fn empty(name: String) -> Self {
         Self {
             name,
@@ -63,18 +74,8 @@ pub struct Controls {
 
 impl Default for Wheel {
     fn default() -> Self {
-        use WheelAction::*;
         Self {
-            slots: [
-                Some(Settings),
-                None,
-                Some(Panel(crate::Panel::Right)),
-                None,
-                Some(Panel(crate::Panel::Bottom)),
-                None,
-                Some(Panel(crate::Panel::Left)),
-                None,
-            ],
+            slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
             shortcut: Some(Shortcut {
                 key: 'R',
@@ -130,7 +131,7 @@ impl Controls {
     }
 
     pub fn reset_default_wheel(&mut self) {
-        self.wheels[0].slots = Wheel::default().slots;
+        self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
     }
 
     pub fn delete_wheel(&mut self, index: usize) {
@@ -265,7 +266,7 @@ mod tests {
         let mut controls = Controls {
             wheels: ["Web", "Mobile"]
                 .map(|name| Wheel {
-                    slots: Wheel::default().slots,
+                    slots: Wheel::DEFAULT_SLOTS,
                     ..Wheel::empty(name.into())
                 })
                 .into(),
