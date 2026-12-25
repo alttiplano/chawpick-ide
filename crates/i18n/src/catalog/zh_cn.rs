@@ -69,7 +69,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Shortcuts => "键盘快捷键",
         Text::Agents => "AI 智能体",
         Text::GlobalKeys => "全局",
-        Text::ApplyToAllAgents => "应用到所有智能体",
+        Text::ApplyToAllAgents => "所有智能体使用相同的键盘快捷键",
         Text::AddAgentShortcut => "添加快捷键",
         Text::ModeHint => "此模式使用全局快捷键。",
         Text::ToggleLeft => "切换左侧面板",

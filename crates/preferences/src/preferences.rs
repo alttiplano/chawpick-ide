@@ -81,11 +81,13 @@ pub struct AgentShortcuts {
 }
 
 impl AgentShortcuts {
+    pub const DEFAULT_SLOTS: u16 = 5;
+
     pub fn slots(&self) -> u16 {
         self.shared
             .or_else(|| self.individual.get(&self.selected).copied())
-            .unwrap_or(4)
-            .max(4)
+            .unwrap_or_default()
+            .max(Self::DEFAULT_SLOTS)
     }
 
     pub fn is_shared(&self) -> bool {

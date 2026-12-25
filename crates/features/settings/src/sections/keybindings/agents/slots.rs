@@ -1,6 +1,6 @@
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::PreferenceStore;
+use app_preferences::{AgentShortcuts, PreferenceStore};
 use egui::{FontId, Rect, Role, ScrollArea, Sense, Shape, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, epaint, vec2};
 
 pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut PreferenceStore) {
@@ -8,10 +8,13 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
     let count = usize::from(layout.slots());
     let shared = layout.is_shared();
     let gap = if rect.width() < 360. { 6. } else { 12. };
-    let side = ((rect.width() - 4. * gap) / 5.).floor().clamp(32., 84.);
+    let defaults = f32::from(AgentShortcuts::DEFAULT_SLOTS);
+    let side = ((rect.width() - defaults * gap) / (defaults + 1.))
+        .floor()
+        .clamp(28., 84.);
     let stride = side + gap;
     let width = count as f32 * stride + side;
-    let row = Rect::from_center_size(rect.center() - vec2(0., 9.), vec2(rect.width().min(width), side + 10.));
+    let row = Rect::from_center_size(rect.center() - vec2(0., 16.), vec2(rect.width().min(width), side + 10.));
     let mut strip = ui.new_child(UiBuilder::new().id_salt("agent_slots").max_rect(row));
     let owner = (!shared).then_some(layout.selected);
     let add = ScrollArea::horizontal()
@@ -37,7 +40,7 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
             add_button(ui, slot(count), lang)
         })
         .inner;
-    let toggle = checkbox(ui, rect.with_min_y(rect.bottom() - 30.), lang, shared);
+    let toggle = checkbox(ui, rect.with_min_y(rect.bottom() - 42.), lang, shared);
     if add || toggle {
         let mut changed = layout.clone();
         if add {
@@ -82,8 +85,13 @@ fn checkbox(ui: &Ui, area: Rect, lang: Language, checked: bool) -> bool {
     let accent = Accent::of(ui.ctx());
     let label = lang.text(Text::ApplyToAllAgents);
     let painter = ui.painter();
-    let text = painter.layout_no_wrap(label.to_owned(), FontId::proportional(14.), palette.foreground);
-    let bounds = Rect::from_center_size(area.center(), vec2(text.size().x + 24., 28.));
+    let text = painter.layout(
+        label.to_owned(),
+        FontId::proportional(14.),
+        palette.foreground,
+        area.width() - 24.,
+    );
+    let bounds = Rect::from_center_size(area.center(), vec2(text.size().x + 24., text.size().y.max(28.)));
     let button = ui.interact(bounds, ui.scope_id().with("share"), Sense::click());
     button.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, label));
     let center = bounds.left_center() + vec2(8., 0.);

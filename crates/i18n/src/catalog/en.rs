@@ -68,7 +68,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Shortcuts => "Keyboard shortcuts",
         Text::Agents => "AI agents",
         Text::GlobalKeys => "Global",
-        Text::ApplyToAllAgents => "Apply to all agents",
+        Text::ApplyToAllAgents => "Use the same keyboard shortcuts for all agents",
         Text::AddAgentShortcut => "Add shortcut",
         Text::ModeHint => "This mode uses the global shortcuts.",
         Text::ToggleLeft => "Toggle left panel",

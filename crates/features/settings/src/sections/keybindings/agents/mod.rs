@@ -47,9 +47,8 @@ impl Agents {
                 return;
             }
             background(ui, rect);
-            let body = rect.shrink(if compact { 10. } else { 14. });
-            let left = body.with_max_x(body.left() + if compact { 108. } else { 168. });
-            let right = body.with_min_x(left.right() + if compact { 8. } else { 16. });
+            let left = rect.with_max_x(rect.left() + if compact { 116. } else { height });
+            let right = rect.with_min_x(left.right()).shrink(if compact { 10. } else { 14. });
             let selected = store.preferences().agent_shortcuts.selected;
             let index = AGENTS.iter().position(|item| item.0 == selected).unwrap_or_default();
             let trigger = selector::trigger(ui, &mut self.logos, left, index, self.choosing);

@@ -150,11 +150,11 @@ impl Harness {
 fn agent_picker_and_shared_slots_preserve_individual_layouts() {
     let mut h = Harness::new();
     let add = "Add shortcut";
-    let share = "Apply to all agents";
+    let share = Language::English.text(Text::ApplyToAllAgents);
     let initial = h.draw(vec![]);
     assert!(!initial.iter().any(|item| item.text == "Claude Code"));
     h.click(add);
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
     h.click(share);
     h.click("Codex");
     let grid = h.draw(vec![]);
@@ -165,19 +165,19 @@ fn agent_picker_and_shared_slots_preserve_individual_layouts() {
         h.store.preferences().agent_shortcuts.selected,
         app_preferences::Agent::ClaudeCode
     );
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
-    for count in 6..=10 {
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
+    for count in 7..=10 {
         h.click(add);
         assert_eq!(h.store.preferences().agent_shortcuts.slots(), count);
     }
     h.click(share);
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 4);
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
     h.click("Claude Code");
     h.press(egui::Key::Escape, egui::Modifiers::NONE);
     find(&h.draw(vec![]), add);
     h.click("Claude Code");
     h.click("Codex");
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
 }
 
 #[test]

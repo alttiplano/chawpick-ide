@@ -19,7 +19,7 @@ pub(super) struct Logos {
 impl Logos {
     pub fn get(&mut self, ui: &Ui, index: usize) -> Option<&TextureHandle> {
         let ink = Palette::of(ui.ctx()).foreground;
-        let size = (112. * ui.pixels_per_point()).round().clamp(32., 384.) as u16;
+        let size = (140. * ui.pixels_per_point()).round().clamp(32., 384.) as u16;
         if self.size != size || self.ink != ink {
             self.size = size;
             self.ink = ink;

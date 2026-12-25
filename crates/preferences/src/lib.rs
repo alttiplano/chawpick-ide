@@ -221,7 +221,7 @@ mod tests {
         let mut store = folder.open();
         let mut layout = store.preferences().agent_shortcuts.clone();
         assert_eq!(layout.selected, Agent::Codex);
-        assert_eq!(layout.slots(), 4);
+        assert_eq!(layout.slots(), 5);
         assert!(!layout.is_shared());
         layout.selected = Agent::ClaudeCode;
         layout.add_slot();
@@ -234,11 +234,11 @@ mod tests {
         assert_eq!(restored.preferences().language, Some(Language::Spanish));
         let mut layout = restored.preferences().agent_shortcuts.clone();
         assert_eq!(layout.selected, Agent::ClaudeCode);
-        assert_eq!(layout.slots(), 6);
+        assert_eq!(layout.slots(), 7);
         layout.toggle_shared();
-        assert_eq!(layout.slots(), 5);
+        assert_eq!(layout.slots(), 6);
         layout.selected = Agent::Codex;
-        assert_eq!(layout.slots(), 4);
+        assert_eq!(layout.slots(), 5);
     }
 
     #[test]
