@@ -538,3 +538,51 @@ fn named_wheels_are_created_with_no_shortcut_and_removal_needs_confirmation() {
     h.click(label(Text::RemoveWheel));
     assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
 }
+
+#[test]
+fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
+    use app_preferences::ThemeChoice;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.store.set_reduce_motion(true);
+    h.click("Appearance");
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+    for (size, theme) in [
+        (app_window::INITIAL_SIZE, Theme::Dark),
+        (app_window::MIN_SIZE, Theme::Light),
+    ] {
+        h.window.resize(size, 1., 1.);
+        h.window.set_theme(theme);
+        let widgets = h.draw(vec![]);
+        let [system, light, dark] = ["System", "Light", "Dark"].map(|label| find(&widgets, label).rect);
+        assert!(system.right() < light.left() && light.right() < dark.left());
+        assert!(dark.right() < size.x - 24.);
+        for card in [light, dark, system] {
+            let output = h.window.run(pointer(card.center(), None), |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            let samples = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text().contains("fn main()") => Some(t.pos),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if card == system {
+                assert!(samples.is_empty());
+            } else {
+                assert_eq!(samples.len(), 1);
+                assert!(card.contains(samples[0]));
+            }
+            assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+        }
+        h.click("Light");
+        assert_eq!(h.store.preferences().theme, ThemeChoice::Light);
+        h.press(Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(h.store.preferences().theme, ThemeChoice::Dark);
+        h.press(Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+    }
+}

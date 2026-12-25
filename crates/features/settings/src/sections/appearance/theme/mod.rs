@@ -1,72 +1,119 @@
+mod preview;
+
 use crate::View;
-use app_design::theme::{Accent, Palette};
+use app_design::theme::{self, Accent, Palette};
 use app_i18n::Text;
 use app_preferences::ThemeChoice;
-use egui::{Align2, FontId, Rect, Role, Sense, StrokeKind, Theme, Ui, WidgetInfo, vec2};
+use egui::{
+    Align2, CursorIcon, FocusDirection, FontId, Key, Modifiers, Rect, Response, Role, Sense, StrokeKind, Ui,
+    WidgetInfo, vec2,
+};
+
+const OPTIONS: [(ThemeChoice, Text); 3] = [
+    (ThemeChoice::System, Text::SystemTheme),
+    (ThemeChoice::Light, Text::LightTheme),
+    (ThemeChoice::Dark, Text::DarkTheme),
+];
 
 pub(super) fn show(ui: &mut Ui, view: &mut View<'_>) {
-    let width = ((ui.available_width() - 20.) / 3.).min(160.);
-    ui.horizontal(|ui| {
-        for (choice, key) in [
-            (ThemeChoice::System, Text::SystemTheme),
-            (ThemeChoice::Light, Text::LightTheme),
-            (ThemeChoice::Dark, Text::DarkTheme),
-        ] {
-            let label = view.language.text(key);
-            let active = view.store.preferences().theme == choice;
-            let (rect, response) = ui.allocate_exact_size(vec2(width, 97.), Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
-            let preview = rect.with_max_y(rect.bottom() - 24.);
-            for (theme, side) in [
-                (Theme::Light, preview.with_max_x(preview.center().x)),
-                (Theme::Dark, preview.with_min_x(preview.center().x)),
-            ] {
-                let theme = match choice {
-                    ThemeChoice::System => theme,
-                    ThemeChoice::Dark => Theme::Dark,
-                    ThemeChoice::Light => Theme::Light,
-                };
-                let p = Palette::for_theme(theme);
-                let painter = ui.painter().with_clip_rect(side.intersect(ui.clip_rect()));
-                painter.rect_filled(preview, 7, p.background);
-                let inner = preview.shrink(9.);
-                let sidebar = inner.with_max_x(inner.left() + inner.width() * 0.26);
-                painter.rect_filled(sidebar, 3, p.control_pressed);
-                for (i, len) in [0.44, 0.60, 0.5, 0.35].into_iter().enumerate() {
-                    let line = Rect::from_min_size(
-                        sidebar.right_top() + vec2(7., 6. + 11. * i as f32),
-                        vec2(inner.width() * len, 3.5),
-                    );
-                    painter.rect_filled(
-                        line,
-                        1,
-                        if i == 0 {
-                            Accent::current(ui.ctx()).color(theme)
-                        } else {
-                            p.muted.gamma_multiply(0.45)
-                        },
-                    );
-                }
-            }
-            let p = Palette::of(ui.ctx());
-            let border = if active {
-                Accent::of(ui.ctx())
-            } else if response.hovered() || response.has_focus() {
-                p.foreground
-            } else {
-                p.control_pressed
-            };
-            ui.painter().rect_stroke(preview, 7, (2., border), StrokeKind::Inside);
-            ui.painter().text(
-                rect.center_bottom(),
-                Align2::CENTER_BOTTOM,
-                label,
-                FontId::proportional(14.),
-                p.foreground,
-            );
-            if response.clicked() {
-                view.store.set_theme(choice);
-            }
-        }
+    let inset = theme::FOCUS_RING_OFFSET + theme::FOCUS_RING;
+    let gap = (ui.available_width() / 22.).clamp(2. * inset, 20.);
+    let width = ((ui.available_width() - 2. * (gap + inset)) / 3.).clamp(1., 163.4);
+    let height = width.min(preview::SWATCH_WIDTH) / preview::SWATCH_ASPECT;
+    let font = FontId::proportional(theme::TEXT_SIZE);
+    let caption = 14. + ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let size = vec2(width, height + caption);
+    let (_, row) = ui.allocate_space(vec2(3. * width + 2. * (gap + inset), size.y + 2. * inset));
+    let buttons: [Response; 3] = std::array::from_fn(|i| {
+        let start = row.left_top() + vec2(inset + i as f32 * (width + gap), inset);
+        ui.interact(Rect::from_min_size(start, size), ui.scope_id().with(i), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
     });
+    if let Some(index) = select(ui, &buttons) {
+        view.store.set_theme(OPTIONS[index].0);
+    }
+    let prefs = view.store.preferences();
+    let target = buttons
+        .iter()
+        .position(Response::hovered)
+        .or_else(|| buttons.iter().position(Response::has_focus));
+    let palette = Palette::of(ui.ctx());
+    let accent = Accent::of(ui.ctx());
+    for (i, button) in buttons.iter().enumerate() {
+        let (choice, key) = OPTIONS[i];
+        let label = view.language.text(key);
+        let active = prefs.theme == choice;
+        button.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), active, label));
+        if button.gained_focus() {
+            button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+        }
+        if !ui.is_rect_visible(button.rect) {
+            continue;
+        }
+        let rect = button.rect.with_max_y(button.rect.top() + height);
+        let reveal = if choice == ThemeChoice::System {
+            0.
+        } else if prefs.reduce_motion {
+            f32::from(target == Some(i))
+        } else {
+            let t = ui
+                .ctx()
+                .animate_bool_with_time(button.id.with("code"), target == Some(i), 0.22);
+            t * t * (3. - 2. * t)
+        };
+        preview::paint(ui.painter(), rect, choice, reveal);
+        if active || button.hovered() {
+            let stroke = if active {
+                (theme::FOCUS_RING, accent)
+            } else {
+                (1., palette.muted)
+            };
+            ui.painter().rect_stroke(
+                rect.expand(theme::FOCUS_RING_OFFSET),
+                preview::SWATCH_RADIUS + theme::FOCUS_RING_OFFSET,
+                stroke,
+                StrokeKind::Outside,
+            );
+        }
+        let ink = if active || button.hovered() || button.has_focus() {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        ui.painter().text(
+            button.rect.center_bottom(),
+            Align2::CENTER_BOTTOM,
+            label,
+            font.clone(),
+            ink,
+        );
+        if button.has_focus() {
+            let mark = button.rect.center_bottom() + vec2(0., theme::FOCUS_RING_OFFSET);
+            ui.painter()
+                .rect_filled(Rect::from_center_size(mark, vec2(22., theme::FOCUS_RING)), 1., accent);
+        }
+    }
+}
+
+fn select(ui: &Ui, buttons: &[Response; 3]) -> Option<usize> {
+    if let Some(focused) = buttons.iter().position(Response::has_focus) {
+        let direction = ui.input_mut(|input| {
+            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
+                Some(buttons.len() - 1)
+            } else if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
+                Some(1)
+            } else {
+                None
+            }
+        });
+        if let Some(direction) = direction {
+            ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+            let index = (focused + direction) % buttons.len();
+            buttons[index].request_focus();
+            return Some(index);
+        }
+    }
+    let index = buttons.iter().position(Response::clicked)?;
+    buttons[index].request_focus();
+    Some(index)
 }
