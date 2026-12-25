@@ -1,4 +1,4 @@
-use super::icons;
+use super::{Target, icons};
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, FontWeight, Panel, Typeface, Wheel, WheelAction};
@@ -28,7 +28,7 @@ impl Category {
         ui: &mut Ui,
         rect: Rect,
         wheel: &Wheel,
-        slot: Option<usize>,
+        slot: Option<Target>,
         lang: Language,
         face: FontChoice,
     ) -> Option<Option<WheelAction>> {
@@ -36,7 +36,7 @@ impl Category {
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
         let id = ui.scope_id().with("wheel_actions");
-        let current = slot.and_then(|i| wheel.slots[i]);
+        let current = slot.and_then(|target| target.action(wheel));
         let mut changed = None;
         let bold = label_font(ui, face);
         painter.rect(
@@ -288,7 +288,7 @@ mod tests {
                         let panel = Rect::from_min_size(pos2(18., 18.), vec2(width, HEIGHT));
                         for mut group in [Category::Ide, Category::Terminal, Category::Git] {
                             let output = window.run(vec![], |ui| {
-                                group.show(ui, panel, &wheel, Some(0), lang, face);
+                                group.show(ui, panel, &wheel, Some(Target::Slot(0)), lang, face);
                             });
                             let labels: Vec<_> = output
                                 .shapes

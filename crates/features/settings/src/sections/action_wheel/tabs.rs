@@ -216,7 +216,7 @@ impl Editor {
             } else {
                 changed.wheels.push(Wheel::empty(name.trim().to_owned()));
                 self.index = changed.wheels.len() - 1;
-                self.slot = Some(0);
+                self.slot = Some(super::Target::Slot(0));
                 self.category = None;
             }
             self.edit = None;

@@ -5,6 +5,7 @@ use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::{Wheel, WheelAction};
 use egui::{CursorIcon, FontId, Id, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+pub(super) use geometry::Target;
 use geometry::{EmptySlot, Layout, Sector};
 
 struct Canvas<'a> {
@@ -19,9 +20,9 @@ pub(super) fn show(
     ui: &mut Ui,
     rect: Rect,
     wheel: &Wheel,
-    selected: Option<usize>,
+    selected: Option<Target>,
     lang: Language,
-) -> Option<Option<usize>> {
+) -> Option<Option<Target>> {
     let id = ui.scope_id().with("wheel_preview");
     let center = rect.center();
     let radius = rect.width() * 0.5;
@@ -58,13 +59,17 @@ pub(super) fn show(
     let mut focused_empty = None;
     if layout.sectors.is_empty() {
         for slot in &layout.empty {
-            let (clicked, focused) =
-                canvas.empty_button(ui, slot, selected == Some(slot.slot), hover == Some(Some(slot.slot)));
+            let (clicked, focused) = canvas.empty_button(
+                ui,
+                slot,
+                selected == Some(slot.target),
+                hover == Some(Some(slot.target)),
+            );
             if clicked {
-                pick = Some(Some(slot.slot));
+                pick = Some(Some(slot.target));
             }
             if focused {
-                focused_empty = Some(slot.slot);
+                focused_empty = Some(slot.target);
             }
         }
     } else {
@@ -72,24 +77,29 @@ pub(super) fn show(
             let Some(action) = wheel.slots[sector.slot] else {
                 continue;
             };
+            let target = Target::Slot(sector.slot);
             if canvas.sector_button(
                 ui,
                 sector,
                 action,
-                selected == Some(sector.slot),
-                hover == Some(Some(sector.slot)),
+                selected == Some(target),
+                hover == Some(Some(target)),
             ) {
-                pick = Some(Some(sector.slot));
+                pick = Some(Some(target));
             }
             if let Some(empty_index) = sector.trailing_empty {
                 let slot = &layout.empty[empty_index];
-                let (clicked, focused) =
-                    canvas.empty_button(ui, slot, selected == Some(slot.slot), hover == Some(Some(slot.slot)));
+                let (clicked, focused) = canvas.empty_button(
+                    ui,
+                    slot,
+                    selected == Some(slot.target),
+                    hover == Some(Some(slot.target)),
+                );
                 if clicked {
-                    pick = Some(Some(slot.slot));
+                    pick = Some(Some(slot.target));
                 }
                 if focused {
-                    focused_empty = Some(slot.slot);
+                    focused_empty = Some(slot.target);
                 }
             }
         }
@@ -100,8 +110,8 @@ pub(super) fn show(
         canvas.paint_empty(
             ui,
             slot,
-            selected == Some(slot.slot),
-            hover == Some(Some(slot.slot)) || focused_empty == Some(slot.slot),
+            selected == Some(slot.target),
+            hover == Some(Some(slot.target)) || focused_empty == Some(slot.target),
         );
     }
 
@@ -115,14 +125,18 @@ pub(super) fn show(
 impl Canvas<'_> {
     fn empty_button(&self, ui: &Ui, slot: &EmptySlot, active: bool, hovered: bool) -> (bool, bool) {
         let pos = self.center + slot.offset() * self.radius;
+        let button_id = match slot.target {
+            Target::Slot(i) => self.id.with(i),
+            Target::InsertAfter(after) => self.id.with(("insert", after)),
+        };
         let button = ui.interact(
             Rect::from_center_size(pos, Vec2::splat(self.radius * self.layout.cutout_radius * 1.4)),
-            self.id.with(slot.slot),
+            button_id,
             Sense::click(),
         );
         let label = self
             .lang
-            .text_with(Text::WheelEmptySlot, &[("number", &(slot.slot + 1).to_string())]);
+            .text_with(Text::WheelEmptySlot, &[("number", &(slot.label_slot + 1).to_string())]);
         button.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label.clone()));
         let clicked = button.clicked();
         let focused = button.has_focus();
@@ -270,19 +284,21 @@ mod tests {
     use std::f32::consts::TAU;
 
     #[test]
-    fn every_sector_has_equal_proportion_and_every_visible_slot_is_reachable() {
+    fn every_sector_has_equal_proportion_and_balanced_plus_buttons() {
         let mut wheel = Wheel::empty("Test".into());
         for mask in 0..256 {
             wheel.slots = std::array::from_fn(|i| (mask & (1 << i) != 0).then_some(WheelAction::Settings));
             let layout = Layout::new(&wheel, None);
             let n = layout.sectors.len();
             assert_eq!(n, (mask as u32).count_ones() as usize);
+            let expected_plus = if n == 0 { 8 } else { n.min(8 - n) };
+            assert_eq!(layout.empty.len(), expected_plus, "mask={mask:#010b}");
             for sector in &layout.sectors {
                 let expected = TAU / n as f32;
                 assert!((sector.end - sector.start - expected).abs() < 1e-4);
                 assert_eq!(
                     layout.hit(sector.content_offset(n)),
-                    Some(Some(sector.slot)),
+                    Some(Some(Target::Slot(sector.slot))),
                     "mask={mask:#010b} sector={}",
                     sector.slot
                 );
@@ -290,28 +306,65 @@ mod tests {
             for empty in &layout.empty {
                 assert_eq!(
                     layout.hit(empty.offset()),
-                    Some(Some(empty.slot)),
-                    "mask={mask:#010b} empty={}",
-                    empty.slot
+                    Some(Some(empty.target)),
+                    "mask={mask:#010b} empty={:?}",
+                    empty.target
                 );
-            }
-            if n < 8 {
-                assert!(!layout.empty.is_empty());
-            } else {
-                assert!(layout.empty.is_empty());
             }
             assert_eq!(layout.hit(Vec2::ZERO), Some(None));
             assert_eq!(layout.hit(Vec2::X), None);
         }
-        // Adding a 5th action keeps all 5 sectors equal (72 degrees) and preserves 3 open '+' gaps.
-        let mut wheel = Wheel::default();
-        wheel.slots[1] = Some(WheelAction::GitPush);
-        let layout = Layout::new(&wheel, Some(1));
-        assert_eq!(layout.sectors.len(), 5);
-        assert_eq!(layout.empty.len(), 3);
-        for sector in &layout.sectors {
-            assert!((sector.end - sector.start - TAU / 5.).abs() < 1e-4);
+    }
+
+    #[test]
+    fn deleting_adjacent_slots_from_full_wheel_restores_four_plus_buttons_and_inserts_in_order() {
+        let actions = [
+            WheelAction::Settings,
+            WheelAction::GitCommit,
+            WheelAction::Panel(Panel::Right),
+            WheelAction::BunDev,
+            WheelAction::Panel(Panel::Bottom),
+            WheelAction::CargoRun,
+            WheelAction::Panel(Panel::Left),
+            WheelAction::GitPull,
+        ];
+        let mut wheel = Wheel::empty("Custom".into());
+        wheel.slots = actions.map(Some);
+        // Delete 4 consecutive slots from a full wheel: 8 -> 7 -> 6 -> 5 -> 4.
+        for (drop, expected_plus) in [(1, 1), (2, 2), (3, 3), (4, 4)] {
+            wheel.slots[drop] = None;
+            let layout = Layout::new(&wheel, Some(Target::Slot(drop)));
+            assert_eq!(layout.empty.len(), expected_plus);
         }
+        // At 4 remaining actions ([0, 5, 6, 7]), all 4 boundaries have '+' and sectors sit on cardinal axes.
+        let layout = Layout::new(&wheel, Some(Target::Slot(4)));
+        assert_eq!(layout.sectors.len(), 4);
+        assert_eq!(layout.empty.len(), 4);
+        for sector in &layout.sectors {
+            let cardinal = (sector.center / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
+            assert!((sector.center - cardinal).abs() < 1e-4);
+        }
+        // Clicking an InsertAfter '+' button (between slot 6 and slot 7) inserts strictly between them.
+        let insert = layout
+            .empty
+            .iter()
+            .find(|slot| slot.target == Target::InsertAfter(6))
+            .unwrap()
+            .target;
+        let placed = insert.apply(&mut wheel.slots, Some(WheelAction::GitPush)).unwrap();
+        assert!(matches!(placed, Target::Slot(_)));
+        let remaining: Vec<_> = wheel.slots.into_iter().flatten().collect();
+        assert_eq!(
+            remaining,
+            vec![
+                WheelAction::Settings,
+                WheelAction::CargoRun,
+                WheelAction::Panel(Panel::Left),
+                WheelAction::GitPush,
+                WheelAction::GitPull,
+            ]
+        );
+        assert_eq!(Layout::new(&wheel, Some(placed)).empty.len(), 3);
     }
 
     #[test]
@@ -319,13 +372,19 @@ mod tests {
         let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
         let mut wheel = Wheel::empty("Solo".into());
         wheel.slots[0] = Some(WheelAction::Settings);
-        let layout = Layout::new(&wheel, Some(0));
+        let layout = Layout::new(&wheel, Some(Target::Slot(0)));
         // The ray opposite slot 0 (between Cancel and the '+' button) still belongs to slot 0.
-        assert_eq!(layout.hit(Vec2::angled(geometry::angle(4)) * 0.45), Some(Some(0)));
-        assert_eq!(layout.hit(Vec2::angled(geometry::angle(4)) * 0.90), Some(Some(0)));
+        assert_eq!(
+            layout.hit(Vec2::angled(geometry::angle(4)) * 0.45),
+            Some(Some(Target::Slot(0)))
+        );
+        assert_eq!(
+            layout.hit(Vec2::angled(geometry::angle(4)) * 0.90),
+            Some(Some(Target::Slot(0)))
+        );
         let rect = Rect::from_center_size(pos2(240., 240.), Vec2::splat(384.));
         let output = window.run(vec![], |ui| {
-            show(ui, rect, &wheel, Some(0), Language::English);
+            show(ui, rect, &wheel, Some(Target::Slot(0)), Language::English);
         });
         let radius = rect.width() * 0.5;
         let stroked_circles = output
@@ -355,7 +414,7 @@ mod tests {
             WheelAction::GitPull,
         ];
         let mut wheels = vec![Wheel::default()];
-        for count in [1, 2, 3, 5, 6, 7, 8] {
+        for count in [1, 2, 3, 4, 5, 6, 7, 8] {
             let mut wheel = Wheel::empty(format!("W{count}"));
             for i in 0..count {
                 wheel.slots[i] = Some(actions[i]);
@@ -369,9 +428,9 @@ mod tests {
                     let rect = Rect::from_center_size(pos2(240., 240.), Vec2::splat(diameter));
                     let radius = diameter * 0.5;
                     for wheel in &wheels {
-                        let layout = Layout::new(wheel, Some(0));
+                        let layout = Layout::new(wheel, Some(Target::Slot(0)));
                         let output = window.run(vec![], |ui| {
-                            show(ui, rect, wheel, Some(0), lang);
+                            show(ui, rect, wheel, Some(Target::Slot(0)), lang);
                         });
                         for item in &output.shapes {
                             let Shape::Text(t) = &item.shape else { continue };

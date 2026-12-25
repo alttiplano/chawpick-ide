@@ -9,6 +9,8 @@ use crate::View;
 use app_i18n::Text;
 use egui::Ui;
 
+use preview::Target;
+
 enum Edit {
     Add(String),
     Rename(String),
@@ -17,7 +19,7 @@ enum Edit {
 
 pub(crate) struct Editor {
     index: usize,
-    slot: Option<usize>,
+    slot: Option<Target>,
     edit: Option<Edit>,
     category: Option<editor::Category>,
 }
@@ -26,7 +28,7 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             index: 0,
-            slot: Some(0),
+            slot: Some(Target::Slot(0)),
             edit: None,
             category: None,
         }
@@ -83,7 +85,7 @@ impl Editor {
                 self.edit = None;
             }
             self.slot = pick;
-            if let Some(action) = pick.and_then(|i| wheel.slots[i]) {
+            if let Some(action) = pick.and_then(|target| target.action(wheel)) {
                 self.category = Some(editor::Category::of(action));
             }
             ui.ctx().request_repaint();
@@ -91,7 +93,7 @@ impl Editor {
         let panel_rect = egui::Rect::from_center_size(panel_center, egui::vec2(panel, editor::HEIGHT));
         let category = self.category.get_or_insert_with(|| {
             self.slot
-                .and_then(|i| wheel.slots[i])
+                .and_then(|target| target.action(wheel))
                 .map(editor::Category::of)
                 .unwrap_or_default()
         });
@@ -104,14 +106,14 @@ impl Editor {
             view.store.preferences().typography.interface,
         );
         ui.add_space(8.);
-        if let (Some(value), Some(slot)) = (selected, self.slot) {
+        if let (Some(value), Some(target)) = (selected, self.slot) {
             recorder.cancel();
             if matches!(self.edit, Some(Edit::Confirm)) {
                 self.edit = None;
             }
-            if view.store.preferences().controls.wheels[self.index].slots[slot] != value {
-                let mut changed = view.store.preferences().controls.clone();
-                changed.wheels[self.index].slots[slot] = value;
+            let mut changed = view.store.preferences().controls.clone();
+            if let Some(next_target) = target.apply(&mut changed.wheels[self.index].slots, value) {
+                self.slot = Some(next_target);
                 view.store.set_controls(changed);
                 ui.ctx().request_repaint();
             }

@@ -1116,3 +1116,54 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
     h.click("Right panel");
     assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
 }
+
+#[test]
+fn clearing_down_from_a_full_wheel_keeps_balanced_add_buttons_and_inserts_into_any_boundary() {
+    use app_preferences::{Controls, Panel, Wheel, WheelAction};
+    let mut h = Harness::new();
+    let mut controls = Controls::default();
+    let mut custom = Wheel::empty("Sara".into());
+    custom.slots = [
+        Some(WheelAction::Settings),
+        Some(WheelAction::GitCommit),
+        Some(WheelAction::Panel(Panel::Right)),
+        Some(WheelAction::BunDev),
+        Some(WheelAction::Panel(Panel::Bottom)),
+        Some(WheelAction::CargoRun),
+        Some(WheelAction::Panel(Panel::Left)),
+        Some(WheelAction::GitPull),
+    ];
+    controls.wheels.push(custom);
+    h.store.set_controls(controls);
+    h.click("Action wheel");
+    h.click_wheel_control("Sara");
+    let plus_buttons = |h: &mut Harness| {
+        h.draw(vec![])
+            .into_iter()
+            .filter(|w| w.text.starts_with("Add action to slot "))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(plus_buttons(&mut h).len(), 0);
+    for (label, expected_plus) in [
+        ("git commit", 1),
+        ("Right panel", 2),
+        ("bun run dev", 3),
+        ("Bottom panel", 4),
+    ] {
+        h.click(label);
+        h.click("Clear");
+        assert_eq!(plus_buttons(&mut h).len(), expected_plus);
+    }
+    // Click one of the '+' buttons between adjacent remaining actions and insert a 5th action.
+    let fourth = plus_buttons(&mut h).pop().unwrap().rect.center();
+    h.draw(pointer(fourth, Some(true)));
+    h.draw(pointer(fourth, Some(false)));
+    h.draw(vec![]);
+    h.click("Git");
+    h.click("git push");
+    assert_eq!(
+        h.store.preferences().controls.wheels[1].slots.iter().flatten().count(),
+        5
+    );
+    assert_eq!(plus_buttons(&mut h).len(), 3);
+}
