@@ -1,4 +1,4 @@
-use crate::Controls;
+use crate::{Controls, Typography};
 use app_i18n::Language;
 use serde::{Deserialize, Serialize};
 
@@ -128,20 +128,4 @@ pub struct Pet {
     pub name: String,
     pub color: AccentChoice,
     pub follow: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Typography {
-    pub monospace: bool,
-    pub size: u8,
-}
-
-impl Default for Typography {
-    fn default() -> Self {
-        Self {
-            monospace: false,
-            size: 14,
-        }
-    }
 }

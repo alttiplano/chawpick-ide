@@ -1,3 +1,4 @@
+use super::super::syntax::{DAY_CODE, NIGHT_CODE, Syntax};
 use std::sync::LazyLock;
 
 use app_preferences::ThemeChoice;
@@ -13,33 +14,6 @@ const DAY_SKY: Color32 = Color32::from_rgb(0xe9, 0xe7, 0xdf);
 const DAY_INK: Color32 = Color32::from_rgb(0x4e, 0x5a, 0x6e);
 
 const SWATCH_CODE_SIZE: f32 = 12.0;
-
-struct Syntax {
-    background: Color32,
-    text: Color32,
-    keyword: Color32,
-    function: Color32,
-    number: Color32,
-    macro_name: Color32,
-}
-
-// Lynx NVIM and Light, limited to the tokens used in the appearance preview.
-const NIGHT_CODE: Syntax = Syntax {
-    background: Color32::from_rgb(0x0f, 0x10, 0x12),
-    text: Color32::from_rgb(0xed, 0xee, 0xf0),
-    keyword: Color32::from_rgb(0xde, 0x51, 0xa8),
-    function: Color32::from_rgb(0x3b, 0x9e, 0xff),
-    number: Color32::from_rgb(0xf5, 0xa6, 0x23),
-    macro_name: Color32::from_rgb(0xb3, 0x6f, 0xe0),
-};
-const DAY_CODE: Syntax = Syntax {
-    background: Color32::from_rgb(0xf4, 0xf4, 0xf4),
-    text: Color32::from_rgb(0x2d, 0x2d, 0x2d),
-    keyword: Color32::from_rgb(0x7c, 0x3a, 0xed),
-    function: Color32::from_rgb(0x25, 0x63, 0xeb),
-    number: Color32::from_rgb(0x04, 0x64, 0x4f),
-    macro_name: Color32::from_rgb(0x7c, 0x3a, 0xed),
-};
 
 // Normalized coordinates shared by all four skies, independent of DPI and window size.
 static WAVES: LazyLock<[[Vec2; 33]; 7]> = LazyLock::new(|| {

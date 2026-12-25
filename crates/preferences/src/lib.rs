@@ -2,6 +2,7 @@ mod controls;
 mod file;
 mod location;
 mod preferences;
+mod typography;
 
 use std::path::PathBuf;
 
@@ -9,9 +10,8 @@ use app_i18n::Language;
 
 pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
 use file::Change;
-pub use preferences::{
-    AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice, Typography,
-};
+pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
+pub use typography::{FontChoice, FontWeight, Typeface, Typography};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveState {
@@ -129,7 +129,7 @@ impl PreferenceStore {
     }
 
     pub fn set_typography(&mut self, value: Typography) {
-        if !(12..=20).contains(&value.size) {
+        if !value.valid() {
             return;
         }
         self.change(Change::Typography(value));
@@ -573,10 +573,19 @@ mod editor_tests {
             companion: Companion::Orbit,
             ..Pet::default()
         });
-        store.set_typography(Typography {
-            monospace: true,
-            size: 17,
-        });
+        let typography = Typography {
+            interface: FontChoice {
+                family: Typeface::Inter,
+                size: 17,
+                weight: FontWeight::Medium,
+            },
+            code: FontChoice {
+                family: Typeface::SpaceMono,
+                size: 15,
+                weight: FontWeight::Bold,
+            },
+        };
+        store.set_typography(typography);
         store.set_start_bottom(true);
         store.set_effects_muted(true);
         store.set_reduce_motion(true);
@@ -587,9 +596,37 @@ mod editor_tests {
         assert_eq!(p.accent, AccentChoice::Orange);
         assert_eq!(p.controls, controls);
         assert_eq!(p.pet.companion, Companion::Orbit);
-        assert!(p.start_bottom && p.effects_muted && p.reduce_motion && p.typography.monospace);
-        assert_eq!(p.typography.size, 17);
+        assert!(p.start_bottom && p.effects_muted && p.reduce_motion);
+        assert_eq!(p.typography, typography);
         assert!(std::fs::read_to_string(path).unwrap().contains("unknown"));
+    }
+
+    #[test]
+    fn old_typography_survives_a_code_change_and_invalid_choices_are_isolated() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"typography":{"monospace":true,"size":17}}"#).unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut fonts = store.preferences().typography;
+        assert_eq!(fonts.interface.family, Typeface::Monospace);
+        assert_eq!(fonts.interface.size, 17);
+        assert_eq!(fonts.code, FontChoice::CODE);
+        fonts.code.family = Typeface::JetBrainsMono;
+        store.set_typography(fonts);
+        drop(store);
+        assert_eq!(PreferenceStore::load_from(path.clone()).preferences().typography, fonts);
+        for invalid in [
+            r#"{"family":"future"}"#,
+            r#"{"family":"inter"}"#,
+            r#"{"family":"space_mono","weight":"medium"}"#,
+            r#"{"family":"fira_code","size":99}"#,
+        ] {
+            let raw = format!(r#"{{"typography":{{"interface":{{"family":"geist"}},"code":{invalid}}}}}"#);
+            std::fs::write(&path, raw).unwrap();
+            let store = PreferenceStore::load_from(path.clone());
+            assert_eq!(store.preferences().typography.interface.family, Typeface::Geist);
+            assert_eq!(store.preferences().typography.code, FontChoice::CODE);
+        }
     }
 
     #[test]

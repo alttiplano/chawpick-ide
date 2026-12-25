@@ -38,6 +38,7 @@ stage_linux_app() {
     local app=$1 desktop_id=${2:-$id} display_name=${3:-$name} icon relative
     check_linux_elf "$target/release/$id"
     install -Dm755 "$target/release/$id" "$app/usr/bin/$id"
+    install -Dm644 assets/fonts/OFL.txt "$app/usr/share/doc/$id/OFL.txt"
     mkdir -p "$app/usr/share/applications" "$app/usr/share/icons"
     for icon in assets/app-icon/hicolor/*/apps/"$id".*; do
         relative=${icon#assets/app-icon/}

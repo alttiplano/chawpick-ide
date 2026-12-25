@@ -6,7 +6,7 @@ mod onboarding;
 mod test_support;
 
 use app_design::motion::MotionPreference;
-use app_design::theme::Accent;
+use app_design::theme::{Accent, fonts};
 use app_i18n::Language;
 use app_preferences::{AccentChoice, PreferenceStore, ThemeChoice};
 use app_window::{SystemAppearance, WindowState, frame};
@@ -24,6 +24,7 @@ pub struct App {
     updates: Option<Updates>,
     account: Account,
     preference_store: PreferenceStore,
+    installed_fonts: Option<app_preferences::Typography>,
     language: Language,
     onboarding: Option<Stage>,
     system: SystemAppearance,
@@ -54,6 +55,7 @@ impl App {
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             preference_store,
+            installed_fonts: None,
             system,
             window: WindowState::load(cc.storage),
         }
@@ -79,6 +81,14 @@ impl App {
     }
 
     fn show_main(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, motion: MotionPreference) {
+        let typography = self.preference_store.preferences().typography;
+        if self
+            .installed_fonts
+            .is_none_or(|old| !fonts::same_faces(old, typography))
+        {
+            fonts::install(ui.ctx(), typography);
+            self.installed_fonts = Some(typography);
+        }
         self.window.apply_main_layout(ui.ctx(), frame);
         if cfg!(debug_assertions) {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
@@ -171,6 +181,9 @@ impl eframe::App for App {
         }
 
         let signed_in = self.account.session().is_some();
+        if !signed_in && self.installed_fonts.take().is_some() {
+            ui.ctx().set_fonts(egui::FontDefinitions::default());
+        }
         let motion = if self.preference_store.preferences().reduce_motion {
             MotionPreference::Reduced
         } else {

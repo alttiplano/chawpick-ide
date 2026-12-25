@@ -17,10 +17,11 @@ IDE/
 │   ├── update/                        # Discover, download, verify and install updates.
 │   │
 │   ├── shared/                        # Code reused across views and applications.
-│   │   ├── assets/                    # Compile-time access to bundled artwork and audio.
+│   │   ├── assets/                    # Compile-time access to bundled artwork, fonts and audio.
 │   │   ├── design/src/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
-│   │   │   │   └── accent.rs          # Accent colors for both themes and link styling.
+│   │   │   │   ├── accent.rs          # Accent colors for both themes and link styling.
+│   │   │   │   └── fonts.rs           # Bundled faces, preview families and IDE text styles.
 │   │   │   ├── components/            # Reusable visual controls.
 │   │   │   └── motion/                # Motion preferences and easing.
 │   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
@@ -89,7 +90,7 @@ IDE/
 
 - The launcher starts `app-ui`. The UI coordinates services through their public APIs.
   Services and shared crates stay independent of `app-ui` and feature implementations.
-- The launcher, UI, settings, audio and voice crates use `app-assets` to embed individual files from
+- The launcher, UI, settings, design, audio and voice crates use `app-assets` to embed individual files from
   `assets/`. Its build script resolves the root once for all callers. Decoding, rendering
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
@@ -100,6 +101,11 @@ IDE/
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
   The account service retains the session and credentials.
+- [Typography](crates/preferences/src/typography.rs) stores interface and code choices independently.
+  The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
+  and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
+  when the selected family or weight changes. Settings previews named faces without changing
+  the active fonts. The [font notices](assets/fonts/OFL.txt) ship with the desktop packages.
 - [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
   together. Only the left, bottom and right panel toggles have default bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.

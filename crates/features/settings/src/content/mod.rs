@@ -19,6 +19,7 @@ pub(crate) struct Content {
     pub chat: chat::Chat,
     wheel: crate::sections::action_wheel::Editor,
     audio: audio::Audio,
+    appearance: appearance::Appearance,
     sound: Option<app_audio::Sound>,
     confirm: bool,
     last_scroll: Option<f32>,
@@ -88,7 +89,7 @@ impl Content {
                         ui.push_id(group as u32, |ui| match nav.category {
                             Category::Keys => self.keys.show(ui, group, view),
                             Category::Wheel => self.wheel.show(ui, group, view, &mut self.keys.recorder),
-                            Category::Appearance => appearance::show(ui, group, view),
+                            Category::Appearance => self.appearance.show(ui, group, view),
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
                             Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
