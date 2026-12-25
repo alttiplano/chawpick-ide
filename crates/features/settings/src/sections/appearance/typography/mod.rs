@@ -7,9 +7,14 @@ use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, Typography};
 use egui::{Align, Button, CursorIcon, Frame, Layout, RichText, Role, Slider, Ui, WidgetInfo, vec2};
 
-#[derive(Default)]
 pub(super) struct Editor {
     code: bool,
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Self { code: true }
+    }
 }
 
 pub(crate) fn matches_font(lang: Language, query: &str) -> bool {

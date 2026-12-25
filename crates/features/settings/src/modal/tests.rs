@@ -566,7 +566,9 @@ fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
                 .shapes
                 .iter()
                 .filter_map(|s| match &s.shape {
-                    Shape::Text(t) if t.galley.text().contains("fn main()") => Some(t.pos),
+                    Shape::Text(t) if system.union(dark).contains(t.pos) && t.galley.text().contains("fn main()") => {
+                        Some(t.pos)
+                    }
                     _ => None,
                 })
                 .collect::<Vec<_>>();
@@ -626,6 +628,7 @@ fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
         app_design::theme::fonts::install(ui.ctx(), Typography::default())
     });
     h.click("Appearance");
+    h.click("Interface");
     h.click("Default");
     let option = find(&h.draw(vec![]), "Tide Sans").rect;
     let widgets = h.draw(pointer(option.center(), None));
@@ -700,7 +703,6 @@ fn typography_fits_narrow_and_wide_windows() {
     h.window
         .run(vec![], |ui| app_design::theme::fonts::install(ui.ctx(), fonts));
     h.click("Appearance");
-    h.click("Code");
     for (size, scale, theme) in [
         (app_window::INITIAL_SIZE, 1., Theme::Dark),
         (app_window::MIN_SIZE, 1.5, Theme::Light),
@@ -727,7 +729,7 @@ fn typography_fits_narrow_and_wide_windows() {
 }
 
 #[test]
-fn typography_menu_supports_keyboard_selection() {
+fn typography_defaults_to_code_and_supports_keyboard_selection() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     h.window.run(vec![], |ui| {
@@ -739,7 +741,7 @@ fn typography_menu_supports_keyboard_selection() {
     h.draw(vec![]);
     h.press(Key::Enter, Modifiers::NONE);
     assert_eq!(
-        h.store.preferences().typography.interface.family,
-        app_preferences::Typeface::Geist
+        h.store.preferences().typography.code.family,
+        app_preferences::Typeface::JetBrainsMono
     );
 }
