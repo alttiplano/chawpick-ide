@@ -28,7 +28,7 @@ pub(super) struct Ide {
     panels: panels::Panels,
     settings: Option<app_settings::Settings>,
     started: bool,
-    wheel: Option<(usize, egui::Id)>,
+    wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
@@ -53,11 +53,19 @@ impl Ide {
                 && self.wheel.is_none()
                 && !self.title_bar.menu_open()
                 && !updates.as_ref().is_some_and(|u| u.is_open())
-                && let Some(binding) = shortcuts::pressed(ui.ctx(), &preferences.controls)
+                && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
             {
-                match binding {
+                match triggered.binding {
                     Binding::Panel(panel) => self.panels.visibility.toggle(panel),
-                    Binding::Wheel(index) => self.wheel = Some((index, egui::Id::unique("wheel_key"))),
+                    Binding::Wheel(index) => {
+                        self.wheel = Some(app_action_wheel::Session::hold(
+                            index,
+                            egui::Id::unique("wheel_key"),
+                            triggered.key,
+                            triggered.shortcut,
+                            triggered.pointer,
+                        ));
+                    }
                 }
             }
         }
@@ -75,7 +83,7 @@ impl Ide {
             language,
             session.is_some(),
         ) {
-            self.wheel = Some((0, id));
+            self.wheel = Some(app_action_wheel::Session::click(0, id));
         }
         let clicked = self.title_bar.overlays(
             ui,
@@ -96,12 +104,13 @@ impl Ide {
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
-            if let Some((index, id)) = &mut self.wheel {
-                let result = app_action_wheel::show(ui.ctx(), language, &preferences.controls.wheels, index);
+            if let Some(session) = &mut self.wheel {
+                let opener = session.opener();
+                let result = app_action_wheel::show(ui.ctx(), language, motion, &preferences.controls.wheels, session);
                 if let app_action_wheel::Outcome::Run(action) = result {
                     match action {
                         WheelAction::Panel(panel) => self.panels.visibility.toggle(panel),
-                        WheelAction::Settings => settings_opener = Some(*id),
+                        WheelAction::Settings => settings_opener = Some(opener),
                         _ => {}
                     }
                 }
@@ -112,6 +121,7 @@ impl Ide {
             }
             let view = app_settings::View {
                 language,
+                motion,
                 store,
                 profile: Some(app_settings::Profile {
                     name: session.display_name(),

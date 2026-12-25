@@ -8,6 +8,7 @@ pub(super) fn show(
     ui: &mut Ui,
     lang: Language,
     label: Text,
+    title: &str,
     value: Option<Shortcut>,
     recording: bool,
 ) -> (egui::Response, bool) {
@@ -19,7 +20,6 @@ pub(super) fn show(
         Sense::click(),
     );
     let painter = ui.painter();
-    let title = lang.text(label);
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     if recording || button.hovered() {
         painter.rect_filled(rect, 6, p.control_hover);
@@ -38,13 +38,16 @@ pub(super) fn show(
     } else {
         icon(painter, start, label, p.muted, 18.);
     }
-    painter.text(
-        start + vec2(20., 0.),
-        Align2::LEFT_CENTER,
-        title,
-        FontId::proportional(14.5),
-        p.foreground,
-    );
+    let title_end = rect.right() - if narrow { 8. } else { 220. };
+    painter
+        .with_clip_rect(Rect::from_min_max(rect.min, egui::pos2(title_end, rect.bottom())))
+        .text(
+            start + vec2(20., 0.),
+            Align2::LEFT_CENTER,
+            title,
+            FontId::proportional(14.5),
+            p.foreground,
+        );
     let pen = rect.right_center() + vec2(-19., if narrow { 14. } else { 0. });
     let mut clear = false;
     if recording {
@@ -145,7 +148,14 @@ mod tests {
             for (hover, recording) in [(false, false), (true, false), (true, true)] {
                 let output = window.run(vec![egui::Event::PointerMoved(cursor)], |ui| {
                     Accent::Orange.apply(ui.ctx());
-                    let (row, _) = show(ui, Language::English, Text::ToggleLeft, None, recording);
+                    let (row, _) = show(
+                        ui,
+                        Language::English,
+                        Text::ToggleLeft,
+                        Language::English.text(Text::ToggleLeft),
+                        None,
+                        recording,
+                    );
                     cursor = row.rect.right_center() - vec2(19., 0.);
                 });
                 let fills: Vec<_> = output
@@ -185,7 +195,14 @@ mod tests {
             for recording in [false, true] {
                 let output = window.run(vec![], |ui| {
                     Accent::Blue.apply(ui.ctx());
-                    show(ui, Language::English, Text::ToggleLeft, None, recording);
+                    show(
+                        ui,
+                        Language::English,
+                        Text::ToggleLeft,
+                        Language::English.text(Text::ToggleLeft),
+                        None,
+                        recording,
+                    );
                 });
                 let dashes = output
                     .shapes

@@ -116,7 +116,9 @@ IDE/
   fixed shortcut slots for every agent.
 - The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
   slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
-  returns selections to the IDE. Both use the [radial control](crates/shared/design/src/components/radial.rs).
+  opens while its shortcut is held (running the hovered action on release, or cancelling
+  when the pointer stays unmoved or returns to the center) and returns selections to the
+  IDE. Both share the equal-proportion [radial control](crates/shared/design/src/components/radial.rs).
   Project commands remain unavailable until the workspace has an execution context.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.

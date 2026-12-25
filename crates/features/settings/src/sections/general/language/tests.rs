@@ -69,6 +69,7 @@ fn the_language_picker_stays_interactive_until_the_native_name_is_ready() {
                 language: Language::English,
                 store,
                 profile: None,
+                motion: app_design::motion::MotionPreference::Reduced,
                 updates: false,
             };
             show(ui, &mut view, &mut None);

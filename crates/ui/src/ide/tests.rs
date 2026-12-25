@@ -64,25 +64,34 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
 }
 
 #[test]
-fn workspace_wheel_switches_tabs_ignores_unavailable_actions_and_dispatches_a_panel() {
-    use app_action_wheel::Outcome;
+fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatches_on_click_and_release() {
+    use app_action_wheel::{Outcome, Session};
     use app_preferences::{Controls, Panel, WheelAction};
     use app_window::test_support::pointer;
+    use egui::{Key, pos2, vec2};
     let language = Language::Spanish;
+    let motion = MotionPreference::Normal;
     let mut controls = Controls::default();
+    controls.wheels.push(app_preferences::Wheel {
+        slots: controls.wheels[0].slots,
+        ..app_preferences::Wheel::empty("Mobile".into())
+    });
     controls.wheels[1].slots[0] = Some(WheelAction::BunDev);
+    controls.wheels[1].shortcut = app_settings::shortcut(Key::B, Modifiers::ALT);
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
         let window = Window::new(size, 1., 1.);
-        let mut index = 0;
+        let mut session = Session::click(1, egui::Id::unique("bar"));
         let mut draw = |events| {
             let mut result = Outcome::Open;
             let widgets = window.frame(events, |ui| {
-                result = app_action_wheel::show(ui.ctx(), language, &controls.wheels, &mut index);
+                result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut session);
             });
             (widgets, result)
         };
         draw(vec![]);
-        draw(vec![]);
+        let (widgets, _) = draw(vec![]);
+        assert!(widgets.iter().any(|w| w.text == "Mobile"));
+        assert!(!widgets.iter().any(|w| w.text == "Default"));
         let mut click = |label: &str| {
             let widgets = draw(vec![]).0;
             let rect = find(&widgets, label).rect;
@@ -90,11 +99,96 @@ fn workspace_wheel_switches_tabs_ignores_unavailable_actions_and_dispatches_a_pa
             draw(pointer(rect.center(), Some(true)));
             draw(pointer(rect.center(), Some(false))).1
         };
-        assert_eq!(click("Mobile"), Outcome::Open);
         assert_eq!(click("bun run dev"), Outcome::Open);
         assert_eq!(
             click(language.text(Text::LeftPanel)),
             Outcome::Run(WheelAction::Panel(Panel::Left))
         );
+
+        // Hold Alt+B, move left toward Left panel, release B -> dispatches Left panel.
+        let origin = pos2(size.x * 0.5, size.y * 0.5);
+        let mut held = Session::hold(
+            1,
+            egui::Id::unique("key"),
+            Key::B,
+            controls.wheels[1].shortcut.unwrap(),
+            Some(origin),
+        );
+        let mut result = Outcome::Open;
+        window.frame(
+            vec![
+                Event::ModifiersChanged(Modifiers::ALT),
+                Event::Key {
+                    key: Key::B,
+                    pressed: true,
+                    repeat: false,
+                    physical_key: None,
+                    modifiers: Modifiers::ALT,
+                },
+                Event::PointerMoved(origin),
+            ],
+            |ui| result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held),
+        );
+        assert_eq!(result, Outcome::Open);
+        window.frame(vec![Event::PointerMoved(origin + vec2(-90., 0.))], |ui| {
+            result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held);
+        });
+        assert_eq!(result, Outcome::Open);
+        window.frame(
+            vec![Event::Key {
+                key: Key::B,
+                pressed: false,
+                repeat: false,
+                physical_key: None,
+                modifiers: Modifiers::ALT,
+            }],
+            |ui| result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held),
+        );
+        assert_eq!(result, Outcome::Run(WheelAction::Panel(Panel::Left)));
     }
+}
+
+#[test]
+fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
+    use app_action_wheel::{Outcome, Session};
+    use app_preferences::{Controls, Panel};
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut controls = Controls::default();
+    let modifiers = Modifiers::ALT | Modifiers::SHIFT;
+    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::R, modifiers);
+    let origin = window.screen().center();
+    window.frame(vec![Event::PointerMoved(origin)], |_| {});
+    let key = |pressed| Event::Key {
+        key: egui::Key::R,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let events = vec![
+        Event::ModifiersChanged(Modifiers::ALT),
+        Event::ModifiersChanged(modifiers),
+        key(true),
+        Event::PointerMoved(origin - egui::vec2(130., 0.)),
+        Event::ModifiersChanged(Modifiers::ALT),
+        key(false),
+    ];
+    window.frame(events, |ui| {
+        let trigger = shortcuts::pressed(ui.ctx(), &controls).unwrap();
+        let mut session = Session::hold(
+            0,
+            egui::Id::unique("key"),
+            trigger.key,
+            trigger.shortcut,
+            trigger.pointer,
+        );
+        let result = app_action_wheel::show(
+            ui.ctx(),
+            Language::English,
+            MotionPreference::Normal,
+            &controls.wheels,
+            &mut session,
+        );
+        assert_eq!(result, Outcome::Run(WheelAction::Panel(Panel::Left)));
+    });
 }

@@ -79,7 +79,11 @@ impl Change {
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
-            Self::Controls(value) => ("controls", serde_json::json!(value)),
+            Self::Controls(value) => {
+                let mut data = serde_json::json!(value);
+                data["has_default_wheel"] = true.into();
+                ("controls", data)
+            }
             Self::AgentShortcuts(value) => ("agent_shortcuts", serde_json::json!(value)),
             Self::Pet(value) => ("pet", serde_json::json!(value)),
             Self::Typography(value) => ("typography", serde_json::json!(value)),
@@ -152,7 +156,13 @@ fn parse(text: &str) -> Preferences {
         animation_paused: flag("animation_paused"),
         controls: fields
             .get("controls")
-            .and_then(|v| Controls::deserialize(v).ok())
+            .and_then(|v| {
+                let mut controls = Controls::deserialize(v).ok()?;
+                if v.get("has_default_wheel").is_none() {
+                    controls.migrate_wheels();
+                }
+                Some(controls)
+            })
             .filter(|value| value.valid())
             .unwrap_or_default(),
         agent_shortcuts: fields

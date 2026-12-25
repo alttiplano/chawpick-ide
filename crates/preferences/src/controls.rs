@@ -46,6 +46,17 @@ pub struct Wheel {
 }
 
 impl Wheel {
+    pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
+        Some(WheelAction::Settings),
+        None,
+        Some(WheelAction::Panel(Panel::Right)),
+        None,
+        Some(WheelAction::Panel(Panel::Bottom)),
+        None,
+        Some(WheelAction::Panel(Panel::Left)),
+        None,
+    ];
+
     pub fn empty(name: String) -> Self {
         Self {
             name,
@@ -61,25 +72,26 @@ pub struct Controls {
     pub wheels: Vec<Wheel>,
 }
 
+impl Default for Wheel {
+    fn default() -> Self {
+        Self {
+            slots: Self::DEFAULT_SLOTS,
+            name: "Default".into(),
+            shortcut: Some(Shortcut {
+                key: 'R',
+                alt: true,
+                ctrl: false,
+                shift: false,
+            }),
+        }
+    }
+}
+
 impl Default for Controls {
     fn default() -> Self {
-        use WheelAction::*;
-        let wheels = ["Web", "Mobile"].map(|name| Wheel {
-            slots: [
-                Some(Settings),
-                None,
-                Some(Panel(crate::Panel::Right)),
-                None,
-                Some(Panel(crate::Panel::Bottom)),
-                None,
-                Some(Panel(crate::Panel::Left)),
-                None,
-            ],
-            ..Wheel::empty(name.to_owned())
-        });
         Self {
             panels: Self::default_panels(),
-            wheels: wheels.into(),
+            wheels: vec![Wheel::default()],
         }
     }
 }
@@ -92,6 +104,59 @@ pub enum Binding {
 
 impl Controls {
     pub const MAX_WHEELS: usize = 12;
+
+    // Older profiles could already have twelve custom wheels.
+    pub(crate) fn migrate_wheels(&mut self) {
+        let mut default = Wheel::default();
+        if self.wheels.len() == 2
+            && self
+                .wheels
+                .iter()
+                .zip(["Web", "Mobile"])
+                .all(|(wheel, name)| wheel.name == name && wheel.shortcut.is_none() && wheel.slots == default.slots)
+        {
+            self.wheels.clear();
+        }
+        if let Some(index) = self
+            .wheels
+            .iter()
+            .position(|wheel| wheel.name.eq_ignore_ascii_case("Default"))
+        {
+            default = self.wheels.remove(index);
+            default.name = "Default".into();
+        } else if default.shortcut.is_some_and(|key| self.lookup(key).is_some()) {
+            default.shortcut = None;
+        }
+        self.wheels.insert(0, default);
+    }
+
+    pub fn reset_default_wheel(&mut self) {
+        self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
+    }
+
+    pub fn delete_wheel(&mut self, index: usize) {
+        if index > 0 && index < self.wheels.len() {
+            self.wheels.remove(index);
+        }
+    }
+
+    pub fn can_rename_wheel(&self, index: usize, name: &str) -> bool {
+        index > 0
+            && index < self.wheels.len()
+            && Self::unique_name(
+                self.wheels
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, w)| (i != index).then_some(w)),
+                name,
+            )
+    }
+
+    pub fn rename_wheel(&mut self, index: usize, name: &str) {
+        if self.can_rename_wheel(index, name) {
+            self.wheels[index].name = name.to_owned();
+        }
+    }
 
     pub fn default_panels() -> [Option<Shortcut>; 3] {
         ['Q', 'W', 'E'].map(|key| {
@@ -133,25 +198,26 @@ impl Controls {
     }
 
     pub fn can_add_wheel(&self, name: &str) -> bool {
-        self.wheels.len() < Self::MAX_WHEELS && Self::unique_name(&self.wheels, name)
+        self.wheels.len() < Self::MAX_WHEELS && Self::unique_name(self.wheels.iter(), name)
     }
 
-    fn unique_name(others: &[Wheel], name: &str) -> bool {
+    fn unique_name<'a>(mut others: impl Iterator<Item = &'a Wheel>, name: &str) -> bool {
         !name.is_empty()
             && name == name.trim()
             && name.chars().count() <= 24
             && !name.chars().any(char::is_control)
-            && !others.iter().any(|wheel| wheel.name.eq_ignore_ascii_case(name))
+            && !others.any(|wheel| wheel.name.eq_ignore_ascii_case(name))
     }
 
     pub fn valid(&self) -> bool {
-        (1..=Self::MAX_WHEELS).contains(&self.wheels.len())
+        self.wheels.first().is_some_and(|w| w.name == "Default")
+            && self.wheels.len() <= Self::MAX_WHEELS + 1
             && Panel::ALL.into_iter().all(|panel| {
                 self.panels[panel as usize]
                     .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
             })
             && self.wheels.iter().enumerate().all(|(index, w)| {
-                Self::unique_name(&self.wheels[..index], &w.name)
+                Self::unique_name(self.wheels[..index].iter(), &w.name)
                     && w.shortcut
                         .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Wheel(index)))
             })
@@ -188,5 +254,53 @@ impl WheelAction {
             Self::GitPull => "git pull",
             Self::GitPush => "git push",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_pair_is_replaced_only_if_untouched() {
+        let mut controls = Controls {
+            wheels: ["Web", "Mobile"]
+                .map(|name| Wheel {
+                    slots: Wheel::DEFAULT_SLOTS,
+                    ..Wheel::empty(name.into())
+                })
+                .into(),
+            ..Controls::default()
+        };
+        let mut edited = controls.clone();
+        controls.migrate_wheels();
+        assert_eq!(controls, Controls::default());
+
+        edited.wheels[0].slots[1] = Some(WheelAction::BunDev);
+        edited.wheels[1].shortcut = Wheel::default().shortcut;
+        let saved = edited.wheels.clone();
+        edited.migrate_wheels();
+        assert!(edited.valid());
+        assert_eq!(edited.wheels[0].shortcut, None);
+        assert_eq!(edited.wheels[1..], saved);
+    }
+
+    #[test]
+    fn default_is_protected_and_deleting_a_custom_wheel_frees_its_key() {
+        let mut controls = Controls::default();
+        controls.rename_wheel(0, "Other");
+        controls.delete_wheel(0);
+        assert_eq!(controls, Controls::default());
+        controls.wheels.push(Wheel::empty("Custom".into()));
+        assert!(!controls.can_rename_wheel(1, "DEFAULT"));
+        let key = Shortcut {
+            key: 'B',
+            alt: true,
+            ctrl: false,
+            shift: false,
+        };
+        controls.set_shortcut(Binding::Wheel(1), Some(key));
+        controls.delete_wheel(1);
+        assert_eq!(controls.lookup(key), None);
     }
 }

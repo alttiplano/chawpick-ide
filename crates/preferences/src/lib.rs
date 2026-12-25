@@ -567,6 +567,7 @@ mod editor_tests {
         let old = controls.panels[0];
         controls.panels[0].as_mut().unwrap().key = 'D';
         controls.wheels[0].shortcut = old;
+        controls.wheels.push(Wheel::empty("Desktop".into()));
         controls.wheels[1].slots[1] = Some(WheelAction::BunDev);
         store.set_controls(controls.clone());
         store.set_pet(Pet {
@@ -646,6 +647,7 @@ mod editor_tests {
         let mut controls = store.preferences().controls.clone();
         let key = controls.panels[0].unwrap();
         assert_eq!(key.key, '2');
+        assert_eq!(controls.wheels, [Wheel::default(), Wheel::empty("Web".into())]);
         controls.set_shortcut(Binding::Wheel(0), Some(key));
         store.set_controls(controls);
         drop(store);
@@ -653,12 +655,13 @@ mod editor_tests {
         let controls = &restored.preferences().controls;
         assert_eq!(controls.panels[0], None);
         assert_eq!(controls.lookup(key), Some(Binding::Wheel(0)));
+        assert_eq!(controls.wheels.len(), 2);
     }
 
     #[test]
     fn rejects_ambiguous_bindings_or_missing_wheels() {
         let mut controls = Controls::default();
-        controls.wheels[1].shortcut = controls.panels[0];
+        controls.wheels[0].shortcut = controls.panels[0];
         assert!(!controls.valid());
         controls.wheels.clear();
         assert!(!controls.valid());
