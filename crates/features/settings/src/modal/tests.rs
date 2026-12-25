@@ -38,6 +38,9 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
                 let draw = |ui: &mut Ui| assert!(!settings.show(ui.ctx(), view(&mut store, language)));
                 let output = window.run(vec![], draw);
                 let close = find(&output.widgets, language.text(Text::Close)).rect;
+                let reset = find(&output.widgets, language.text(Text::ResetKeys)).rect;
+                assert!((reset.center().y - close.center().y).abs() < 1.);
+                assert!(reset.right() < close.left());
                 assert!(expected.contains_rect(close));
                 assert_eq!(close.size(), vec2(32., 32.));
                 assert!((close.center() - (expected.right_top() + vec2(-28., 28.))).length() < 1.);
@@ -465,6 +468,43 @@ fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
     h.click(label(Text::SignOut));
     h.click(label(Text::SignOut));
     assert_eq!(h.dialog.take_action(), Some(crate::Action::SignOut));
+}
+
+#[test]
+fn reset_only_highlights_when_panel_shortcuts_differ() {
+    use app_design::theme::{Accent, Palette};
+    let mut h = Harness::new();
+    let reset = Language::English.text(Text::ResetKeys);
+    let button = find(&h.draw(vec![]), reset).rect;
+    for theme in [Theme::Dark, Theme::Light] {
+        h.window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let check = |h: &mut Harness, hovered, color, pointer_hand| {
+            let pos = if hovered {
+                button.center()
+            } else {
+                h.window.screen().center()
+            };
+            let output = h.window.run(pointer(pos, None), |ui| {
+                Accent::Orange.apply(ui.ctx());
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            assert_eq!(output.cursor == egui::CursorIcon::PointingHand, pointer_hand);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Rect(r) if r.rect == button && r.fill == palette.control_hover
+            )));
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
+            )));
+        };
+        check(&mut h, true, palette.muted, false);
+        h.click(Language::English.text(Text::ToggleLeft));
+        h.click(Language::English.text(Text::ClearSlot));
+        check(&mut h, false, palette.foreground, false);
+        check(&mut h, true, Accent::Orange.color(theme), true);
+        h.click(reset);
+        check(&mut h, true, palette.muted, false);
+    }
 }
 
 #[test]

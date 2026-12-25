@@ -51,7 +51,7 @@ impl Recorder {
     pub fn reset(&mut self, store: &mut PreferenceStore) {
         self.cancel();
         let mut controls = store.preferences().controls.clone();
-        for (panel, key) in Panel::ALL.into_iter().zip(Controls::default().panels) {
+        for (panel, key) in Panel::ALL.into_iter().zip(Controls::default_panels()) {
             controls.set_shortcut(Binding::Panel(panel), key);
         }
         store.set_controls(controls);

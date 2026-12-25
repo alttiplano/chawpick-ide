@@ -15,6 +15,6 @@ pub(super) fn sidebar(bounds: Rect) -> Rect {
 }
 
 pub(super) fn close_button(bounds: Rect) -> Rect {
-    let center = bounds.right_top() + vec2(-28., 28.);
+    let center = bounds.right_top() + vec2(-28., crate::content::HEADER_CONTROL_Y);
     Rect::from_center_size(center, Vec2::splat(theme::BUTTON_HEIGHT))
 }

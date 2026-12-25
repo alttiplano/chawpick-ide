@@ -78,14 +78,7 @@ impl Default for Controls {
             ..Wheel::empty(name.to_owned())
         });
         Self {
-            panels: ['Q', 'W', 'E'].map(|key| {
-                Some(Shortcut {
-                    key,
-                    alt: true,
-                    ctrl: false,
-                    shift: false,
-                })
-            }),
+            panels: Self::default_panels(),
             wheels: wheels.into(),
         }
     }
@@ -99,6 +92,17 @@ pub enum Binding {
 
 impl Controls {
     pub const MAX_WHEELS: usize = 12;
+
+    pub fn default_panels() -> [Option<Shortcut>; 3] {
+        ['Q', 'W', 'E'].map(|key| {
+            Some(Shortcut {
+                key,
+                alt: true,
+                ctrl: false,
+                shift: false,
+            })
+        })
+    }
 
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
         Panel::ALL
