@@ -70,6 +70,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
     use app_window::test_support::pointer;
     use egui::{Key, pos2, vec2};
     let language = Language::Spanish;
+    let motion = MotionPreference::Normal;
     let mut controls = Controls::default();
     controls.wheels.push(app_preferences::Wheel {
         slots: controls.wheels[0].slots,
@@ -83,7 +84,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
         let mut draw = |events| {
             let mut result = Outcome::Open;
             let widgets = window.frame(events, |ui| {
-                result = app_action_wheel::show(ui.ctx(), language, &controls.wheels, &mut session);
+                result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut session);
             });
             (widgets, result)
         };
@@ -126,11 +127,11 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
                 },
                 Event::PointerMoved(origin),
             ],
-            |ui| result = app_action_wheel::show(ui.ctx(), language, &controls.wheels, &mut held),
+            |ui| result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held),
         );
         assert_eq!(result, Outcome::Open);
         window.frame(vec![Event::PointerMoved(origin + vec2(-90., 0.))], |ui| {
-            result = app_action_wheel::show(ui.ctx(), language, &controls.wheels, &mut held);
+            result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held);
         });
         assert_eq!(result, Outcome::Open);
         window.frame(
@@ -141,8 +142,53 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
                 physical_key: None,
                 modifiers: Modifiers::ALT,
             }],
-            |ui| result = app_action_wheel::show(ui.ctx(), language, &controls.wheels, &mut held),
+            |ui| result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held),
         );
         assert_eq!(result, Outcome::Run(WheelAction::Panel(Panel::Left)));
     }
+}
+
+#[test]
+fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
+    use app_action_wheel::{Outcome, Session};
+    use app_preferences::{Controls, Panel};
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut controls = Controls::default();
+    let modifiers = Modifiers::ALT | Modifiers::SHIFT;
+    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::R, modifiers);
+    let origin = window.screen().center();
+    window.frame(vec![Event::PointerMoved(origin)], |_| {});
+    let key = |pressed| Event::Key {
+        key: egui::Key::R,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let events = vec![
+        Event::ModifiersChanged(Modifiers::ALT),
+        Event::ModifiersChanged(modifiers),
+        key(true),
+        Event::PointerMoved(origin - egui::vec2(130., 0.)),
+        Event::ModifiersChanged(Modifiers::ALT),
+        key(false),
+    ];
+    window.frame(events, |ui| {
+        let trigger = shortcuts::pressed(ui.ctx(), &controls).unwrap();
+        let mut session = Session::hold(
+            0,
+            egui::Id::unique("key"),
+            trigger.key,
+            trigger.shortcut,
+            trigger.pointer,
+        );
+        let result = app_action_wheel::show(
+            ui.ctx(),
+            Language::English,
+            MotionPreference::Normal,
+            &controls.wheels,
+            &mut session,
+        );
+        assert_eq!(result, Outcome::Run(WheelAction::Panel(Panel::Left)));
+    });
 }

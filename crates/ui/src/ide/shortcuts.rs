@@ -1,11 +1,12 @@
 use app_preferences::{Binding, Controls, Shortcut};
-use eframe::egui::{Context, Event, Key};
+use eframe::egui::{Context, Event, Key, Pos2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Triggered {
     pub binding: Binding,
     pub key: Key,
     pub shortcut: Shortcut,
+    pub pointer: Option<Pos2>,
 }
 
 pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
@@ -14,7 +15,14 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
     }
     ctx.input_mut(|input| {
         let mut triggered = None;
+        // The pointer can already have moved between the shortcut and the end of this frame.
+        let mut pointer = input.pointer.latest_pos().map(|pos| pos - input.pointer.delta());
         input.events.retain(|e| {
+            match e {
+                Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => pointer = Some(*pos),
+                Event::PointerGone => pointer = None,
+                _ => {}
+            }
             if let Event::Key {
                 key,
                 pressed: true,
@@ -30,6 +38,7 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
                         binding,
                         key: *key,
                         shortcut,
+                        pointer,
                     });
                 }
                 return false;

@@ -10,6 +10,7 @@ fn view(store: &mut PreferenceStore, language: Language) -> View<'_> {
         language,
         store,
         profile: None,
+        motion: app_design::motion::MotionPreference::Reduced,
         updates: false,
     }
 }

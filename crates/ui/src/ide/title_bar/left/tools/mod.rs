@@ -167,6 +167,7 @@ mod tests {
                         language: Language::English,
                         store: &mut store,
                         profile: None,
+                        motion: app_design::motion::MotionPreference::Reduced,
                         updates: false,
                     },
                 );

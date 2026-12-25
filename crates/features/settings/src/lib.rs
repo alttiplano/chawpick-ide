@@ -15,6 +15,7 @@ pub struct Profile<'a> {
 
 pub struct View<'a> {
     pub language: app_i18n::Language,
+    pub motion: app_design::motion::MotionPreference,
     pub store: &'a mut app_preferences::PreferenceStore,
     pub profile: Option<Profile<'a>>,
     pub updates: bool,

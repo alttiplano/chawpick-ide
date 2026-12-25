@@ -78,7 +78,7 @@ impl Editor {
             )
         };
         let wheel_rect = egui::Rect::from_center_size(wheel_center, egui::Vec2::splat(diameter));
-        if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang) {
+        if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion) {
             recorder.cancel();
             if matches!(self.edit, Some(Edit::Confirm)) {
                 self.edit = None;

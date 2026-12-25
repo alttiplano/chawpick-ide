@@ -1,10 +1,11 @@
-use app_design::components::radial::{self, CENTER_RADIUS, OUTER_RADIUS, Sector};
+use app_design::components::radial::{self, CENTER_RADIUS, HIT_INNER_RADIUS, HIT_OUTER_RADIUS, Sector, SectorState};
+use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::{Shortcut, Wheel, WheelAction};
 use egui::{
     Align2, Color32, Context, CursorIcon, Event, FontId, Frame, Id, Key, Modal, Modifiers, Pos2, Rect, Role, Sense,
-    Theme, Ui, Vec2, WidgetInfo, vec2,
+    Theme, Ui, Vec2, WidgetInfo,
 };
 use std::f32::consts::TAU;
 
@@ -23,28 +24,31 @@ struct Hold {
     shortcut: Shortcut,
     saw_modifiers: bool,
     origin_pointer: Option<Pos2>,
+    pointer: Option<Pos2>,
     moved: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Session {
     index: usize,
     opener: Id,
     hold: Option<Hold>,
+    occupied: [bool; 8],
+    sectors: Vec<Sector>,
 }
 
 impl Session {
     pub fn hold(index: usize, opener: Id, key: Key, shortcut: Shortcut, pointer: Option<Pos2>) -> Self {
         Self {
-            index,
-            opener,
             hold: Some(Hold {
                 key,
                 shortcut,
                 saw_modifiers: false,
                 origin_pointer: pointer,
+                pointer,
                 moved: false,
             }),
+            ..Self::click(index, opener)
         }
     }
 
@@ -53,6 +57,8 @@ impl Session {
             index,
             opener,
             hold: None,
+            occupied: [false; 8],
+            sectors: Vec::new(),
         }
     }
 
@@ -69,8 +75,8 @@ fn mods_held(mods: Modifiers, shortcut: Shortcut) -> bool {
     (!shortcut.alt || mods.alt) && (!shortcut.ctrl || mods.ctrl) && (!shortcut.shift || mods.shift)
 }
 
-fn build_sectors(wheel: &Wheel) -> Vec<Sector> {
-    let filled: Vec<usize> = (0..8).filter(|&i| wheel.slots[i].is_some()).collect();
+fn build_sectors(occupied: [bool; 8]) -> Vec<Sector> {
+    let filled: Vec<usize> = (0..8).filter(|&i| occupied[i]).collect();
     if filled.is_empty() {
         return Vec::new();
     }
@@ -79,20 +85,19 @@ fn build_sectors(wheel: &Wheel) -> Vec<Sector> {
     filled
         .iter()
         .enumerate()
-        .map(|(k, &slot)| Sector::equal(slot, origin + k as f32 * span, span))
+        .map(|(k, &slot)| Sector::equal(slot, origin + k as f32 * span, filled.len(), &[]))
         .collect()
 }
 
 fn hit_sector(sectors: &[Sector], offset: Vec2, unbounded_outer: bool) -> Option<usize> {
     let distance = offset.length();
-    if distance <= CENTER_RADIUS {
-        return None;
-    }
-    if !unbounded_outer && distance > OUTER_RADIUS {
-        return None;
-    }
     if unbounded_outer {
-        return radial::nearest_sector(sectors, offset.angle());
+        return (distance > CENTER_RADIUS)
+            .then(|| radial::nearest_sector(sectors, offset.angle()))
+            .flatten();
+    }
+    if !(HIT_INNER_RADIUS..=HIT_OUTER_RADIUS).contains(&distance) {
+        return None;
     }
     sectors
         .iter()
@@ -100,67 +105,83 @@ fn hit_sector(sectors: &[Sector], offset: Vec2, unbounded_outer: bool) -> Option
         .map(|sector| sector.slot)
 }
 
+impl Hold {
+    fn update(&mut self, input: &egui::InputState) -> bool {
+        // The IDE consumes the trigger key. Raw events still tell us which modifier changes preceded it.
+        let mut events = input.raw.events.as_slice();
+        if !self.saw_modifiers
+            && let Some(press) = events.iter().position(
+                |event| matches!(event, Event::Key { key, pressed: true, repeat: false, .. } if *key == self.key),
+            )
+        {
+            events = &events[press + 1..];
+        }
+        // Freeze the selection at release, even if another move arrived in the same frame.
+        let released = events.iter().any(|event| {
+            match event {
+                Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => self.pointer = Some(*pos),
+                Event::PointerGone => self.pointer = None,
+                Event::Key {
+                    key, pressed: false, ..
+                } => return *key == self.key,
+                Event::ModifiersChanged(mods) => return !mods_held(*mods, self.shortcut),
+                _ => {}
+            }
+            false
+        });
+        if !released {
+            self.pointer = input.pointer.latest_pos();
+        }
+        if let Some(pos) = self.pointer {
+            self.moved |= self
+                .origin_pointer
+                .is_none_or(|origin| pos.distance(origin) > MOVE_THRESHOLD);
+        }
+        let held_mods = mods_held(input.modifiers, self.shortcut);
+        self.saw_modifiers |= held_mods;
+        released || !input.key_down(self.key) || (self.saw_modifiers && !held_mods)
+    }
+}
+
 fn inspect_input(ctx: &Context, hold: &mut Option<Hold>) -> (bool, bool, Option<Pos2>) {
     ctx.input_mut(|input| {
-        let mut escaped = false;
-        let mut focus_lost = !input.focused;
-        let mut modifier_dropped = false;
-        let hold_key = hold.map(|h| h.key);
-        let hold_shortcut = hold.map(|h| h.shortcut);
-
+        let mut cancelled = !input.focused;
         input.events.retain(|event| match event {
             Event::Key {
                 key: Key::Escape,
                 pressed: true,
                 ..
             } => {
-                escaped = true;
+                cancelled = true;
                 false
             }
             Event::WindowFocused(false) => {
-                focus_lost = true;
+                cancelled = true;
                 true
             }
-            Event::ModifiersChanged(mods) => {
-                if let Some(shortcut) = hold_shortcut
-                    && !mods_held(*mods, shortcut)
-                {
-                    modifier_dropped = true;
-                }
-                true
-            }
-            // Swallow key repeats from the trigger shortcut so they never leak behind the overlay.
             Event::Key {
                 key,
                 pressed: true,
                 repeat: true,
                 ..
-            } if Some(*key) == hold_key => false,
+            } if hold.is_some_and(|h| *key == h.key) => false,
             _ => true,
         });
-
-        let pointer = input.pointer.latest_pos();
-        let mut released = false;
-        if let Some(state) = hold.as_mut() {
-            if let Some(pos) = pointer {
-                match state.origin_pointer {
-                    Some(origin) if pos.distance(origin) > MOVE_THRESHOLD => state.moved = true,
-                    None => state.moved = true,
-                    _ => {}
-                }
-            }
-            let held_mods = mods_held(input.modifiers, state.shortcut);
-            if held_mods {
-                state.saw_modifiers = true;
-            }
-            let key_down = input.key_down(state.key);
-            released = !key_down || modifier_dropped || (state.saw_modifiers && !held_mods);
+        if let Some(state) = hold {
+            (cancelled, state.update(input), state.pointer)
+        } else {
+            (cancelled, false, input.pointer.latest_pos())
         }
-        (escaped || focus_lost, released, pointer)
     })
 }
 
-pub fn show(ctx: &Context, language: Language, wheels: &[Wheel], session: &mut Session) -> Outcome {
+pub fn show(
+    ctx: &Context,
+    language: Language,
+    motion: MotionPreference,
+    wheels: &[Wheel],
+    session: &mut Session,
+) -> Outcome {
     let Some(wheel) = wheels.get(session.index) else {
         return Outcome::Cancel;
     };
@@ -173,13 +194,19 @@ pub fn show(ctx: &Context, language: Language, wheels: &[Wheel], session: &mut S
     let diameter = (viewport.size().min_elem() - 80.).clamp(200., 384.);
     let radius = diameter * 0.5;
     let center = viewport.center();
-    let sectors = build_sectors(wheel);
+    let occupied = wheel.slots.map(|slot| slot.is_some());
+    let changed = session.occupied != occupied;
+    if changed {
+        session.occupied = occupied;
+        session.sectors = build_sectors(occupied);
+    }
+    let sectors = &session.sectors;
     let holding = session.hold.is_some();
     let can_pick = session.hold.is_none_or(|state| state.moved);
     let hovered_slot = can_pick
         .then_some(pointer)
         .flatten()
-        .and_then(|pos| hit_sector(&sectors, (pos - center) / radius, holding));
+        .and_then(|pos| hit_sector(sectors, (pos - center) / radius, holding));
 
     if released {
         return hovered_slot
@@ -202,7 +229,8 @@ pub fn show(ctx: &Context, language: Language, wheels: &[Wheel], session: &mut S
         .backdrop_color(backdrop)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            draw_wheel(ui, diameter, wheel, &sectors, hovered_slot, holding, language)
+            let animate = !changed && radial::animate_selection(ui, motion);
+            draw_wheel(ui, diameter, wheel, session, hovered_slot, language, animate)
         });
 
     if modal.inner != Outcome::Open {
@@ -218,25 +246,29 @@ fn draw_wheel(
     ui: &mut Ui,
     diameter: f32,
     wheel: &Wheel,
-    sectors: &[Sector],
+    session: &Session,
     hovered_slot: Option<usize>,
-    holding: bool,
     language: Language,
+    animate: bool,
 ) -> Outcome {
+    let holding = session.hold.is_some();
+    let sectors = &session.sectors;
     let (rect, area) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::CLICK);
     let center = rect.center();
     let radius = diameter * 0.5;
     let id = area.id;
     let p = Palette::of(ui.ctx());
-    let accent = Accent::of(ui.ctx());
     let painter = ui.painter();
     radial::paint_housing(painter, center, radius, p);
 
     let hovered_runnable = hovered_slot.is_some_and(|i| wheel.slots[i].is_some_and(|a| !a.needs_project()));
     let center_hovered = !holding
-        && area
-            .hover_pos()
-            .is_some_and(|pos| ((pos - center) / radius).length() <= CENTER_RADIUS);
+        && ui.input(|input| {
+            input
+                .pointer
+                .hover_pos()
+                .is_some_and(|pos| pos.distance(center) <= radius * CENTER_RADIUS)
+        });
     if hovered_runnable || center_hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
@@ -245,7 +277,8 @@ fn draw_wheel(
         area.interact_pointer_pos()
             .map(|pos| (pos - center) / radius)
             .map_or(Outcome::Open, |offset| {
-                if !(CENTER_RADIUS..=OUTER_RADIUS).contains(&offset.length()) {
+                let distance = offset.length();
+                if distance <= CENTER_RADIUS || distance > HIT_OUTER_RADIUS {
                     Outcome::Cancel
                 } else {
                     hit_sector(sectors, offset, false)
@@ -263,8 +296,7 @@ fn draw_wheel(
             continue;
         };
         let runnable = !action.needs_project();
-        let offset = sector.content_offset(sectors.len());
-        let pos = center + offset * radius;
+        let pos = center + sector.offset * radius;
         let button = ui.interact(
             Rect::from_center_size(pos, Vec2::splat(radius * 0.21)),
             id.with(sector.slot),
@@ -272,22 +304,11 @@ fn draw_wheel(
         );
         let label = action.label(language);
         let hovered = hovered_slot == Some(sector.slot);
-        let focused = runnable && button.has_focus();
-        let active = runnable && (hovered || focused);
+        let active = runnable && (hovered || (hovered_slot.is_none() && button.has_focus()));
         button.widget_info(|| WidgetInfo::selected(Role::Button, runnable, active, label));
 
-        let (fill, outline) = radial::sector_colors(ui.ctx(), active, hovered && !runnable, focused);
-        sector.paint(painter, center, radius, fill, outline);
-        let ink = if runnable { p.foreground } else { p.muted };
-        radial::paint_action_icon(
-            painter,
-            pos - vec2(0., radius * 0.067),
-            action,
-            if active { accent } else { ink },
-            radius * 0.116,
-        );
-        let limit = sector.label_limit(offset + vec2(0., 0.073), &[]) * radius;
-        radial::paint_sector_label(painter, pos, radius, label, limit, ink);
+        let state = SectorState::new(&button, active, hovered && !runnable, animate);
+        sector.paint(painter, center, radius, action, label, state);
         let clicked = runnable && button.clicked();
         if !runnable && hovered {
             button.on_hover_text(language.text(Text::WheelUnavailable));
@@ -343,194 +364,4 @@ fn center_circle(ui: &Ui, id: Id, center: Pos2, radius: f32, name: &str, hovered
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use app_preferences::Panel;
-    use app_window::test_support::{Window, pointer};
-    use egui::{Shape, pos2};
-
-    fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
-        Event::Key {
-            key,
-            pressed,
-            repeat: false,
-            physical_key: None,
-            modifiers,
-        }
-    }
-
-    #[test]
-    fn hold_without_moving_cancels_and_move_then_release_runs_hovered_action() {
-        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
-        let wheels = vec![Wheel::default()];
-        let shortcut = wheels[0].shortcut.unwrap();
-        let origin = pos2(600., 380.);
-
-        // Holding and releasing Alt+R without moving the mouse cancels (nothing runs).
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-        let mut result = Outcome::Open;
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        assert_eq!(result, Outcome::Open);
-        window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-
-        // Holding Alt+R, sweeping upward onto Settings, then releasing Alt executes Settings.
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        assert_eq!(result, Outcome::Open);
-        window.run(vec![Event::PointerMoved(origin + vec2(0., -140.))], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Open);
-        window.run(vec![Event::ModifiersChanged(Modifiers::NONE)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Run(WheelAction::Settings));
-
-        // Even when opened with the cursor in a corner, the wheel stays centered and unmoved release cancels.
-        let corner = pos2(40., 40.);
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(corner));
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(corner),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        let output = window.run(vec![], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        let center_widget = output
-            .widgets
-            .iter()
-            .find(|w| w.text == "Default" && w.role == egui::accesskit::Role::Button)
-            .unwrap();
-        assert!(center_widget.rect.center().distance(window.screen().center()) < 1.);
-        window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-    }
-
-    #[test]
-    fn returning_to_center_or_losing_focus_or_hovering_unavailable_cancels_on_release() {
-        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
-        let mut wheel = Wheel::default();
-        wheel.slots[2] = Some(WheelAction::BunDev);
-        let wheels = vec![wheel];
-        let shortcut = wheels[0].shortcut.unwrap();
-        let origin = pos2(600., 380.);
-
-        // Move to Left panel then back to center -> release cancels.
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-        let mut result = Outcome::Open;
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        window.run(vec![Event::PointerMoved(origin + vec2(-130., 0.))], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        window.run(vec![Event::PointerMoved(origin)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-
-        // Move onto unavailable BunDev -> release cancels.
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        window.run(vec![Event::PointerMoved(origin + vec2(130., 0.))], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-
-        // Move onto Left panel, then lose window focus (e.g., Alt+Tab) -> cancels instead of running.
-        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-        window.run(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                key_event(Key::R, true, Modifiers::ALT),
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
-        );
-        window.run(vec![Event::PointerMoved(origin + vec2(-130., 0.))], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        window.run(vec![Event::WindowFocused(false)], |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-    }
-
-    #[test]
-    fn overlay_has_no_square_frame_no_wheel_switcher_and_shows_active_name_in_center() {
-        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
-        let mut wheels = vec![Wheel::default()];
-        let mut custom = Wheel::empty("Workspace".into());
-        custom.slots[0] = Some(WheelAction::Panel(Panel::Left));
-        wheels.push(custom);
-        let mut session = Session::click(1, Id::unique("bar"));
-        window.run(vec![], |ui| {
-            show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        let output = window.run(vec![], |ui| {
-            show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        // No "Default" tab from another wheel appears; the active wheel's name is in the center.
-        assert!(!output.widgets.iter().any(|w| w.text == "Default"));
-        let center_widget = output
-            .widgets
-            .iter()
-            .find(|w| w.text == "Workspace" && w.role == egui::accesskit::Role::Button)
-            .unwrap();
-        assert!(center_widget.rect.center().distance(window.screen().center()) < 1.);
-        // No opaque square panel rect surrounds the wheel (only the full-screen backdrop rect is allowed).
-        assert!(!output.shapes.iter().any(|item| matches!(&item.shape,
-            Shape::Rect(r) if r.rect != window.screen() && r.fill != Color32::TRANSPARENT && r.rect.width() > 100.
-        )));
-        // Clicking the center cancels in click mode.
-        let mut result = Outcome::Open;
-        window.run(pointer(center_widget.rect.center(), Some(true)), |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        window.run(pointer(center_widget.rect.center(), Some(false)), |ui| {
-            result = show(ui.ctx(), Language::English, &wheels, &mut session);
-        });
-        assert_eq!(result, Outcome::Cancel);
-    }
-}
+mod tests;

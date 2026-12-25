@@ -1,9 +1,11 @@
-use app_design::components::radial::{self, INNER_RADIUS, ITEM_RADIUS, OUTER_RADIUS, Sector};
+use app_design::components::radial::{self, CENTER_RADIUS, HIT_INNER_RADIUS, HIT_OUTER_RADIUS, ITEM_RADIUS, Sector};
 use app_preferences::{Wheel, WheelAction};
-use egui::Vec2;
+use egui::cache::{ComputerMut, FrameCache};
+use egui::{Context, Vec2};
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in crate::sections::action_wheel) enum Target {
     Slot(usize),
     InsertAfter(usize),
@@ -90,9 +92,30 @@ pub(super) struct Layout {
     pub(super) cutout_radius: f32,
 }
 
+#[derive(Default)]
+struct LayoutBuilder;
+
+type LayoutKey = ([bool; 8], Option<Target>);
+
+impl ComputerMut<LayoutKey, Arc<Layout>> for LayoutBuilder {
+    fn compute(&mut self, (occupied, selected): LayoutKey) -> Arc<Layout> {
+        Arc::new(Layout::new(occupied, selected))
+    }
+}
+
 impl Layout {
-    pub(super) fn new(wheel: &Wheel, selected: Option<Target>) -> Self {
-        let filled: Vec<usize> = (0..8).filter(|&i| wheel.slots[i].is_some()).collect();
+    pub(super) fn get(ctx: &Context, wheel: &Wheel, selected: Option<Target>) -> Arc<Self> {
+        let occupied = wheel.slots.map(|slot| slot.is_some());
+        // Only an empty target can affect the position and identity of the insertion buttons.
+        let selected = selected.filter(|target| target.action(wheel).is_none());
+        ctx.memory_mut(|memory| {
+            let cache = memory.caches.cache::<FrameCache<Arc<Self>, LayoutBuilder>>();
+            Arc::clone(cache.get((occupied, selected)))
+        })
+    }
+
+    pub(super) fn new(occupied: [bool; 8], selected: Option<Target>) -> Self {
+        let filled: Vec<usize> = (0..8).filter(|&i| occupied[i]).collect();
         if filled.is_empty() {
             return Self {
                 sectors: Vec::new(),
@@ -139,13 +162,13 @@ impl Layout {
                 real_targets[k] = Some(target);
             }
         }
-        let mut unused_labels = (0..8).filter(|&i| wheel.slots[i].is_none() && !used_label[i]);
+        let mut unused_labels = (0..8).filter(|&i| !occupied[i] && !used_label[i]);
 
-        let mut sectors = Vec::with_capacity(n);
+        let mut trailing = [None; 8];
         let mut empty = Vec::with_capacity(plus_count);
         for (k, &slot) in filled.iter().enumerate() {
             let center = origin + k as f32 * span;
-            let trailing_empty = chosen[k].then(|| {
+            trailing[k] = chosen[k].then(|| {
                 let (target, label_slot) = match real_targets[k] {
                     Some(real) => (Target::Slot(real), real),
                     None => (Target::InsertAfter(slot), unused_labels.next().unwrap_or(slot)),
@@ -158,11 +181,16 @@ impl Layout {
                 });
                 index
             });
-            sectors.push(SectorEntry {
-                sector: Sector::equal(slot, center, span),
-                trailing_empty,
-            });
         }
+        let cutouts: Vec<_> = empty.iter().map(|slot| (slot.offset(), cutout_radius)).collect();
+        let sectors = filled
+            .into_iter()
+            .enumerate()
+            .map(|(k, slot)| SectorEntry {
+                sector: Sector::equal(slot, origin + k as f32 * span, n, &cutouts),
+                trailing_empty: trailing[k],
+            })
+            .collect();
         Self {
             sectors,
             empty,
@@ -171,19 +199,12 @@ impl Layout {
         }
     }
 
-    pub(super) fn cutouts(&self) -> Vec<(Vec2, f32)> {
-        self.empty
-            .iter()
-            .map(|slot| (slot.offset(), self.cutout_radius))
-            .collect()
-    }
-
     pub(super) fn hit(&self, offset: Vec2) -> Option<Option<Target>> {
         let distance = offset.length();
-        if distance <= 0.32 {
+        if distance <= CENTER_RADIUS {
             return Some(None);
         }
-        if !(INNER_RADIUS..=OUTER_RADIUS).contains(&distance) {
+        if !(HIT_INNER_RADIUS..=HIT_OUTER_RADIUS).contains(&distance) {
             return None;
         }
         for slot in &self.empty {

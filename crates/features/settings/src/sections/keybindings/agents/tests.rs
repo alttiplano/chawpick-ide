@@ -208,6 +208,7 @@ fn selecting_an_agent_slot_and_recording_a_panel_shortcut_are_exclusive() {
                     language: Language::English,
                     store: &mut store,
                     profile: None,
+                    motion: app_design::motion::MotionPreference::Reduced,
                     updates: false,
                 };
                 keys.show(ui, Text::Agents, &mut view);

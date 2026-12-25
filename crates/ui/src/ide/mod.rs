@@ -58,13 +58,12 @@ impl Ide {
                 match triggered.binding {
                     Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                     Binding::Wheel(index) => {
-                        let pointer = ui.ctx().input(|i| i.pointer.latest_pos());
                         self.wheel = Some(app_action_wheel::Session::hold(
                             index,
                             egui::Id::unique("wheel_key"),
                             triggered.key,
                             triggered.shortcut,
-                            pointer,
+                            triggered.pointer,
                         ));
                     }
                 }
@@ -107,7 +106,7 @@ impl Ide {
             workspace::companion(ui, bounds, &preferences.pet, motion);
             if let Some(session) = &mut self.wheel {
                 let opener = session.opener();
-                let result = app_action_wheel::show(ui.ctx(), language, &preferences.controls.wheels, session);
+                let result = app_action_wheel::show(ui.ctx(), language, motion, &preferences.controls.wheels, session);
                 if let app_action_wheel::Outcome::Run(action) = result {
                     match action {
                         WheelAction::Panel(panel) => self.panels.visibility.toggle(panel),
@@ -122,6 +121,7 @@ impl Ide {
             }
             let view = app_settings::View {
                 language,
+                motion,
                 store,
                 profile: Some(app_settings::Profile {
                     name: session.display_name(),
