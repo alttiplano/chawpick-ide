@@ -29,7 +29,7 @@ pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
 
 #[derive(Default)]
 pub(crate) struct Agents {
-    selected_slot: Option<usize>,
+    pub(super) selected_slot: Option<usize>,
     query: String,
     logos: logo::Logos,
 }

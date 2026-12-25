@@ -186,6 +186,7 @@ fn agent_picker_and_shared_slots_preserve_individual_layouts() {
     let mut h = Harness::new();
     let add = "Add shortcut";
     let share = Language::English.text(Text::ApplyToAllAgents);
+    h.click(share);
     h.click(add);
     assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
     h.click(share);

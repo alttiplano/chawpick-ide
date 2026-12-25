@@ -72,12 +72,22 @@ pub enum Agent {
     Kimi,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentShortcuts {
     pub selected: Agent,
     individual: BTreeMap<Agent, u16>,
     shared: Option<u16>,
+}
+
+impl Default for AgentShortcuts {
+    fn default() -> Self {
+        Self {
+            selected: Agent::default(),
+            individual: BTreeMap::new(),
+            shared: Some(Self::DEFAULT_SLOTS),
+        }
+    }
 }
 
 impl AgentShortcuts {

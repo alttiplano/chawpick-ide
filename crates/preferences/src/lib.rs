@@ -215,6 +215,18 @@ mod tests {
     }
 
     #[test]
+    fn agent_sharing_starts_enabled_and_remembers_opt_out() {
+        let folder = Folder::new();
+        let mut store = folder.open();
+        let mut layout = store.preferences().agent_shortcuts.clone();
+        assert!(layout.is_shared());
+        layout.toggle_shared();
+        store.set_agent_shortcuts(layout);
+        drop(store);
+        assert!(!folder.open().preferences().agent_shortcuts.is_shared());
+    }
+
+    #[test]
     fn agent_layouts_survive_restart_and_default_for_existing_profiles() {
         let folder = Folder::new();
         folder.write(r#"{"format":1,"language":"es"}"#);
@@ -222,7 +234,8 @@ mod tests {
         let mut layout = store.preferences().agent_shortcuts.clone();
         assert_eq!(layout.selected, Agent::Codex);
         assert_eq!(layout.slots(), 5);
-        assert!(!layout.is_shared());
+        assert!(layout.is_shared());
+        layout.toggle_shared();
         layout.selected = Agent::ClaudeCode;
         layout.add_slot();
         layout.toggle_shared();

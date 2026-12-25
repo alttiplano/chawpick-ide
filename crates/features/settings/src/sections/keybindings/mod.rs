@@ -19,8 +19,18 @@ pub(crate) struct Keys {
 impl Keys {
     pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>) {
         match group {
-            Text::Agents => self.agents.show(ui, view.language, view.store),
-            Text::GlobalKeys => global::show(ui, view, &mut self.recorder),
+            Text::Agents => {
+                self.agents.show(ui, view.language, view.store);
+                if self.agents.selected_slot.is_some() && self.recorder.is_recording() {
+                    self.recorder.cancel();
+                }
+            }
+            Text::GlobalKeys => {
+                global::show(ui, view, &mut self.recorder);
+                if self.recorder.is_recording() {
+                    self.agents.selected_slot = None;
+                }
+            }
             Text::CodeMode | Text::ZenMode => {
                 ui.weak(view.language.text(Text::ModeHint));
             }

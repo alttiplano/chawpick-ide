@@ -45,6 +45,10 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
+    pub(super) fn is_recording(&self) -> bool {
+        self.target.is_some()
+    }
+
     pub fn reset(&mut self, store: &mut PreferenceStore) {
         self.cancel();
         let mut controls = store.preferences().controls.clone();

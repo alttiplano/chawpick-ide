@@ -154,6 +154,9 @@ fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
     let window = Window::new(app_window::MIN_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let mut layout = store.preferences().agent_shortcuts.clone();
+    layout.toggle_shared();
+    store.set_agent_shortcuts(layout);
     let mut agents = Agents::default();
     let mut draw = |events| window.frame(events, |ui| agents.show(ui, Language::English, &mut store));
     draw(vec![]);
@@ -174,4 +177,39 @@ fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
     assert_eq!(layout.selected, Agent::ClaudeCode);
     assert_eq!(layout.slots(), 6);
     assert!(layout.is_shared());
+}
+
+#[test]
+fn selecting_an_agent_slot_and_recording_a_panel_shortcut_are_exclusive() {
+    use app_window::test_support::pointer;
+    let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let mut keys = super::super::Keys::default();
+    let mut click = |keys: &mut super::super::Keys, label: &str| {
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                let mut view = crate::View {
+                    language: Language::English,
+                    store: &mut store,
+                    profile: None,
+                    updates: false,
+                };
+                keys.show(ui, Text::Agents, &mut view);
+                keys.show(ui, Text::GlobalKeys, &mut view);
+            })
+        };
+        let pos = find(&draw(vec![]), label).rect.center();
+        draw(pointer(pos, Some(true)));
+        draw(pointer(pos, Some(false)));
+        draw(vec![]);
+    };
+    click(&mut keys, "Shortcut 1");
+    assert_eq!(keys.agents.selected_slot, Some(0));
+    click(&mut keys, Language::English.text(Text::ToggleLeft));
+    assert_eq!(keys.agents.selected_slot, None);
+    assert!(keys.recorder.is_recording());
+    click(&mut keys, "Shortcut 2");
+    assert_eq!(keys.agents.selected_slot, Some(1));
+    assert!(!keys.recorder.is_recording());
 }
