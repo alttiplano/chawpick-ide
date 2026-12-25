@@ -1,105 +1,84 @@
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::{AgentShortcuts, PreferenceStore};
-use egui::{FontId, Rect, Role, ScrollArea, Sense, Shape, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, epaint, vec2};
+use app_preferences::PreferenceStore;
+use egui::{FontId, Rect, Role, Sense, Shape, StrokeKind, Ui, Vec2, WidgetInfo, epaint, vec2};
 
+const SLOT_COUNT: usize = 6;
 const SLOT_RADIUS: u8 = 4;
 
 pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut PreferenceStore, selected: &mut Option<usize>) {
     let layout = &store.preferences().agent_shortcuts;
-    let count = usize::from(layout.slots());
-    let shared = layout.is_shared();
+    let count = SLOT_COUNT as f32;
     let gap = if rect.width() < 360. { 6. } else { 12. };
-    let defaults = f32::from(AgentShortcuts::DEFAULT_SLOTS);
-    let side = ((rect.width() - defaults * gap) / (defaults + 1.))
-        .floor()
-        .clamp(28., 84.);
+    let side = ((rect.width() - (count - 1.) * gap) / count).floor().clamp(0., 84.);
     let stride = side + gap;
-    let width = count as f32 * stride + side;
-    let row = Rect::from_center_size(rect.center() - vec2(0., 16.), vec2(rect.width().min(width), side + 10.));
-    let mut strip = ui.new_child(UiBuilder::new().id_salt("agent_slots").max_rect(row));
-    let owner = (!shared).then_some(layout.selected);
+    let width = count * stride - gap;
+    let row = Rect::from_center_size(rect.center() - vec2(0., 21.), vec2(width, side));
+    let id = ui.scope_id().with("agent_slots");
+    let palette = Palette::of(ui.ctx());
+    let accent = Accent::of(ui.ctx());
     let mut next = if ui.input(|input| input.pointer.any_click()) {
         None
     } else {
         *selected
     };
-    let add = ScrollArea::horizontal()
-        .id_salt(owner)
-        .stick_to_right(true)
-        .show_viewport(&mut strip, |ui, viewport| {
-            let (bounds, _) = ui.allocate_exact_size(vec2(width, side), Sense::hover());
-            let palette = Palette::of(ui.ctx());
-            let accent = Accent::of(ui.ctx());
-            let slot = |i: usize| Rect::from_min_size(bounds.min + vec2(i as f32 * stride, 0.), Vec2::splat(side));
-            let first = (viewport.left() / stride).floor() as usize;
-            let end = (viewport.right() / stride).ceil() as usize;
-            for i in first..end.min(count) {
-                let square = slot(i);
-                let button = ui
-                    .interact(square, ui.scope_id().with(i), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if button.clicked() {
-                    next = (*selected != Some(i)).then_some(i);
-                }
-                let active = *selected == Some(i);
-                let number = (i + 1).to_string();
-                button.widget_info(|| {
-                    WidgetInfo::selected(
-                        Role::Button,
-                        true,
-                        active,
-                        lang.text_with(Text::AgentShortcutSlot, &[("number", &number)]),
-                    )
-                });
-                let fill = if active {
-                    palette.background.lerp_to_gamma(accent, 0.46)
-                } else if button.hovered() {
-                    palette.control_pressed
-                } else {
-                    palette.control_hover
-                };
-                if active {
-                    ui.painter().rect_filled(square, SLOT_RADIUS, fill);
-                    dashed_outline(ui, square.shrink(0.5), f32::from(SLOT_RADIUS) - 0.5, (1., accent), 3.);
-                } else {
-                    let border = if button.has_focus() {
-                        accent
-                    } else {
-                        palette.foreground.gamma_multiply(0.06)
-                    };
-                    ui.painter()
-                        .rect(square, SLOT_RADIUS, fill, (1., border), StrokeKind::Inside);
-                }
-                let center = paint_slot_marks(ui, square, number, active, palette.foreground);
-                if active {
-                    let hit = Rect::from_center_size(center, Vec2::splat((side * 0.45).min(24.))).intersect(square);
-                    let clear = ui
-                        .interact(hit, button.id.with("clear"), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, lang.text(Text::ClearSlot)));
-                    if clear.clicked() {
-                        next = None;
-                    }
-                }
+    for i in 0..SLOT_COUNT {
+        let square = Rect::from_min_size(row.min + vec2(i as f32 * stride, 0.), Vec2::splat(side));
+        let button = ui
+            .interact(square, id.with(i), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if button.clicked() {
+            next = (*selected != Some(i)).then_some(i);
+        }
+        let active = *selected == Some(i);
+        let number = (i + 1).to_string();
+        button.widget_info(|| {
+            WidgetInfo::selected(
+                Role::Button,
+                true,
+                active,
+                lang.text_with(Text::AgentShortcutSlot, &[("number", &number)]),
+            )
+        });
+        let fill = if active {
+            palette.background.lerp_to_gamma(accent, 0.46)
+        } else if button.hovered() {
+            palette.control_pressed
+        } else {
+            palette.control_hover
+        };
+        if active {
+            ui.painter().rect_filled(square, SLOT_RADIUS, fill);
+            dashed_outline(ui, square, accent);
+        } else {
+            let border = if button.has_focus() {
+                accent
+            } else {
+                palette.foreground.gamma_multiply(0.06)
+            };
+            ui.painter()
+                .rect(square, SLOT_RADIUS, fill, (1., border), StrokeKind::Inside);
+        }
+        let center = paint_slot_marks(ui, square, number, active, palette.foreground);
+        if active {
+            let hit = Rect::from_center_size(center, Vec2::splat((side * 0.45).min(24.))).intersect(square);
+            let clear = ui
+                .interact(hit, button.id.with("clear"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, lang.text(Text::ClearSlot)));
+            if clear.clicked() {
+                next = None;
             }
-            add_button(ui, slot(count), lang)
-        })
-        .inner;
+        }
+    }
     if next != *selected {
         *selected = next;
         ui.ctx().request_repaint();
     }
-    let toggle = checkbox(ui, rect.with_min_y(rect.bottom() - 42.), lang, shared);
-    if add || toggle {
+    if checkbox(ui, rect.with_min_y(rect.bottom() - 42.), lang, layout.is_shared()) {
+        *selected = None;
         let mut changed = layout.clone();
-        if add {
-            changed.add_slot();
-        }
-        if toggle {
-            *selected = None;
-            changed.toggle_shared();
-        }
+        changed.toggle_shared();
         store.set_agent_shortcuts(changed);
         ui.ctx().request_repaint();
     }
@@ -126,34 +105,14 @@ fn paint_slot_marks(ui: &Ui, square: Rect, number: String, active: bool, color: 
     center
 }
 
-fn dashed_outline(ui: &Ui, rect: Rect, radius: f32, stroke: (f32, egui::Color32), dash: f32) {
+fn dashed_outline(ui: &Ui, rect: Rect, accent: egui::Color32) {
     let mut outline = Vec::new();
-    epaint::tessellator::path::rounded_rectangle(&mut outline, epaint::RoundedRect::new(rect, radius));
+    epaint::tessellator::path::rounded_rectangle(
+        &mut outline,
+        epaint::RoundedRect::new(rect.shrink(0.5), f32::from(SLOT_RADIUS) - 0.5),
+    );
     outline.push(outline[0]);
-    ui.painter().extend(Shape::dashed_line(&outline, stroke, dash, dash));
-}
-
-fn add_button(ui: &Ui, rect: Rect, lang: Language) -> bool {
-    let button = ui.interact(rect, ui.scope_id().with("add"), Sense::click());
-    let label = lang.text(Text::AddAgentShortcut);
-    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if ui.is_rect_visible(rect) {
-        let color = if button.hovered() || button.has_focus() {
-            Accent::of(ui.ctx())
-        } else {
-            Palette::of(ui.ctx()).muted
-        };
-        dashed_outline(ui, rect.shrink(1.), f32::from(SLOT_RADIUS), (1.4, color), 4.);
-        let radius = (rect.width() * 0.14).min(10.);
-        for delta in [vec2(radius, 0.), vec2(0., radius)] {
-            ui.painter()
-                .line_segment([rect.center() - delta, rect.center() + delta], (2., color));
-        }
-    }
-    button
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label)
-        .clicked()
+    ui.painter().extend(Shape::dashed_line(&outline, (1., accent), 3., 3.));
 }
 
 fn checkbox(ui: &Ui, area: Rect, lang: Language, checked: bool) -> bool {

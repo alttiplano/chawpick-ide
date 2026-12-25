@@ -1,7 +1,6 @@
 use crate::Controls;
 use app_i18n::Language;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,46 +75,40 @@ pub enum Agent {
 #[serde(default)]
 pub struct AgentShortcuts {
     pub selected: Agent,
-    individual: BTreeMap<Agent, u16>,
-    shared: Option<u16>,
+    #[serde(deserialize_with = "deserialize_sharing")]
+    shared: bool,
+}
+
+// Older profiles stored the shared slot count, or null when sharing was off.
+fn deserialize_sharing<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Sharing {
+        Enabled(bool),
+        Legacy(Option<u16>),
+    }
+    Ok(match Sharing::deserialize(deserializer)? {
+        Sharing::Enabled(enabled) => enabled,
+        Sharing::Legacy(count) => count.is_some(),
+    })
 }
 
 impl Default for AgentShortcuts {
     fn default() -> Self {
         Self {
             selected: Agent::default(),
-            individual: BTreeMap::new(),
-            shared: Some(Self::DEFAULT_SLOTS),
+            shared: true,
         }
     }
 }
 
 impl AgentShortcuts {
-    pub const DEFAULT_SLOTS: u16 = 5;
-
-    pub fn slots(&self) -> u16 {
-        self.shared
-            .or_else(|| self.individual.get(&self.selected).copied())
-            .unwrap_or_default()
-            .max(Self::DEFAULT_SLOTS)
-    }
-
     pub fn is_shared(&self) -> bool {
-        self.shared.is_some()
+        self.shared
     }
 
     pub fn toggle_shared(&mut self) {
-        // Sharing starts with a copy so each agent can recover its original layout.
-        self.shared = if self.is_shared() { None } else { Some(self.slots()) };
-    }
-
-    pub fn add_slot(&mut self) {
-        let count = self.slots().saturating_add(1);
-        if let Some(shared) = &mut self.shared {
-            *shared = count;
-        } else {
-            self.individual.insert(self.selected, count);
-        }
+        self.shared = !self.shared;
     }
 }
 

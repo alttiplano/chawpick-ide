@@ -182,39 +182,35 @@ fn clearing_an_empty_agent_search_restores_six_visible_rows() {
 }
 
 #[test]
-fn agent_picker_and_shared_slots_preserve_individual_layouts() {
+fn agent_picker_and_sharing_keep_six_fixed_slots() {
     let mut h = Harness::new();
-    let add = "Add shortcut";
+    let last = "Shortcut 6";
     let share = Language::English.text(Text::ApplyToAllAgents);
     h.click(share);
-    h.click(add);
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
-    h.click(share);
+    assert!(!h.store.preferences().agent_shortcuts.is_shared());
     let initial = h.draw(vec![]);
     assert!(!initial.iter().any(|item| item.text == "Claude Code"));
     h.click("Codex");
     let picker = h.draw(vec![]);
     let panel = Language::English.text(Text::ToggleLeft);
     assert_eq!(find(&picker, panel).rect, find(&initial, panel).rect);
-    assert_eq!(find(&picker, add).rect, find(&initial, add).rect);
+    assert_eq!(find(&picker, last).rect, find(&initial, last).rect);
     h.click("Claude Code");
     assert_eq!(
         h.store.preferences().agent_shortcuts.selected,
         app_preferences::Agent::ClaudeCode
     );
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
-    for count in 7..=10 {
-        h.click(add);
-        assert_eq!(h.store.preferences().agent_shortcuts.slots(), count);
-    }
+    assert!(!h.store.preferences().agent_shortcuts.is_shared());
     h.click(share);
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+    assert!(h.store.preferences().agent_shortcuts.is_shared());
     h.click("Claude Code");
     h.press(egui::Key::Escape, egui::Modifiers::NONE);
-    find(&h.draw(vec![]), add);
+    find(&h.draw(vec![]), last);
     h.click("Claude Code");
     h.click("Codex");
-    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
+    let widgets = h.draw(vec![]);
+    assert_eq!(find(&widgets, last).rect, find(&initial, last).rect);
+    assert!(!widgets.iter().any(|item| item.text == "Shortcut 7"));
 }
 
 #[test]

@@ -104,8 +104,8 @@ IDE/
   together. Only the left, bottom and right panel toggles have default bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.
 - The [agent card](crates/features/settings/src/sections/keybindings/agents/mod.rs) saves the
-  selected agent and shortcut slot counts through `app-preferences`. A shared layout starts
-  as a copy of the active layout and preserves each agent's individual slot count.
+  selected agent and sharing preference through `app-preferences`. The view displays six
+  fixed shortcut slots for every agent.
 - The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
   slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
   returns selections to the IDE. Both use the [radial control](crates/shared/design/src/components/radial.rs).

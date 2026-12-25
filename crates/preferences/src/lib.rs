@@ -227,31 +227,21 @@ mod tests {
     }
 
     #[test]
-    fn agent_layouts_survive_restart_and_default_for_existing_profiles() {
+    fn legacy_agent_counts_preserve_selection_and_sharing() {
         let folder = Folder::new();
         folder.write(r#"{"format":1,"language":"es"}"#);
-        let mut store = folder.open();
-        let mut layout = store.preferences().agent_shortcuts.clone();
-        assert_eq!(layout.selected, Agent::Codex);
-        assert_eq!(layout.slots(), 5);
-        assert!(layout.is_shared());
-        layout.toggle_shared();
-        layout.selected = Agent::ClaudeCode;
-        layout.add_slot();
-        layout.toggle_shared();
-        layout.add_slot();
-        store.set_agent_shortcuts(layout);
-        drop(store);
-
-        let restored = folder.open();
-        assert_eq!(restored.preferences().language, Some(Language::Spanish));
-        let mut layout = restored.preferences().agent_shortcuts.clone();
-        assert_eq!(layout.selected, Agent::ClaudeCode);
-        assert_eq!(layout.slots(), 7);
-        layout.toggle_shared();
-        assert_eq!(layout.slots(), 6);
-        layout.selected = Agent::Codex;
-        assert_eq!(layout.slots(), 5);
+        assert_eq!(folder.open().preferences().agent_shortcuts, AgentShortcuts::default());
+        for (shared, expected) in [("65535", true), ("null", false)] {
+            folder.write(&format!(r#"{{"format":1,"agent_shortcuts":{{"selected":"claude_code","individual":{{"codex":8}},"shared":{shared}}}}}"#));
+            let mut store = folder.open();
+            let mut layout = store.preferences().agent_shortcuts.clone();
+            assert_eq!(layout.selected, Agent::ClaudeCode);
+            assert_eq!(layout.is_shared(), expected);
+            layout.toggle_shared();
+            store.set_agent_shortcuts(layout.clone());
+            drop(store);
+            assert_eq!(folder.open().preferences().agent_shortcuts, layout);
+        }
     }
 
     #[test]

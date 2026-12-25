@@ -43,7 +43,7 @@ fn profile_frame_contains_the_logo_name_and_arrow() {
 }
 
 #[test]
-fn checkbox_and_label_are_centered_under_the_five_slots_and_add_button() {
+fn six_slots_fit_and_stay_centered_above_the_checkbox() {
     let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
@@ -60,17 +60,21 @@ fn checkbox_and_label_are_centered_under_the_five_slots_and_add_button() {
                     accent.apply(ui.ctx());
                     agents.show(ui, lang, &mut store);
                 });
-                let add = find(&output.widgets, lang.text(Text::AddAgentShortcut)).rect;
+                let last = find(
+                    &output.widgets,
+                    &lang.text_with(Text::AgentShortcutSlot, &[("number", "6")]),
+                )
+                .rect;
                 let checkbox = find(&output.widgets, lang.text(Text::ApplyToAllAgents)).rect;
                 let slots: Vec<_> = output
                     .shapes
                     .iter()
                     .filter_map(|item| match &item.shape {
-                        Shape::Rect(r) if r.rect.size() == add.size() && !r.stroke.is_empty() => Some(r.rect),
+                        Shape::Rect(r) if r.rect.size() == last.size() && !r.stroke.is_empty() => Some(r.rect),
                         _ => None,
                     })
                     .collect();
-                assert_eq!(slots.len(), 5);
+                assert_eq!(slots.len(), 6);
                 for (index, slot) in slots.iter().enumerate() {
                     assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                         Shape::Text(t) if t.galley.text() == (index + 1).to_string()
@@ -83,10 +87,10 @@ fn checkbox_and_label_are_centered_under_the_five_slots_and_add_button() {
                 assert!(profile.right() <= checkbox.left());
                 assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                     Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default()
-                        && mesh.calc_bounds().contains_rect(profile.union(add))
+                        && mesh.calc_bounds().contains_rect(profile.union(last))
                 )));
-                assert!((checkbox.center().x - slots[0].union(add).center().x).abs() < 1.);
-                assert!(checkbox.top() > add.bottom());
+                assert!((checkbox.center().x - slots[0].union(last).center().x).abs() < 1.);
+                assert!(checkbox.top() > last.bottom());
                 assert!(window.screen().contains_rect(checkbox));
                 assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                     Shape::Rect(r) if checkbox.contains_rect(r.rect) && r.stroke.color == accent.color(theme)
@@ -162,7 +166,7 @@ fn clicking_a_slot_moves_or_clears_the_accent_fill() {
 }
 
 #[test]
-fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
+fn keyboard_can_select_an_agent_and_tab_across_six_slots_to_sharing() {
     let window = Window::new(app_window::MIN_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
@@ -176,18 +180,17 @@ fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
         draw(press(key));
         draw(vec![]);
     }
-    find(&draw(vec![]), "Add shortcut");
-    for _ in 0..app_preferences::AgentShortcuts::DEFAULT_SLOTS {
+    find(&draw(vec![]), "Shortcut 6");
+    for _ in 0..6 {
         draw(press(Key::Tab));
         draw(vec![]);
     }
-    for key in [Key::Tab, Key::Enter, Key::Tab, Key::Space] {
+    for key in [Key::Tab, Key::Space] {
         draw(press(key));
         draw(vec![]);
     }
     let layout = &store.preferences().agent_shortcuts;
     assert_eq!(layout.selected, Agent::ClaudeCode);
-    assert_eq!(layout.slots(), 6);
     assert!(layout.is_shared());
 }
 

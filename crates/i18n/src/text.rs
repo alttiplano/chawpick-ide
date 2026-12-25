@@ -122,7 +122,6 @@ texts! {
     Agents,
     GlobalKeys,
     ApplyToAllAgents,
-    AddAgentShortcut,
     AgentShortcutSlot,
     ModeHint,
     ToggleLeft,
