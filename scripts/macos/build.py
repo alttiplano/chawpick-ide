@@ -58,7 +58,6 @@ def stage_app(app, info, binary):
     executable.chmod(0o755)
     resources = contents / "Resources"
     resources.mkdir()
-    shutil.copyfile(ROOT / "assets/fonts/OFL.txt", resources / "OFL.txt")
     for license_file in ("LICENSE", "LICENSE-GPL"):
         shutil.copyfile(ROOT / license_file, resources / license_file)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))

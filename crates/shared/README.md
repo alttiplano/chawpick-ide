@@ -26,7 +26,8 @@ forward slashes. Each invocation embeds only the requested file at compile time.
 | `app_assets::app_icon!("app-icon.png")` | `assets/app-icon/` | Bytes |
 | `app_assets::image_asset!("get-started/models.png")` | `assets/images/` | Bytes |
 | `app_assets::audio!("previews/es/coral.ogg")` | `assets/audio/` | Bytes |
-| `app_assets::font!("Geist.ttf")` | `assets/fonts/Geist.ttf` |
+| `app_assets::font!("interface/Geist.ttf")` | `assets/fonts/` | Bytes |
+| `app_assets::font!("code/FiraCode.ttf")` | `assets/fonts/` | Bytes |
 
 Inside the title bar, `title_icon!("i-title-bar-left/settings.svg")` adds the
 `layout/icons-title-bar/` prefix to the icon path. Keep such shortcuts local to their view.

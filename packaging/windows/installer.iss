@@ -27,7 +27,6 @@ Source: "{#AppFile}"; DestDir: "{app}\versions\{#AppVer}"; Flags: ignoreversion
 Source: "{#VersionFile}"; DestDir: "{app}"; DestName: "current.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-MIT.txt"
 Source: "..\..\LICENSE-GPL"; DestDir: "{app}"; DestName: "LICENSE-GPL.txt"
-Source: "..\..\assets\fonts\OFL.txt"; DestDir: "{app}"
 
 [Icons]
 Name: "{userprograms}\{#DisplayName}"; Filename: "{app}\versions\{#AppVer}\{#MachineName}.exe"; WorkingDir: "{app}"

@@ -105,7 +105,7 @@ IDE/
   The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
   when the selected family or weight changes. Settings previews named faces without changing
-  the active fonts. The [font notices](assets/fonts/OFL.txt) ship with the desktop packages.
+  the active fonts.
 - [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
   together. Only the left, bottom and right panel toggles have default bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.
