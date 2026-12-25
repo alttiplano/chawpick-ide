@@ -38,7 +38,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, category: Category, can_reset: b
 
 fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> bool {
     let rect = ui.max_rect();
-    let size = if compact { 30. } else { 160. };
+    let size = if compact { 30. } else { 136. };
     let center = rect.right_top() + vec2(-55. - size / 2., super::HEADER_CONTROL_Y);
     let button = egui::Rect::from_center_size(center, vec2(size, 30.));
     let reset = lang.text(Text::ResetKeys);
@@ -56,7 +56,8 @@ fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> 
     } else {
         palette.foreground
     };
-    ui.painter().rect_filled(button, 5, palette.control_hover);
+    ui.painter()
+        .rect_filled(button, 5, palette.control_hover.gamma_multiply(0.5));
     if compact {
         let arc = (0..=24)
             .map(|i| center + egui::Vec2::angled(-2.4 + i as f32 * 0.22) * 7.)

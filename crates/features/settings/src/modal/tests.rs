@@ -476,6 +476,7 @@ fn reset_only_highlights_when_panel_shortcuts_differ() {
     let mut h = Harness::new();
     let reset = Language::English.text(Text::ResetKeys);
     let button = find(&h.draw(vec![]), reset).rect;
+    assert_eq!(button.width(), 136.);
     for theme in [Theme::Dark, Theme::Light] {
         h.window.set_theme(theme);
         let palette = Palette::for_theme(theme);
@@ -491,7 +492,7 @@ fn reset_only_highlights_when_panel_shortcuts_differ() {
             });
             assert_eq!(output.cursor == egui::CursorIcon::PointingHand, pointer_hand);
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
-                Shape::Rect(r) if r.rect == button && r.fill == palette.control_hover
+                Shape::Rect(r) if r.rect == button && r.fill == palette.control_hover.gamma_multiply(0.5)
             )));
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                 Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
