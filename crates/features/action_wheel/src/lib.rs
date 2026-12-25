@@ -31,7 +31,6 @@ pub struct Session {
     index: usize,
     opener: Id,
     hold: Option<Hold>,
-    anchor: Option<Pos2>,
 }
 
 impl Session {
@@ -46,7 +45,6 @@ impl Session {
                 origin_pointer: pointer,
                 moved: false,
             }),
-            anchor: pointer,
         }
     }
 
@@ -55,7 +53,6 @@ impl Session {
             index,
             opener,
             hold: None,
-            anchor: None,
         }
     }
 
@@ -101,18 +98,6 @@ fn hit_sector(sectors: &[Sector], offset: Vec2, unbounded_outer: bool) -> Option
         .iter()
         .find(|sector| sector.contains(offset))
         .map(|sector| sector.slot)
-}
-
-fn wheel_center(viewport: Rect, radius: f32, anchor: Option<Pos2>) -> Pos2 {
-    let Some(anchor) = anchor else {
-        return viewport.center();
-    };
-    let bounds = viewport.shrink(radius + 16.);
-    if bounds.is_positive() {
-        anchor.clamp(bounds.min, bounds.max)
-    } else {
-        viewport.center()
-    }
 }
 
 fn inspect_input(ctx: &Context, hold: &mut Option<Hold>) -> (bool, bool, Option<Pos2>) {
@@ -187,7 +172,7 @@ pub fn show(ctx: &Context, language: Language, wheels: &[Wheel], session: &mut S
     let viewport = ctx.content_rect();
     let diameter = (viewport.size().min_elem() - 80.).clamp(200., 384.);
     let radius = diameter * 0.5;
-    let center = wheel_center(viewport, radius, session.anchor);
+    let center = viewport.center();
     let sectors = build_sectors(wheel);
     let holding = session.hold.is_some();
     let can_pick = session.hold.is_none_or(|state| state.moved);
@@ -417,6 +402,31 @@ mod tests {
             result = show(ui.ctx(), Language::English, &wheels, &mut session);
         });
         assert_eq!(result, Outcome::Run(WheelAction::Settings));
+
+        // Even when opened with the cursor in a corner, the wheel stays centered and unmoved release cancels.
+        let corner = pos2(40., 40.);
+        let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(corner));
+        window.run(
+            vec![
+                Event::ModifiersChanged(Modifiers::ALT),
+                key_event(Key::R, true, Modifiers::ALT),
+                Event::PointerMoved(corner),
+            ],
+            |ui| result = show(ui.ctx(), Language::English, &wheels, &mut session),
+        );
+        let output = window.run(vec![], |ui| {
+            result = show(ui.ctx(), Language::English, &wheels, &mut session);
+        });
+        let center_widget = output
+            .widgets
+            .iter()
+            .find(|w| w.text == "Default" && w.role == egui::accesskit::Role::Button)
+            .unwrap();
+        assert!(center_widget.rect.center().distance(window.screen().center()) < 1.);
+        window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
+            result = show(ui.ctx(), Language::English, &wheels, &mut session);
+        });
+        assert_eq!(result, Outcome::Cancel);
     }
 
     #[test]
