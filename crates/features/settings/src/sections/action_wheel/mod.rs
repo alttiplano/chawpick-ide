@@ -1,5 +1,6 @@
 mod activation;
 mod editor;
+mod icons;
 mod preview;
 mod tabs;
 
@@ -18,6 +19,7 @@ pub(crate) struct Editor {
     index: usize,
     slot: Option<usize>,
     edit: Option<Edit>,
+    category: Option<editor::Category>,
 }
 
 impl Default for Editor {
@@ -26,6 +28,7 @@ impl Default for Editor {
             index: 0,
             slot: Some(0),
             edit: None,
+            category: None,
         }
     }
 }
@@ -38,20 +41,63 @@ impl Editor {
         }
         self.tabs(ui, view, recorder);
         let lang = view.language;
-        ui.add_space(16.);
         let wheel = &view.store.preferences().controls.wheels[self.index];
-        let selected = if ui.available_width() > 600. {
-            let d = (ui.available_width() * 0.53).min(388.);
-            ui.horizontal_top(|ui| {
-                preview::show(ui, wheel, &mut self.slot, d, lang);
-                ui.add_space(12.);
-                ui.vertical(|ui| editor::show(ui, wheel, self.slot, lang)).inner
-            })
-            .inner
+        let width = ui.available_width();
+        let stacked = width < 700.;
+        let diameter = if stacked {
+            width.min(384.)
         } else {
-            preview::show(ui, wheel, &mut self.slot, ui.available_width().min(370.), lang);
-            editor::show(ui, wheel, self.slot, lang)
+            (width * 0.44).min(384.)
         };
+        let panel = if stacked {
+            width.min(440.)
+        } else {
+            (width - diameter - 28.).min(440.)
+        };
+        let gap = ((width - diameter - panel) * 0.5).max(28.);
+        ui.add_space(29.);
+        let height = if stacked {
+            diameter + 24. + editor::HEIGHT
+        } else {
+            diameter
+        };
+        let (area, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        let center = area.center();
+        let (wheel_center, panel_center) = if stacked {
+            (
+                area.center_top() + egui::vec2(0., diameter / 2.),
+                area.center_bottom() - egui::vec2(0., editor::HEIGHT / 2.),
+            )
+        } else {
+            (
+                center - egui::vec2((panel + gap) / 2., 0.),
+                center + egui::vec2((diameter + gap) / 2., 0.),
+            )
+        };
+        let wheel_rect = egui::Rect::from_center_size(wheel_center, egui::Vec2::splat(diameter));
+        if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang) {
+            self.slot = pick;
+            if let Some(action) = pick.and_then(|i| wheel.slots[i]) {
+                self.category = Some(editor::Category::of(action));
+            }
+            ui.ctx().request_repaint();
+        }
+        let panel_rect = egui::Rect::from_center_size(panel_center, egui::vec2(panel, editor::HEIGHT));
+        let category = self.category.get_or_insert_with(|| {
+            self.slot
+                .and_then(|i| wheel.slots[i])
+                .map(editor::Category::of)
+                .unwrap_or_default()
+        });
+        let selected = category.show(
+            ui,
+            panel_rect,
+            wheel,
+            self.slot,
+            lang,
+            view.store.preferences().typography.interface,
+        );
+        ui.add_space(8.);
         if let (Some(value), Some(slot)) = (selected, self.slot) {
             let mut changed = view.store.preferences().controls.clone();
             changed.wheels[self.index].slots[slot] = value;

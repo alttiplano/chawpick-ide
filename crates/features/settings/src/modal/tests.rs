@@ -443,6 +443,7 @@ fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     h.click(Language::English.text(Text::AddWheel));
     h.draw(vec![Event::Text("Mobile".into())]);
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    h.click("Terminal");
     h.click("cargo run");
     let controls = &h.store.preferences().controls;
     assert_eq!(
@@ -772,6 +773,7 @@ fn default_reset_requires_confirmation_and_preserves_the_binding() {
     expected.wheels[0].shortcut = None;
     h.store.set_controls(expected.clone());
     h.click("Action wheel");
+    h.click("Terminal");
     h.click("cargo run");
     assert_ne!(h.store.preferences().controls, expected);
     h.click("Reset");
@@ -861,9 +863,11 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         check(&mut h, true, palette.muted, false);
         h.click("Reset");
         assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
+        h.click("Terminal");
         h.click("cargo run");
         check(&mut h, false, palette.foreground, false);
         check(&mut h, true, Accent::Orange.color(theme), true);
+        h.click("IDE");
         let widgets = h.draw(vec![]);
         let settings = widgets
             .iter()
@@ -950,4 +954,30 @@ fn selected_wheel_keeps_its_size_and_default_cursor_on_hover() {
             assert_eq!(tab(&output.widgets, "Desktop"), other);
         }
     }
+}
+
+#[test]
+fn wheel_add_select_and_clear_follow_the_slot_and_category() {
+    use app_preferences::{Wheel, WheelAction};
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    h.click("Add action to slot 2");
+    h.click("Git");
+    h.click("git pull");
+    let mut expected = Wheel::DEFAULT_SLOTS;
+    expected[1] = Some(WheelAction::GitPull);
+    assert_eq!(h.store.preferences().controls.wheels[0].slots, expected);
+    h.click("Right panel");
+    assert!(
+        h.draw(vec![])
+            .iter()
+            .any(|w| w.text == "Bottom panel" && w.rect.width() > 200.)
+    );
+    h.click("git pull");
+    assert!(h.draw(vec![]).iter().any(|w| w.text == "git push"));
+    h.click("Clear");
+    assert_eq!(h.store.preferences().controls.wheels[0].slots, Wheel::DEFAULT_SLOTS);
+    h.click("Cancel");
+    h.click("git commit");
+    assert_eq!(h.store.preferences().controls.wheels[0].slots, Wheel::DEFAULT_SLOTS);
 }
