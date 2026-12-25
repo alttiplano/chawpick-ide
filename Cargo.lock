@@ -283,6 +283,7 @@ dependencies = [
  "app-assets",
  "app-preferences",
  "egui",
+ "vello_cpu",
 ]
 
 [[package]]

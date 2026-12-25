@@ -1,6 +1,8 @@
 pub mod companion;
 pub mod radial;
+mod settings_icon;
 use egui::{Color32, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+pub use settings_icon::paint_settings_icon;
 
 use crate::theme::{self, Palette};
 

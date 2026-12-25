@@ -1,45 +1,13 @@
-mod solid;
-
+use app_design::components::paint_settings_icon;
 use app_i18n::Text;
+use app_preferences::SettingsCategory;
 use egui::{Color32, Painter, Pos2, Rect, StrokeKind, vec2};
 
 pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f32) {
     let scale = size / 20.;
     let at = |x, y| center + vec2(x, y) * scale;
     match key {
-        Text::Shortcuts | Text::Appearance | Text::Wheel | Text::Audio | Text::General | Text::Account => {
-            solid::paint(p, center, key, color, size);
-        }
-        Text::Companion => {
-            for side in [-1., 1.] {
-                for (x, y) in [(2.6, -5.8), (7.1, -1.8)] {
-                    p.add(egui::Shape::ellipse_filled(
-                        at(side * x, y),
-                        vec2(2., 2.7) * scale,
-                        color,
-                    ));
-                }
-                p.circle_filled(at(side * 2.7, 5.), 3.3 * scale, color);
-            }
-            p.add(egui::Shape::ellipse_filled(at(0., 3.3), vec2(4.1, 4.2) * scale, color));
-        }
-        Text::Chat => {
-            let bubble = |x, y, u, v| {
-                p.rect_filled(Rect::from_min_max(at(x, y), at(u, v)), scale, color);
-            };
-            let tail = |x: f32, y: f32, direction: f32| {
-                p.add(egui::Shape::convex_polygon(
-                    vec![at(x, y - 1.), at(x + direction * 5., y - 1.), at(x, y + 4.)],
-                    color,
-                    egui::Stroke::NONE,
-                ));
-            };
-            bubble(-9., -8., 5., 1.);
-            tail(-7., 1., 1.);
-            bubble(7., -4., 9., 5.);
-            bubble(-2., 3., 9., 5.);
-            tail(6., 5., -1.);
-        }
+        Text::Wheel => paint_settings_icon(p, center, SettingsCategory::Wheel, color, size),
         Text::SearchSettings => {
             let stroke = (1.5 * scale, color);
             p.circle_stroke(at(-2., -2.), 5.8 * scale, stroke);
@@ -72,18 +40,23 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
 mod tests {
     use super::*;
     use app_window::test_support::Window;
-    use egui::{Shape, pos2};
+    use egui::{Shape, Theme, pos2};
 
     #[test]
     fn category_icons_fit_sidebar_and_header_sizes() {
         let window = Window::new(app_window::MIN_SIZE, 1., 1.);
         let center = pos2(50., 50.);
         for category in crate::sections::Category::ALL {
-            let key = category.title();
             for size in [16., 18., 19., 24.] {
                 let bounds = Rect::from_center_size(center, egui::Vec2::splat(size));
                 let output = window.run(vec![], |ui| {
-                    icon(&ui.painter().with_clip_rect(bounds), center, key, Color32::WHITE, size);
+                    paint_settings_icon(
+                        &ui.painter().with_clip_rect(bounds),
+                        center,
+                        category,
+                        Color32::WHITE,
+                        size,
+                    );
                 });
                 let drawn = output
                     .shapes
@@ -127,5 +100,29 @@ mod tests {
                 assert!(!fill.clip_rect.contains(center));
             }
         }
+    }
+
+    #[test]
+    fn selection_reuses_the_mask_and_scaling_refreshes_it() {
+        let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+        let draw = |window: &Window, color| {
+            let output = window.run(vec![], |ui| {
+                paint_settings_icon(ui.painter(), pos2(30., 30.), SettingsCategory::Appearance, color, 18.)
+            });
+            output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Mesh(mesh) if mesh.vertices.iter().all(|v| v.color == color) => Some(mesh.texture_id),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        window.set_theme(Theme::Dark);
+        let original = draw(&window, Color32::WHITE);
+        window.set_theme(Theme::Light);
+        assert_eq!(draw(&window, Color32::BLUE), original);
+        window.resize(app_window::MIN_SIZE * 1.5, 1.5, 1.);
+        assert_ne!(draw(&window, Color32::BLUE), original);
     }
 }

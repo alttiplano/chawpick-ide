@@ -872,7 +872,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         let widgets = h.draw(vec![]);
         let settings = widgets
             .iter()
-            .filter(|w| w.text == "Settings")
+            .filter(|w| w.text == "Settings" && w.rect.height() == 40.)
             .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
             .unwrap()
             .rect
@@ -984,6 +984,166 @@ fn wheel_add_select_and_clear_follow_the_slot_and_category() {
 }
 
 #[test]
+fn wheel_settings_targets_open_the_first_group_and_reveal_it_in_the_sidebar() {
+    use app_preferences::SettingsCategory;
+
+    let mut h = Harness::new();
+    h.window.resize(app_window::MIN_SIZE, 1., 1.);
+    for category in SettingsCategory::ALL.into_iter().rev() {
+        h.dialog = Settings::open_at(h.window.context(), Id::unique("gear"), category);
+        h.draw(vec![]);
+        let widgets = h.draw(vec![]);
+        let first = crate::sections::groups(category)[0];
+        assert_eq!(h.dialog.nav.category, category);
+        assert_eq!(h.dialog.nav.group, first);
+        for key in [category.title(), first] {
+            let row = widgets
+                .iter()
+                .filter(|w| w.text == Language::English.text(key))
+                .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+                .unwrap();
+            assert!(
+                row.rect.top() >= 120. && row.rect.bottom() <= 360.,
+                "{category:?} {row:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wheel_settings_list_scrolls_with_focus_and_restores_the_assigned_destination() {
+    use app_preferences::{SettingsCategory, WheelAction};
+    use egui::{Key, Modifiers};
+
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    let settings_tab = |widgets: &[app_window::test_support::Widget]| {
+        widgets
+            .iter()
+            .find(|w| w.text == "Settings" && w.rect.height() == 32.)
+            .unwrap()
+            .rect
+    };
+    let tab = settings_tab(&h.draw(vec![]));
+    h.draw(pointer(tab.center(), Some(true)));
+    h.draw(pointer(tab.center(), Some(false)));
+    let row = |h: &mut Harness, label: &str| {
+        h.draw(vec![])
+            .into_iter()
+            .find(|w| w.text == label && w.rect.height() == 40. && w.rect.width() > 250.)
+            .unwrap()
+            .rect
+    };
+    let appearance = row(&mut h, "Appearance");
+    h.draw(pointer(appearance.center(), Some(true)));
+    h.draw(pointer(appearance.center(), Some(false)));
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[0],
+        Some(WheelAction::OpenSettings(SettingsCategory::Appearance))
+    );
+
+    h.draw(vec![
+        Event::PointerMoved(appearance.center()),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -64.),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    assert!(row(&mut h, "Appearance").top() < appearance.top());
+    assert_eq!(settings_tab(&h.draw(vec![])), tab);
+
+    h.click("Git");
+    h.window.resize(app_window::MIN_SIZE, 1., 1.);
+    h.draw(vec![]);
+    let focused = (0..40).any(|_| {
+        h.press(Key::Tab, Modifiers::NONE);
+        let frame = h.window.run(vec![], |ui| {
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        let rect = settings_tab(&frame.widgets);
+        frame
+            .shapes
+            .iter()
+            .any(|item| matches!(&item.shape, Shape::Rect(r) if r.rect == rect && r.stroke.width == 1.))
+    });
+    assert!(focused);
+    h.press(Key::Enter, Modifiers::NONE);
+    for _ in 0..SettingsCategory::ALL.len() {
+        h.press(Key::Tab, Modifiers::NONE);
+    }
+    let account = row(&mut h, "Account");
+    let compact_tab = settings_tab(&h.draw(vec![]));
+    assert!(
+        account.top() > compact_tab.bottom() && account.bottom() <= 348.,
+        "{compact_tab:?} {account:?}"
+    );
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[0],
+        Some(WheelAction::OpenSettings(SettingsCategory::Account))
+    );
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.draw(vec![]);
+    h.click("Right panel");
+    let sector = h
+        .draw(vec![])
+        .into_iter()
+        .find(|w| w.text == "Account" && w.rect.width() < 80.)
+        .unwrap()
+        .rect;
+    h.draw(pointer(sector.center(), Some(true)));
+    h.draw(pointer(sector.center(), Some(false)));
+    let restored = row(&mut h, "Account");
+    let tab = settings_tab(&h.draw(vec![]));
+    assert!(
+        (restored.bottom() - tab.bottom() - 184.).abs() < 1.,
+        "{tab:?} {restored:?}"
+    );
+    h.click("Clear");
+    assert_eq!(h.store.preferences().controls.wheels[0].slots[0], None);
+}
+
+#[test]
+fn wheel_actions_and_selector_share_the_right_edge_at_every_layout_size() {
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    for size in [
+        app_window::INITIAL_SIZE,
+        vec2(1440., 960.),
+        vec2(1082., 840.),
+        app_window::MIN_SIZE,
+    ] {
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        let output = h.window.run(vec![], |ui| {
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        let reset = find(&output.widgets, "Reset").rect;
+        let clear = find(&output.widgets, "Clear").rect;
+        // Reset has 12 points of horizontal hit padding and Clear has 8.
+        assert!(
+            (reset.right() - 12. - (clear.right() - 8.)).abs() <= 1.,
+            "{size:?} {reset:?} {clear:?}"
+        );
+        if size.x >= 1440. {
+            let panel = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Rect(r) if r.corner_radius.nw == 17 && r.rect.height() == 292. => Some(r.rect),
+                    _ => None,
+                })
+                .unwrap();
+            assert!((panel.width() - 481.).abs() <= 1.);
+            assert!((panel.right() - reset.right() - 7.).abs() <= 1.);
+        }
+    }
+}
+
+#[test]
 fn wheel_editor_adapts_layout_cursors_and_search_across_sizes_and_themes() {
     use egui::CursorIcon;
     let mut h = Harness::new();
@@ -1023,7 +1183,7 @@ fn wheel_editor_adapts_layout_cursors_and_search_across_sizes_and_themes() {
     let action_row = |name: &str| {
         widgets
             .iter()
-            .filter(|w| w.text == name)
+            .filter(|w| w.text == name && w.rect.height() == 40.)
             .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
             .unwrap()
             .rect
@@ -1104,7 +1264,8 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
         h.press(Key::Tab, Modifiers::NONE);
     }
     h.press(Key::Enter, Modifiers::NONE);
-    // Now on Git category; next Tab lands on git commit.
+    // Tab past the Settings tab to the first Git action.
+    h.press(Key::Tab, Modifiers::NONE);
     h.press(Key::Tab, Modifiers::NONE);
     h.press(Key::Enter, Modifiers::NONE);
     assert_eq!(

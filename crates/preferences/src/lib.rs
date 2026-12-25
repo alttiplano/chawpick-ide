@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
-pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
+pub use controls::{Binding, Controls, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
@@ -555,6 +555,27 @@ mod tests {
 #[cfg(test)]
 mod editor_tests {
     use super::*;
+
+    #[test]
+    fn wheel_settings_destinations_round_trip_alongside_the_original_action() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = Controls::default();
+        let original: WheelAction = serde_json::from_str(r#""settings""#).unwrap();
+        assert_eq!(controls.wheels[0].slots[0], Some(original));
+        let mut wheel = Wheel::empty("Preferences".into());
+        wheel.slots = SettingsCategory::ALL.map(|category| {
+            let action = WheelAction::OpenSettings(category);
+            assert!(!action.needs_project());
+            Some(action)
+        });
+        controls.wheels.push(wheel);
+        store.set_controls(controls.clone());
+        drop(store);
+        let restored = PreferenceStore::load_from(path);
+        assert_eq!(restored.preferences().controls, controls);
+    }
 
     #[test]
     fn existing_profile_accepts_new_settings_and_restores_them() {

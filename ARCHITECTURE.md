@@ -109,7 +109,7 @@ IDE/
   opens, a background thread looks up the [Chinese language label](crates/features/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
 - [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
-  together. Only the left, bottom and right panel toggles have default bindings.
+  together. The panel toggles and the default wheel have initial bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.
 - The [agent card](crates/features/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
@@ -119,6 +119,9 @@ IDE/
   opens while its shortcut is held (running the hovered action on release, or cancelling
   when the pointer stays unmoved or returns to the center) and returns selections to the
   IDE. Both share the equal-proportion [radial control](crates/shared/design/src/components/radial.rs).
+  `app-preferences` stores category destinations alongside the original Settings action. The
+  IDE routes a destination to the first group in that category. The sidebar, editor and
+  workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.

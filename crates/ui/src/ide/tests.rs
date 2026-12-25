@@ -64,6 +64,58 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
 }
 
 #[test]
+fn wheel_opens_appearance_at_theme_and_keeps_the_original_settings_entry() {
+    use app_preferences::SettingsCategory;
+    use app_window::test_support::pointer;
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let language = Language::English;
+    let motion = MotionPreference::Reduced;
+    for (action, expected) in [
+        (
+            WheelAction::OpenSettings(SettingsCategory::Appearance),
+            Text::SystemTheme,
+        ),
+        (WheelAction::Settings, Text::ResetKeys),
+    ] {
+        let mut ide = Ide {
+            wheel: Some(app_action_wheel::Session::click(0, egui::Id::unique("bar"))),
+            ..Default::default()
+        };
+        let mut wheel = Wheel::default();
+        wheel.slots[0] = Some(action);
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                ide.show_wheel(ui.ctx(), language, motion, std::slice::from_ref(&wheel));
+                ide.show_settings(
+                    ui.ctx(),
+                    None,
+                    app_settings::View {
+                        language,
+                        motion,
+                        store: &mut store,
+                        profile: None,
+                        updates: false,
+                    },
+                );
+            })
+        };
+        draw(vec![]);
+        let target = find(&draw(vec![]), action.label(language)).rect.center();
+        draw(pointer(target, Some(true)));
+        draw(pointer(target, Some(false)));
+        let widgets = draw(vec![]);
+        assert!(
+            window
+                .screen()
+                .contains_rect(find(&widgets, language.text(expected)).rect)
+        );
+        assert!(ide.wheel.is_none());
+    }
+}
+
+#[test]
 fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatches_on_click_and_release() {
     use app_action_wheel::{Outcome, Session};
     use app_preferences::{Controls, Panel, WheelAction};

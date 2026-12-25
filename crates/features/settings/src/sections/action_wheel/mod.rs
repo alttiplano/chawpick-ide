@@ -20,7 +20,7 @@ pub(crate) struct Editor {
     index: usize,
     slot: Option<Target>,
     edit: Option<Edit>,
-    category: Option<editor::Category>,
+    actions: Option<editor::Actions>,
 }
 
 impl Default for Editor {
@@ -29,7 +29,7 @@ impl Default for Editor {
             index: 0,
             slot: Some(Target::Slot(0)),
             edit: None,
-            category: None,
+            actions: None,
         }
     }
 }
@@ -45,62 +45,25 @@ impl Editor {
         let count = view.store.preferences().controls.wheels.len();
         self.index = self.index.min(count.saturating_sub(1));
         let wheel = &view.store.preferences().controls.wheels[self.index];
-        let width = ui.available_width();
-        let stacked = width < 700.;
-        let diameter = if stacked {
-            width.min(384.)
-        } else {
-            (width * 0.44).min(384.)
-        };
-        let panel = if stacked {
-            width.min(440.)
-        } else {
-            (width - diameter - 28.).min(440.)
-        };
-        let gap = ((width - diameter - panel) * 0.5).max(28.);
-        ui.add_space(29.);
-        let height = if stacked {
-            diameter + 24. + editor::HEIGHT
-        } else {
-            diameter
-        };
-        let (area, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        let center = area.center();
-        let (wheel_center, panel_center) = if stacked {
-            (
-                area.center_top() + egui::vec2(0., diameter / 2.),
-                area.center_bottom() - egui::vec2(0., editor::HEIGHT / 2.),
-            )
-        } else {
-            (
-                center - egui::vec2((panel + gap) / 2., 0.),
-                center + egui::vec2((diameter + gap) / 2., 0.),
-            )
-        };
-        let wheel_rect = egui::Rect::from_center_size(wheel_center, egui::Vec2::splat(diameter));
+        let (wheel_rect, panel_rect) = layout(ui);
         if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion) {
             recorder.cancel();
             if matches!(self.edit, Some(Edit::Confirm)) {
                 self.edit = None;
             }
             self.slot = pick;
-            if let Some(action) = pick.and_then(|target| target.action(wheel)) {
-                self.category = Some(editor::Category::of(action));
+            if pick.and_then(|target| target.action(wheel)).is_some() {
+                self.actions = None;
             }
             ui.ctx().request_repaint();
         }
-        let panel_rect = egui::Rect::from_center_size(panel_center, egui::vec2(panel, editor::HEIGHT));
-        let category = self.category.get_or_insert_with(|| {
-            self.slot
-                .and_then(|target| target.action(wheel))
-                .map(editor::Category::of)
-                .unwrap_or_default()
-        });
-        let selected = category.show(
+        let current = self.slot.and_then(|target| target.action(wheel));
+        let actions = self.actions.get_or_insert_with(|| editor::Actions::new(current));
+        let selected = actions.show(
             ui,
             panel_rect,
-            wheel,
-            self.slot,
+            current,
+            self.slot.is_some(),
             lang,
             view.store.preferences().typography.interface,
         );
@@ -118,4 +81,39 @@ impl Editor {
             }
         }
     }
+}
+
+fn layout(ui: &mut Ui) -> (egui::Rect, egui::Rect) {
+    let width = ui.available_width();
+    let stacked = width < 700.;
+    let diameter = if stacked {
+        width.min(384.)
+    } else {
+        (width * 0.44).min(384.)
+    };
+    ui.add_space(29.);
+    let height = if stacked {
+        diameter + 24. + editor::HEIGHT
+    } else {
+        diameter
+    };
+    let (area, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let (wheel_center, panel_rect) = if stacked {
+        (
+            area.center_top() + egui::vec2(0., diameter / 2.),
+            area.with_min_y(area.bottom() - editor::HEIGHT),
+        )
+    } else {
+        // Share surplus width between the left inset, the gap and the action list.
+        let extra = (width - diameter - 28. - 440.).max(0.);
+        let wheel_center = area.left_center() + egui::vec2(diameter / 2. + extra * 0.30, 0.);
+        let left = wheel_center.x + diameter / 2. + 28. + extra * 0.40;
+        let panel = egui::Rect::from_min_size(
+            egui::pos2(left, area.center().y - editor::HEIGHT / 2.),
+            egui::vec2(area.right() - left, editor::HEIGHT),
+        );
+        (wheel_center, panel)
+    };
+    let wheel_rect = egui::Rect::from_center_size(wheel_center, egui::Vec2::splat(diameter));
+    (wheel_rect, panel_rect)
 }

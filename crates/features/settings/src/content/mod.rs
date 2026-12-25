@@ -46,7 +46,8 @@ impl Content {
         }
         let area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
         let mut body = ui.new_child(UiBuilder::new().id_salt("body").max_rect(area));
-        let mut active = nav.category.groups()[0];
+        let groups = crate::sections::groups(nav.category);
+        let mut active = groups[0];
         let mut scroll = ScrollArea::vertical()
             .id_salt(nav.category)
             .auto_shrink([false, false])
@@ -67,7 +68,7 @@ impl Content {
                             }
                         });
                     }
-                    for (index, &group) in nav.category.groups().iter().enumerate() {
+                    for (index, &group) in groups.iter().enumerate() {
                         if index > 0 {
                             ui.add_space(29.);
                         }
@@ -106,7 +107,7 @@ impl Content {
         if crate::components::at_bottom(&output) {
             crate::components::bottom_glow(ui, rect);
             if jump.is_none() {
-                active = *nav.category.groups().last().unwrap();
+                active = *groups.last().unwrap();
             }
         }
         // A short section may already be visible and unable to align with the top.

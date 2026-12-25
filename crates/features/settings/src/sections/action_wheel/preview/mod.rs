@@ -160,7 +160,14 @@ impl Canvas<'_> {
         button.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
         let highlight = hovered || button.has_focus();
         let state = SectorState::new(&button, active, hovered, self.animate);
-        sector.paint(ui.painter(), self.center, self.radius, action, label, state);
+        sector.paint(
+            ui.painter(),
+            self.center,
+            self.radius,
+            action,
+            action.sector_label(self.lang),
+            state,
+        );
         let clicked = button.clicked();
         if highlight {
             button.on_hover_text(label);
@@ -407,7 +414,9 @@ mod tests {
             WheelAction::Panel(Panel::Left),
             WheelAction::GitPull,
         ];
-        let mut wheels = vec![Wheel::default()];
+        let mut destinations = Wheel::empty("Settings".into());
+        destinations.slots = app_preferences::SettingsCategory::ALL.map(|c| Some(WheelAction::OpenSettings(c)));
+        let mut wheels = vec![Wheel::default(), destinations];
         for count in [1, 2, 3, 4, 5, 6, 7, 8] {
             let mut wheel = Wheel::empty(format!("W{count}"));
             for i in 0..count {

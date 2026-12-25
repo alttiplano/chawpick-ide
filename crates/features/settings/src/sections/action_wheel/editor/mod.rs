@@ -1,26 +1,44 @@
-use super::Target;
 use app_design::components::radial;
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
-use app_preferences::{FontChoice, FontWeight, Panel, Typeface, Wheel, WheelAction};
-use egui::{Align2, CursorIcon, FontId, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
+use app_preferences::{FontChoice, FontWeight, Panel, SettingsCategory, Typeface, WheelAction};
+use egui::{Align2, CursorIcon, FontId, Rect, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2};
 
 pub(super) const HEIGHT: f32 = 292.;
+const ROW_HEIGHT: f32 = 40.;
+const ROW_GAP: f32 = 4.;
+const ROW_STEP: f32 = ROW_HEIGHT + ROW_GAP;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Category {
+enum Category {
     #[default]
     Ide,
     Terminal,
     Git,
+    Settings,
 }
 
 impl Category {
-    pub(super) fn of(action: WheelAction) -> Self {
+    fn of(action: WheelAction) -> Self {
         match action {
             WheelAction::Panel(_) | WheelAction::Settings => Self::Ide,
+            WheelAction::OpenSettings(_) => Self::Settings,
             WheelAction::CargoRun | WheelAction::BunDev => Self::Terminal,
             WheelAction::GitCommit | WheelAction::GitPull | WheelAction::GitPush => Self::Git,
+        }
+    }
+}
+
+pub(super) struct Actions {
+    category: Category,
+    reveal: bool,
+}
+
+impl Actions {
+    pub(super) fn new(current: Option<WheelAction>) -> Self {
+        Self {
+            category: current.map(Category::of).unwrap_or_default(),
+            reveal: true,
         }
     }
 
@@ -28,17 +46,13 @@ impl Category {
         &mut self,
         ui: &mut Ui,
         rect: Rect,
-        wheel: &Wheel,
-        slot: Option<Target>,
+        current: Option<WheelAction>,
+        enabled: bool,
         lang: Language,
         face: FontChoice,
     ) -> Option<Option<WheelAction>> {
         let p = Palette::of(ui.ctx());
-        let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
-        let id = ui.scope_id().with("wheel_actions");
-        let current = slot.and_then(|target| target.action(wheel));
-        let mut changed = None;
         let bold = label_font(ui, face);
         painter.rect(
             rect,
@@ -54,57 +68,27 @@ impl Category {
             FontId::new(18., bold.family.clone()),
             p.foreground,
         );
-        let label = lang.text(Text::ClearSlot);
-        let clear_text = painter.layout_no_wrap(label.to_owned(), FontId::proportional(14.), p.foreground);
-        let clear_rect = Rect::from_min_max(
-            egui::pos2(rect.right() - 16. - clear_text.size().x - 8., rect.top() + 14.),
-            egui::pos2(rect.right() - 8., rect.top() + 44.),
-        );
-        let clear = ui.interact(
-            clear_rect,
-            id.with("clear"),
-            if current.is_some() {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        clear.widget_info(|| WidgetInfo::labeled(Role::Button, current.is_some(), label));
-        if clear.has_focus() {
-            painter.rect_stroke(clear_rect, 6, (1., accent), StrokeKind::Inside);
-        }
-        let ink = if current.is_none() {
-            p.muted
-        } else if clear.has_focus() || clear.hovered() {
-            p.foreground
-        } else {
-            accent
-        };
-        let clear_pos = egui::pos2(
-            rect.right() - 16. - clear_text.size().x,
-            clear_rect.center().y - clear_text.size().y / 2.,
-        );
-        painter.galley_with_override_text_color(clear_pos, clear_text, ink);
-        if current.is_some() && clear.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            changed = Some(None);
+        let mut changed = clear_button(ui, rect, lang, current.is_some()).then_some(None);
+        let strip = Rect::from_min_size(rect.min + vec2(16., 54.), vec2(rect.width() - 32., 40.));
+        let list = Rect::from_min_max(strip.left_bottom() + vec2(0., 8.), rect.max - vec2(16., 18.));
+        self.tabs(ui, strip, list, lang, &bold);
+        if self.category == Category::Settings {
+            let reveal = std::mem::take(&mut self.reveal);
+            let selected = settings_list(ui, list, current, reveal, enabled, lang, &bold);
+            return selected.map(Some).or(changed);
         }
 
-        self.tabs(ui, rect, lang, &bold);
-        for (i, action) in WheelAction::ALL
+        for (i, action) in WheelAction::COMMANDS
             .into_iter()
-            .filter(|&a| Self::of(a) == *self)
+            .filter(|&a| Category::of(a) == self.category)
             .enumerate()
         {
-            let row = Rect::from_min_size(
-                rect.min + vec2(16., 102. + 44. * i as f32),
-                vec2(rect.width() - 32., 40.),
-            );
-            let enabled = slot.is_some();
+            let row = Rect::from_min_size(list.min + vec2(0., ROW_STEP * i as f32), vec2(list.width(), ROW_HEIGHT));
             if action_row(ui, row, action, current == Some(action), enabled, lang, &bold) {
                 changed = Some(Some(action));
             }
         }
-        if *self != Self::Ide {
+        if matches!(self.category, Category::Terminal | Category::Git) {
             let note = painter.layout(
                 lang.text(Text::WheelUnavailable).to_owned(),
                 FontId::proportional(12.5),
@@ -115,30 +99,40 @@ impl Category {
         }
         changed
     }
-    fn tabs(&mut self, ui: &Ui, rect: Rect, lang: Language, bold: &FontId) {
+
+    fn tabs(&mut self, ui: &Ui, strip: Rect, list: Rect, lang: Language, bold: &FontId) {
         let id = ui.scope_id().with("wheel_categories");
         let painter = ui.painter();
         let p = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let body = FontId::proportional(14.);
-        let strip = Rect::from_min_size(rect.min + vec2(16., 54.), vec2(rect.width() - 32., 40.));
         painter.rect_filled(strip, 11, p.background);
         let tabs = [
-            (Self::Ide, Text::WheelIde),
-            (Self::Terminal, Text::WheelTerminal),
-            (Self::Git, Text::WheelGit),
+            (Category::Ide, Text::WheelIde),
+            (Category::Terminal, Text::WheelTerminal),
+            (Category::Git, Text::WheelGit),
+            (Category::Settings, Text::Settings),
         ];
+        // Keep equal tabs unless a longer translation needs more room.
+        let available = strip.width() - 8.;
+        let settings = painter.layout_no_wrap(lang.text(Text::Settings).into(), bold.clone(), p.foreground);
+        let last_width = (available / tabs.len() as f32).max(settings.size().x + 12.);
+        let width = (available - last_width) / (tabs.len() - 1) as f32;
         for (i, (group, key)) in tabs.into_iter().enumerate() {
-            let width = (strip.width() - 8.) / 3.;
-            let tab = Rect::from_min_size(strip.min + vec2(4. + width * i as f32, 4.), vec2(width, 32.));
+            let w = if group == Category::Settings { last_width } else { width };
+            let tab = Rect::from_min_size(strip.min + vec2(4. + width * i as f32, 4.), vec2(w, 32.));
             let response = ui.interact(tab, id.with(i), Sense::click());
-            let active = group == *self;
+            let active = group == self.category;
             let label = lang.text(key);
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
             if active {
                 painter.rect_filled(tab, 8, ui.visuals().selection.bg_fill);
             } else if response.hovered() {
                 painter.rect_filled(tab, 8, p.control_hover);
+            }
+            if response.gained_focus() {
+                // The inner list can only scroll its own rows when the layout is stacked.
+                ui.scroll_to_rect(strip.union(list), None);
             }
             if response.has_focus() {
                 painter.rect_stroke(tab, 8, (1., accent), StrokeKind::Inside);
@@ -151,11 +145,94 @@ impl Category {
                 if active { p.foreground } else { p.muted },
             );
             if !active && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                *self = group;
+                self.category = group;
+                self.reveal = true;
                 ui.ctx().request_repaint();
             }
         }
     }
+}
+
+fn clear_button(ui: &Ui, rect: Rect, lang: Language, enabled: bool) -> bool {
+    let p = Palette::of(ui.ctx());
+    let accent = Accent::of(ui.ctx());
+    let painter = ui.painter();
+    let id = ui.scope_id().with("wheel_actions");
+    let label = lang.text(Text::ClearSlot);
+    let clear_text = painter.layout_no_wrap(label.to_owned(), FontId::proportional(14.), p.foreground);
+    // Match the inset of Reset in the wheel selector above.
+    let clear_right = rect.right() - 19.;
+    let clear_rect = Rect::from_min_max(
+        egui::pos2(clear_right - clear_text.size().x - 8., rect.top() + 14.),
+        egui::pos2(clear_right + 8., rect.top() + 44.),
+    );
+    let clear = ui.interact(
+        clear_rect,
+        id.with("clear"),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    clear.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    if clear.gained_focus() {
+        clear.scroll_to_me(None);
+    }
+    if clear.has_focus() {
+        painter.rect_stroke(clear_rect, 6, (1., accent), StrokeKind::Inside);
+    }
+    let ink = if !enabled {
+        p.muted
+    } else if clear.has_focus() || clear.hovered() {
+        p.foreground
+    } else {
+        accent
+    };
+    let clear_pos = egui::pos2(
+        clear_right - clear_text.size().x,
+        clear_rect.center().y - clear_text.size().y / 2.,
+    );
+    painter.galley_with_override_text_color(clear_pos, clear_text, ink);
+    enabled && clear.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+fn settings_list(
+    ui: &mut Ui,
+    list: Rect,
+    current: Option<WheelAction>,
+    reveal: bool,
+    enabled: bool,
+    lang: Language,
+    bold: &FontId,
+) -> Option<WheelAction> {
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .id_salt("wheel_settings")
+            .max_rect(list.with_max_x(list.right() + 8.)),
+    );
+    let style = &mut child.spacing_mut().scroll;
+    style.floating = true;
+    style.floating_width = 2.;
+    style.bar_width = 7.;
+    style.dormant_background_opacity = 0.10;
+    style.dormant_handle_opacity = 0.45;
+    let mut scroll = ScrollArea::vertical().animated(false).auto_shrink([false, false]);
+    let actions = SettingsCategory::ALL.map(WheelAction::OpenSettings);
+    if reveal {
+        let index = actions.iter().position(|&a| Some(a) == current).unwrap_or_default();
+        let bottom = index as f32 * ROW_STEP + ROW_HEIGHT;
+        scroll = scroll.vertical_scroll_offset((bottom - list.height()).max(0.));
+    }
+    scroll
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.y = ROW_GAP;
+            let mut selected = None;
+            for action in actions {
+                let (_, row) = ui.allocate_space(vec2(list.width(), ROW_HEIGHT));
+                if action_row(ui, row, action, current == Some(action), enabled, lang, bold) {
+                    selected = Some(action);
+                }
+            }
+            selected
+        })
+        .inner
 }
 
 fn action_row(
@@ -177,6 +254,12 @@ fn action_row(
     );
     let label = action.label(lang);
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, active, label));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    if !ui.is_rect_visible(row) {
+        return false;
+    }
     if active || response.has_focus() || (enabled && response.hovered()) {
         painter.rect_filled(
             row,
@@ -204,7 +287,12 @@ fn action_row(
         },
         17.,
     );
-    let split = row.left() + (row.width() * 0.39).clamp(138., 158.);
+    let split = row.left()
+        + if matches!(action, WheelAction::OpenSettings(_)) {
+            (row.width() * 0.47).min(198.)
+        } else {
+            (row.width() * 0.39).clamp(138., 158.)
+        };
     let name = painter.layout(
         label.to_owned(),
         bold.clone(),
@@ -258,6 +346,16 @@ fn description(action: WheelAction) -> Text {
         WheelAction::Panel(Panel::Right) => Text::WheelRightHint,
         WheelAction::Panel(Panel::Bottom) => Text::WheelBottomHint,
         WheelAction::Settings => Text::WheelSettingsHint,
+        WheelAction::OpenSettings(category) => match category {
+            SettingsCategory::Keys => Text::WheelKeysHint,
+            SettingsCategory::Appearance => Text::WheelAppearanceHint,
+            SettingsCategory::Wheel => Text::WheelEditHint,
+            SettingsCategory::Audio => Text::WheelAudioHint,
+            SettingsCategory::Chat => Text::WheelChatHint,
+            SettingsCategory::Pet => Text::WheelPetHint,
+            SettingsCategory::General => Text::WheelGeneralHint,
+            SettingsCategory::Account => Text::WheelAccountHint,
+        },
         WheelAction::CargoRun => Text::WheelCargoHint,
         WheelAction::BunDev => Text::WheelBunHint,
         WheelAction::GitCommit => Text::WheelCommitHint,
@@ -276,7 +374,7 @@ mod tests {
     fn labels_and_descriptions_fit_their_rows_in_all_languages() {
         let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
         window.run(vec![], |ui| fonts::install(ui.ctx(), Default::default()));
-        let wheel = Wheel::default();
+
         for theme in [Theme::Dark, Theme::Light] {
             window.set_theme(theme);
             for &family in Typeface::INTERFACE {
@@ -285,11 +383,18 @@ mod tests {
                     ..FontChoice::INTERFACE
                 };
                 for lang in Language::ALL {
-                    for width in [364., 440.] {
+                    for width in [364., 440., 482.] {
                         let panel = Rect::from_min_size(pos2(18., 18.), vec2(width, HEIGHT));
-                        for mut group in [Category::Ide, Category::Terminal, Category::Git] {
+                        for current in [
+                            WheelAction::Settings,
+                            WheelAction::CargoRun,
+                            WheelAction::GitCommit,
+                            WheelAction::OpenSettings(SettingsCategory::Appearance),
+                            WheelAction::OpenSettings(SettingsCategory::Account),
+                        ] {
+                            let mut actions = Actions::new(Some(current));
                             let output = window.run(vec![], |ui| {
-                                group.show(ui, panel, &wheel, Some(Target::Slot(0)), lang, face);
+                                actions.show(ui, panel, Some(current), true, lang, face);
                             });
                             let labels: Vec<_> = output
                                 .shapes

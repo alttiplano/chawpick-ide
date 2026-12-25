@@ -308,7 +308,7 @@ fn draw_wheel(
         button.widget_info(|| WidgetInfo::selected(Role::Button, runnable, active, label));
 
         let state = SectorState::new(&button, active, hovered && !runnable, animate);
-        sector.paint(painter, center, radius, action, label, state);
+        sector.paint(painter, center, radius, action, action.sector_label(language), state);
         let clicked = runnable && button.clicked();
         if !runnable && hovered {
             button.on_hover_text(language.text(Text::WheelUnavailable));

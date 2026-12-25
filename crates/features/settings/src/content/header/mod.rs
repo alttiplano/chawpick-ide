@@ -1,7 +1,5 @@
-use crate::{
-    components::{icon, illuminated},
-    sections::Category,
-};
+use crate::{components::illuminated, sections::Category};
+use app_design::components::paint_settings_icon;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use egui::{Color32, FontId, Mesh, Rect, Ui, vec2};
@@ -12,13 +10,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, category: Category, can_reset: b
     let text = illuminated(ui);
     ui.painter().add(header_glow(rect, Accent::of(ui.ctx())));
     let start = rect.left_center() + vec2(if compact { 24. } else { 42. }, 0.);
-    icon(
-        ui.painter(),
-        start,
-        category.title(),
-        text,
-        if compact { 19. } else { 24. },
-    );
+    paint_settings_icon(ui.painter(), start, category, text, if compact { 19. } else { 24. });
     crate::components::glowing_label(
         ui.painter(),
         start + vec2(if compact { 18. } else { 24. }, 0.),

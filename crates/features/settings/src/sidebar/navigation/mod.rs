@@ -1,9 +1,10 @@
-use crate::components::{icon, illuminated, wash};
+use crate::components::{illuminated, wash};
+use crate::sections::Category;
+use app_design::components::paint_settings_icon;
 use app_design::theme::{Accent, Palette};
-use app_i18n::Text;
 use egui::{Align2, FontId, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
 
-pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Text>, active: bool, expanded: bool) -> bool {
+pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Category>, active: bool, expanded: bool) -> bool {
     let width = ui.available_width();
     let compact = width < 220.;
     let (rect, response) =
@@ -40,7 +41,7 @@ pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Text>, active: bool
         );
     }
     if let Some(key) = category {
-        icon(
+        paint_settings_icon(
             painter,
             center + vec2(offset, 0.),
             key,
@@ -89,7 +90,7 @@ fn selected_subgroup_uses_a_neutral_gradient_for_every_accent() {
         for accent in [Accent::Blue, Accent::Green, Accent::Orange] {
             let output = window.run(vec![], |ui| {
                 accent.apply(ui.ctx());
-                row(ui, "Keyboard shortcuts", Some(Text::Shortcuts), true, true);
+                row(ui, "Keyboard shortcuts", Some(Category::Keys), true, true);
                 row(ui, "AI agents", None, true, false);
             });
             let mut gradients = output.shapes.iter().filter_map(|item| match &item.shape {

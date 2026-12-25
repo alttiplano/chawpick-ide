@@ -5,6 +5,7 @@ use crate::{Action, View, content::Content, sidebar::Sidebar};
 
 use app_design::{components::BarButton, theme::Palette};
 use app_i18n::{Language, Text};
+use app_preferences::SettingsCategory;
 use egui::{Align2, Context, Frame, Id, Modal, Rect, Ui};
 
 pub struct Settings {
@@ -16,11 +17,15 @@ pub struct Settings {
 
 impl Settings {
     pub fn open(ctx: &Context, opener: Id) -> Self {
+        Self::open_at(ctx, opener, SettingsCategory::default())
+    }
+
+    pub fn open_at(ctx: &Context, opener: Id, category: SettingsCategory) -> Self {
         crate::sections::general::prepare_language_font(ctx);
         Self {
             opener,
             closing: false,
-            nav: Sidebar::default(),
+            nav: Sidebar::new(category),
             content: Content::default(),
         }
     }

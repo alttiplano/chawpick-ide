@@ -14,7 +14,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
         return true;
     }
     if group == Text::Wheels
-        && app_preferences::WheelAction::ALL
+        && app_preferences::WheelAction::COMMANDS
             .iter()
             .any(|action| action.label(lang).to_lowercase().contains(query))
     {

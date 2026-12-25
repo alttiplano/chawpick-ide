@@ -344,6 +344,10 @@ pub fn paint_action_icon(p: &Painter, center: Pos2, action: WheelAction, ink: Co
             p.add(Shape::closed_line(points, stroke));
             p.circle_stroke(center, 3.5 * scale, stroke);
         }
+        WheelAction::OpenSettings(category) => {
+            // Scale one mask throughout the hover animation instead of caching each frame's size.
+            super::settings_icon::paint(p, center, category, ink, size, 24.);
+        }
         WheelAction::CargoRun => {
             p.add(Shape::line(vec![at(-9., -6.), at(-3., 0.), at(-9., 6.)], stroke));
             p.line_segment([at(0., 6.), at(9., 6.)], stroke);

@@ -1,7 +1,7 @@
 mod navigation;
 mod search;
 
-use crate::sections::Category;
+use crate::sections::{Category, groups};
 use app_i18n::{Language, Text};
 use egui::{RichText, ScrollArea, Ui};
 
@@ -10,20 +10,20 @@ pub(crate) struct Sidebar {
     pub group: Text,
     query: String,
     expanded: bool,
-}
-
-impl Default for Sidebar {
-    fn default() -> Self {
-        Self {
-            category: Category::Keys,
-            group: Text::Agents,
-            query: String::new(),
-            expanded: true,
-        }
-    }
+    reveal: bool,
 }
 
 impl Sidebar {
+    pub fn new(category: Category) -> Self {
+        Self {
+            category,
+            group: groups(category)[0],
+            query: String::new(),
+            expanded: true,
+            reveal: true,
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language) -> Option<Text> {
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
@@ -41,6 +41,7 @@ impl Sidebar {
         let mut clicked = None;
         let output = ScrollArea::vertical()
             .id_salt("categories")
+            .animated(false)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
@@ -49,12 +50,13 @@ impl Sidebar {
                     let label = lang.text(title);
                     let all = !searching || label.to_lowercase().contains(&query);
                     let matches = |key: Text| all || search::matches(lang, key, &query);
-                    let mut groups = category.groups().iter().copied().filter(|key| matches(*key)).peekable();
+                    let mut groups = groups(category).iter().copied().filter(|key| matches(*key)).peekable();
                     let Some(&target) = groups.peek() else { continue };
                     first.get_or_insert((category, target));
                     let current = category == self.category;
                     let open = searching || current && self.expanded;
-                    if navigation::row(ui, label, Some(title), current, open) {
+                    let start = ui.next_widget_position();
+                    if navigation::row(ui, label, Some(category), current, open) {
                         if current && !searching {
                             self.expanded = !self.expanded;
                         } else {
@@ -63,8 +65,13 @@ impl Sidebar {
                     }
                     if open {
                         for group in groups {
-                            if navigation::row(ui, lang.text(group), None, current && self.group == group, false) {
+                            let selected = current && self.group == group;
+                            if navigation::row(ui, lang.text(group), None, selected, false) {
                                 clicked = Some((category, group));
+                            }
+                            if selected && self.reveal {
+                                ui.scroll_to_rect(egui::Rect::from_two_pos(start, ui.next_widget_position()), None);
+                                self.reveal = false;
                             }
                         }
                         ui.add_space(6.);

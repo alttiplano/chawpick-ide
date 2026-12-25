@@ -1,3 +1,4 @@
+use app_i18n::Text;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,11 +27,55 @@ impl Panel {
     pub const ALL: [Self; 3] = [Self::Left, Self::Bottom, Self::Right];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsCategory {
+    #[default]
+    #[serde(rename = "keyboard_shortcuts")]
+    Keys,
+    #[serde(rename = "action_wheel")]
+    Wheel,
+    Pet,
+    Appearance,
+    #[serde(rename = "audio_and_voice")]
+    Audio,
+    Chat,
+    General,
+    Account,
+}
+
+impl SettingsCategory {
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Appearance,
+        Self::Wheel,
+        Self::Audio,
+        Self::Chat,
+        Self::Pet,
+        Self::General,
+        Self::Account,
+    ];
+
+    pub fn title(self) -> Text {
+        match self {
+            Self::Keys => Text::Shortcuts,
+            Self::Wheel => Text::Wheel,
+            Self::Pet => Text::Companion,
+            Self::Appearance => Text::Appearance,
+            Self::Audio => Text::Audio,
+            Self::Chat => Text::Chat,
+            Self::General => Text::General,
+            Self::Account => Text::Account,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WheelAction {
     Panel(Panel),
     Settings,
+    OpenSettings(SettingsCategory),
     CargoRun,
     BunDev,
     GitCommit,
@@ -225,7 +270,7 @@ impl Controls {
 }
 
 impl WheelAction {
-    pub const ALL: [Self; 9] = [
+    pub const COMMANDS: [Self; 9] = [
         Self::Panel(Panel::Left),
         Self::Panel(Panel::Bottom),
         Self::Panel(Panel::Right),
@@ -238,16 +283,26 @@ impl WheelAction {
     ];
 
     pub fn needs_project(self) -> bool {
-        !matches!(self, Self::Panel(_) | Self::Settings)
+        !matches!(self, Self::Panel(_) | Self::Settings | Self::OpenSettings(_))
+    }
+
+    /// Short display names for sectors. Keep full names in lists and accessible labels.
+    pub fn sector_label(self, language: app_i18n::Language) -> &'static str {
+        match self {
+            Self::OpenSettings(SettingsCategory::Keys) => language.text(Text::WheelShortcutsLabel),
+            Self::OpenSettings(SettingsCategory::Wheel) => language.text(Text::WheelEditorLabel),
+            Self::OpenSettings(SettingsCategory::Audio) => language.text(Text::WheelAudioLabel),
+            _ => self.label(language),
+        }
     }
 
     pub fn label(self, language: app_i18n::Language) -> &'static str {
-        use app_i18n::Text;
         match self {
             Self::Panel(Panel::Left) => language.text(Text::LeftPanel),
             Self::Panel(Panel::Bottom) => language.text(Text::BottomPanel),
             Self::Panel(Panel::Right) => language.text(Text::RightPanel),
             Self::Settings => language.text(Text::Settings),
+            Self::OpenSettings(category) => language.text(category.title()),
             Self::CargoRun => "cargo run",
             Self::BunDev => "bun run dev",
             Self::GitCommit => "git commit",
