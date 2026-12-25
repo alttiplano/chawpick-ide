@@ -47,13 +47,18 @@ impl Category {
             StrokeKind::Inside,
         );
         painter.text(
-            rect.left_top() + vec2(19., 29.),
+            rect.left_top() + vec2(16., 29.),
             Align2::LEFT_CENTER,
             lang.text(Text::WheelActions),
             FontId::new(18., bold.family.clone()),
             p.foreground,
         );
-        let clear_rect = Rect::from_center_size(rect.right_top() + vec2(-44., 29.), vec2(80., 34.));
+        let label = lang.text(Text::ClearSlot);
+        let clear_text = painter.layout_no_wrap(label.to_owned(), FontId::proportional(14.), p.foreground);
+        let clear_rect = Rect::from_min_max(
+            egui::pos2(rect.right() - 16. - clear_text.size().x - 8., rect.top() + 14.),
+            egui::pos2(rect.right() - 8., rect.top() + 44.),
+        );
         let clear = ui.interact(
             clear_rect,
             id.with("clear"),
@@ -63,8 +68,10 @@ impl Category {
                 Sense::hover()
             },
         );
-        let label = lang.text(Text::ClearSlot);
         clear.widget_info(|| WidgetInfo::labeled(Role::Button, current.is_some(), label));
+        if clear.has_focus() {
+            painter.rect_stroke(clear_rect, 6, (1., accent), StrokeKind::Inside);
+        }
         let ink = if current.is_none() {
             p.muted
         } else if clear.has_focus() || clear.hovered() {
@@ -72,13 +79,11 @@ impl Category {
         } else {
             accent
         };
-        painter.text(
-            clear_rect.center(),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(14.),
-            ink,
+        let clear_pos = egui::pos2(
+            rect.right() - 16. - clear_text.size().x,
+            clear_rect.center().y - clear_text.size().y / 2.,
         );
+        painter.galley_with_override_text_color(clear_pos, clear_text, ink);
         if current.is_some() && clear.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             changed = Some(None);
         }
@@ -90,8 +95,8 @@ impl Category {
             .enumerate()
         {
             let row = Rect::from_min_size(
-                rect.min + vec2(9., 102. + 44. * i as f32),
-                vec2(rect.width() - 18., 40.),
+                rect.min + vec2(16., 102. + 44. * i as f32),
+                vec2(rect.width() - 32., 40.),
             );
             let enabled = slot.is_some();
             if action_row(ui, row, action, current == Some(action), enabled, lang, &bold) {
@@ -103,9 +108,9 @@ impl Category {
                 lang.text(Text::WheelUnavailable).to_owned(),
                 FontId::proportional(12.5),
                 p.muted,
-                rect.width() - 36.,
+                rect.width() - 32.,
             );
-            painter.galley(rect.left_bottom() + vec2(18., -13. - note.size().y), note, p.muted);
+            painter.galley(rect.left_bottom() + vec2(16., -13. - note.size().y), note, p.muted);
         }
         changed
     }
@@ -187,24 +192,30 @@ fn action_row(
     }
     icons::paint(
         painter,
-        row.left_center() + vec2(19., 0.),
+        row.left_center() + vec2(17., 0.),
         action,
-        if active { accent } else { p.muted },
+        if active {
+            accent
+        } else if enabled {
+            p.foreground
+        } else {
+            p.muted
+        },
         17.,
     );
-    let split = row.left() + (row.width() * 0.40).clamp(143., 166.);
+    let split = row.left() + (row.width() * 0.39).clamp(138., 158.);
     let name = painter.layout(
         label.to_owned(),
         bold.clone(),
         if enabled { p.foreground } else { p.muted },
-        split - row.left() - 48.,
+        split - row.left() - 42.,
     );
-    painter.galley(row.left_center() + vec2(39., -name.size().y / 2.), name, p.foreground);
+    painter.galley(row.left_center() + vec2(34., -name.size().y / 2.), name, p.foreground);
     let detail = painter.layout(
         lang.text(description(action)).to_owned(),
         FontId::proportional(13.5),
         p.muted,
-        row.right() - split - 32.,
+        row.right() - split - 28.,
     );
     painter.galley(
         egui::pos2(split, row.center().y - detail.size().y / 2.),
@@ -212,14 +223,14 @@ fn action_row(
         p.muted,
     );
     if active {
-        let at = row.right_center() - vec2(16., 0.);
+        let at = row.right_center() - vec2(15., 0.);
         painter.add(egui::Shape::line(
             vec![at + vec2(-6., 0.), at + vec2(-2., 4.), at + vec2(6., -5.)],
             (1.8, accent),
         ));
     }
 
-    enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    enabled && !active && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 fn label_font(ui: &Ui, face: FontChoice) -> FontId {
@@ -242,9 +253,9 @@ fn label_font(ui: &Ui, face: FontChoice) -> FontId {
 
 fn description(action: WheelAction) -> Text {
     match action {
-        WheelAction::Panel(Panel::Left) => Text::ToggleLeft,
-        WheelAction::Panel(Panel::Right) => Text::ToggleRight,
-        WheelAction::Panel(Panel::Bottom) => Text::ToggleBottom,
+        WheelAction::Panel(Panel::Left) => Text::WheelLeftHint,
+        WheelAction::Panel(Panel::Right) => Text::WheelRightHint,
+        WheelAction::Panel(Panel::Bottom) => Text::WheelBottomHint,
         WheelAction::Settings => Text::WheelSettingsHint,
         WheelAction::CargoRun => Text::WheelCargoHint,
         WheelAction::BunDev => Text::WheelBunHint,
@@ -267,28 +278,40 @@ mod tests {
         let wheel = Wheel::default();
         for theme in [Theme::Dark, Theme::Light] {
             window.set_theme(theme);
-            for lang in Language::ALL {
-                for width in [364., 440.] {
-                    let panel = Rect::from_min_size(pos2(18., 18.), vec2(width, HEIGHT));
-                    for mut group in [Category::Ide, Category::Terminal, Category::Git] {
-                        let output = window.run(vec![], |ui| {
-                            group.show(ui, panel, &wheel, Some(0), lang, FontChoice::INTERFACE);
-                        });
-                        let labels: Vec<_> = output
-                            .shapes
-                            .iter()
-                            .filter_map(|item| {
-                                if let Shape::Text(t) = &item.shape {
-                                    Some((t.galley.text(), Rect::from_min_size(t.pos, t.galley.size())))
-                                } else {
-                                    None
+            for &family in Typeface::INTERFACE {
+                let face = FontChoice {
+                    family,
+                    ..FontChoice::INTERFACE
+                };
+                for lang in Language::ALL {
+                    for width in [364., 440.] {
+                        let panel = Rect::from_min_size(pos2(18., 18.), vec2(width, HEIGHT));
+                        for mut group in [Category::Ide, Category::Terminal, Category::Git] {
+                            let output = window.run(vec![], |ui| {
+                                group.show(ui, panel, &wheel, Some(0), lang, face);
+                            });
+                            let labels: Vec<_> = output
+                                .shapes
+                                .iter()
+                                .filter_map(|item| {
+                                    if let Shape::Text(t) = &item.shape {
+                                        Some((t.galley.text(), Rect::from_min_size(t.pos, t.galley.size())))
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            for (i, (text, rect)) in labels.iter().enumerate() {
+                                assert!(
+                                    panel.contains_rect(*rect),
+                                    "{family:?} {lang:?} {width} {text} {rect:?}"
+                                );
+                                for (other, bounds) in &labels[..i] {
+                                    assert!(
+                                        !rect.intersects(*bounds),
+                                        "{family:?} {lang:?} {width} {text} {rect:?} overlaps {other} {bounds:?}"
+                                    );
                                 }
-                            })
-                            .collect();
-                        for (i, (text, rect)) in labels.iter().enumerate() {
-                            assert!(panel.contains_rect(*rect), "{text} {rect:?}");
-                            for (other, bounds) in &labels[..i] {
-                                assert!(!rect.intersects(*bounds), "{text} {rect:?} overlaps {other} {bounds:?}");
                             }
                         }
                     }

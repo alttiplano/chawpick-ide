@@ -981,3 +981,138 @@ fn wheel_add_select_and_clear_follow_the_slot_and_category() {
     h.click("git commit");
     assert_eq!(h.store.preferences().controls.wheels[0].slots, Wheel::DEFAULT_SLOTS);
 }
+
+#[test]
+fn wheel_editor_adapts_layout_cursors_and_search_across_sizes_and_themes() {
+    use egui::CursorIcon;
+    let mut h = Harness::new();
+    h.draw(vec![]);
+    let pos = pos2(106., 125.);
+    h.draw(pointer(pos, Some(true)));
+    h.draw(pointer(pos, Some(false)));
+    h.draw(vec![Event::Text("terminal".to_owned())]);
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    h.draw(vec![]);
+    assert_eq!(h.dialog.nav.group, Text::Wheels);
+
+    for (size, stacked) in [(app_window::INITIAL_SIZE, false), (app_window::MIN_SIZE, true)] {
+        h.window.resize(size, 1., 1.);
+        for theme in [Theme::Dark, Theme::Light] {
+            h.window.set_theme(theme);
+            for lang in Language::ALL {
+                let widgets = h.window.frame(vec![], |ui| {
+                    h.dialog.show(ui.ctx(), view(&mut h.store, lang));
+                });
+                let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+                let ide = find(&widgets, lang.text(Text::WheelIde)).rect;
+                let clear = find(&widgets, lang.text(Text::ClearSlot)).rect;
+                if stacked {
+                    assert!(ide.top() > cancel.bottom(), "{size:?} {lang:?}");
+                } else {
+                    assert!(ide.left() > cancel.right(), "{size:?} {lang:?}");
+                }
+                assert!(clear.right() <= size.x - 24., "{size:?} {lang:?}");
+            }
+        }
+    }
+
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.window.set_theme(Theme::Dark);
+    let widgets = h.draw(vec![]);
+    let action_row = |name: &str| {
+        widgets
+            .iter()
+            .filter(|w| w.text == name)
+            .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+            .unwrap()
+            .rect
+    };
+    let cursor_at = |h: &mut Harness, pos| {
+        h.window
+            .run(pointer(pos, None), |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            })
+            .cursor
+    };
+    assert_eq!(
+        cursor_at(&mut h, find(&widgets, "IDE").rect.center()),
+        CursorIcon::Default
+    );
+    assert_eq!(
+        cursor_at(&mut h, find(&widgets, "Git").rect.center()),
+        CursorIcon::PointingHand
+    );
+    assert_eq!(cursor_at(&mut h, action_row("Settings").center()), CursorIcon::Default);
+    assert_eq!(
+        cursor_at(&mut h, action_row("Left panel").center()),
+        CursorIcon::PointingHand
+    );
+    assert_eq!(
+        cursor_at(&mut h, find(&widgets, "Clear").rect.center()),
+        CursorIcon::PointingHand
+    );
+    h.click("Cancel");
+    let widgets = h.draw(vec![]);
+    assert_eq!(
+        cursor_at(&mut h, find(&widgets, "Clear").rect.center()),
+        CursorIcon::Default
+    );
+    assert_eq!(
+        cursor_at(&mut h, find(&widgets, "Cancel").rect.center()),
+        CursorIcon::Default
+    );
+}
+
+#[test]
+fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
+    use app_design::theme::Accent;
+    use app_preferences::WheelAction;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    let default_tab = h
+        .draw(vec![])
+        .into_iter()
+        .find(|w| w.text == "Default" && w.rect.height() == 40.)
+        .unwrap()
+        .rect;
+    let bar_y = default_tab.bottom() - 4.;
+    let accent = Accent::Blue.color(Theme::Dark);
+    let mut on_default = false;
+    for _ in 0..32 {
+        h.press(Key::Tab, Modifiers::NONE);
+        let output = h.window.run(vec![], |ui| {
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        if output.shapes.iter().any(|item| {
+            matches!(&item.shape, Shape::LineSegment { points, stroke }
+                if stroke.color == accent && (points[0].y - bar_y).abs() < 0.5 && (points[1].y - bar_y).abs() < 0.5)
+        }) {
+            on_default = true;
+            break;
+        }
+    }
+    assert!(on_default);
+    // Tab past Add wheel directly onto slot 1 (Settings), then onto slot 2 (no ghost stop on outer wheel area).
+    h.press(Key::Tab, Modifiers::NONE);
+    h.press(Key::Tab, Modifiers::NONE);
+    h.press(Key::Tab, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    // Slot 2 is empty; tab across slots 3..8, Cancel, IDE, Terminal, Git (Clear is disabled while slot 2 is empty).
+    for _ in 0..10 {
+        h.press(Key::Tab, Modifiers::NONE);
+    }
+    h.press(Key::Enter, Modifiers::NONE);
+    // Now on Git category; next Tab lands on git commit.
+    h.press(Key::Tab, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[1],
+        Some(WheelAction::GitCommit)
+    );
+    // Picking another slot cancels an open Reset confirmation.
+    h.click("Reset");
+    assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 2);
+    h.click("Right panel");
+    assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
+}

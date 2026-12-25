@@ -115,8 +115,10 @@ IDE/
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
 - The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
-  slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
-  returns selections to the IDE. Both use the [radial control](crates/shared/design/src/components/radial.rs).
+  slots without executing commands using its own expandable-sector
+  [preview](crates/features/settings/src/sections/action_wheel/preview/mod.rs). The
+  [workspace wheel](crates/features/action_wheel/src/lib.rs) returns selections to the IDE
+  through the [radial control](crates/shared/design/src/components/radial.rs).
   Project commands remain unavailable until the workspace has an execution context.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.

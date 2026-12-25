@@ -24,13 +24,40 @@ impl Sector {
         }
     }
 
+    fn full(&self) -> bool {
+        self.end - self.start >= TAU - 1e-4
+    }
+
     pub(super) fn contains(&self, offset: Vec2) -> bool {
+        if self.full() {
+            return true;
+        }
         let delta = (offset.angle() - self.start).rem_euclid(TAU);
         let gap = 0.016 / offset.length();
         delta > gap && delta < self.end - self.start - gap
     }
 
     pub(super) fn paint(&self, painter: &Painter, center: Pos2, radius: f32, fill: Color32, edge: Color32) {
+        if self.full() {
+            let steps = (TAU * 34.).ceil() as usize;
+            let mut mesh = Mesh::default();
+            mesh.reserve_vertices((steps + 1) * 2);
+            mesh.reserve_triangles(steps * 2);
+            for i in 0..=steps {
+                let dir = Vec2::angled(self.start + TAU * i as f32 / steps as f32) * radius;
+                mesh.colored_vertex(center + dir * 0.36, fill);
+                mesh.colored_vertex(center + dir * 0.956, fill);
+                let v = i as u32 * 2;
+                if i > 0 {
+                    mesh.add_triangle(v - 2, v - 1, v);
+                    mesh.add_triangle(v - 1, v, v + 1);
+                }
+            }
+            painter.add(mesh);
+            painter.circle_stroke(center, radius * 0.956, (1., edge));
+            painter.circle_stroke(center, radius * 0.36, (1., edge));
+            return;
+        }
         let steps = ((self.end - self.start) * 34.).ceil() as usize;
         let mut inner = Vec::with_capacity(steps + 13);
         let mut outer = Vec::with_capacity(steps + 13);

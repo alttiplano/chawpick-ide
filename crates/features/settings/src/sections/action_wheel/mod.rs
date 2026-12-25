@@ -41,6 +41,8 @@ impl Editor {
         }
         self.tabs(ui, view, recorder);
         let lang = view.language;
+        let count = view.store.preferences().controls.wheels.len();
+        self.index = self.index.min(count.saturating_sub(1));
         let wheel = &view.store.preferences().controls.wheels[self.index];
         let width = ui.available_width();
         let stacked = width < 700.;
@@ -76,6 +78,10 @@ impl Editor {
         };
         let wheel_rect = egui::Rect::from_center_size(wheel_center, egui::Vec2::splat(diameter));
         if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang) {
+            recorder.cancel();
+            if matches!(self.edit, Some(Edit::Confirm)) {
+                self.edit = None;
+            }
             self.slot = pick;
             if let Some(action) = pick.and_then(|i| wheel.slots[i]) {
                 self.category = Some(editor::Category::of(action));
@@ -99,10 +105,16 @@ impl Editor {
         );
         ui.add_space(8.);
         if let (Some(value), Some(slot)) = (selected, self.slot) {
-            let mut changed = view.store.preferences().controls.clone();
-            changed.wheels[self.index].slots[slot] = value;
-            view.store.set_controls(changed);
-            ui.ctx().request_repaint();
+            recorder.cancel();
+            if matches!(self.edit, Some(Edit::Confirm)) {
+                self.edit = None;
+            }
+            if view.store.preferences().controls.wheels[self.index].slots[slot] != value {
+                let mut changed = view.store.preferences().controls.clone();
+                changed.wheels[self.index].slots[slot] = value;
+                view.store.set_controls(changed);
+                ui.ctx().request_repaint();
+            }
         }
     }
 }
