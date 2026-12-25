@@ -93,11 +93,11 @@ impl Content {
                     }
                 });
         });
-        if jump.is_none()
-            && output.state.clamped_offset().y > 0.
-            && output.state.clamped_offset().y + area.height() >= output.content_size.y - 1.
-        {
-            active = *nav.category.groups().last().unwrap();
+        if crate::components::at_bottom(&output) {
+            crate::components::bottom_glow(ui, rect);
+            if jump.is_none() {
+                active = *nav.category.groups().last().unwrap();
+            }
         }
         // A short section may already be visible and unable to align with the top.
         // Keep an explicit selection until the user actually scrolls the pane.

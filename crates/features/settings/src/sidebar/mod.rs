@@ -24,7 +24,7 @@ impl Default for Sidebar {
 }
 
 impl Sidebar {
-    pub fn show(&mut self, ui: &mut Ui, lang: Language) -> Option<Text> {
+    pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language) -> Option<Text> {
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
         ui.label(
@@ -39,7 +39,7 @@ impl Sidebar {
         ui.add_space(10.);
         let mut first = None;
         let mut clicked = None;
-        ScrollArea::vertical()
+        let output = ScrollArea::vertical()
             .id_salt("categories")
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -74,6 +74,9 @@ impl Sidebar {
                     ui.weak(lang.text(Text::NoSettings));
                 }
             });
+        if crate::components::at_bottom(&output) {
+            crate::components::bottom_glow(ui, panel);
+        }
         let (category, group) = clicked.or(if enter { first } else { None })?;
         self.category = category;
         self.group = group;

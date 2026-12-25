@@ -63,6 +63,9 @@ impl Settings {
                 visuals.selection.bg_fill = palette.background.lerp_to_gamma(accent, 0.27);
                 visuals.selection.stroke.color = palette.foreground;
                 ui.spacing_mut().interact_size.y = 24.;
+                let scroll = &mut ui.spacing_mut().scroll;
+                scroll.floating_width = 2.;
+                scroll.dormant_handle_opacity = 0.32;
                 let bounds = ui.min_rect();
                 style::paint_panels(ui.painter(), bounds, layout::sidebar(bounds), theme);
                 let sidebar = layout::sidebar(bounds);
@@ -72,7 +75,7 @@ impl Settings {
                         .id_salt("sidebar")
                         .max_rect(sidebar.shrink2(egui::vec2(padding, 7.))),
                 );
-                let jump = self.nav.show(&mut left, language);
+                let jump = self.nav.show(&mut left, sidebar, language);
                 if jump.is_some() {
                     self.content.keys.recorder.cancel();
                     self.content.chat.cancel();

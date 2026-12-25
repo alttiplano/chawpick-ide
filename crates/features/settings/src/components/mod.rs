@@ -1,8 +1,10 @@
 mod icon;
+mod scroll;
 
 use app_design::theme::{Accent, Palette};
 use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, vec2};
 pub(crate) use icon::icon;
+pub(crate) use scroll::{at_bottom, bottom_glow};
 
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
