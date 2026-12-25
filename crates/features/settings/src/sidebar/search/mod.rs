@@ -39,6 +39,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
         return true;
     }
     let extra: &[Text] = match group {
+        Text::Agents => &[Text::ApplyToAllAgents, Text::AddAgentShortcut],
         Text::GlobalKeys => &[Text::ToggleLeft, Text::ToggleBottom, Text::ToggleRight],
         Text::SendMessage => &[Text::Shortcuts, Text::ChatShortcutHint, Text::Customize],
         Text::SetupTheme => &[Text::SystemTheme, Text::LightTheme, Text::DarkTheme],

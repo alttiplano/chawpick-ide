@@ -147,6 +147,40 @@ impl Harness {
 }
 
 #[test]
+fn agent_picker_and_shared_slots_preserve_individual_layouts() {
+    let mut h = Harness::new();
+    let add = "Add shortcut";
+    let share = "Apply to all agents";
+    let initial = h.draw(vec![]);
+    assert!(!initial.iter().any(|item| item.text == "Claude Code"));
+    h.click(add);
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+    h.click(share);
+    h.click("Codex");
+    let grid = h.draw(vec![]);
+    assert_eq!(find(&grid, "Global").rect, find(&initial, "Global").rect);
+    assert!(!grid.iter().any(|item| item.text == add));
+    h.click("Claude Code");
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::ClaudeCode
+    );
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+    for count in 6..=10 {
+        h.click(add);
+        assert_eq!(h.store.preferences().agent_shortcuts.slots(), count);
+    }
+    h.click(share);
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 4);
+    h.click("Claude Code");
+    h.press(egui::Key::Escape, egui::Modifiers::NONE);
+    find(&h.draw(vec![]), add);
+    h.click("Claude Code");
+    h.click("Codex");
+    assert_eq!(h.store.preferences().agent_shortcuts.slots(), 5);
+}
+
+#[test]
 fn shortcut_recording_rejects_conflicts_allows_escape_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

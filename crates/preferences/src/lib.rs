@@ -9,7 +9,9 @@ use app_i18n::Language;
 
 pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
 use file::Change;
-pub use preferences::{AccentChoice, Companion, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
+pub use preferences::{
+    AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice, Typography,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveState {
@@ -115,6 +117,10 @@ impl PreferenceStore {
         self.change(Change::Controls(value));
     }
 
+    pub fn set_agent_shortcuts(&mut self, value: AgentShortcuts) {
+        self.change(Change::AgentShortcuts(value));
+    }
+
     pub fn set_pet(&mut self, value: Pet) {
         if !(value.name.chars().count() <= 24 && !value.name.chars().any(char::is_control)) {
             return;
@@ -206,6 +212,33 @@ mod tests {
             thread::sleep(std::time::Duration::from_millis(5));
         }
         store.save_state()
+    }
+
+    #[test]
+    fn agent_layouts_survive_restart_and_default_for_existing_profiles() {
+        let folder = Folder::new();
+        folder.write(r#"{"format":1,"language":"es"}"#);
+        let mut store = folder.open();
+        let mut layout = store.preferences().agent_shortcuts.clone();
+        assert_eq!(layout.selected, Agent::Codex);
+        assert_eq!(layout.slots(), 4);
+        assert!(!layout.is_shared());
+        layout.selected = Agent::ClaudeCode;
+        layout.add_slot();
+        layout.toggle_shared();
+        layout.add_slot();
+        store.set_agent_shortcuts(layout);
+        drop(store);
+
+        let restored = folder.open();
+        assert_eq!(restored.preferences().language, Some(Language::Spanish));
+        let mut layout = restored.preferences().agent_shortcuts.clone();
+        assert_eq!(layout.selected, Agent::ClaudeCode);
+        assert_eq!(layout.slots(), 6);
+        layout.toggle_shared();
+        assert_eq!(layout.slots(), 5);
+        layout.selected = Agent::Codex;
+        assert_eq!(layout.slots(), 4);
     }
 
     #[test]

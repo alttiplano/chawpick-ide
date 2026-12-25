@@ -19,7 +19,7 @@ pub(crate) struct Keys {
 impl Keys {
     pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>) {
         match group {
-            Text::Agents => self.agents.show(ui, view.language),
+            Text::Agents => self.agents.show(ui, view.language, view.store),
             Text::GlobalKeys => global::show(ui, view, &mut self.recorder),
             Text::CodeMode | Text::ZenMode => {
                 ui.weak(view.language.text(Text::ModeHint));
@@ -32,5 +32,5 @@ impl Keys {
 pub(crate) fn matches_agent(query: &str) -> bool {
     agents::AGENTS
         .iter()
-        .any(|(name, _)| name.to_lowercase().contains(query))
+        .any(|(_, name, _)| name.to_lowercase().contains(query))
 }

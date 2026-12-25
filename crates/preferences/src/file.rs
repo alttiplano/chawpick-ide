@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use app_i18n::Language;
 
-use crate::{AccentChoice, Controls, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
+use crate::{AccentChoice, AgentShortcuts, Controls, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
 
 // ----------------------------- MARK: File format
 
@@ -31,6 +31,7 @@ pub(super) enum Change {
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     Controls(Controls),
+    AgentShortcuts(AgentShortcuts),
     Pet(Pet),
     Typography(Typography),
     ReduceMotion(bool),
@@ -58,6 +59,7 @@ impl Change {
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
             Self::Controls(value) => replace(&mut preferences.controls, value.clone()),
+            Self::AgentShortcuts(value) => replace(&mut preferences.agent_shortcuts, value.clone()),
             Self::Pet(value) => replace(&mut preferences.pet, value.clone()),
             Self::Typography(value) => replace(&mut preferences.typography, *value),
             Self::ReduceMotion(value) => replace(&mut preferences.reduce_motion, *value),
@@ -78,6 +80,7 @@ impl Change {
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
             Self::Controls(value) => ("controls", serde_json::json!(value)),
+            Self::AgentShortcuts(value) => ("agent_shortcuts", serde_json::json!(value)),
             Self::Pet(value) => ("pet", serde_json::json!(value)),
             Self::Typography(value) => ("typography", serde_json::json!(value)),
             Self::ReduceMotion(value) => ("reduce_motion", serde_json::json!(value)),
@@ -151,6 +154,10 @@ fn parse(text: &str) -> Preferences {
             .get("controls")
             .and_then(|v| Controls::deserialize(v).ok())
             .filter(|value| value.valid())
+            .unwrap_or_default(),
+        agent_shortcuts: fields
+            .get("agent_shortcuts")
+            .and_then(|v| AgentShortcuts::deserialize(v).ok())
             .unwrap_or_default(),
         pet: fields
             .get("pet")
