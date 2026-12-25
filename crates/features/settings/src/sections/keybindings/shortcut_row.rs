@@ -2,7 +2,7 @@ use crate::components::icon;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::Shortcut;
-use egui::{Align2, FontId, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
+use egui::{Align2, FontId, Rect, Role, Sense, Shape, StrokeKind, Ui, WidgetInfo, epaint, vec2};
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -24,7 +24,12 @@ pub(super) fn show(
     if recording || button.hovered() {
         painter.rect_filled(rect, 6, p.control_hover);
     }
-    if recording || button.has_focus() {
+    if recording {
+        let mut outline = Vec::new();
+        epaint::tessellator::path::rounded_rectangle(&mut outline, epaint::RoundedRect::new(rect.shrink(0.5), 5.5));
+        outline.push(outline[0]);
+        painter.extend(Shape::dashed_line(&outline, (1., accent), 3., 3.));
+    } else if button.has_focus() {
         painter.rect_stroke(rect, 6, (1., accent), StrokeKind::Inside);
     }
     let start = rect.left_center() + vec2(16., if narrow { -15. } else { 0. });
@@ -47,7 +52,7 @@ pub(super) fn show(
         crate::components::paint_close_icon(painter, pen, p.foreground);
         clear = remove.clicked();
     } else {
-        painter.add(egui::Shape::closed_line(
+        painter.add(Shape::closed_line(
             vec![
                 pen + vec2(-6., 6.),
                 pen + vec2(-5., 2.),
@@ -104,4 +109,35 @@ pub(super) fn show(
         }
     }
     (button.on_hover_cursor(egui::CursorIcon::PointingHand), clear)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_window::test_support::Window;
+
+    #[test]
+    fn only_recording_rows_have_a_dashed_accent_outline() {
+        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            window.set_theme(theme);
+            for recording in [false, true] {
+                let output = window.run(vec![], |ui| {
+                    Accent::Blue.apply(ui.ctx());
+                    show(ui, Language::English, Text::ToggleLeft, None, recording);
+                });
+                let dashes = output
+                    .shapes
+                    .iter()
+                    .filter(|item| {
+                        matches!(&item.shape,
+                            Shape::LineSegment { points, stroke } if stroke.color == Accent::Blue.color(theme)
+                                && points[0].distance(points[1]) <= 3.1
+                        )
+                    })
+                    .count();
+                assert_eq!(dashes > 10, recording);
+            }
+        }
+    }
 }
