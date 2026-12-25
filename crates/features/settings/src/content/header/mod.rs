@@ -1,20 +1,16 @@
 use crate::{
-    components::{icon, illuminated, wash},
+    components::{icon, illuminated},
     sections::Category,
 };
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use egui::{FontId, Ui, vec2};
+use egui::{Color32, FontId, Mesh, Rect, Ui, vec2};
 
 pub(super) fn show(ui: &mut Ui, lang: Language, category: Category, can_reset: bool) -> bool {
     let rect = ui.max_rect();
     let compact = rect.width() < 510.;
     let text = illuminated(ui);
-    wash(
-        ui,
-        rect.shrink2(vec2(0., 1.)).with_max_x(rect.left() + rect.width() * 0.85),
-        Accent::of(ui.ctx()).gamma_multiply(0.135),
-    );
+    ui.painter().add(header_glow(rect, Accent::of(ui.ctx())));
     let start = rect.left_center() + vec2(if compact { 24. } else { 42. }, 0.);
     icon(
         ui.painter(),
@@ -34,6 +30,31 @@ pub(super) fn show(ui: &mut Ui, lang: Language, category: Category, can_reset: b
         return false;
     }
     reset_button(ui, lang, compact, can_reset)
+}
+
+fn header_glow(rect: Rect, accent: Color32) -> Mesh {
+    const COLUMNS: u32 = 16;
+    const ROWS: u32 = 10;
+    let origin = rect.left_top() + vec2(0., 1.);
+    // Extend the ellipse below the title so the light fades through the header boundary.
+    let radius = vec2((rect.width() * 0.85).min(900.), rect.height() * 2.3);
+    let mut mesh = Mesh::default();
+    mesh.reserve_vertices(((COLUMNS + 1) * (ROWS + 1)) as usize);
+    mesh.reserve_triangles((2 * COLUMNS * ROWS) as usize);
+    for row in 0..=ROWS {
+        for column in 0..=COLUMNS {
+            let offset = vec2(column as f32 / COLUMNS as f32, row as f32 / ROWS as f32);
+            let intensity = (1. - offset.length_sq()).max(0.).powi(3);
+            mesh.colored_vertex(origin + radius * offset, accent.gamma_multiply(0.19 * intensity));
+            if row > 0 && column > 0 {
+                let bottom = row * (COLUMNS + 1) + column;
+                let top = bottom - (COLUMNS + 1);
+                mesh.add_triangle(top - 1, top, bottom);
+                mesh.add_triangle(top - 1, bottom, bottom - 1);
+            }
+        }
+    }
+    mesh
 }
 
 fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> bool {
@@ -88,5 +109,33 @@ fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> 
         response.on_hover_text(reset).clicked()
     } else {
         response.clicked()
+    }
+}
+
+#[test]
+fn glow_fades_across_and_below_the_title() {
+    for size in [vec2(320., 56.), vec2(1050., 72.)] {
+        let rect = Rect::from_min_size(egui::pos2(50., 20.), size);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+                let color = accent.color(theme);
+                let mesh = header_glow(rect, color);
+                assert!(mesh.is_valid());
+                let peak = mesh.vertices[0].color;
+                assert_eq!(peak, color.gamma_multiply(0.19));
+                let bounds = mesh.calc_bounds();
+                assert!(bounds.right() < rect.right());
+                assert!(
+                    mesh.vertices
+                        .iter()
+                        .any(|v| { v.pos.y > rect.bottom() && v.color.a() > 0 && v.color.a() < peak.a() })
+                );
+                for v in &mesh.vertices {
+                    if v.pos.x == bounds.right() || v.pos.y == bounds.bottom() {
+                        assert_eq!(v.color, Color32::TRANSPARENT);
+                    }
+                }
+            }
+        }
     }
 }
