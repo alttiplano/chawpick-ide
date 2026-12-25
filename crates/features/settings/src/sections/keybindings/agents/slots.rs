@@ -59,13 +59,18 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
                 } else {
                     palette.control_hover
                 };
-                let border = if active || button.has_focus() {
-                    accent
+                if active {
+                    ui.painter().rect_filled(square, SLOT_RADIUS, fill);
+                    dashed_outline(ui, square.shrink(0.5), f32::from(SLOT_RADIUS) - 0.5, (1., accent), 3.);
                 } else {
-                    palette.foreground.gamma_multiply(0.06)
-                };
-                ui.painter()
-                    .rect(square, SLOT_RADIUS, fill, (1., border), StrokeKind::Inside);
+                    let border = if button.has_focus() {
+                        accent
+                    } else {
+                        palette.foreground.gamma_multiply(0.06)
+                    };
+                    ui.painter()
+                        .rect(square, SLOT_RADIUS, fill, (1., border), StrokeKind::Inside);
+                }
                 let center = paint_slot_marks(ui, square, number, active, palette.foreground);
                 if active {
                     let hit = Rect::from_center_size(center, Vec2::splat((side * 0.45).min(24.))).intersect(square);
@@ -121,6 +126,13 @@ fn paint_slot_marks(ui: &Ui, square: Rect, number: String, active: bool, color: 
     center
 }
 
+fn dashed_outline(ui: &Ui, rect: Rect, radius: f32, stroke: (f32, egui::Color32), dash: f32) {
+    let mut outline = Vec::new();
+    epaint::tessellator::path::rounded_rectangle(&mut outline, epaint::RoundedRect::new(rect, radius));
+    outline.push(outline[0]);
+    ui.painter().extend(Shape::dashed_line(&outline, stroke, dash, dash));
+}
+
 fn add_button(ui: &Ui, rect: Rect, lang: Language) -> bool {
     let button = ui.interact(rect, ui.scope_id().with("add"), Sense::click());
     let label = lang.text(Text::AddAgentShortcut);
@@ -131,13 +143,7 @@ fn add_button(ui: &Ui, rect: Rect, lang: Language) -> bool {
         } else {
             Palette::of(ui.ctx()).muted
         };
-        let mut outline = Vec::new();
-        epaint::tessellator::path::rounded_rectangle(
-            &mut outline,
-            epaint::RoundedRect::new(rect.shrink(1.), f32::from(SLOT_RADIUS)),
-        );
-        outline.push(outline[0]);
-        ui.painter().extend(Shape::dashed_line(&outline, (1.4, color), 4., 4.));
+        dashed_outline(ui, rect.shrink(1.), f32::from(SLOT_RADIUS), (1.4, color), 4.);
         let radius = (rect.width() * 0.14).min(10.);
         for delta in [vec2(radius, 0.), vec2(0., radius)] {
             ui.painter()

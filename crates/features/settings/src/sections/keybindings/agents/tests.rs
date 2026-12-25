@@ -126,19 +126,31 @@ fn clicking_a_slot_moves_or_clears_the_accent_fill() {
                     .shapes
                     .iter()
                     .filter_map(|item| match &item.shape {
-                        Shape::Rect(r) if r.fill == fill && r.stroke.color == accent.color(theme) => Some(r.rect),
+                        Shape::Rect(r) if r.fill == fill && r.stroke.is_empty() => Some(r.rect),
                         _ => None,
                     })
                     .collect();
                 assert_eq!(selected, expected.as_slice());
                 for slot in [first, second] {
+                    let dashes = output
+                        .shapes
+                        .iter()
+                        .filter(|item| {
+                            matches!(&item.shape,
+                                Shape::LineSegment { points, stroke } if stroke.color == accent.color(theme)
+                                    && points.iter().all(|p| slot.contains(*p))
+                                    && points[0].distance(points[1]) <= 3.1
+                            )
+                        })
+                        .count();
+                    assert_eq!(dashes > 10, expected == Some(slot));
                     let corner = Rect::from_min_max(slot.center_top(), slot.right_center());
                     let lines = output
                         .shapes
                         .iter()
                         .filter(|item| {
                             matches!(&item.shape,
-                                Shape::LineSegment { points, .. } if points.iter().all(|p| corner.contains(*p))
+                                Shape::LineSegment { points, stroke } if stroke.color != accent.color(theme) && points.iter().all(|p| corner.contains(*p))
                             )
                         })
                         .count();
