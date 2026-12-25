@@ -71,6 +71,13 @@ fn checkbox_and_label_are_centered_under_the_five_slots_and_add_button() {
                     })
                     .collect();
                 assert_eq!(slots.len(), 5);
+                for (index, slot) in slots.iter().enumerate() {
+                    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                        Shape::Text(t) if t.galley.text() == (index + 1).to_string()
+                            && slot.contains_rect(t.visual_bounding_rect())
+                            && t.pos.x < slot.center().x && t.pos.y < slot.center().y
+                    )));
+                }
                 let profile = find(&output.widgets, "Codex").rect;
                 assert!(profile.right() <= slots[0].left());
                 assert!(profile.right() <= checkbox.left());
@@ -90,6 +97,59 @@ fn checkbox_and_label_are_centered_under_the_five_slots_and_add_button() {
 }
 
 #[test]
+fn clicking_a_slot_moves_or_clears_the_accent_fill() {
+    use app_window::test_support::pointer;
+    let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    for theme in [Theme::Light, Theme::Dark] {
+        window.set_theme(theme);
+        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            let mut agents = Agents::default();
+            let mut draw = |events| {
+                window.run(events, |ui| {
+                    accent.apply(ui.ctx());
+                    agents.show(ui, Language::English, &mut store);
+                })
+            };
+            let initial = draw(vec![]);
+            let first = find(&initial.widgets, "Shortcut 1").rect;
+            let second = find(&initial.widgets, "Shortcut 2").rect;
+            for (target, expected) in [(first, Some(first)), (second, Some(second)), (second, None)] {
+                draw(pointer(target.center(), Some(true)));
+                draw(pointer(target.center(), Some(false)));
+                let output = draw(vec![]);
+                let fill = app_design::theme::Palette::for_theme(theme)
+                    .background
+                    .lerp_to_gamma(accent.color(theme), 0.46);
+                let selected: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        Shape::Rect(r) if r.fill == fill && r.stroke.color == accent.color(theme) => Some(r.rect),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(selected, expected.as_slice());
+                for slot in [first, second] {
+                    let corner = Rect::from_min_max(slot.center_top(), slot.right_center());
+                    let lines = output
+                        .shapes
+                        .iter()
+                        .filter(|item| {
+                            matches!(&item.shape,
+                                Shape::LineSegment { points, .. } if points.iter().all(|p| corner.contains(*p))
+                            )
+                        })
+                        .count();
+                    assert_eq!(lines, if expected == Some(slot) { 2 } else { 0 });
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
     let window = Window::new(app_window::MIN_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
@@ -102,6 +162,10 @@ fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
         draw(vec![]);
     }
     find(&draw(vec![]), "Add shortcut");
+    for _ in 0..app_preferences::AgentShortcuts::DEFAULT_SLOTS {
+        draw(press(Key::Tab));
+        draw(vec![]);
+    }
     for key in [Key::Tab, Key::Enter, Key::Tab, Key::Space] {
         draw(press(key));
         draw(vec![]);

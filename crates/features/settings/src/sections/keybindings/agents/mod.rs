@@ -29,6 +29,7 @@ pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
 
 #[derive(Default)]
 pub(crate) struct Agents {
+    selected_slot: Option<usize>,
     query: String,
     logos: logo::Logos,
 }
@@ -52,12 +53,15 @@ impl Agents {
             let trigger = selector::trigger(ui, &mut self.logos, left, index);
             if let Some(agent) = selector::popup(&trigger, card_left, &mut self.logos, &mut self.query, lang, selected)
             {
+                if agent != selected {
+                    self.selected_slot = None;
+                }
                 let mut layout = store.preferences().agent_shortcuts.clone();
                 layout.selected = agent;
                 store.set_agent_shortcuts(layout);
                 ui.ctx().request_repaint();
             }
-            slots::show(ui, right, lang, store);
+            slots::show(ui, right, lang, store, &mut self.selected_slot);
         });
     }
 }

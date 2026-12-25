@@ -123,6 +123,7 @@ texts! {
     GlobalKeys,
     ApplyToAllAgents,
     AddAgentShortcut,
+    AgentShortcutSlot,
     ModeHint,
     ToggleLeft,
     ToggleBottom,

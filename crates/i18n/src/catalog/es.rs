@@ -74,6 +74,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GlobalKeys => "Global",
         Text::ApplyToAllAgents => "Usar los mismos atajos de teclado para todos los agentes",
         Text::AddAgentShortcut => "Añadir atajo",
+        Text::AgentShortcutSlot => "Atajo {number}",
         Text::ModeHint => "Este modo usa los atajos globales.",
         Text::ToggleLeft => "Mostrar u ocultar el panel izquierdo",
         Text::ToggleBottom => "Mostrar u ocultar el panel inferior",
