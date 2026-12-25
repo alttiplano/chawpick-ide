@@ -1,6 +1,10 @@
+mod language;
+
 use crate::{Action, View};
-use app_i18n::{Language, Text};
+use app_i18n::Text;
 use egui::Ui;
+
+pub(crate) use language::prepare_language_font;
 
 pub(crate) fn show(
     ui: &mut Ui,
@@ -11,24 +15,7 @@ pub(crate) fn show(
 ) {
     let lang = view.language;
     match group {
-        Text::SetupLanguage => {
-            ui.horizontal_wrapped(|ui| {
-                for language in Language::ALL {
-                    if ui
-                        .selectable_label(lang == language, language.text(Text::LanguageName))
-                        .clicked()
-                        && lang != language
-                    {
-                        view.store.set_language(language);
-                        if !view.store.preferences().effects_muted {
-                            sound
-                                .get_or_insert_with(|| app_audio::Sound::new(true))
-                                .play_language_change();
-                        }
-                    }
-                }
-            });
-        }
+        Text::SetupLanguage => language::show(ui, view, sound),
         Text::Startup => {
             let mut bottom = view.store.preferences().start_bottom;
             if ui.checkbox(&mut bottom, lang.text(Text::StartBottom)).changed() {

@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 app-assets.workspace = true
 eframe.workspace = true
+egui_system_font_provider.workspace = true
 vello_cpu.workspace = true
 xml-rs.workspace = true
 app-account.workspace = true

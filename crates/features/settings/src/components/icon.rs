@@ -1,41 +1,14 @@
+mod solid;
+
 use app_i18n::Text;
 use egui::{Color32, Painter, Pos2, Rect, StrokeKind, vec2};
 
 pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f32) {
     let scale = size / 20.;
     let at = |x, y| center + vec2(x, y) * scale;
-    let stroke = (1.5 * scale, color);
-    let line = |x, y, u, v| {
-        p.line_segment([at(x, y), at(u, v)], stroke);
-    };
-    let circle = |x, y, r| {
-        p.circle_stroke(at(x, y), r * scale, stroke);
-    };
-    let frame = |x, y| {
-        p.rect_stroke(
-            Rect::from_center_size(center, vec2(x, y) * scale),
-            2,
-            stroke,
-            StrokeKind::Middle,
-        );
-    };
     match key {
-        Text::Shortcuts => {
-            frame(18., 13.);
-            for x in [-6., -2., 2., 6.] {
-                for y in [-3., 0.] {
-                    line(x - 0.4, y, x + 0.4, y);
-                }
-            }
-            line(-3., 3., 3., 3.);
-        }
-        Text::Wheel => {
-            circle(0., 0., 8.);
-            circle(0., 0., 3.);
-            for i in 0..8 {
-                let d = egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-                p.line_segment([center + d * 3. * scale, center + d * 8. * scale], stroke);
-            }
+        Text::Shortcuts | Text::Appearance | Text::Wheel | Text::Audio | Text::General | Text::Account => {
+            solid::paint(p, center, key, color, size);
         }
         Text::Companion => {
             for side in [-1., 1.] {
@@ -49,21 +22,6 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
                 p.circle_filled(at(side * 2.7, 5.), 3.3 * scale, color);
             }
             p.add(egui::Shape::ellipse_filled(at(0., 3.3), vec2(4.1, 4.2) * scale, color));
-        }
-        Text::Appearance => {
-            circle(0., 0., 8.);
-            p.add(egui::Shape::convex_polygon(
-                (0..=16)
-                    .map(|i| center + egui::Vec2::angled((i as f32 - 8.) * std::f32::consts::PI / 16.) * 8. * scale)
-                    .collect(),
-                color,
-                egui::Stroke::NONE,
-            ));
-        }
-        Text::Audio => {
-            for (x, h) in [(-8., 2.), (-4., 5.), (0., 8.), (4., 4.), (8., 2.)] {
-                line(x, -h, x, h);
-            }
         }
         Text::Chat => {
             let bubble = |x, y, u, v| {
@@ -82,28 +40,10 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
             bubble(-2., 3., 9., 5.);
             tail(6., 5., -1.);
         }
-        Text::General => {
-            circle(0., 0., 8.5);
-            p.add(egui::Shape::ellipse_stroke(center, vec2(4., 8.5) * scale, stroke));
-            line(-8.5, 0., 8.5, 0.);
-        }
-        Text::Account => {
-            circle(0., -4., 3.5);
-            p.add(egui::Shape::line(
-                vec![
-                    at(-7., 8.),
-                    at(-7., 5.),
-                    at(-4., 2.),
-                    at(4., 2.),
-                    at(7., 5.),
-                    at(7., 8.),
-                ],
-                stroke,
-            ));
-        }
         Text::SearchSettings => {
-            circle(-2., -2., 5.8);
-            line(2., 2., 8., 8.);
+            let stroke = (1.5 * scale, color);
+            p.circle_stroke(at(-2., -2.), 5.8 * scale, stroke);
+            p.line_segment([at(2., 2.), at(8., 8.)], stroke);
         }
         Text::ToggleLeft | Text::ToggleRight | Text::ToggleBottom => {
             // Match the 16-point title bar icons, including their half-point outer inset.
@@ -138,7 +78,8 @@ mod tests {
     fn category_icons_fit_sidebar_and_header_sizes() {
         let window = Window::new(app_window::MIN_SIZE, 1., 1.);
         let center = pos2(50., 50.);
-        for key in [Text::Chat, Text::Companion, Text::General] {
+        for category in crate::sections::Category::ALL {
+            let key = category.title();
             for size in [16., 18., 19., 24.] {
                 let bounds = Rect::from_center_size(center, egui::Vec2::splat(size));
                 let output = window.run(vec![], |ui| {

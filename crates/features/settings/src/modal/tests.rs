@@ -19,7 +19,7 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
     let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
-    let mut settings = Settings::open(Id::unique("gear"));
+    let mut settings = Settings::open(window.context(), Id::unique("gear"));
     window.run(vec![], |ui| {
         assert!(!settings.show(ui.ctx(), view(&mut store, Language::English)))
     });
@@ -72,7 +72,7 @@ fn backdrop_blocks_the_editor_and_only_outside_clicks_dismiss() {
     let outside = pos2(10., 200.);
     let folder = tempfile::tempdir().unwrap();
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
-    let mut settings = Settings::open(Id::unique("gear"));
+    let mut settings = Settings::open(window.context(), Id::unique("gear"));
     let mut draw = |events: Vec<Event>| {
         let mut closed = false;
         window.run(events, |ui| {
@@ -102,9 +102,10 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
+        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
         let mut h = Self {
-            dialog: Settings::open(Id::unique("gear")),
-            window: Window::new(app_window::INITIAL_SIZE, 1., 1.),
+            dialog: Settings::open(window.context(), Id::unique("gear")),
+            window,
             store: PreferenceStore::load_from(folder.path().join("settings.json")),
             _folder: folder,
         };
@@ -361,7 +362,7 @@ fn chat_send_shortcut_is_a_dialog_local_preview() {
         }
     }
     h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
-    h.dialog = Settings::open(Id::unique("gear"));
+    h.dialog = Settings::open(h.window.context(), Id::unique("gear"));
     h.draw(vec![]);
     h.click("Chat");
     find(&h.draw(vec![]), "Press Shift+Enter to insert a line break.");
@@ -566,7 +567,9 @@ fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
                 .shapes
                 .iter()
                 .filter_map(|s| match &s.shape {
-                    Shape::Text(t) if t.galley.text().contains("fn main()") => Some(t.pos),
+                    Shape::Text(t) if system.union(dark).contains(t.pos) && t.galley.text().contains("fn main()") => {
+                        Some(t.pos)
+                    }
                     _ => None,
                 })
                 .collect::<Vec<_>>();
@@ -585,4 +588,161 @@ fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
         h.press(Key::ArrowRight, Modifiers::NONE);
         assert_eq!(h.store.preferences().theme, ThemeChoice::System);
     }
+}
+
+#[test]
+fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
+    use app_preferences::AccentChoice;
+    let mut h = Harness::new();
+    h.click("Appearance");
+    for (theme, label, choice, offset) in [
+        (Theme::Light, "Orange", AccentChoice::Orange, 19.),
+        (Theme::Dark, "Green", AccentChoice::Green, 5.),
+    ] {
+        h.window.set_theme(theme);
+        let rect = find(&h.draw(vec![]), label).rect;
+        assert_eq!(rect.height(), 32.);
+        let pos = rect.left_center() + vec2(offset, 0.);
+        let output = h.window.run(pointer(pos, None), |ui| {
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        assert_eq!(output.cursor, egui::CursorIcon::PointingHand);
+        assert_ne!(h.store.preferences().accent, choice);
+        h.draw(pointer(pos, Some(true)));
+        h.draw(pointer(pos, Some(false)));
+        assert_eq!(h.store.preferences().accent, choice);
+    }
+    h.click("Pet");
+    h.click("Orange");
+    assert_eq!(h.store.preferences().pet.color, AccentChoice::Blue);
+    h.click("Pixel");
+    h.click("Orange");
+    assert_eq!(h.store.preferences().pet.color, AccentChoice::Orange);
+    assert_eq!(h.store.preferences().accent, AccentChoice::Green);
+}
+
+#[test]
+fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
+    use app_preferences::{FontChoice, FontWeight, Typeface, Typography};
+    let mut h = Harness::new();
+    h.window.run(vec![], |ui| {
+        app_design::theme::fonts::install(ui.ctx(), Typography::default())
+    });
+    h.click("Appearance");
+    h.click("Interface");
+    h.click("Default");
+    let option = find(&h.draw(vec![]), "Tide Sans").rect;
+    let widgets = h.draw(pointer(option.center(), None));
+    assert!(
+        widgets
+            .iter()
+            .any(|w| w.text == "Tide Sans" && w.rect.left() > option.right())
+    );
+    assert_eq!(h.store.preferences().typography, Typography::default());
+    h.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.draw(vec![]).iter().any(|w| w.text == "Tide Sans"));
+    h.click("Default");
+    h.click("Reef Sans");
+    h.click("Regular");
+    h.click("Medium");
+    h.click("Increase font size");
+    let interface = h.store.preferences().typography.interface;
+    assert_eq!(
+        interface,
+        FontChoice {
+            family: Typeface::Geist,
+            size: 15,
+            weight: FontWeight::Medium
+        }
+    );
+    h.click("Code");
+    h.click("Default");
+    h.click("JetOcean");
+    h.click("Regular");
+    h.click("Medium");
+    h.click("JetOcean");
+    h.click("Space Atún");
+    h.click("Decrease font size");
+    assert_eq!(
+        h.store.preferences().typography.code,
+        FontChoice {
+            family: Typeface::SpaceMono,
+            size: 13,
+            weight: FontWeight::Regular
+        }
+    );
+    h.click("Reset");
+    assert_eq!(
+        h.store.preferences().typography,
+        Typography {
+            interface,
+            code: FontChoice::CODE
+        }
+    );
+    h.click("Interface");
+    h.click("Reset");
+    assert_eq!(h.store.preferences().typography, Typography::default());
+}
+
+#[test]
+fn typography_fits_narrow_and_wide_windows() {
+    use app_preferences::{FontChoice, FontWeight, Typeface, Typography};
+    let mut h = Harness::new();
+    let fonts = Typography {
+        interface: FontChoice {
+            family: Typeface::PlexSans,
+            weight: FontWeight::Bold,
+            size: 20,
+        },
+        code: FontChoice {
+            family: Typeface::JetBrainsMonoNl,
+            weight: FontWeight::SemiBold,
+            size: 20,
+        },
+    };
+    h.store.set_typography(fonts);
+    h.window
+        .run(vec![], |ui| app_design::theme::fonts::install(ui.ctx(), fonts));
+    h.click("Appearance");
+    for (size, scale, theme) in [
+        (app_window::INITIAL_SIZE, 1., Theme::Dark),
+        (app_window::MIN_SIZE, 1.5, Theme::Light),
+    ] {
+        h.window.resize(size * scale, scale, 1.);
+        h.window.set_theme(theme);
+        for lang in Language::ALL {
+            let widgets = h.window.frame(vec![], |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, lang));
+            });
+            let rect = |key| find(&widgets, lang.text(key)).rect;
+            let family = widgets
+                .iter()
+                .find(|w| w.text == "JetOcean NL" && w.rect.height() >= 35.)
+                .unwrap()
+                .rect;
+            let weight = rect(Text::FontSemiBold);
+            assert!(family.right() < weight.left() && weight.right() <= size.x - 24.);
+            assert!(rect(Text::FontIncrease).right() <= size.x - 24.);
+            let preview = rect(Text::FontSample);
+            assert!(preview.left() > weight.right() || preview.top() > rect(Text::FontIncrease).bottom());
+        }
+    }
+}
+
+#[test]
+fn typography_defaults_to_code_and_supports_keyboard_selection() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.window.run(vec![], |ui| {
+        app_design::theme::fonts::install(ui.ctx(), Default::default())
+    });
+    h.click("Appearance");
+    h.click("Default");
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    h.draw(vec![]);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().typography.code.family,
+        app_preferences::Typeface::JetBrainsMono
+    );
 }

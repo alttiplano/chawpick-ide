@@ -15,7 +15,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn open(opener: Id) -> Self {
+    pub fn open(ctx: &Context, opener: Id) -> Self {
+        crate::sections::general::prepare_language_font(ctx);
         Self {
             opener,
             closing: false,
@@ -56,6 +57,7 @@ impl Settings {
             .frame(Frame::NONE)
             .show(ctx, |ui| {
                 ui.set_min_size(size);
+                app_design::theme::fonts::apply_sizes(ui, view.store.preferences().typography);
                 let palette = Palette::of(ui.ctx());
                 let accent = app_design::theme::Accent::of(ui.ctx());
                 let visuals = ui.visuals_mut();

@@ -10,6 +10,9 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
     if group == Text::Agents && crate::sections::keybindings::matches_agent(query) {
         return true;
     }
+    if group == Text::Typography && crate::sections::appearance::matches_font(lang, query) {
+        return true;
+    }
     if group == Text::Wheels
         && app_preferences::WheelAction::ALL
             .iter()
@@ -29,7 +32,15 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
         Text::Updates => &[Text::CheckForUpdates],
         Text::Music => &[Text::MusicIntro],
         Text::Profile => &[Text::ViewProfile],
-        Text::Typography => &[Text::FontMono, Text::FontDefault],
+        Text::Typography => &[
+            Text::FontMono,
+            Text::FontDefault,
+            Text::FontInterface,
+            Text::FontCode,
+            Text::FontFamily,
+            Text::FontWeight,
+            Text::FontSize,
+        ],
         Text::Effects => &[Text::EffectsLanguage],
         Text::Behavior => &[Text::PetReact],
         Text::Customize => &[Text::PetName],

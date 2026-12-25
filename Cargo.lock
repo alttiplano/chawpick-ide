@@ -279,6 +279,8 @@ version = "0.0.3"
 name = "app-design"
 version = "0.0.3"
 dependencies = [
+ "app-assets",
+ "app-preferences",
  "egui",
 ]
 
@@ -333,6 +335,7 @@ dependencies = [
  "app-voice",
  "app-window",
  "eframe",
+ "egui_system_font_provider",
  "tempfile",
  "vello_cpu",
  "xml-rs",

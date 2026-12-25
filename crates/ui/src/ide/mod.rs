@@ -93,17 +93,7 @@ impl Ide {
                     ui.label(language.text(Text::SessionNotSaved));
                 });
             }
-            let font = preferences.typography;
-            if font != Default::default() {
-                let family = if font.monospace {
-                    egui::FontFamily::Monospace
-                } else {
-                    egui::FontFamily::Proportional
-                };
-                ui.style_mut()
-                    .text_styles
-                    .insert(egui::TextStyle::Body, egui::FontId::new(font.size.into(), family));
-            }
+            app_design::theme::fonts::apply_sizes(ui, preferences.typography);
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             if let Some((index, id)) = &mut self.wheel {
@@ -149,7 +139,7 @@ impl Ide {
         view: app_settings::View<'_>,
     ) -> Option<app_settings::Action> {
         if let Some(id) = opener {
-            self.settings = Some(app_settings::Settings::open(id));
+            self.settings = Some(app_settings::Settings::open(ctx, id));
         }
         let settings = self.settings.as_mut()?;
         let closed = settings.show(ctx, view);

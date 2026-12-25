@@ -1,4 +1,4 @@
-//! Compile-time access to the workspace's bundled artwork and audio.
+//! Compile-time access to the workspace's bundled artwork, fonts and audio.
 
 include!(concat!(env!("OUT_DIR"), "/root.rs"));
 
@@ -31,5 +31,13 @@ macro_rules! image_asset {
 macro_rules! audio {
     ($path:literal) => {
         include_bytes!(concat!($crate::__asset_root!(), "/audio/", $path))
+    };
+}
+
+/// Embed an unmodified typeface under `assets/fonts/`.
+#[macro_export]
+macro_rules! font {
+    ($path:literal) => {
+        include_bytes!(concat!($crate::__asset_root!(), "/fonts/", $path))
     };
 }

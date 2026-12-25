@@ -19,6 +19,7 @@ pub(crate) struct Content {
     pub chat: chat::Chat,
     wheel: crate::sections::action_wheel::Editor,
     audio: audio::Audio,
+    appearance: appearance::Appearance,
     sound: Option<app_audio::Sound>,
     confirm: bool,
     last_scroll: Option<f32>,
@@ -66,7 +67,10 @@ impl Content {
                             }
                         });
                     }
-                    for &group in nav.category.groups() {
+                    for (index, &group) in nav.category.groups().iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(29.);
+                        }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
                             active = group;
@@ -88,15 +92,15 @@ impl Content {
                         ui.push_id(group as u32, |ui| match nav.category {
                             Category::Keys => self.keys.show(ui, group, view),
                             Category::Wheel => self.wheel.show(ui, group, view, &mut self.keys.recorder),
-                            Category::Appearance => appearance::show(ui, group, view),
+                            Category::Appearance => self.appearance.show(ui, group, view),
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
                             Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
                             Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });
-                        ui.add_space(22.);
                     }
+                    ui.add_space(22.);
                 });
         });
         if crate::components::at_bottom(&output) {

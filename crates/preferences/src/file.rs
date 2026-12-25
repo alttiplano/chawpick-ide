@@ -164,11 +164,7 @@ fn parse(text: &str) -> Preferences {
             .and_then(|v| Pet::deserialize(v).ok())
             .filter(|value| value.name.chars().count() <= 24 && !value.name.chars().any(char::is_control))
             .unwrap_or_default(),
-        typography: fields
-            .get("typography")
-            .and_then(|v| Typography::deserialize(v).ok())
-            .filter(|value| (12..=20).contains(&value.size))
-            .unwrap_or_default(),
+        typography: fields.get("typography").map(Typography::read).unwrap_or_default(),
         reduce_motion: flag("reduce_motion"),
         effects_muted: flag("effects_muted"),
         start_bottom: flag("start_bottom"),

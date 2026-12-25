@@ -93,7 +93,7 @@ fn selected_subgroup_uses_a_neutral_gradient_for_every_accent() {
                 row(ui, "AI agents", None, true, false);
             });
             let mut gradients = output.shapes.iter().filter_map(|item| match &item.shape {
-                Shape::Mesh(mesh) => Some(&mesh.vertices),
+                Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => Some(&mesh.vertices),
                 _ => None,
             });
             let title = gradients.next().unwrap();

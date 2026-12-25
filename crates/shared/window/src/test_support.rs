@@ -34,6 +34,10 @@ impl Window {
         }
     }
 
+    pub fn context(&self) -> &egui::Context {
+        &self.ctx
+    }
+
     pub fn set_maximized(&self, maximized: bool) {
         self.maximized.set(maximized);
     }
