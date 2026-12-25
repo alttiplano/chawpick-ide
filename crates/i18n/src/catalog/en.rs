@@ -64,6 +64,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnreachable => "Couldn't reach the website. Check your connection.",
         Text::WebsiteUnexpected => "The website sent an answer this version doesn't understand.",
         Text::SearchSettings => "Search settings",
+        Text::SearchAgents => "Search agents",
         Text::NoSettings => "No matches",
         Text::Shortcuts => "Keyboard shortcuts",
         Text::Agents => "AI agents",

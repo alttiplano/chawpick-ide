@@ -22,7 +22,7 @@ fn profile_frame_contains_the_logo_name_and_arrow() {
         for (index, (_, name, _)) in AGENTS.iter().enumerate() {
             let output = window.run(vec![], |ui| {
                 let left = Rect::from_min_size(ui.min_rect().min, size);
-                selector::trigger(ui, &mut logos, left, index, false);
+                selector::trigger(ui, &mut logos, left, index);
             });
             let profile = find(&output.widgets, name).rect;
             assert_eq!(profile.width(), profile.height());
@@ -97,7 +97,7 @@ fn keyboard_can_select_an_agent_add_a_slot_and_share_the_layout() {
     let mut agents = Agents::default();
     let mut draw = |events| window.frame(events, |ui| agents.show(ui, Language::English, &mut store));
     draw(vec![]);
-    for key in [Key::Tab, Key::Enter, Key::Tab, Key::Enter] {
+    for key in [Key::Tab, Key::Enter, Key::Tab, Key::Tab, Key::Enter] {
         draw(press(key));
         draw(vec![]);
     }

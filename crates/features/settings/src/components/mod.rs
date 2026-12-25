@@ -1,7 +1,7 @@
 mod icon;
 
 use app_design::theme::{Accent, Palette};
-use egui::{Color32, Frame, Mesh, Rect, Ui};
+use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, vec2};
 pub(crate) use icon::icon;
 
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
@@ -43,4 +43,34 @@ pub(crate) fn glowing_label(
         painter.galley_with_override_text_color(start + offset, text.clone(), color.gamma_multiply(0.045));
     }
     painter.galley(start, text, color);
+}
+
+pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
+    let p = Palette::of(ui.ctx());
+    Frame::new()
+        .fill(p.control_hover)
+        .stroke((1., p.control_pressed))
+        .corner_radius(7)
+        .inner_margin(7)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(16., 18.), egui::Sense::hover());
+                icon(
+                    ui.painter(),
+                    rect.center(),
+                    app_i18n::Text::SearchSettings,
+                    p.muted,
+                    15.,
+                );
+                ui.add(
+                    TextEdit::singleline(query)
+                        .desired_width(ui.available_width())
+                        .frame(Frame::NONE)
+                        .hint_text(hint)
+                        .char_limit(80),
+                )
+            })
+            .inner
+        })
+        .inner
 }

@@ -116,6 +116,7 @@ texts! {
 
     // Settings
     SearchSettings,
+    SearchAgents,
     NoSettings,
     Shortcuts,
     Agents,

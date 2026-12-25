@@ -147,19 +147,41 @@ impl Harness {
 }
 
 #[test]
+fn agent_picker_filters_selects_and_clears_when_reopened() {
+    let mut h = Harness::new();
+    h.click("Codex");
+    h.draw(vec![Event::Text("kIm".into())]);
+    let results = h.draw(vec![]);
+    find(&results, "Kimi");
+    assert!(!results.iter().any(|item| item.text == "Claude Code"));
+    h.press(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().agent_shortcuts.selected,
+        app_preferences::Agent::Kimi
+    );
+    h.click("Kimi");
+    find(&h.draw(vec![]), "Claude Code");
+    h.draw(vec![Event::Text("zzzz".into())]);
+    find(&h.draw(vec![]), "No matches");
+    h.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.draw(vec![]).iter().any(|item| item.text == "No matches"));
+}
+
+#[test]
 fn agent_picker_and_shared_slots_preserve_individual_layouts() {
     let mut h = Harness::new();
     let add = "Add shortcut";
     let share = Language::English.text(Text::ApplyToAllAgents);
-    let initial = h.draw(vec![]);
-    assert!(!initial.iter().any(|item| item.text == "Claude Code"));
     h.click(add);
     assert_eq!(h.store.preferences().agent_shortcuts.slots(), 6);
     h.click(share);
+    let initial = h.draw(vec![]);
+    assert!(!initial.iter().any(|item| item.text == "Claude Code"));
     h.click("Codex");
-    let grid = h.draw(vec![]);
-    assert_eq!(find(&grid, "Global").rect, find(&initial, "Global").rect);
-    assert!(!grid.iter().any(|item| item.text == add));
+    let picker = h.draw(vec![]);
+    let panel = Language::English.text(Text::ToggleLeft);
+    assert_eq!(find(&picker, panel).rect, find(&initial, panel).rect);
+    assert_eq!(find(&picker, add).rect, find(&initial, add).rect);
     h.click("Claude Code");
     assert_eq!(
         h.store.preferences().agent_shortcuts.selected,

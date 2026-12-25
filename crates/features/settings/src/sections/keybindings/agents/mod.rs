@@ -6,7 +6,7 @@ use app_assets::icon;
 use app_design::theme::Accent;
 use app_i18n::Language;
 use app_preferences::{Agent, PreferenceStore};
-use egui::{Key, Mesh, Modifiers, Rect, Sense, Ui, epaint, vec2};
+use egui::{Mesh, Rect, Sense, Ui, epaint, vec2};
 
 pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
     (Agent::Codex, "Codex", icon!("ai-logos/codex.svg")),
@@ -29,7 +29,7 @@ pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
 
 #[derive(Default)]
 pub(crate) struct Agents {
-    choosing: bool,
+    query: String,
     logos: logo::Logos,
 }
 
@@ -39,10 +39,7 @@ impl Agents {
             let width = ui.available_width();
             let compact = width < 540.;
             let height = if compact { 146. } else { 184. };
-            let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            if self.choosing && response.clicked_elsewhere() {
-                self.choosing = false;
-            }
+            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             if !ui.is_rect_visible(rect) {
                 return;
             }
@@ -51,29 +48,14 @@ impl Agents {
             let right = rect.with_min_x(left.right()).shrink(if compact { 10. } else { 14. });
             let selected = store.preferences().agent_shortcuts.selected;
             let index = AGENTS.iter().position(|item| item.0 == selected).unwrap_or_default();
-            let trigger = selector::trigger(ui, &mut self.logos, left, index, self.choosing);
-            if trigger.clicked() {
-                self.choosing = !self.choosing;
+            let trigger = selector::trigger(ui, &mut self.logos, left, index);
+            if let Some(agent) = selector::popup(&trigger, &mut self.logos, &mut self.query, lang, selected) {
+                let mut layout = store.preferences().agent_shortcuts.clone();
+                layout.selected = agent;
+                store.set_agent_shortcuts(layout);
                 ui.ctx().request_repaint();
             }
-            if self.choosing {
-                let cancel = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-                let choice = selector::grid(ui, &mut self.logos, right, index);
-                if let Some(agent) = choice {
-                    let mut layout = store.preferences().agent_shortcuts.clone();
-                    layout.selected = agent;
-                    store.set_agent_shortcuts(layout);
-                }
-                if cancel || choice.is_some() {
-                    self.choosing = false;
-                    if !ui.input(|input| input.pointer.primary_clicked()) {
-                        trigger.request_focus();
-                    }
-                    ui.ctx().request_repaint();
-                }
-            } else {
-                slots::show(ui, right, lang, store);
-            }
+            slots::show(ui, right, lang, store);
         });
     }
 }

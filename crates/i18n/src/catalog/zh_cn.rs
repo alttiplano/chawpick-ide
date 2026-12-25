@@ -65,6 +65,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnreachable => "无法连接到网站，请检查网络连接。",
         Text::WebsiteUnexpected => "网站返回了此版本无法识别的响应。",
         Text::SearchSettings => "搜索设置",
+        Text::SearchAgents => "搜索智能体",
         Text::NoSettings => "未找到匹配项",
         Text::Shortcuts => "键盘快捷键",
         Text::Agents => "AI 智能体",
