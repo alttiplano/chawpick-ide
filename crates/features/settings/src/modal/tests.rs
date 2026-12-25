@@ -365,6 +365,42 @@ fn chat_send_shortcut_is_a_dialog_local_preview() {
 }
 
 #[test]
+fn accent_dot_follows_the_active_content_heading() {
+    use app_design::theme::Accent;
+    let mut h = Harness::new();
+    for (group, accent, theme) in [
+        (Text::Agents, Accent::Blue, Theme::Dark),
+        (Text::GlobalKeys, Accent::Orange, Theme::Light),
+        (Text::CodeMode, Accent::Green, Theme::Dark),
+    ] {
+        h.window.set_theme(theme);
+        let label = Language::English.text(group);
+        h.click(label);
+        let output = h.window.run(vec![], |ui| {
+            accent.apply(ui.ctx());
+            h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+        });
+        let heading = output
+            .widgets
+            .iter()
+            .filter(|widget| widget.text == label)
+            .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+            .unwrap()
+            .rect;
+        let dots: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                Shape::Circle(c) if c.radius == 2.5 && c.fill == accent.color(theme) => Some(c.center),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dots.len(), 1);
+        assert!(dots[0].distance(heading.right_center() + vec2(10.5, 0.)) < 1.);
+    }
+}
+
+#[test]
 fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() {
     let mut h = Harness::new();
     h.click("CODE");

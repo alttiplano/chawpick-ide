@@ -6,6 +6,7 @@ use crate::{
     sections::{Category, keybindings::Keys},
     sidebar::Sidebar,
 };
+use app_design::theme::{Accent, Palette};
 use app_i18n::Text;
 use app_preferences::SaveState;
 use egui::{Align, RichText, ScrollArea, Ui, UiBuilder};
@@ -73,11 +74,13 @@ impl Content {
                         let heading = RichText::new(view.language.text(group))
                             .size(if compact { 16. } else { 18. })
                             .strong();
-                        ui.label(if group == nav.group {
-                            heading.color(app_design::theme::Palette::of(ui.ctx()).foreground)
+                        if group == nav.group {
+                            let title = ui.label(heading.color(Palette::of(ui.ctx()).foreground));
+                            let center = title.rect.right_center() + egui::vec2(10.5, 0.);
+                            ui.painter().circle_filled(center, 2.5, Accent::of(ui.ctx()));
                         } else {
-                            heading
-                        });
+                            ui.label(heading);
+                        }
                         ui.add_space(8.);
                         ui.push_id(group as u32, |ui| match nav.category {
                             Category::Keys => self.keys.show(ui, group, view),
