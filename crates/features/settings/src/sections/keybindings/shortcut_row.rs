@@ -33,7 +33,11 @@ pub(super) fn show(
         painter.rect_stroke(rect, 6, (1., accent), StrokeKind::Inside);
     }
     let start = rect.left_center() + vec2(16., if narrow { -15. } else { 0. });
-    icon(painter, start, label, p.muted, 18.);
+    if matches!(label, Text::ToggleLeft | Text::ToggleBottom | Text::ToggleRight) {
+        icon(painter, start, label, p.muted.lerp_to_gamma(p.foreground, 0.48), 16.);
+    } else {
+        icon(painter, start, label, p.muted, 18.);
+    }
     painter.text(
         start + vec2(20., 0.),
         Align2::LEFT_CENTER,

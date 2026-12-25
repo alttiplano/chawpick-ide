@@ -101,14 +101,62 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
             line(2., 2., 8., 8.);
         }
         Text::ToggleLeft | Text::ToggleRight | Text::ToggleBottom => {
-            frame(17., 14.);
+            // Match the 16-point title bar icons, including their half-point outer inset.
+            let unit = size / 16.;
+            let bounds = Rect::from_center_size(center, egui::Vec2::splat(14. * unit));
+            let radius = 4. * unit;
+            let outline = (unit, color);
+            p.rect_stroke(bounds, radius, outline, StrokeKind::Middle);
             if key == Text::ToggleBottom {
-                line(-8., 2., 8., 2.);
+                let y = center.y + 3. * unit;
+                p.line_segment([egui::pos2(bounds.left(), y), egui::pos2(bounds.right(), y)], outline);
             } else {
-                let x = if key == Text::ToggleLeft { -3. } else { 3. };
-                line(x, -7., x, 7.);
+                let panel = if key == Text::ToggleLeft {
+                    bounds.with_max_x(center.x - 2. * unit)
+                } else {
+                    bounds.with_min_x(center.x + 2. * unit)
+                };
+                p.with_clip_rect(panel).rect_filled(bounds, radius, color);
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_window::test_support::Window;
+    use egui::{Shape, pos2};
+
+    #[test]
+    fn panel_icons_fill_the_matching_side_and_outline_the_bottom() {
+        let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        let center = pos2(50., 50.);
+        for key in [Text::ToggleLeft, Text::ToggleBottom, Text::ToggleRight] {
+            let output = window.run(vec![], |ui| icon(ui.painter(), center, key, Color32::WHITE, 16.));
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Rect(r) if r.rect.center() == center && r.rect.size() == vec2(14., 14.)
+                    && r.corner_radius.nw == 4 && r.stroke.width == 1.
+            )));
+            if key == Text::ToggleBottom {
+                assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                    Shape::LineSegment { points, .. } if *points == [pos2(43., 53.), pos2(57., 53.)]
+                )));
+            } else {
+                let fill = output
+                    .shapes
+                    .iter()
+                    .find(|item| {
+                        matches!(&item.shape,
+                            Shape::Rect(r) if r.rect.center() == center && r.fill == Color32::WHITE
+                        )
+                    })
+                    .unwrap();
+                let side = if key == Text::ToggleLeft { -4. } else { 4. };
+                assert!(fill.clip_rect.contains(center + vec2(side, 0.)));
+                assert!(!fill.clip_rect.contains(center));
+            }
+        }
     }
 }
