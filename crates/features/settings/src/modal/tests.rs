@@ -218,6 +218,31 @@ fn agent_picker_and_shared_slots_preserve_individual_layouts() {
 }
 
 #[test]
+fn agent_slot_dismisses_on_escape_blank_space_or_clear_without_removing_the_slot() {
+    let mut h = Harness::new();
+    let clear = Language::English.text(Text::ClearSlot);
+    let initial = h.store.preferences().agent_shortcuts.clone();
+    for action in 0..3 {
+        h.click("Shortcut 1");
+        let widgets = h.draw(vec![]);
+        let rect = find(&widgets, "Shortcut 1").rect;
+        assert!(rect.contains_rect(find(&widgets, clear).rect));
+        match action {
+            0 => h.press(egui::Key::Escape, egui::Modifiers::NONE),
+            1 => {
+                let gap = rect.center_bottom() + vec2(0., 6.);
+                h.draw(pointer(gap, Some(true)));
+                h.draw(pointer(gap, Some(false)));
+            }
+            _ => h.click(clear),
+        }
+        assert!(!h.dialog.closing);
+        assert!(!h.draw(vec![]).iter().any(|widget| widget.text == clear));
+        assert_eq!(h.store.preferences().agent_shortcuts, initial);
+    }
+}
+
+#[test]
 fn shortcut_recording_transfers_keys_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

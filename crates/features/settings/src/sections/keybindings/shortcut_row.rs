@@ -55,7 +55,7 @@ pub(super) fn show(
                 pen + vec2(7., -4.),
                 pen + vec2(-2., 5.),
             ],
-            (1.35, p.muted),
+            (1.35, p.muted.gamma_multiply(0.84)),
         ));
     }
     let mut end = pen - vec2(23., 0.);

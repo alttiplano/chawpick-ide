@@ -36,6 +36,12 @@ pub(crate) struct Agents {
 
 impl Agents {
     pub(crate) fn show(&mut self, ui: &mut Ui, lang: Language, store: &mut PreferenceStore) {
+        if self.selected_slot.is_some()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.selected_slot = None;
+        }
         let card_left = ui.available_rect_before_wrap().left();
         crate::components::card(ui).inner_margin(0).show(ui, |ui| {
             let width = ui.available_width();
@@ -43,6 +49,9 @@ impl Agents {
             let height = if compact { 146. } else { 184. };
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             if !ui.is_rect_visible(rect) {
+                if ui.input(|input| input.pointer.any_click()) {
+                    self.selected_slot = None;
+                }
                 return;
             }
             background(ui, rect);

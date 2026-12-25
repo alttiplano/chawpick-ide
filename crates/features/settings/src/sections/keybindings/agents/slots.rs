@@ -19,6 +19,11 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
     let row = Rect::from_center_size(rect.center() - vec2(0., 16.), vec2(rect.width().min(width), side + 10.));
     let mut strip = ui.new_child(UiBuilder::new().id_salt("agent_slots").max_rect(row));
     let owner = (!shared).then_some(layout.selected);
+    let mut next = if ui.input(|input| input.pointer.any_click()) {
+        None
+    } else {
+        *selected
+    };
     let add = ScrollArea::horizontal()
         .id_salt(owner)
         .stick_to_right(true)
@@ -35,8 +40,7 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
                     .interact(square, ui.scope_id().with(i), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 if button.clicked() {
-                    *selected = (*selected != Some(i)).then_some(i);
-                    ui.ctx().request_repaint();
+                    next = (*selected != Some(i)).then_some(i);
                 }
                 let active = *selected == Some(i);
                 let number = (i + 1).to_string();
@@ -62,11 +66,25 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
                 };
                 ui.painter()
                     .rect(square, SLOT_RADIUS, fill, (1., border), StrokeKind::Inside);
-                paint_slot_marks(ui, square, number, active, palette.foreground);
+                let center = paint_slot_marks(ui, square, number, active, palette.foreground);
+                if active {
+                    let hit = Rect::from_center_size(center, Vec2::splat((side * 0.45).min(24.))).intersect(square);
+                    let clear = ui
+                        .interact(hit, button.id.with("clear"), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, lang.text(Text::ClearSlot)));
+                    if clear.clicked() {
+                        next = None;
+                    }
+                }
             }
             add_button(ui, slot(count), lang)
         })
         .inner;
+    if next != *selected {
+        *selected = next;
+        ui.ctx().request_repaint();
+    }
     let toggle = checkbox(ui, rect.with_min_y(rect.bottom() - 42.), lang, shared);
     if add || toggle {
         let mut changed = layout.clone();
@@ -82,7 +100,7 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lang: Language, store: &mut Preferen
     }
 }
 
-fn paint_slot_marks(ui: &Ui, square: Rect, number: String, active: bool, color: egui::Color32) {
+fn paint_slot_marks(ui: &Ui, square: Rect, number: String, active: bool, color: egui::Color32) -> egui::Pos2 {
     let painter = ui.painter();
     let side = square.width();
     let inset = (side * 0.09).clamp(3., 7.);
@@ -100,6 +118,7 @@ fn paint_slot_marks(ui: &Ui, square: Rect, number: String, active: bool, color: 
         }
     }
     painter.galley(origin, label, color);
+    center
 }
 
 fn add_button(ui: &Ui, rect: Rect, lang: Language) -> bool {
