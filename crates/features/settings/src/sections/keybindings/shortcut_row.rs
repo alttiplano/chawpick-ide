@@ -56,15 +56,30 @@ pub(super) fn show(
         crate::components::paint_close_icon(painter, pen, p.foreground);
         clear = remove.clicked();
     } else {
-        painter.add(Shape::closed_line(
+        let ink = if button.hovered() {
+            accent
+        } else {
+            p.muted.gamma_multiply(if ui.visuals().dark_mode { 0.72 } else { 0.80 })
+        };
+        let at = |x, y| pen + vec2(x, y);
+        painter.add(Shape::convex_polygon(
             vec![
-                pen + vec2(-6., 6.),
-                pen + vec2(-5., 2.),
-                pen + vec2(4., -7.),
-                pen + vec2(7., -4.),
-                pen + vec2(-2., 5.),
+                at(-4.9, 1.9),
+                at(3.5, -6.5),
+                at(4.2, -6.8),
+                at(4.9, -6.5),
+                at(6.5, -4.9),
+                at(6.8, -4.2),
+                at(6.5, -3.5),
+                at(-1.9, 4.9),
             ],
-            (1.35, p.muted.gamma_multiply(0.84)),
+            ink,
+            egui::Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(
+            vec![at(-7., 7.), at(-6., 3.), at(-3., 6.)],
+            ink,
+            egui::Stroke::NONE,
         ));
     }
     let mut end = pen - vec2(23., 0.);
@@ -119,6 +134,37 @@ pub(super) fn show(
 mod tests {
     use super::*;
     use app_window::test_support::Window;
+
+    #[test]
+    fn pencil_highlights_on_hover_and_disappears_during_capture() {
+        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            window.set_theme(theme);
+            let mut cursor = window.screen().center();
+            for (hover, recording) in [(false, false), (true, false), (true, true)] {
+                let output = window.run(vec![egui::Event::PointerMoved(cursor)], |ui| {
+                    Accent::Blue.apply(ui.ctx());
+                    let (row, _) = show(ui, Language::English, Text::ToggleLeft, None, recording);
+                    cursor = row.rect.right_center() - vec2(19., 0.);
+                });
+                let fills: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        Shape::Path(path) if path.fill != egui::Color32::TRANSPARENT => Some(path.fill),
+                        _ => None,
+                    })
+                    .collect();
+                if recording {
+                    assert!(fills.is_empty());
+                } else {
+                    assert_eq!(fills.len(), 2);
+                    assert_eq!(fills[0], fills[1]);
+                    assert_eq!(fills[0] == Accent::Blue.color(theme), hover);
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_recording_rows_have_a_dashed_accent_outline() {
