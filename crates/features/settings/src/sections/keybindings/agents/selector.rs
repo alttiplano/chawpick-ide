@@ -16,37 +16,44 @@ fn image(ui: &Ui, logos: &mut Logos, index: usize, rect: Rect) {
 
 pub(super) fn trigger(ui: &Ui, logos: &mut Logos, left: Rect, index: usize, open: bool) -> Response {
     let accent = Accent::of(ui.ctx());
-    let p = Palette::of(ui.ctx());
     let compact = left.width() < 128.;
     let side = left.width() - if compact { 10. } else { 20. };
     let profile = Rect::from_center_size(left.center(), Vec2::splat(side));
     let button = ui.interact(profile, ui.scope_id().with("agent_picker"), Sense::click());
     let name = AGENTS[index].1;
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, open, name));
-    let lit = open || button.hovered() || button.has_focus();
     let painter = ui.painter();
-    painter.rect_stroke(profile, 8, (if lit { 2. } else { 1.4 }, accent), StrokeKind::Inside);
+    let border = if button.has_focus() {
+        accent
+    } else {
+        accent.gamma_multiply(0.65)
+    };
+    painter.rect_stroke(profile, 10, (1., border), StrokeKind::Inside);
     let caption = profile.with_min_y(profile.bottom() - if compact { 24. } else { 32. });
     let portrait = profile.with_max_y(caption.top());
     let tile = Rect::from_center_size(portrait.center() + vec2(0., 3.), Vec2::splat(portrait.height()));
     image(ui, logos, index, tile);
 
+    let text = if button.hovered() {
+        crate::components::illuminated(ui)
+    } else {
+        Palette::of(ui.ctx()).foreground
+    };
     let mut font = FontId::proportional(if compact { 12. } else { 16. });
-    let ink = if lit { accent } else { p.foreground };
-    let mut label = painter.layout_no_wrap(name.to_owned(), font.clone(), ink);
+    let mut label = painter.layout_no_wrap(name.to_owned(), font.clone(), text);
     let max_width = profile.width() - 28.;
     if label.size().x > max_width {
         font.size *= max_width / label.size().x;
-        label = painter.layout_no_wrap(name.to_owned(), font, ink);
+        label = painter.layout_no_wrap(name.to_owned(), font, text);
     }
     let center = caption.center() - vec2(0., 1.);
     let start = center - vec2((label.size().x + 18.) / 2., label.size().y / 2.);
     let arrow = pos2(start.x + label.size().x + 12., center.y);
-    painter.galley(start, label, ink);
+    painter.galley(start, label, text);
     let dy = if open { -2. } else { 2. };
     painter.add(Shape::line(
         vec![arrow + vec2(-4., -dy), arrow + vec2(0., dy), arrow + vec2(4., -dy)],
-        (1.5, if lit { accent } else { p.muted }),
+        (1.5, accent),
     ));
     button.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
