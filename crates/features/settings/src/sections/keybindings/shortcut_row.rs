@@ -56,10 +56,11 @@ pub(super) fn show(
         crate::components::paint_close_icon(painter, pen, p.foreground);
         clear = remove.clicked();
     } else {
+        let gray = p.muted.gamma_multiply(if ui.visuals().dark_mode { 0.72 } else { 0.80 });
         let ink = if button.hovered() {
             accent
         } else {
-            p.muted.gamma_multiply(if ui.visuals().dark_mode { 0.72 } else { 0.80 })
+            gray.gamma_multiply(0.8)
         };
         let at = |x, y| pen + vec2(x, y);
         painter.add(Shape::convex_polygon(
@@ -136,14 +137,14 @@ mod tests {
     use app_window::test_support::Window;
 
     #[test]
-    fn pencil_highlights_on_hover_and_disappears_during_capture() {
+    fn pencil_uses_accent_on_hover_and_disappears_during_capture() {
         let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             window.set_theme(theme);
             let mut cursor = window.screen().center();
             for (hover, recording) in [(false, false), (true, false), (true, true)] {
                 let output = window.run(vec![egui::Event::PointerMoved(cursor)], |ui| {
-                    Accent::Blue.apply(ui.ctx());
+                    Accent::Orange.apply(ui.ctx());
                     let (row, _) = show(ui, Language::English, Text::ToggleLeft, None, recording);
                     cursor = row.rect.right_center() - vec2(19., 0.);
                 });
@@ -160,7 +161,17 @@ mod tests {
                 } else {
                     assert_eq!(fills.len(), 2);
                     assert_eq!(fills[0], fills[1]);
-                    assert_eq!(fills[0] == Accent::Blue.color(theme), hover);
+                    let gray = Palette::for_theme(theme)
+                        .muted
+                        .gamma_multiply(if theme == egui::Theme::Dark { 0.72 } else { 0.80 });
+                    assert_eq!(
+                        fills[0],
+                        if hover {
+                            Accent::Orange.color(theme)
+                        } else {
+                            gray.gamma_multiply(0.8)
+                        }
+                    );
                 }
             }
         }
