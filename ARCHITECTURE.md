@@ -115,7 +115,7 @@ IDE/
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
 - The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
-  slots without executing commands using its own expandable-sector
+  slots without executing commands using its own equal-proportion
   [preview](crates/features/settings/src/sections/action_wheel/preview/mod.rs). The
   [workspace wheel](crates/features/action_wheel/src/lib.rs) returns selections to the IDE
   through the [radial control](crates/shared/design/src/components/radial.rs).
