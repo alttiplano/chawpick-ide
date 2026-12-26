@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
   <!-- Adapted from Lynx Theme Pro, lynx-test-icons U+EB94 -->
-  <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+  <g stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
     <path d="M2 3H14 M2 8H14 M2 13H14"/>
   </g>
 </svg>
