@@ -69,8 +69,10 @@ fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> 
     } else {
         palette.foreground
     };
-    ui.painter()
-        .rect_filled(button, 5, palette.control_hover.gamma_multiply(0.5));
+    if can_reset && response.hovered() {
+        ui.painter()
+            .rect_filled(button, 5, palette.control_hover.gamma_multiply(0.5));
+    }
     if compact {
         let arc = (0..=24)
             .map(|i| center + egui::Vec2::angled(-2.4 + i as f32 * 0.22) * 7.)

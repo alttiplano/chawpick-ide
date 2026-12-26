@@ -499,7 +499,7 @@ fn reset_only_highlights_when_panel_shortcuts_differ() {
     for theme in [Theme::Dark, Theme::Light] {
         h.window.set_theme(theme);
         let palette = Palette::for_theme(theme);
-        let check = |h: &mut Harness, hovered, color, pointer_hand| {
+        let check = |h: &mut Harness, hovered, color, highlighted: bool| {
             let pos = if hovered {
                 button.center()
             } else {
@@ -509,14 +509,20 @@ fn reset_only_highlights_when_panel_shortcuts_differ() {
                 Accent::Orange.apply(ui.ctx());
                 h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
             });
-            assert_eq!(output.cursor == egui::CursorIcon::PointingHand, pointer_hand);
-            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
-                Shape::Rect(r) if r.rect == button && r.fill == palette.control_hover.gamma_multiply(0.5)
-            )));
+            assert_eq!(output.cursor == egui::CursorIcon::PointingHand, highlighted);
+            let background = output.shapes.iter().find_map(|item| match &item.shape {
+                Shape::Rect(r) if r.rect == button => Some(r.fill),
+                _ => None,
+            });
+            assert_eq!(
+                background,
+                highlighted.then(|| palette.control_hover.gamma_multiply(0.5))
+            );
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                 Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
             )));
         };
+        check(&mut h, false, palette.muted, false);
         check(&mut h, true, palette.muted, false);
         h.click(Language::English.text(Text::ToggleLeft));
         h.click(Language::English.text(Text::ClearSlot));
