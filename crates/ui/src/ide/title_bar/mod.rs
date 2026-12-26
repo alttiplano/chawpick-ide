@@ -21,7 +21,6 @@ use super::Clicked;
 pub(crate) use right::Updates;
 
 fn separator(ui: &mut Ui, existing_gap: f32) {
-    // Adjacent beveled faces meet halfway across the space between controls.
     ui.add_space(2. * surface::control_padding(ui) - existing_gap);
 }
 
@@ -66,7 +65,7 @@ impl TitleBar {
                 .right
                 .show(ui, session, updates.as_deref_mut(), language, motion, visibility);
             if session.is_some()
-                && let Some(tool) = self.left.show(ui, language)
+                && let Some(tool) = self.left.show(ui, language, motion)
             {
                 if let Some(updates) = updates {
                     updates.dismiss();

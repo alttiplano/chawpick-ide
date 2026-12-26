@@ -68,7 +68,14 @@ impl Avatar {
         let (id, rect) = ui.allocate_space(BUTTON_SIZE);
         let center = rect.center();
         let width = BUTTON_SIZE.x + 2. * surface::control_padding(ui);
-        let response = surface::control(ui, id, center, width, egui::Sense::click());
+        let hit = Rect::from_center_size(center, egui::vec2(width - surface::CONTROL_GAP, BUTTON_SIZE.y));
+        let response = ui
+            .interact(hit, id, egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if !app_window::frame::NATIVE_TITLE_BAR {
+            let x = hit.right() + surface::control_padding(ui) * 0.5;
+            surface::window_divider(ui, egui::pos2(x, center.y));
+        }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         if response.clicked() {
             self.open = !self.open;
@@ -76,7 +83,7 @@ impl Avatar {
         Image::from_texture(&cached.texture)
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
-        if self.open {
+        if self.open || response.has_focus() || response.hovered() {
             ui.painter().circle_stroke(
                 center,
                 DIAMETER / 2. + 1.5,

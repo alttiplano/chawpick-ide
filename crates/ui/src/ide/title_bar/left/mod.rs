@@ -1,6 +1,7 @@
 mod mode;
 mod tools;
 
+use app_design::motion::MotionPreference;
 use app_i18n::Language;
 use eframe::egui::{Id, Ui};
 
@@ -16,9 +17,9 @@ pub(super) struct Left {
 }
 
 impl Left {
-    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> Option<Tool> {
+    pub(super) fn show(&mut self, ui: &Ui, language: Language, motion: MotionPreference) -> Option<Tool> {
         let (end, clicked) = self.tools.show(ui, language);
-        self.mode.show(ui, end, language);
+        self.mode.show(ui, end, language, motion);
         clicked
     }
 }

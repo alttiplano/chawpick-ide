@@ -1,7 +1,7 @@
 mod menu;
 
 use super::Tool;
-use app_design::theme::{self, Accent};
+use app_design::theme::{self, Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{
     CursorIcon, FocusDirection, PointerButton, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2,
@@ -68,7 +68,12 @@ impl Tools {
         } else {
             (self.menu.is_open() || trigger.hovered()).then_some(2)
         };
-        let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], highlight, first, TOOL_GAP);
+        let palette = Palette::of(ui.ctx());
+        let mut colors = [palette.muted.lerp_to_gamma(palette.foreground, 0.48); 3];
+        if let Some(i) = highlight {
+            colors[i] = palette.foreground;
+        }
+        let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], colors, first, TOOL_GAP);
         let clicked = if gear.clicked() {
             Some(Tool::Settings(gear.id))
         } else {

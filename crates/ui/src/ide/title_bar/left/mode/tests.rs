@@ -8,7 +8,9 @@ fn code_is_initial_and_both_modes_support_pointer_and_keyboard() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut mode = Mode::default();
     let mut draw = |events| {
-        let widgets = window.frame(events, |ui| mode.show(ui, pos2(104., 16.), Language::English));
+        let widgets = window.frame(events, |ui| {
+            mode.show(ui, pos2(104., 16.), Language::English, MotionPreference::Reduced)
+        });
         (widgets, mode)
     };
     let (widgets, initial) = draw(vec![]);
@@ -44,13 +46,13 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                         separator(ui, theme::BUTTON_GAP);
                         ui.allocate_exact_size(vec2(28., 28.), Sense::click());
                         separator(ui, ui.spacing().item_spacing.x);
-                        panels.show(ui, language, &mut Default::default());
+                        panels.show(ui, language, &mut Default::default(), MotionPreference::Reduced);
                         let (end, _) = tools.show(ui, language);
                         tools_right = end.x;
                         brand_left = size.x / 2. - surface::brand_half_width(ui);
                         separator(ui, 0.);
                         let _ = ui.button(label);
-                        mode.show(ui, end, language);
+                        mode.show(ui, end, language, MotionPreference::Reduced);
                     });
                 });
                 let code = find(&widgets, "CODE").rect;

@@ -14,7 +14,7 @@ const WORDMARK: &str = title_icon!("chawpick-txt.svg");
 pub(super) struct Wordmark {
     texture: Option<TextureHandle>,
     scale: f32,
-    trigger: Option<Rect>,
+    trigger: Option<surface::BrandFace>,
     state: notch::State,
 }
 
@@ -33,18 +33,21 @@ impl Wordmark {
         if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
             return;
         }
-        surface::brand(ui, rect);
-        let response = ui
-            .interact(rect, ui.scope_id().with("wordmark"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        if response.clicked() {
+        let face = surface::BrandFace::new(ui, rect);
+        let response = ui.interact(face.bounds, ui.scope_id().with("wordmark"), Sense::click());
+        let hovered = response.hover_pos().is_some_and(|pos| face.contains(pos));
+        if hovered {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked() && response.interact_pointer_pos().is_none_or(|pos| face.contains(pos)) {
             self.state.toggle_pin();
         }
         let pinned = self.state == notch::State::Pinned;
+        face.paint(ui, pinned);
         response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), pinned, app_brand::DISPLAY_NAME));
-        self.trigger = Some(rect);
+        self.trigger = Some(face);
         let palette = Palette::of(ui.ctx());
-        let tint = if pinned || response.hovered() || response.has_focus() {
+        let tint = if pinned || hovered || response.has_focus() {
             palette.foreground
         } else {
             palette.muted.lerp_to_gamma(palette.foreground, 0.55)

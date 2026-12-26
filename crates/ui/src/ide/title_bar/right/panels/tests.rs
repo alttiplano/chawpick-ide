@@ -33,7 +33,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
         let widgets = window.frame(events, |ui| {
             egui::Panel::top("bar").exact_size(32.).show(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    controls.show(ui, Language::English, &mut panels.visibility);
+                    controls.show(ui, Language::English, &mut panels.visibility, MotionPreference::Reduced);
                 });
             });
             status.show(ui, false, Language::English, true);
@@ -137,7 +137,7 @@ fn tab_and_keyboard_toggle_all_three_panels_in_order() {
     let mut draw = |events: Vec<Event>| {
         window.frame(events, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                controls.show(ui, Language::Spanish, &mut visibility);
+                controls.show(ui, Language::Spanish, &mut visibility, MotionPreference::Reduced);
             });
         })
     };
@@ -153,7 +153,7 @@ fn tab_and_keyboard_toggle_all_three_panels_in_order() {
 }
 
 #[test]
-fn only_the_hovered_panel_icon_uses_the_foreground_color() {
+fn visible_and_hovered_panels_use_the_foreground_color() {
     use app_design::theme::Palette;
     use egui::{Shape, TextureId};
 
@@ -163,11 +163,11 @@ fn only_the_hovered_panel_icon_uses_the_foreground_color() {
     for theme in [Theme::Dark, Theme::Light] {
         window.set_theme(theme);
         let palette = Palette::for_theme(theme);
-        let idle = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
+        let idle = [palette.foreground, palette.muted, palette.foreground];
         let mut draw = |pos| {
             let out = window.run(pointer(pos, None), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    controls.show(ui, Language::English, &mut visibility);
+                    controls.show(ui, Language::English, &mut visibility, MotionPreference::Reduced);
                 });
             });
             out.shapes
@@ -184,7 +184,7 @@ fn only_the_hovered_panel_icon_uses_the_foreground_color() {
         let icons = draw(outside);
         assert_eq!(icons.len(), 3);
         for (index, &(pos, tint)) in icons.iter().enumerate() {
-            assert_eq!(tint, idle);
+            assert_eq!(tint, idle[index]);
             let mut expected = icons.clone();
             expected[index].1 = palette.foreground;
             assert_eq!(draw(pos), expected);
