@@ -137,13 +137,7 @@ fn unpin_menu(ui: &Ui, anchor: Rect, id: egui::Id, label: &str, opened: bool) ->
                     }
                     let pressed = button.is_pointer_button_down_on();
                     let ink = if pressed || button.hovered() {
-                        let red = match (ui.visuals().dark_mode, pressed) {
-                            (true, false) => Color32::from_rgb(255, 133, 133),
-                            (true, true) => Color32::from_rgb(255, 107, 107),
-                            (false, false) => Color32::from_rgb(178, 48, 48),
-                            (false, true) => Color32::from_rgb(154, 32, 32),
-                        };
-                        let tint = red.gamma_multiply(if pressed { 0.14 } else { 0.08 });
+                        let (red, tint) = palette.danger_colors(pressed);
                         ui.painter().rect_filled(rect, 5., tint);
                         red
                     } else {

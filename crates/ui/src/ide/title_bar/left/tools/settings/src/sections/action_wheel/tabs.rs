@@ -62,13 +62,12 @@ impl Editor {
     ) -> Option<Controls> {
         let default = self.index == 0;
         let enabled = !default || controls.wheels[0].slots != Wheel::DEFAULT_SLOTS;
-        let action = lang.text(if default { Text::ResetWheel } else { Text::RemoveWheel });
-        if matches!(self.edit, Some(Edit::Confirm))
-            && (!enabled || text_button(ui, lang.text(Text::Cancel), true).clicked())
+        let action = if default { Text::ResetWheel } else { Text::RemoveWheel };
+        if matches!(self.edit, Some(Edit::Confirm)) && (!enabled || text_button(ui, lang, Text::Cancel, true).clicked())
         {
             self.edit = None;
         }
-        if !text_button(ui, action, enabled).clicked() || !enabled {
+        if !text_button(ui, lang, action, enabled).clicked() || !enabled {
             return None;
         }
         recorder.cancel();
@@ -205,7 +204,7 @@ impl Editor {
                 }
                 submit = valid && (clicked || pressed);
             });
-        let cancel = text_button(ui, lang.text(Text::Cancel), true);
+        let cancel = text_button(ui, lang, Text::Cancel, true);
         if focus {
             ui.scroll_to_rect(field.response.rect.union(cancel.rect), None);
         }
@@ -229,7 +228,8 @@ impl Editor {
     }
 }
 
-fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
+fn text_button(ui: &mut Ui, lang: Language, action: Text, enabled: bool) -> Response {
+    let label = lang.text(action);
     let palette = Palette::of(ui.ctx());
     let galley = ui
         .painter()
@@ -241,6 +241,13 @@ fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let ink = if !enabled {
         palette.muted
+    } else if matches!(action, Text::RemoveWheel) {
+        let pressed = response.is_pointer_button_down_on();
+        let (ink, tint) = palette.danger_colors(pressed);
+        if pressed || response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 13., tint);
+        }
+        ink
     } else if response.hovered() || response.has_focus() {
         Accent::of(ui.ctx())
     } else {
@@ -252,5 +259,38 @@ fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
         response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_window::test_support::{Window, find, pointer};
+    use egui::{Shape, Theme};
+
+    #[test]
+    fn delete_uses_danger_colors_independently_of_the_accent() {
+        let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        for theme in [Theme::Light, Theme::Dark] {
+            window.set_theme(theme);
+            Accent::Green.apply(window.context());
+            let palette = Palette::for_theme(theme);
+            let draw = |ui: &mut Ui| {
+                text_button(ui, Language::English, Text::RemoveWheel, true);
+            };
+            let label = Language::English.text(Text::RemoveWheel);
+            let pos = find(&window.run(vec![], draw).widgets, label).rect.center();
+            for (events, expected) in [
+                (vec![egui::Event::PointerGone], palette.danger),
+                (pointer(pos, None), palette.danger),
+                (pointer(pos, Some(true)), palette.danger_pressed),
+                (pointer(pos, Some(false)), palette.danger),
+            ] {
+                let output = window.run(events, draw);
+                assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                    Shape::Text(t) if t.galley.text() == label && t.override_text_color == Some(expected)
+                )));
+            }
+        }
     }
 }
