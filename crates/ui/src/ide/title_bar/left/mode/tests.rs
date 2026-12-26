@@ -100,15 +100,14 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);
+                let line = app_design::theme::Accent::Blue
+                    .color(theme)
+                    .lerp_to_gamma(egui::Color32::BLACK, 0.18);
                 let lines: Vec<_> = output
                     .shapes
                     .iter()
                     .filter_map(|item| match &item.shape {
-                        egui::Shape::LineSegment { points, stroke }
-                            if stroke.color == app_design::theme::Accent::Blue.color(theme) =>
-                        {
-                            Some(*points)
-                        }
+                        egui::Shape::LineSegment { points, stroke } if stroke.color == line => Some(*points),
                         _ => None,
                     })
                     .collect();
