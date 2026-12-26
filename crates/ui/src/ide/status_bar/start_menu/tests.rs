@@ -23,7 +23,7 @@ fn logo_stays_white_and_centered_on_the_selected_accent() {
                     .iter()
                     .any(|w| w.text == Language::English.text(Text::Wheel))
             );
-            let id = bar.launcher.logo.as_ref().unwrap().id();
+            let id = bar.start_menu.logo.as_ref().unwrap().id();
             let logo = output
                 .shapes
                 .iter()
@@ -77,7 +77,7 @@ impl Harness {
 }
 
 #[test]
-fn launch_from_list_pin_and_recent_returns_to_the_closed_launcher() {
+fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut h = Harness::default();
     let first = h.draw(&window, Language::English, vec![]);
@@ -114,7 +114,7 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_launcher() {
         assert!(!h.ide.status_bar.menu_open());
         menu = h.click(&window, logo);
     }
-    let lists = &h.ide.status_bar.launcher.lists;
+    let lists = &h.ide.status_bar.start_menu.lists;
     assert_eq!(lists.pinned, [MiniApp::PhotoPick]);
     assert_eq!(
         lists.recent,
@@ -126,19 +126,19 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_launcher() {
         ]
     );
     h.click(&window, pin);
-    assert!(h.ide.status_bar.launcher.lists.pinned.is_empty());
+    assert!(h.ide.status_bar.start_menu.lists.pinned.is_empty());
     assert!(h.ide.status_bar.menu_open());
 }
 
 #[test]
-fn launcher_fits_and_tracks_the_status_bar_during_resize() {
+fn start_menu_fits_and_tracks_the_status_bar_during_resize() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut h = Harness::default();
     let first = h.draw(&window, Language::English, vec![]);
     h.click(&window, find(&first.widgets, "Mini Apps").rect.center());
     for app in MiniApp::ALL {
-        h.ide.status_bar.launcher.lists.opened(app);
-        h.ide.status_bar.launcher.lists.toggle_pin(app);
+        h.ide.status_bar.start_menu.lists.opened(app);
+        h.ide.status_bar.start_menu.lists.toggle_pin(app);
     }
     for language in Language::ALL {
         for theme in [Theme::Light, Theme::Dark] {
@@ -173,7 +173,7 @@ fn launcher_fits_and_tracks_the_status_bar_during_resize() {
 }
 
 #[test]
-fn launcher_dismissal_and_keyboard_activation() {
+fn start_menu_dismissal_and_keyboard_activation() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut h = Harness::default();
     let first = h.draw(&window, Language::English, vec![]);

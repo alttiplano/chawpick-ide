@@ -1,17 +1,20 @@
+mod catalog;
 mod icons;
+mod modal;
 mod popup;
 mod style;
 
-use crate::ide::mini_apps::MiniApp;
 use app_design::theme::Accent;
 use app_i18n::{Language, Text};
+pub(super) use catalog::MiniApp;
 use eframe::egui::{self, Color32, CursorIcon, Id, Key, Rect, Response, Sense, Ui};
+pub(in crate::ide) use modal::Dialog;
 
 const LOGO: &str = app_assets::icon!("chawpick.svg");
 const SLOTS: usize = 4;
 
 #[derive(Default)]
-pub(super) struct Launcher {
+pub(super) struct StartMenu {
     logo: Option<egui::TextureHandle>,
     trigger: Option<Response>,
     icons: icons::Icons,
@@ -40,7 +43,7 @@ impl Lists {
     }
 }
 
-impl Launcher {
+impl StartMenu {
     pub(super) fn is_open(&self) -> bool {
         self.trigger.is_some()
     }

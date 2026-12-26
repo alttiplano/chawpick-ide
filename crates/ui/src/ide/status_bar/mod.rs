@@ -1,26 +1,28 @@
-mod mini_apps;
 mod notifications;
 mod radar_pin;
+mod start_menu;
 mod surface;
 
-use super::{Clicked, mini_apps::MiniApp, radar::RadarView};
+use super::{Clicked, radar::RadarView};
 use app_i18n::{Language, Text};
 use eframe::egui;
+pub(super) use start_menu::Dialog as MiniAppDialog;
+use start_menu::MiniApp;
 
 #[derive(Default)]
 pub(super) struct StatusBar {
-    launcher: mini_apps::Launcher,
+    start_menu: start_menu::StartMenu,
     notifications: notifications::Notifications,
     pins: radar_pin::Pins,
 }
 
 impl StatusBar {
     pub(super) fn menu_open(&self) -> bool {
-        self.notifications.is_open() || self.launcher.is_open()
+        self.notifications.is_open() || self.start_menu.is_open()
     }
 
-    pub(super) fn show_launcher(&mut self, ui: &egui::Ui, language: Language) -> Option<(MiniApp, egui::Id)> {
-        self.launcher.popup(ui, language)
+    pub(super) fn show_start_menu(&mut self, ui: &egui::Ui, language: Language) -> Option<(MiniApp, egui::Id)> {
+        self.start_menu.popup(ui, language)
     }
 
     pub(super) fn show(
@@ -55,7 +57,7 @@ impl StatusBar {
                         Some(Clicked::SetRadar(next))
                     })
                     .inner;
-                self.launcher.button(ui, bar, language);
+                self.start_menu.button(ui, bar, language);
                 action
             })
             .inner

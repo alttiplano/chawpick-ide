@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ide::mini_apps::MiniApp;
+use super::MiniApp;
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, Ui};
 use resvg::{tiny_skia, usvg};
 

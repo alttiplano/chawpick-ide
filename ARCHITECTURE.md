@@ -91,15 +91,14 @@ IDE/
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
 │           ├── status_bar/            # Accent logo, offline indicator and status controls.
-│           │   ├── mini_apps/         # Launcher button, pins and recent applications.
-│           │   │   ├── popup/         # All apps list and the two rows of shortcuts.
-│           │   │   ├── icons.rs       # Color SVG rendering and texture cache.
-│           │   │   └── style.rs       # Popup surface and dotted placeholders.
 │           │   ├── notifications/     # Bell and empty notification popup.
-│           │   └── radar_pin/         # Pinned readings, unpin menu and overflow summary.
-│           ├── mini_apps/             # Mini application hosting.
-│           │   ├── catalog.rs         # Application identities, labels and artwork.
-│           │   └── modal/             # Shared modal surface, dismissal and focus.
+│           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
+│           │   └── start_menu/        # Mini Apps button, pins and recent applications.
+│           │       ├── catalog.rs     # Application identities, labels and artwork.
+│           │       ├── icons.rs       # Color SVG rendering and texture cache.
+│           │       ├── style.rs       # Popup surface and dotted placeholders.
+│           │       ├── popup/         # All apps list and the two rows of shortcuts.
+│           │       └── modal/         # Shared modal surface, dismissal and focus.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
@@ -122,11 +121,11 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
-- The [Mini Apps launcher](crates/ui/src/ide/status_bar/mini_apps/mod.rs) keeps pins and recent
+- The [Mini Apps launcher](crates/ui/src/ide/status_bar/start_menu/mod.rs) keeps pins and recent
   selections for the current IDE session. Selecting an app closes the launcher and passes its
-  identity and the opener to `Ide`, which owns a single [modal](crates/ui/src/ide/mini_apps/modal/mod.rs).
+  identity and the opener to `Ide`, which owns a single [modal](crates/ui/src/ide/status_bar/start_menu/modal/mod.rs).
   The modal currently contains only a close button. The feature folders reserve future content.
-  The [catalog](crates/ui/src/ide/mini_apps/catalog.rs) embeds the [logos](assets/icons/mini-apps-logos/)
+  The [catalog](crates/ui/src/ide/status_bar/start_menu/catalog.rs) embeds the [logos](assets/icons/mini-apps-logos/)
   through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).

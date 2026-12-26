@@ -9,9 +9,9 @@ pub(in crate::ide) enum MiniApp {
 }
 
 impl MiniApp {
-    pub(in crate::ide) const ALL: [Self; 4] = [Self::PhotoPick, Self::CompareCode, Self::CordPick, Self::ShareCode];
+    pub(super) const ALL: [Self; 4] = [Self::PhotoPick, Self::CompareCode, Self::CordPick, Self::ShareCode];
 
-    pub(in crate::ide) fn name(self, language: Language) -> &'static str {
+    pub(super) fn name(self, language: Language) -> &'static str {
         language.text(match self {
             Self::PhotoPick => Text::PhotoPick,
             Self::CompareCode => Text::CompareCode,
@@ -20,7 +20,7 @@ impl MiniApp {
         })
     }
 
-    pub(in crate::ide) fn logo(self) -> &'static str {
+    pub(super) fn logo(self) -> &'static str {
         match self {
             Self::PhotoPick => app_assets::icon!("mini-apps-logos/photopick.svg"),
             Self::CompareCode => app_assets::icon!("mini-apps-logos/compare-code.svg"),
