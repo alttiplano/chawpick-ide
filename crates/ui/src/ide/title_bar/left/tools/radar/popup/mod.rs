@@ -98,7 +98,8 @@ fn metrics(
 ) -> Option<Clicked> {
     let pins = &view.preferences.pinned;
     let mut changed = None;
-    const FOOTER: f32 = 5.;
+    let mut previous_row = None;
+    const FOOTER: f32 = 2.;
     let heading_height = (available * 0.08).floor().clamp(23., 34.);
     let rows = available - 2. * heading_height - FOOTER;
     let row_height = (rows / Metric::ALL.len() as f32).floor().clamp(28., 42.);
@@ -107,6 +108,9 @@ fn metrics(
         for metric in Metric::ALL {
             if pins.contains(&metric) != pinned || (!pinned && view.history.latest(metric).is_none()) {
                 continue;
+            }
+            if let Some(rect) = previous_row {
+                style::divider(ui, rect, 13.);
             }
             if first {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), heading_height), Sense::hover());
@@ -119,7 +123,9 @@ fn metrics(
                 );
                 first = false;
             }
-            let response = row(ui, language, view, metric, pinned, row_height);
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::hover());
+            previous_row = Some(rect);
+            let response = row(ui, language, view, metric, pinned, rect);
             if response.clicked() {
                 let mut preferences = view.preferences.clone();
                 if pinned {
@@ -143,8 +149,7 @@ fn metrics(
     changed
 }
 
-fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pinned: bool, height: f32) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pinned: bool, rect: Rect) -> Response {
     let response = ui
         .interact(rect.shrink2(vec2(6., 1.)), ui.scope_id().with(metric), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -195,7 +200,6 @@ fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pin
             charts::draw(p, chart, view.history, metric, accent);
         }
     }
-    style::divider(ui, rect, 13.);
     response.on_hover_text(format!("{action} · {detail}"))
 }
 

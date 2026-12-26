@@ -256,3 +256,27 @@ fn status_readings_use_the_secondary_text_color_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn dividers_separate_rows_without_underlining_the_last_metric() {
+    let mut h = Harness::new(Language::English);
+    h.window.resize(crate::INITIAL_SIZE, 1., 1.);
+    h.click("Radar");
+    for all_pinned in [false, true] {
+        if all_pinned {
+            h.preferences.pinned = Metric::ALL.into_iter().collect();
+        }
+        let out = h.draw(vec![]);
+        let separators = out
+            .shapes
+            .iter()
+            .filter(|item| {
+                matches!(&item.shape,
+                    egui::Shape::LineSegment {points,..} if points[0].y==points[1].y &&
+                    (points[1].x-points[0].x).abs()==style::WIDTH-28.
+                )
+            })
+            .count();
+        assert_eq!(separators, Metric::ALL.len() - 1);
+    }
+}
