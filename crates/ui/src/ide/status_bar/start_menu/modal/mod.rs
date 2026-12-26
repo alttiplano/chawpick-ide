@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, Color32, Context, Id, Modal, Rect, Ui, Vec2, ve
 pub(in crate::ide) struct Dialog {
     app: MiniApp,
     opener: Id,
-    closing: bool,
+    restore_focus: bool,
 }
 
 impl Dialog {
@@ -17,13 +17,13 @@ impl Dialog {
         Self {
             app,
             opener,
-            closing: false,
+            restore_focus: false,
         }
     }
 
     pub(in crate::ide) fn show(&mut self, ctx: &Context, language: Language) -> bool {
         // egui only accepts focus outside the modal on the next pass.
-        if self.closing {
+        if self.restore_focus {
             ctx.memory_mut(|memory| memory.request_focus(self.opener));
             ctx.request_repaint();
             return true;
@@ -53,15 +53,20 @@ impl Dialog {
                 ui.set_min_size(size - frame.total_margin().sum());
                 close_button(ui, language)
             });
-        self.closing = modal.inner;
-        if self.closing {
-            ctx.request_repaint();
+        let close = modal.inner;
+        if !close.clicked() {
+            return false;
         }
+        ctx.request_repaint();
+        if close.clicked_by(egui::PointerButton::Primary) {
+            return true;
+        }
+        self.restore_focus = true;
         false
     }
 }
 
-fn close_button(ui: &mut Ui, language: Language) -> bool {
+fn close_button(ui: &mut Ui, language: Language) -> egui::Response {
     let center = ui.min_rect().right_top() + vec2(-26., 26.);
     let rect = Rect::from_center_size(center, Vec2::splat(theme::BUTTON_HEIGHT));
     let (button, ink) = BarButton::Standard.show(
@@ -74,7 +79,7 @@ fn close_button(ui: &mut Ui, language: Language) -> bool {
     if let Some(color) = ink {
         paint_close_icon(ui.painter(), center, color);
     }
-    button.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    button.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 #[cfg(test)]

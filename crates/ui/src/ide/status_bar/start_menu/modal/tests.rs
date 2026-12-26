@@ -4,7 +4,7 @@ use app_window::test_support::pointer;
 use egui::{Sense, Theme};
 
 #[test]
-fn modal_tracks_the_viewport_blocks_input_and_returns_focus_after_close() {
+fn modal_tracks_the_viewport_blocks_input_without_focusing_the_opener_on_pointer_close() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let opener = Id::unique("launcher");
     let mut dialog = Dialog::open(MiniApp::CompareCode, opener);
@@ -61,7 +61,6 @@ fn modal_tracks_the_viewport_blocks_input_and_returns_focus_after_close() {
     for down in [true, false] {
         draw(&window, Language::English, pointer(close, Some(down)));
     }
-    draw(&window, Language::English, vec![]);
     assert!(closed);
-    assert!(window.context().memory(|memory| memory.has_focus(opener)));
+    assert!(!window.context().memory(|memory| memory.has_focus(opener)));
 }

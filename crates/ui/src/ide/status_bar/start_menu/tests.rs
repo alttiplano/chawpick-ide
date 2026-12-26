@@ -110,6 +110,10 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
         assert!(h.ide.mini_app.is_some());
         assert!(!h.ide.status_bar.menu_open());
         h.click(&window, close.center());
+        let closed = h.draw(&window, Language::English, vec![]);
+        assert!(!closed.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::Rect(r) if r.rect.center() == logo && r.stroke.color == Color32::WHITE
+        )));
         assert!(h.ide.mini_app.is_none());
         assert!(!h.ide.status_bar.menu_open());
         menu = h.click(&window, logo);
@@ -185,6 +189,7 @@ fn start_menu_dismissal_and_keyboard_activation() {
         assert!(!h.ide.status_bar.menu_open());
     }
     let opened = h.click(&window, logo);
+    let opener = h.ide.status_bar.start_menu.trigger.as_ref().unwrap().id;
     h.click(&window, find(&opened.widgets, "Close").rect.center());
     assert!(!h.ide.status_bar.menu_open());
     let mut key = |key| {
@@ -199,6 +204,7 @@ fn start_menu_dismissal_and_keyboard_activation() {
     assert!(find(&dialog.widgets, "Close").rect.center().x > 1000.);
     key(Key::Tab);
     key(Key::Enter);
+    assert!(window.context().memory(|m| m.has_focus(opener)));
     assert!(h.ide.mini_app.is_none());
     assert!(!h.ide.status_bar.menu_open());
 }
