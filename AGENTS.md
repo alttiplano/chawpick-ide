@@ -8,7 +8,6 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 - “Te leo”, “I read you”, requests for an opinion or review, and similar discussion prompts
   mean analysis only. Present findings and wait for an explicit go-ahead before editing.
-- A standalone “g” means “go” for the most recently proposed step.
 - Work one agreed step at a time. A plan describes future work. Implement only the authorized
   scope. Preserve accepted behavior, text, visuals, timing and unrelated working-tree changes.
 - When working from a local plan, read the relevant step. Keep future steps pending until
