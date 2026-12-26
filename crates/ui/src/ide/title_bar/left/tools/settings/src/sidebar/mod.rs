@@ -90,7 +90,7 @@ impl Sidebar {
                 }
             });
         self.glow.show(ui, panel.with_max_y(footer.top()), &output, motion);
-        docs_link(ui, footer, lang, motion);
+        docs_link(ui, footer, lang);
         let (category, group) = clicked.or(if enter { first } else { None })?;
         self.category = category;
         self.group = group;
@@ -101,7 +101,7 @@ impl Sidebar {
     }
 }
 
-fn docs_link(ui: &Ui, footer: egui::Rect, lang: Language, motion: MotionPreference) {
+fn docs_link(ui: &Ui, footer: egui::Rect, lang: Language) {
     let label = lang.text(Text::DocsAndTutorials);
     let palette = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
@@ -123,18 +123,12 @@ fn docs_link(ui: &Ui, footer: egui::Rect, lang: Language, motion: MotionPreferen
         .interact(hit, ui.scope_id().with("docs"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, label));
-    let duration = if motion == MotionPreference::Normal { 0.12 } else { 0. };
-    let progress = ui
-        .ctx()
-        .animate_bool_with_time(link.id, link.hovered() || link.has_focus(), duration);
-    let color = palette.muted.lerp_to_gamma(accent, progress);
+    let active = link.hovered() || link.has_focus();
+    let color = if active { accent } else { palette.muted };
     let origin = start - egui::vec2(0., text.size().y * 0.5);
-    if progress > 0. {
-        ui.painter().hline(
-            start.x..=start.x + text.size().x * progress,
-            origin.y + text.size().y + 1.,
-            (1., color),
-        );
+    if active {
+        ui.painter()
+            .hline(hit.x_range(), origin.y + text.size().y + 1., (1., accent));
     }
     ui.painter().galley_with_override_text_color(origin, text, color);
     if link.clicked() {
@@ -152,7 +146,7 @@ fn docs_link_opens_the_guide_by_pointer_and_keyboard() {
     let draw = |events| {
         let mut opened = false;
         window.run(events, |ui| {
-            docs_link(ui, ui.max_rect(), Language::English, MotionPreference::Reduced);
+            docs_link(ui, ui.max_rect(), Language::English);
             opened |= ui.ctx().output(|o| {
                 o.commands.iter().any(|cmd| {
                     matches!(cmd,
