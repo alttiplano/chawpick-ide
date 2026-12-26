@@ -10,7 +10,7 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    fn alt(key: char) -> Self {
+    const fn alt(key: char) -> Self {
         Self {
             key,
             alt: true,
@@ -120,6 +120,7 @@ pub struct Wheel {
 }
 
 impl Wheel {
+    const DEFAULT_SHORTCUT: Shortcut = Shortcut::alt('R');
     pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
         Some(WheelAction::Settings),
         None,
@@ -155,7 +156,7 @@ impl Default for Wheel {
         Self {
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
-            shortcut: Some(Shortcut::alt('R')),
+            shortcut: Some(Self::DEFAULT_SHORTCUT),
         }
     }
 }
@@ -188,6 +189,28 @@ pub enum Binding {
     Panel(Panel),
     StartMenu,
     Wheel(usize),
+}
+
+impl Binding {
+    /// Settings and reset share the same set of editable shortcuts.
+    pub fn all(wheels: usize) -> impl Iterator<Item = Self> {
+        Mode::ALL
+            .into_iter()
+            .map(Self::Mode)
+            .chain(Panel::ALL.into_iter().map(Self::Panel))
+            .chain((0..wheels).map(Self::Wheel))
+            .chain([Self::StartMenu])
+    }
+
+    fn default_shortcut(self) -> Option<Shortcut> {
+        match self {
+            Self::Mode(mode) => Controls::default_modes()[mode as usize],
+            Self::Panel(panel) => Controls::default_panels()[panel as usize],
+            Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
+            Self::Wheel(0) => Some(Wheel::DEFAULT_SHORTCUT),
+            Self::Wheel(_) => None,
+        }
+    }
 }
 
 impl Controls {
@@ -260,26 +283,27 @@ impl Controls {
         ['Q', 'W', 'E'].map(|key| Some(Shortcut::alt(key)))
     }
 
+    pub fn shortcut(&self, binding: Binding) -> Option<Shortcut> {
+        match binding {
+            Binding::Mode(mode) => self.modes[mode as usize],
+            Binding::Panel(panel) => self.panels[panel as usize],
+            Binding::StartMenu => self.start_menu,
+            Binding::Wheel(index) => self.wheels[index].shortcut,
+        }
+    }
+
+    pub fn has_custom_shortcuts(&self) -> bool {
+        Binding::all(self.wheels.len()).any(|binding| self.shortcut(binding) != binding.default_shortcut())
+    }
+
+    pub fn reset_shortcuts(&mut self) {
+        for binding in Binding::all(self.wheels.len()) {
+            *self.shortcut_mut(binding) = binding.default_shortcut();
+        }
+    }
+
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
-        if self.start_menu == Some(key) {
-            return Some(Binding::StartMenu);
-        }
-        if let Some(mode) = Mode::ALL
-            .into_iter()
-            .find(|&mode| self.modes[mode as usize] == Some(key))
-        {
-            return Some(Binding::Mode(mode));
-        }
-        Panel::ALL
-            .into_iter()
-            .find(|&panel| self.panels[panel as usize] == Some(key))
-            .map(Binding::Panel)
-            .or_else(|| {
-                self.wheels
-                    .iter()
-                    .position(|w| w.shortcut == Some(key))
-                    .map(Binding::Wheel)
-            })
+        Binding::all(self.wheels.len()).find(|&binding| self.shortcut(binding) == Some(key))
     }
 
     /// Assigning an occupied shortcut clears its previous binding.
@@ -314,18 +338,14 @@ impl Controls {
     pub fn valid(&self) -> bool {
         self.wheels.first().is_some_and(|w| w.name == "Default")
             && self.wheels.len() <= Self::MAX_WHEELS + 1
-            && self.start_menu.is_none_or(Shortcut::valid)
-            && Mode::ALL.into_iter().all(|mode| {
-                self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
-            })
-            && Panel::ALL.into_iter().all(|panel| {
-                self.panels[panel as usize]
-                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
-            })
-            && self.wheels.iter().enumerate().all(|(index, w)| {
-                Self::unique_name(self.wheels[..index].iter(), &w.name)
-                    && w.shortcut
-                        .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Wheel(index)))
+            && self
+                .wheels
+                .iter()
+                .enumerate()
+                .all(|(index, wheel)| Self::unique_name(self.wheels[..index].iter(), &wheel.name))
+            && Binding::all(self.wheels.len()).all(|binding| {
+                self.shortcut(binding)
+                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(binding))
             })
     }
 }
@@ -376,6 +396,24 @@ impl WheelAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_editable_shortcut_can_enable_reset_on_its_own() {
+        let mut defaults = Controls::default();
+        defaults.wheels[0].slots[1] = Some(WheelAction::GitPull);
+        defaults.wheels.push(Wheel::empty("Desktop".into()));
+        assert!(!defaults.has_custom_shortcuts());
+
+        for binding in Binding::all(defaults.wheels.len()) {
+            let mut controls = defaults.clone();
+            let replacement = controls.shortcut(binding).is_none().then(|| Shortcut::alt('J'));
+            controls.set_shortcut(binding, replacement);
+            assert!(controls.has_custom_shortcuts(), "{binding:?}");
+            controls.reset_shortcuts();
+            assert_eq!(controls, defaults, "{binding:?}");
+            assert!(!controls.has_custom_shortcuts());
+        }
+    }
 
     #[test]
     fn legacy_pair_is_replaced_only_if_untouched() {

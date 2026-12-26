@@ -119,7 +119,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{SignIn, WAIT};
-    use crate::store::{self, Saved, keychain};
+    use crate::store::{self, keychain};
     use crate::test_support::{
         PATIENCE, answer, body, browse, closed_origin, fake_web, hand_web, notifier, read_request,
     };
@@ -172,12 +172,11 @@ mod tests {
         for private in ["zorin_1", "access-1", "refresh-1", &origin] {
             assert!(!debug.contains(private));
         }
-        let saved = Saved {
-            user_id: "u".to_owned(),
-            username: "zorin_1".to_owned(),
-            refresh_token: "refresh-1".to_owned(),
-        };
-        assert_eq!(store::load(&origin).unwrap(), Some(saved));
+        let saved = store::load(&origin).unwrap().unwrap();
+        assert_ne!(saved.login, [0; 16]);
+        assert_eq!(saved.user_id, "u");
+        assert_eq!(saved.username, "zorin_1");
+        assert_eq!(saved.refresh_token, "refresh-1");
 
         let requests = web.join().unwrap();
         assert!(

@@ -75,6 +75,14 @@ texts! {
     // Sign-in
     TryAgain,
     SessionEnded,
+    RestoringSession,
+    LoadingProfile,
+    ProfileFailed,
+    TemporaryProfile,
+    KeychainUnavailable,
+    RestoreFailed,
+    SigningOut,
+    SignOutFailed,
     /// `{error}` contains the operating system's message.
     CouldNotStartSignIn,
     WaitingForBrowser,

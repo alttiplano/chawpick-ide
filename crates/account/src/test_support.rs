@@ -1,10 +1,12 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 
 use crate::Notify;
 
@@ -77,8 +79,26 @@ pub(crate) fn closed_origin() -> String {
     format!("http://127.0.0.1:1{}", own_path())
 }
 
+// Test threads own the temporary directory. Session workers share it without touching user data.
+static ROOT: Mutex<Weak<TempDir>> = Mutex::new(Weak::new());
+
+pub(crate) fn session_root() -> PathBuf {
+    thread_local! {
+        static DIR: Arc<TempDir> = {
+            let mut root = ROOT.lock().unwrap();
+            root.upgrade().unwrap_or_else(|| {
+                let dir = Arc::new(tempfile::tempdir().unwrap());
+                *root = Arc::downgrade(&dir);
+                dir
+            })
+        };
+    }
+    DIR.with(|dir| dir.path().to_owned())
+}
+
 // Isolate keychain entries across parallel tests even if the OS reuses a port.
 fn own_path() -> String {
+    session_root();
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     format!("/site-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -99,7 +119,7 @@ pub(crate) fn notifier() -> (Notify, Receiver<()>) {
     (notify, receive)
 }
 
-pub(crate) fn eventually(condition: impl Fn() -> bool) -> bool {
+pub(crate) fn eventually(mut condition: impl FnMut() -> bool) -> bool {
     let start = Instant::now();
     while start.elapsed() < PATIENCE {
         if condition() {

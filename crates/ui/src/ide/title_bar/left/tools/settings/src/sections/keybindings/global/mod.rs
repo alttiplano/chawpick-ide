@@ -6,18 +6,18 @@ use app_preferences::{Binding, Mode, Panel};
 use egui::{Align, Key, Modifiers, Rect, RichText, Ui, UiBuilder, pos2, vec2};
 
 fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
-    let modes = Mode::ALL
-        .into_iter()
-        .zip([Text::SwitchCode, Text::SwitchZen])
-        .map(|(mode, label)| (Text::ShortcutModes, Binding::Mode(mode), label));
-    let panels = Panel::ALL
-        .into_iter()
-        .zip([Text::ToggleLeft, Text::ToggleBottom, Text::ToggleRight])
-        .map(|(panel, label)| (Text::ShortcutPanels, Binding::Panel(panel), label));
-    modes
-        .chain(panels)
-        .chain((0..wheels).map(|i| (Text::ShortcutWheels, Binding::Wheel(i), Text::Wheel)))
-        .chain([(Text::MiniApps, Binding::StartMenu, Text::ToggleStartMenu)])
+    Binding::all(wheels).map(|binding| {
+        let (group, label) = match binding {
+            Binding::Mode(Mode::Code) => (Text::ShortcutModes, Text::SwitchCode),
+            Binding::Mode(Mode::Zen) => (Text::ShortcutModes, Text::SwitchZen),
+            Binding::Panel(Panel::Left) => (Text::ShortcutPanels, Text::ToggleLeft),
+            Binding::Panel(Panel::Bottom) => (Text::ShortcutPanels, Text::ToggleBottom),
+            Binding::Panel(Panel::Right) => (Text::ShortcutPanels, Text::ToggleRight),
+            Binding::Wheel(_) => (Text::ShortcutWheels, Text::Wheel),
+            Binding::StartMenu => (Text::MiniApps, Text::ToggleStartMenu),
+        };
+        (group, binding, label)
+    })
 }
 
 fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Binding, Text)) -> bool {

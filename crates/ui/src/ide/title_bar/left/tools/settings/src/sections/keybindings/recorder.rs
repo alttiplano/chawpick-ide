@@ -1,5 +1,5 @@
 use app_i18n::Text;
-use app_preferences::{Binding, Controls, Mode, Panel, PreferenceStore, Shortcut};
+use app_preferences::{Binding, PreferenceStore, Shortcut};
 use egui::{Context, Event, Key, Modifiers, Ui};
 
 /// Backquote follows the physical key left of 1. Letters and digits keep their layout.
@@ -57,13 +57,7 @@ impl Recorder {
     pub fn reset(&mut self, store: &mut PreferenceStore) {
         self.cancel();
         let mut controls = store.preferences().controls.clone();
-        for (mode, key) in Mode::ALL.into_iter().zip(Controls::default_modes()) {
-            controls.set_shortcut(Binding::Mode(mode), key);
-        }
-        for (panel, key) in Panel::ALL.into_iter().zip(Controls::default_panels()) {
-            controls.set_shortcut(Binding::Panel(panel), key);
-        }
-        controls.set_shortcut(Binding::StartMenu, Some(Controls::DEFAULT_START_MENU));
+        controls.reset_shortcuts();
         store.set_controls(controls);
     }
 
@@ -106,13 +100,9 @@ impl Recorder {
 
 pub(super) fn details<'a>(view: &'a crate::View<'_>, binding: Binding, label: Text) -> (&'a str, Option<Shortcut>) {
     let controls = &view.store.preferences().controls;
-    match binding {
-        Binding::Mode(mode) => (view.language.text(label), controls.modes[mode as usize]),
-        Binding::Panel(panel) => (view.language.text(label), controls.panels[panel as usize]),
-        Binding::StartMenu => (view.language.text(label), controls.start_menu),
-        Binding::Wheel(index) => {
-            let wheel = &controls.wheels[index];
-            (wheel.name.as_str(), wheel.shortcut)
-        }
-    }
+    let title = match binding {
+        Binding::Wheel(index) => controls.wheels[index].name.as_str(),
+        _ => view.language.text(label),
+    };
+    (title, controls.shortcut(binding))
 }
