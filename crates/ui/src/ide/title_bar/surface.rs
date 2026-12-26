@@ -171,22 +171,8 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     let progress = transition(ui, response, selected, motion);
     face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
     if selected && progress > 0. {
-        mode_corners(ui, points, progress);
-    }
-}
-
-fn mode_corners(ui: &Ui, [tl, tr, br, bl]: [Pos2; 4], progress: f32) {
-    let accent = Accent::of(ui.ctx());
-    let highlight = accent.lerp_to_gamma(Color32::WHITE, 0.24);
-    let length = tl.distance(bl) * 0.36;
-    for (corner, side, edge) in [(tl, bl, tr), (br, tr, bl)] {
-        let tip = |toward: Pos2| corner + (toward - corner).normalized() * length;
-        let stroke = eframe::egui::epaint::PathStroke::new_uv(1.8, move |_, pos| {
-            let distance = (pos.distance(corner) / length).min(1.);
-            highlight.lerp_to_gamma(accent, distance).gamma_multiply(progress)
-        });
-        ui.painter()
-            .add(Shape::line(vec![tip(side), corner, tip(edge)], stroke));
+        let accent = Accent::of(ui.ctx()).gamma_multiply(progress);
+        ui.painter().line_segment([points[1], points[2]], (2., accent));
     }
 }
 

@@ -73,29 +73,34 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
 }
 
 #[test]
-fn only_the_selected_mode_has_matching_opposite_accent_corners() {
+fn only_the_selected_mode_has_a_right_accent_line() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         window.set_theme(theme);
-        for mut mode in [Mode::Code, Mode::Zen] {
-            let output = window.run(vec![], |ui| {
-                mode.show(ui, pos2(104., 16.), Language::English, MotionPreference::Reduced);
-            });
-            let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
-            let corners: Vec<_> = output
-                .shapes
-                .iter()
-                .filter_map(|item| match &item.shape {
-                    egui::Shape::Path(path) if !path.closed && path.points.len() == 3 => {
-                        let points = &path.points;
-                        assert!((points[1].distance(points[0]) - points[1].distance(points[2])).abs() < 0.01);
-                        Some(points[1])
-                    }
-                    _ => None,
-                })
-                .collect();
-            let skew = vec2(SLANT / 2., 0.);
-            assert_eq!(corners, [selected.left_top() + skew, selected.right_bottom() - skew]);
+        for width in [48., 74.] {
+            for mut mode in [Mode::Code, Mode::Zen] {
+                let output = window.run(vec![], |ui| {
+                    let end = ui.available_rect_before_wrap().left_center();
+                    ui.set_max_width(16. + SLANT + surface::CONTROL_GAP + 2. * width + theme::BUTTON_GAP);
+                    mode.show(ui, end, Language::English, MotionPreference::Reduced);
+                });
+                let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
+                assert_eq!(selected.width(), width);
+                let lines: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        egui::Shape::LineSegment { points, stroke }
+                            if stroke.color == app_design::theme::Accent::Blue.color(theme) =>
+                        {
+                            Some(*points)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let skew = vec2(SLANT / 2., 0.);
+                assert_eq!(lines, [[selected.right_top() + skew, selected.right_bottom() - skew]]);
+            }
         }
     }
 }
