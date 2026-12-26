@@ -26,7 +26,7 @@ impl Artwork {
         } else {
             1.
         };
-        dot_wave(ui, rect, progress);
+        waves(ui, rect, progress);
         let logo = self.logo.get_or_insert_with(|| {
             let image = crate::ide::svg::render(app_assets::icon!("chawpick.svg"), 1.8).expect("bundled Chawpick logo");
             ui.ctx().load_texture("about_logo", image, egui::TextureOptions::LINEAR)
@@ -40,24 +40,61 @@ impl Artwork {
     }
 }
 
-fn dot_wave(ui: &Ui, rect: Rect, progress: f32) {
-    let accent = Accent::of(ui.ctx());
+fn waves(ui: &Ui, rect: Rect, progress: f32) {
     let center = rect.center();
+    let gap = style::LOGO * 0.5 + 4.;
+    let span = rect.width() * 0.5 - gap - 7.;
+    if span <= 0. {
+        return;
+    }
+
+    let accent = Accent::of(ui.ctx());
     let phase = (1. - progress) * 3.8;
-    for row in -7..=7 {
-        let depth = row as f32 / 7.;
-        let weight = (1. - depth.abs()).powi(2);
-        for column in 0..=36 {
-            let t = column as f32 / 36.;
-            let envelope = (1. - t).powi(2);
-            let angle = t * 10. - 0.42 + depth * 1.35 + phase;
-            let x = egui::lerp(32. ..=(rect.width() * 0.5 - 7.), t);
-            let y = depth * 29. - angle.sin() * envelope * 20.;
-            let fade = (t * 9.).min(1.) * (1. - 0.45 * t);
-            let color = accent.gamma_multiply((0.16 + weight * 0.84) * fade);
-            let radius = 0.5 + weight * 0.55;
-            for side in [-1., 1.] {
-                ui.painter().circle_filled(center + vec2(x * side, y), radius, color);
+    for row in -3..=3 {
+        let depth = row as f32 / 3.;
+        let stroke = egui::epaint::PathStroke::new_uv(0.8, move |_, pos| {
+            let t = (((pos.x - center.x).abs() - gap) / span).clamp(0., 1.);
+            let fade = (0.25 + t * 4.).min(1.) * (1. - t) * (1. - 0.42 * t);
+            accent.gamma_multiply((0.78 - 0.24 * depth.abs()) * fade)
+        });
+        let mut left = Vec::with_capacity(49);
+        let mut right = Vec::with_capacity(49);
+        for column in 0..=48 {
+            let t = column as f32 / 48.;
+            let x = gap + span * t;
+            // Fan out from the logo, then settle into parallel contours.
+            let spread = 17. - 12. * (1. - t).powi(6);
+            let angle = t * 8. - 0.2 + phase + depth * 0.28;
+            let y = depth * spread - angle.sin() * (10. - 6. * t);
+            left.push(center + vec2(-x, y));
+            right.push(center + vec2(x, y));
+        }
+        ui.painter().add(egui::Shape::line(left, stroke.clone()));
+        ui.painter().add(egui::Shape::line(right, stroke));
+    }
+}
+
+#[test]
+fn waves_stay_mirrored_and_clear_of_the_logo_during_reveal() {
+    let window = crate::test_support::Window::new(crate::MIN_SIZE, 1., 1.);
+    let rect = Rect::from_center_size(window.screen().center(), vec2(style::SIZE.x, style::LOGO));
+    for progress in [0., 0.5, 1.] {
+        let output = window.run(vec![], |ui| waves(ui, rect, progress));
+        let paths: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Path(path) => Some(&path.points),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 14);
+        for pair in paths.as_chunks::<2>().0 {
+            for (left, right) in pair[0].iter().zip(pair[1]) {
+                assert!(rect.contains(*left) && rect.contains(*right));
+                assert!(left.x < rect.center().x - style::LOGO * 0.5);
+                assert!((left.x + right.x - 2. * rect.center().x).abs() < 0.01);
+                assert_eq!(left.y, right.y);
             }
         }
     }
