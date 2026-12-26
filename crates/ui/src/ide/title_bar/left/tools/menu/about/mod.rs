@@ -103,7 +103,9 @@ impl About {
                 let ok = ui
                     .add_sized(
                         size,
-                        Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background)).fill(accent),
+                        Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background))
+                            .fill(accent)
+                            .stroke(egui::Stroke::NONE),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let key = if self.copied {
