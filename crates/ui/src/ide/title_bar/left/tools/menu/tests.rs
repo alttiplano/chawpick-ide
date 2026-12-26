@@ -158,6 +158,38 @@ fn voice_picker_reports_empty_or_failed_lookup_and_accepts_the_only_choice() {
 }
 
 #[test]
+fn about_ok_changes_fill_on_hover_without_a_border() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new(Language::English);
+        h.window.set_theme(theme);
+        let out = h.open();
+        h.click(find(&out.widgets, &about::title(h.language)).rect.center());
+        // Let the embedded dialog finish fading in before comparing colors.
+        for _ in 0..15 {
+            h.draw(vec![]);
+        }
+        let out = h.draw(vec![]);
+        let ok = find(&out.widgets, "OK").rect;
+        let fill = |out: &Output| {
+            out.shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if r.rect.center().distance(ok.center()) < 1. => {
+                        assert!(r.stroke.is_empty());
+                        Some(r.fill)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let idle = fill(&out);
+        assert_eq!(idle, Accent::of(h.window.context()));
+        assert_ne!(idle, fill(&h.draw(pointer(ok.center(), None))));
+        assert_eq!(idle, fill(&h.draw(pointer(ok.center(), Some(true)))));
+    }
+}
+
+#[test]
 fn about_survives_the_dropdown_and_reopens_after_close() {
     for language in Language::ALL {
         let mut h = Harness::new(language);
