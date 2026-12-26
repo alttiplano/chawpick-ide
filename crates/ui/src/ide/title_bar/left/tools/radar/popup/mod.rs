@@ -233,7 +233,7 @@ fn row(
     } else {
         palette.muted.gamma_multiply(0.45)
     };
-    radar::pin(p, pin, pin_color, pinned);
+    radar::pin(p, pin, 14., pin_color, pinned);
     let font = FontId::proportional(14.);
     let left = rect.left_center() + vec2(44., 0.);
     let right = pin - vec2(21., 0.);

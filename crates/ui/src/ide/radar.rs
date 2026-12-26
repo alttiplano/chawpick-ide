@@ -76,8 +76,9 @@ pub(super) fn frame(ui: &Ui) -> egui::Frame {
         .inner_margin(0)
 }
 
-pub(super) fn pin(p: &Painter, center: Pos2, color: Color32, pinned: bool) {
-    let at = |x, y| center + vec2(x, y);
+pub(super) fn pin(p: &Painter, center: Pos2, size: f32, color: Color32, pinned: bool) {
+    let scale = size / 14.;
+    let at = |x, y| center + vec2(x, y) * scale;
     let outline = vec![
         at(-4., -5.),
         at(-4., -7.),
@@ -101,13 +102,14 @@ pub(super) fn pin(p: &Painter, center: Pos2, color: Color32, pinned: bool) {
             Stroke::NONE,
         ));
     }
-    p.add(Shape::closed_line(outline, (1.4, color)));
-    p.line_segment([at(0., 2.), at(0., 7.)], (1.5, color));
+    p.add(Shape::closed_line(outline, (1.4 * scale, color)));
+    p.line_segment([at(0., 2.), at(0., 7.)], (1.5 * scale, color));
 }
 
-pub(super) fn unpin_icon(p: &Painter, center: Pos2, ink: Color32) {
-    pin(p, center, ink, false);
-    p.line_segment([center - vec2(7., 7.), center + vec2(7., 7.)], (1.5, ink));
+pub(super) fn unpin_icon(p: &Painter, center: Pos2, size: f32, ink: Color32) {
+    pin(p, center, size, ink, false);
+    let delta = egui::Vec2::splat(size * 0.5);
+    p.line_segment([center - delta, center + delta], (1.5 * size / 14., ink));
 }
 
 pub(super) fn icon(p: &Painter, metric: Metric, center: Pos2, size: f32, color: Color32) {

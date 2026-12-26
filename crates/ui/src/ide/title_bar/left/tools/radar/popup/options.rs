@@ -124,7 +124,7 @@ fn icon(ui: &Ui, rect: Rect, key: Text) {
             p.circle_stroke(c, 7., stroke);
             p.add(Shape::line(vec![at(0., -4.), c, at(3., 2.)], stroke));
         }
-        Text::RadarClear => radar::unpin_icon(p, c, ink),
+        Text::RadarClear => radar::unpin_icon(p, c, 14., ink),
         Text::RadarReset => {
             let arc = (0..=24)
                 .map(|i| c + egui::Vec2::angled(-2.9 + i as f32 * 0.22) * 7.)

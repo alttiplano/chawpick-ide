@@ -115,20 +115,21 @@ fn unpin_menu(ui: &Ui, anchor: Rect, id: egui::Id, label: &str, opened: bool) ->
     let palette = Palette::of(ui.ctx());
     let text = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), FontId::proportional(14.), palette.foreground);
-    let width = text.size().x + 46.;
+        .layout_no_wrap(label.to_owned(), FontId::proportional(13.), egui::Color32::PLACEHOLDER);
+    let width = text.size().x + 38.;
     egui::Area::new(id.with("unpin"))
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(anchor.center_top() - vec2(0., 8.))
         .order(egui::Order::Foreground)
-        .default_width(width + 10.)
+        .default_width(width)
         .fade_in(false)
         .sense(Sense::hover())
         .show(ui.ctx(), |ui| {
             radar::frame(ui)
-                .inner_margin(4)
+                .stroke(egui::Stroke::NONE)
+                .corner_radius(5)
                 .show(ui, |ui| {
-                    let (rect, button) = ui.allocate_exact_size(vec2(width, 32.), Sense::click());
+                    let (rect, button) = ui.allocate_exact_size(vec2(width, 28.), Sense::click());
                     let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
                     button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label));
                     if opened {
@@ -137,12 +138,14 @@ fn unpin_menu(ui: &Ui, anchor: Rect, id: egui::Id, label: &str, opened: bool) ->
                     if button.hovered() || button.has_focus() {
                         ui.painter().rect_filled(rect, 5., palette.control_hover);
                     }
-                    radar::unpin_icon(ui.painter(), rect.left_center() + vec2(16., 0.), palette.foreground);
-                    ui.painter().galley(
-                        rect.left_center() + vec2(33., -text.size().y * 0.5),
-                        text,
-                        palette.foreground,
-                    );
+                    let ink = if button.hovered() {
+                        palette.muted
+                    } else {
+                        palette.foreground
+                    };
+                    radar::unpin_icon(ui.painter(), rect.left_center() + vec2(13., 0.), 12., ink);
+                    ui.painter()
+                        .galley(rect.left_center() + vec2(26., -text.size().y * 0.5), text, ink);
                     button.clicked()
                 })
                 .inner
