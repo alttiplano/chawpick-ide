@@ -209,7 +209,13 @@ fn physical_backquote_toggles_once_per_press_and_focuses_the_first_app() {
         let logo = find(&initial.widgets, "Mini Apps").rect.center();
         h.draw(&window, lang, vec![event(true)]);
         let held = h.draw(&window, lang, vec![event(true), event(false)]);
-        find(&held.widgets, "PhotoPick");
+        let first = find(&held.widgets, "PhotoPick").rect;
+        assert!(
+            !held
+                .shapes
+                .iter()
+                .any(|item| { matches!(&item.shape, egui::Shape::Rect(r) if r.rect == first && r.stroke.width > 0.) })
+        );
         assert!(h.ide.status_bar.start_menu_open());
         h.draw(&window, lang, vec![event(true), event(false)]);
         assert!(!h.ide.status_bar.start_menu_open());

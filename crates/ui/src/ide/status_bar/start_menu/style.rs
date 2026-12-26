@@ -18,7 +18,10 @@ pub(super) fn highlight(ui: &Ui, button: &Response) {
     if button.hovered() || button.has_focus() {
         let palette = Palette::of(ui.ctx());
         ui.painter().rect_filled(button.rect, 7., palette.control_hover);
-        if button.has_focus() {
+        if button
+            .focused_via()
+            .is_some_and(|via| via != egui::FocusDirection::None)
+        {
             ui.painter()
                 .rect_stroke(button.rect, 7., (1.5, Accent::of(ui.ctx())), StrokeKind::Inside);
         }
