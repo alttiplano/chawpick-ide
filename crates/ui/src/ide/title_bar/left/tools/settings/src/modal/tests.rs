@@ -411,7 +411,7 @@ fn accent_dot_follows_the_active_content_heading() {
     for (group, accent, theme) in [
         (Text::Agents, Accent::Blue, Theme::Dark),
         (Text::GlobalKeys, Accent::Orange, Theme::Light),
-        (Text::CodeMode, Accent::Green, Theme::Dark),
+        (Text::Agents, Accent::Green, Theme::Dark),
     ] {
         h.window.set_theme(theme);
         let label = Language::English.text(group);
@@ -443,11 +443,10 @@ fn accent_dot_follows_the_active_content_heading() {
 #[test]
 fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() {
     let mut h = Harness::new();
-    h.click("CODE");
-    h.draw(vec![]);
-    assert_eq!(h.dialog.nav.group, Text::CodeMode);
-    h.click("ZEN");
-    assert_eq!(h.dialog.nav.group, Text::ZenMode);
+    h.click("Global");
+    let widgets = h.draw(vec![]);
+    assert_eq!(h.dialog.nav.group, Text::GlobalKeys);
+    assert!(!widgets.iter().any(|w| matches!(w.text.as_str(), "CODE" | "ZEN")));
     let pos = pos2(106., 125.);
     h.draw(pointer(pos, Some(true)));
     h.draw(pointer(pos, Some(false)));
@@ -457,6 +456,40 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
     assert_eq!(h.dialog.nav.group, Text::AccentColor);
     h.click("Orange");
     assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Orange);
+}
+
+#[test]
+fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
+    let mut h = Harness::new();
+    let mut controls = h.store.preferences().controls.clone();
+    controls
+        .wheels
+        .push(app_preferences::Wheel::empty("Desktop".to_owned()));
+    h.store.set_controls(controls);
+    h.click("Global");
+    let widgets = h.draw(vec![]);
+    let mut bottom = 0.;
+    for label in [
+        "Modes",
+        "Switch to CODE",
+        "Switch to ZEN",
+        "Panels",
+        "Toggle left panel",
+        "Toggle bottom panel",
+        "Toggle right panel",
+        "Action wheels",
+        "Default",
+        "Desktop",
+    ] {
+        let rect = find(&widgets, label).rect;
+        assert!(rect.top() >= bottom, "{label}");
+        bottom = rect.bottom();
+    }
+    h.click("Desktop");
+    h.press(egui::Key::R, egui::Modifiers::ALT);
+    let wheels = &h.store.preferences().controls.wheels;
+    assert_eq!(wheels[0].shortcut, None);
+    assert_eq!(wheels[1].shortcut, app_preferences::Wheel::default().shortcut);
 }
 
 #[test]

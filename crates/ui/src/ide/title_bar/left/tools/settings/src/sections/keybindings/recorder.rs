@@ -83,18 +83,16 @@ impl Recorder {
         self.cancel();
     }
 
-    pub fn row(
-        &mut self,
-        ui: &mut Ui,
-        view: &mut crate::View<'_>,
-        binding: Binding,
-        value: Option<Shortcut>,
-        label: Text,
-    ) {
+    pub fn row(&mut self, ui: &mut Ui, view: &mut crate::View<'_>, binding: Binding, label: Text) {
         let recording = self.target == Some(binding);
-        let title = match binding {
-            Binding::Mode(_) | Binding::Panel(_) => view.language.text(label),
-            Binding::Wheel(index) => &view.store.preferences().controls.wheels[index].name,
+        let controls = &view.store.preferences().controls;
+        let (title, value) = match binding {
+            Binding::Mode(mode) => (view.language.text(label), controls.modes[mode as usize]),
+            Binding::Panel(panel) => (view.language.text(label), controls.panels[panel as usize]),
+            Binding::Wheel(index) => {
+                let wheel = &controls.wheels[index];
+                (wheel.name.as_str(), wheel.shortcut)
+            }
         };
         let (row, clear) = super::shortcut_row::show(ui, view.language, label, title, value, recording);
         if clear {

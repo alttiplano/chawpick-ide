@@ -31,9 +31,6 @@ impl Keys {
                     self.agents.selected_slot = None;
                 }
             }
-            Text::CodeMode | Text::ZenMode => {
-                ui.weak(view.language.text(Text::ModeHint));
-            }
             _ => unreachable!(),
         }
     }

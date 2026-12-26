@@ -67,7 +67,7 @@ IDE/
 │           │   │   │   │   ├── content/           # Heading, scrolling pane and section state.
 │           │   │   │   │   ├── components/        # Local icons, surfaces and accent lighting.
 │           │   │   │   │   └── sections/          # Category registry and settings controls.
-│           │   │   │   │       ├── keybindings/   # Agents, global shortcuts, Code and Zen.
+│           │   │   │   │       ├── keybindings/   # Agents and global mode, panel and wheel shortcuts.
 │           │   │   │   │       ├── action_wheel/  # Editor, preview and activation.
 │           │   │   │   │       ├── pet/           # Gallery, customization and behavior.
 │           │   │   │   │       ├── appearance/    # Theme, accent, typography and motion.

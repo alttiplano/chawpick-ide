@@ -12,7 +12,7 @@ pub(crate) use app_preferences::SettingsCategory as Category;
 
 pub(crate) fn groups(category: Category) -> &'static [Text] {
     match category {
-        Category::Keys => &[Text::Agents, Text::GlobalKeys, Text::CodeMode, Text::ZenMode],
+        Category::Keys => &[Text::Agents, Text::GlobalKeys],
         Category::Wheel => &[Text::Wheels, Text::WheelKey],
         Category::Pet => &[Text::Gallery, Text::Customize, Text::Behavior],
         Category::Appearance => &[Text::SetupTheme, Text::AccentColor, Text::Typography, Text::Motion],
