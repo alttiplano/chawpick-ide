@@ -123,7 +123,7 @@ fn border(ui: &Ui) -> Color32 {
     p.background.lerp_to_gamma(p.foreground, 0.19)
 }
 
-pub(super) fn transition(ui: &Ui, response: &Response, active: bool, motion: MotionPreference) -> f32 {
+fn transition(ui: &Ui, response: &Response, active: bool, motion: MotionPreference) -> f32 {
     let duration = if motion == MotionPreference::Normal && ui.is_visible() && app_window::frame::is_visible(ui) {
         0.14
     } else {
@@ -149,12 +149,11 @@ pub(super) fn window_divider(ui: &Ui, center: Pos2) {
     ui.painter().add(Shape::line(path, stroke));
 }
 
-fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32) {
+fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: f32) {
     let p = Palette::of(ui.ctx());
-    let hover = if response.hovered() { 0.075 } else { 0. };
     let fill = |rest| {
         p.background
-            .lerp_to_gamma(p.foreground, rest + selection * 0.11 + hover)
+            .lerp_to_gamma(p.foreground, rest + selection * 0.11 + hover * 0.075)
     };
     let painter = ui.painter();
     gradient(painter, points, fill(0.09), fill(0.025));
@@ -168,7 +167,7 @@ fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32) {
 
 pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, motion: MotionPreference) {
     let progress = transition(ui, response, selected, motion);
-    face(ui, points, response, progress);
+    face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
     if progress > 0. {
         let base = points[3].lerp(points[2], 0.5);
         let width = (points[2].x - points[3].x) * 0.39;
@@ -199,7 +198,7 @@ fn mode_glow(base: Pos2, half_width: f32, accent: Color32) -> Mesh {
     mesh
 }
 
-pub(super) fn panel(ui: &Ui, response: &Response) {
+pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
     let rect = response.rect.shrink2(vec2(0., 1.));
     let skew = vec2(PANEL_SKEW, 0.);
     let points = [
@@ -208,7 +207,8 @@ pub(super) fn panel(ui: &Ui, response: &Response) {
         rect.right_bottom() + skew,
         rect.left_bottom() + skew,
     ];
-    face(ui, points, response, 0.);
+    let hover = transition(ui, response, response.hovered() || response.has_focus(), motion);
+    face(ui, points, response, 0., hover);
 }
 
 #[test]

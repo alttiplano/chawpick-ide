@@ -41,7 +41,7 @@ impl Panels {
             (&mut visibility.right, Text::HideRightPanel, Text::ShowRightPanel),
         ];
         let palette = Palette::of(ui.ctx());
-        let mut colors = [palette.muted; 3];
+        let mut colors = [palette.muted.lerp_to_gamma(palette.foreground, 0.48); 3];
         let mut order = [0, 1, 2];
         let width = SIDE * 3. + gap * 2.;
         let pitch = (width + 2. * surface::control_padding(ui)) / controls.len() as f32;
@@ -53,16 +53,13 @@ impl Panels {
             let response = ui
                 .interact(hit, id, Sense::click())
                 .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
-            surface::panel(ui, &response);
+            surface::panel(ui, &response, motion);
             if response.clicked() {
                 *visible = !*visible;
             }
-            let progress = surface::transition(ui, &response, *visible, motion);
-            colors[index] = if response.hovered() || response.has_focus() {
-                palette.foreground
-            } else {
-                palette.muted.lerp_to_gamma(palette.foreground, progress)
-            };
+            if response.hovered() || response.has_focus() {
+                colors[index] = palette.foreground;
+            }
             if !*visible {
                 // The three outlined icons follow the filled icons in the same order.
                 order[index] += order.len();
