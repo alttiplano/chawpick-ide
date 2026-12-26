@@ -1,6 +1,6 @@
 mod about;
+mod picker;
 mod style;
-mod voice;
 
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
@@ -8,13 +8,13 @@ use app_i18n::{Language, Text};
 use app_preferences::AccentChoice;
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
-use crate::ide::Clicked;
+use crate::ide::{Clicked, title_bar::surface};
 
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Menu {
     trigger: Option<Response>,
     open: bool,
-    voices: voice::Picker,
+    picker: picker::Picker,
     about: Option<about::About>,
 }
 
@@ -79,11 +79,11 @@ impl Menu {
             self.open = false;
         }
         if !self.open {
-            self.voices = voice::Picker::default();
+            self.picker = picker::Picker::default();
             return None;
         }
-        if !self.voices.is_open() && key(ui, Key::Escape) {
-            trigger.request_focus();
+        if !self.picker.is_open() && key(ui, Key::Escape) {
+            surface::restore_menu_focus(&trigger);
             self.open = false;
             return None;
         }
@@ -103,17 +103,11 @@ impl Menu {
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(6);
+                        let mut buttons = Vec::with_capacity(7);
                         let mut action = appearance(ui, language, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
-                        style::info(
-                            ui,
-                            language.text(Text::SetupLanguage),
-                            language.text(Text::LanguageName),
-                        );
-                        let voice = self.voices.row(ui, language, selected);
-                        buttons.push(voice.clone());
+                        let row = self.picker.rows(ui, language, selected, &mut buttons);
                         ui.separator();
                         if updates {
                             let check = style::row(ui, language.text(Text::CheckForUpdates), 32.);
@@ -127,27 +121,27 @@ impl Menu {
                         style::info_icon(ui, about.rect.left_center() + vec2(15., 0.));
                         *show_about = about.clicked();
                         buttons.push(about);
-                        if !self.voices.is_open() {
+                        if !self.picker.is_open() {
                             navigate(ui, &buttons, trigger.has_focus());
                         }
-                        (action, voice)
+                        (action, row)
                     })
                     .inner
             });
 
-        let (action, voice) = panel.inner;
-        let (selection, inside) = self.voices.overlay(ui, language, selected, &voice, panel.response.rect);
+        let (action, row) = panel.inner;
+        let (selection, inside) = self.picker.overlay(ui, language, selected, &row, panel.response.rect);
         if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
             self.open = false;
-            trigger.request_focus();
+            surface::restore_menu_focus(&trigger);
         } else if !trigger.clicked() && !inside && panel.response.clicked_elsewhere() {
             self.open = false;
             ctx.request_repaint();
         }
         if !self.open || action.is_some() {
-            self.voices = voice::Picker::default();
+            self.picker = picker::Picker::default();
         }
-        action.or(selection.map(Clicked::SetVoice))
+        action.or(selection)
     }
 }
 
@@ -158,7 +152,7 @@ fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> O
     } else {
         Text::LightTheme
     };
-    style::heading(ui, language.text(Text::Appearance));
+    style::heading(ui, language.text(Text::MenuAppearance));
     style::info(ui, language.text(Text::SetupTheme), language.text(key));
     let current = Accent::current(ui.ctx());
     let mut action = None;
@@ -216,7 +210,7 @@ fn navigate(ui: &Ui, buttons: &[Response], enter: bool) {
         return;
     };
     ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-    buttons[next].request_focus();
+    surface::restore_menu_focus(&buttons[next]);
 }
 
 #[cfg(test)]

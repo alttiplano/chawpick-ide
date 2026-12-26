@@ -33,10 +33,16 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
         let widgets = window.frame(events, |ui| {
             egui::Panel::top("bar").exact_size(32.).show(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    controls.show(ui, Language::English, &mut panels.visibility);
+                    controls.show(
+                        ui,
+                        Language::English,
+                        &mut panels.visibility,
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    );
                 });
             });
-            status.show(ui, false, Language::English, true);
+            status.show(ui, false, Language::English, None);
             let selected = panels.show(ui, Language::English);
             space = ui.available_rect_before_wrap();
             crate::ide::workspace::show(ui, selected);
@@ -137,7 +143,13 @@ fn tab_and_keyboard_toggle_all_three_panels_in_order() {
     let mut draw = |events: Vec<Event>| {
         window.frame(events, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                controls.show(ui, Language::Spanish, &mut visibility);
+                controls.show(
+                    ui,
+                    Language::Spanish,
+                    &mut visibility,
+                    [None; 3],
+                    MotionPreference::Reduced,
+                );
             });
         })
     };
@@ -153,7 +165,7 @@ fn tab_and_keyboard_toggle_all_three_panels_in_order() {
 }
 
 #[test]
-fn only_the_hovered_panel_icon_uses_the_foreground_color() {
+fn only_the_hovered_panel_icon_brightens_regardless_of_visibility() {
     use app_design::theme::Palette;
     use egui::{Shape, TextureId};
 
@@ -167,7 +179,13 @@ fn only_the_hovered_panel_icon_uses_the_foreground_color() {
         let mut draw = |pos| {
             let out = window.run(pointer(pos, None), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    controls.show(ui, Language::English, &mut visibility);
+                    controls.show(
+                        ui,
+                        Language::English,
+                        &mut visibility,
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    );
                 });
             });
             out.shapes
@@ -191,4 +209,47 @@ fn only_the_hovered_panel_icon_uses_the_foreground_color() {
         }
         assert_eq!(draw(outside), icons);
     }
+}
+
+#[test]
+fn tooltips_follow_the_current_panel_bindings() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut controls = Panels::default();
+    let mut visibility = Visibility::default();
+    let mut draw = |time, events, shortcuts| {
+        window.run_at(time, events, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                controls.show(
+                    ui,
+                    Language::English,
+                    &mut visibility,
+                    shortcuts,
+                    MotionPreference::Reduced,
+                );
+            });
+        })
+    };
+    let mut keys = app_preferences::Controls::default_panels();
+    let initial = draw(0., vec![], keys);
+    let mut time = 0.;
+    let mut hover = |label, keys, expected: &str| {
+        let pos = find(&initial.widgets, label).rect.center();
+        draw(time + 0.1, pointer(pos, None), keys);
+        draw(time + 0.8, vec![], keys);
+        time += 1.;
+        let out = draw(time, vec![], keys);
+        assert!(
+            out.shapes
+                .iter()
+                .any(|item| matches!(&item.shape, egui::Shape::Text(text) if text.galley.text() == expected)),
+            "missing {expected}"
+        );
+    };
+    hover("Hide left panel", keys, "Hide left panel (Alt+Q)");
+    hover("Show bottom panel", keys, "Show bottom panel (Alt+W)");
+    hover("Hide right panel", keys, "Hide right panel (Alt+E)");
+    keys[2] = app_settings::shortcut(Key::B, egui::Modifiers::CTRL | egui::Modifiers::SHIFT);
+    hover("Hide right panel", keys, "Hide right panel (Ctrl+Shift+B)");
+    keys[2] = None;
+    hover("Hide right panel", keys, "Hide right panel");
 }

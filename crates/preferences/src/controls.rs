@@ -1,3 +1,4 @@
+use app_i18n::Text;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -9,6 +10,15 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
+    fn alt(key: char) -> Self {
+        Self {
+            key,
+            alt: true,
+            ctrl: false,
+            shift: false,
+        }
+    }
+
     pub fn valid(self) -> bool {
         (self.key.is_ascii_uppercase() || self.key.is_ascii_digit()) && self.alt != self.ctrl
     }
@@ -26,11 +36,55 @@ impl Panel {
     pub const ALL: [Self; 3] = [Self::Left, Self::Bottom, Self::Right];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsCategory {
+    #[default]
+    #[serde(rename = "keyboard_shortcuts")]
+    Keys,
+    #[serde(rename = "action_wheel")]
+    Wheel,
+    Pet,
+    Appearance,
+    #[serde(rename = "audio_and_voice")]
+    Audio,
+    Chat,
+    General,
+    Account,
+}
+
+impl SettingsCategory {
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Appearance,
+        Self::Wheel,
+        Self::Audio,
+        Self::Chat,
+        Self::Pet,
+        Self::General,
+        Self::Account,
+    ];
+
+    pub fn title(self) -> Text {
+        match self {
+            Self::Keys => Text::Shortcuts,
+            Self::Wheel => Text::Wheel,
+            Self::Pet => Text::Companion,
+            Self::Appearance => Text::Appearance,
+            Self::Audio => Text::Audio,
+            Self::Chat => Text::Chat,
+            Self::General => Text::General,
+            Self::Account => Text::Account,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WheelAction {
     Panel(Panel),
     Settings,
+    OpenSettings(SettingsCategory),
     CargoRun,
     BunDev,
     GitCommit,
@@ -68,6 +122,8 @@ impl Wheel {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Controls {
+    #[serde(default)]
+    pub modes: [Option<Shortcut>; 2],
     pub panels: [Option<Shortcut>; 3],
     pub wheels: Vec<Wheel>,
 }
@@ -77,12 +133,7 @@ impl Default for Wheel {
         Self {
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
-            shortcut: Some(Shortcut {
-                key: 'R',
-                alt: true,
-                ctrl: false,
-                shift: false,
-            }),
+            shortcut: Some(Shortcut::alt('R')),
         }
     }
 }
@@ -90,14 +141,27 @@ impl Default for Wheel {
 impl Default for Controls {
     fn default() -> Self {
         Self {
+            modes: Self::default_modes(),
             panels: Self::default_panels(),
             wheels: vec![Wheel::default()],
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    #[default]
+    Code,
+    Zen,
+}
+
+impl Mode {
+    pub const ALL: [Self; 2] = [Self::Code, Self::Zen];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
+    Mode(Mode),
     Panel(Panel),
     Wheel(usize),
 }
@@ -158,18 +222,21 @@ impl Controls {
         }
     }
 
+    pub fn default_modes() -> [Option<Shortcut>; 2] {
+        ['1', '2'].map(|key| Some(Shortcut::alt(key)))
+    }
+
     pub fn default_panels() -> [Option<Shortcut>; 3] {
-        ['Q', 'W', 'E'].map(|key| {
-            Some(Shortcut {
-                key,
-                alt: true,
-                ctrl: false,
-                shift: false,
-            })
-        })
+        ['Q', 'W', 'E'].map(|key| Some(Shortcut::alt(key)))
     }
 
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
+        if let Some(mode) = Mode::ALL
+            .into_iter()
+            .find(|&mode| self.modes[mode as usize] == Some(key))
+        {
+            return Some(Binding::Mode(mode));
+        }
         Panel::ALL
             .into_iter()
             .find(|&panel| self.panels[panel as usize] == Some(key))
@@ -192,6 +259,7 @@ impl Controls {
 
     fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
         match binding {
+            Binding::Mode(mode) => &mut self.modes[mode as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,
         }
@@ -212,6 +280,9 @@ impl Controls {
     pub fn valid(&self) -> bool {
         self.wheels.first().is_some_and(|w| w.name == "Default")
             && self.wheels.len() <= Self::MAX_WHEELS + 1
+            && Mode::ALL.into_iter().all(|mode| {
+                self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
+            })
             && Panel::ALL.into_iter().all(|panel| {
                 self.panels[panel as usize]
                     .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
@@ -225,7 +296,7 @@ impl Controls {
 }
 
 impl WheelAction {
-    pub const ALL: [Self; 9] = [
+    pub const COMMANDS: [Self; 9] = [
         Self::Panel(Panel::Left),
         Self::Panel(Panel::Bottom),
         Self::Panel(Panel::Right),
@@ -238,16 +309,26 @@ impl WheelAction {
     ];
 
     pub fn needs_project(self) -> bool {
-        !matches!(self, Self::Panel(_) | Self::Settings)
+        !matches!(self, Self::Panel(_) | Self::Settings | Self::OpenSettings(_))
+    }
+
+    /// Short display names for sectors. Keep full names in lists and accessible labels.
+    pub fn sector_label(self, language: app_i18n::Language) -> &'static str {
+        match self {
+            Self::OpenSettings(SettingsCategory::Keys) => language.text(Text::WheelShortcutsLabel),
+            Self::OpenSettings(SettingsCategory::Wheel) => language.text(Text::WheelEditorLabel),
+            Self::OpenSettings(SettingsCategory::Audio) => language.text(Text::WheelAudioLabel),
+            _ => self.label(language),
+        }
     }
 
     pub fn label(self, language: app_i18n::Language) -> &'static str {
-        use app_i18n::Text;
         match self {
             Self::Panel(Panel::Left) => language.text(Text::LeftPanel),
             Self::Panel(Panel::Bottom) => language.text(Text::BottomPanel),
             Self::Panel(Panel::Right) => language.text(Text::RightPanel),
             Self::Settings => language.text(Text::Settings),
+            Self::OpenSettings(category) => language.text(category.title()),
             Self::CargoRun => "cargo run",
             Self::BunDev => "bun run dev",
             Self::GitCommit => "git commit",

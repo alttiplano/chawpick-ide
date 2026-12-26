@@ -1,0 +1,108 @@
+use super::{Recorder, recorder::details};
+use crate::{View, components::card};
+use app_design::theme::{Accent, Palette};
+use app_i18n::{Language, Text};
+use app_preferences::{Binding, Mode, Panel};
+use egui::{Align, Key, Modifiers, Rect, RichText, Ui, UiBuilder, pos2, vec2};
+
+fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
+    let modes = Mode::ALL
+        .into_iter()
+        .zip([Text::SwitchCode, Text::SwitchZen])
+        .map(|(mode, label)| (Text::ShortcutModes, Binding::Mode(mode), label));
+    let panels = Panel::ALL
+        .into_iter()
+        .zip([Text::ToggleLeft, Text::ToggleBottom, Text::ToggleRight])
+        .map(|(panel, label)| (Text::ShortcutPanels, Binding::Panel(panel), label));
+    modes
+        .chain(panels)
+        .chain((0..wheels).map(|i| (Text::ShortcutWheels, Binding::Wheel(i), Text::Wheel)))
+}
+
+fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Binding, Text)) -> bool {
+    let lang = view.language;
+    if query.is_empty()
+        || lang.text(Text::GlobalKeys).to_lowercase().contains(query)
+        || lang.text(group).to_lowercase().contains(query)
+    {
+        return true;
+    }
+    let (title, shortcut) = details(view, binding, label);
+    if title.to_lowercase().contains(query) {
+        return true;
+    }
+    let Some(key) = shortcut else {
+        return lang.text(Text::Unassigned).to_lowercase().contains(query);
+    };
+    let modifier = if key.ctrl { "ctrl" } else { "alt" };
+    let shift = if key.shift { "shift+" } else { "" };
+    let combination = format!("{modifier}+{shift}{}", key.key.to_ascii_lowercase());
+    combination.contains(&query.replace(' ', ""))
+}
+
+pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) -> bool {
+    // Share the two heading lines without moving the first shortcut card.
+    let space = ui.available_rect_before_wrap();
+    let width = (space.width() * 0.46).clamp(190., 424.);
+    let field = Rect::from_min_size(pos2(space.right() - width, top + 3.), vec2(width, 40.));
+    let mut child = ui.new_child(UiBuilder::new().id_salt("shortcut_search").max_rect(field));
+    let search = crate::components::search(&mut child, query, lang.text(Text::SearchShortcuts));
+    let mut changed = search.changed();
+    if !egui::Popup::is_any_open(ui.ctx()) {
+        let find =
+            ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F) || i.consume_key(Modifiers::CTRL, Key::F));
+        if find {
+            search.request_focus();
+        }
+        // Leave room to read at least one result on small windows.
+        if (find || search.gained_focus()) && !ui.clip_rect().contains_rect(field.with_max_y(field.bottom() + 90.)) {
+            ui.scroll_to_rect(field.with_min_y(top), Some(Align::TOP));
+        }
+        if !query.is_empty() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            query.clear();
+            changed = true;
+            ui.ctx().request_repaint();
+        }
+    }
+    if search.has_focus() {
+        ui.painter().rect_stroke(
+            child.min_rect(),
+            7,
+            (1., Accent::of(ui.ctx())),
+            egui::StrokeKind::Inside,
+        );
+    }
+    changed
+}
+
+pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, query: &str) {
+    let mut rows = rows(view.store.preferences().controls.wheels.len()).peekable();
+    let mut first = true;
+    while let Some(row @ (group, binding, label)) = rows.next() {
+        if !includes(view, query, row) {
+            continue;
+        }
+        if !first {
+            ui.add_space(12.);
+        }
+        first = false;
+        ui.label(
+            RichText::new(view.language.text(group))
+                .size(13.)
+                .color(Palette::of(ui.ctx()).muted),
+        );
+        ui.add_space(2.);
+        card(ui).inner_margin(6).show(ui, |ui| {
+            recorder.row(ui, view, binding, label);
+            while let Some(row @ (_, binding, label)) = rows.next_if(|row| row.0 == group) {
+                if includes(view, query, row) {
+                    ui.separator();
+                    recorder.row(ui, view, binding, label);
+                }
+            }
+        });
+    }
+    if first {
+        ui.weak(view.language.text(Text::NoSettings));
+    }
+}

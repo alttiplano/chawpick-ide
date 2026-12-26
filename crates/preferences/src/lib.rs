@@ -2,15 +2,17 @@ mod controls;
 mod file;
 mod location;
 mod preferences;
+mod radar;
 mod typography;
 
 use std::path::PathBuf;
 
 use app_i18n::Language;
 
-pub use controls::{Binding, Controls, Panel, Shortcut, Wheel, WheelAction};
+pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
+pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +110,10 @@ impl PreferenceStore {
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.change(Change::MusicPaused(paused));
+    }
+
+    pub fn set_radar(&mut self, value: RadarPreferences) {
+        self.change(Change::Radar(value));
     }
 
     pub fn set_controls(&mut self, value: Controls) {
@@ -212,6 +218,36 @@ mod tests {
             thread::sleep(std::time::Duration::from_millis(5));
         }
         store.save_state()
+    }
+
+    #[test]
+    fn previous_radar_profiles_keep_pins_and_charts_with_a_two_second_interval() {
+        let folder = Folder::new();
+        folder.write(r#"{"radar":{"pinned":["gpu"],"charts":false}}"#);
+        let store = folder.open();
+        let radar = &store.preferences().radar;
+        assert_eq!(radar.pinned, [RadarMetric::Gpu].into());
+        assert!(!radar.charts);
+        assert_eq!(radar.interval.seconds(), 2);
+    }
+
+    #[test]
+    fn existing_profiles_get_default_pins_and_can_persist_an_empty_selection() {
+        let folder = Folder::new();
+        folder.write(r#"{"language":"es","theme":"dark","other":42}"#);
+        let mut store = folder.open();
+        let mut radar = store.preferences().radar.clone();
+        assert_eq!(radar.pinned, [RadarMetric::Cpu, RadarMetric::Ram].into());
+        radar.pinned.clear();
+        radar.charts = false;
+        radar.interval = RadarInterval::FiveSeconds;
+        store.set_radar(radar.clone());
+        drop(store);
+        let reopened = folder.open();
+        assert_eq!(reopened.preferences().radar, radar);
+        assert_eq!(reopened.preferences().theme, ThemeChoice::Dark);
+        let file: serde_json::Value = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
+        assert_eq!(file["other"], 42);
     }
 
     #[test]
@@ -557,6 +593,27 @@ mod editor_tests {
     use super::*;
 
     #[test]
+    fn wheel_settings_destinations_round_trip_alongside_the_original_action() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        let mut store = PreferenceStore::load_from(path.clone());
+        let mut controls = Controls::default();
+        let original: WheelAction = serde_json::from_str(r#""settings""#).unwrap();
+        assert_eq!(controls.wheels[0].slots[0], Some(original));
+        let mut wheel = Wheel::empty("Preferences".into());
+        wheel.slots = SettingsCategory::ALL.map(|category| {
+            let action = WheelAction::OpenSettings(category);
+            assert!(!action.needs_project());
+            Some(action)
+        });
+        controls.wheels.push(wheel);
+        store.set_controls(controls.clone());
+        drop(store);
+        let restored = PreferenceStore::load_from(path);
+        assert_eq!(restored.preferences().controls, controls);
+    }
+
+    #[test]
     fn existing_profile_accepts_new_settings_and_restores_them() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("settings.json");
@@ -627,6 +684,29 @@ mod editor_tests {
             let store = PreferenceStore::load_from(path.clone());
             assert_eq!(store.preferences().typography.interface.family, Typeface::Geist);
             assert_eq!(store.preferences().typography.code, FontChoice::CODE);
+        }
+    }
+
+    #[test]
+    fn mode_defaults_respect_legacy_bindings_and_explicitly_cleared_keys() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        let [code, zen] = Controls::default_modes();
+        for owner in [Binding::Panel(Panel::Left), Binding::Wheel(0)] {
+            let mut controls = Controls::default();
+            controls.set_shortcut(owner, code);
+            let mut legacy = serde_json::json!({"format":1,"controls":controls});
+            legacy["controls"].as_object_mut().unwrap().remove("modes");
+            std::fs::write(&path, legacy.to_string()).unwrap();
+            let mut store = PreferenceStore::load_from(path.clone());
+            assert_eq!(store.preferences().controls, controls);
+            controls.set_shortcut(Binding::Mode(Mode::Code), zen);
+            store.set_controls(controls.clone());
+            drop(store);
+            assert_eq!(
+                PreferenceStore::load_from(path.clone()).preferences().controls,
+                controls
+            );
         }
     }
 

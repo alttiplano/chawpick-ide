@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support::{Window, find};
-use egui::{Event, Modifiers, PointerButton, Theme};
+use egui::{Event, Key, Modifiers, PointerButton, Theme};
 
 #[test]
 fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
@@ -52,7 +52,10 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                 ide.show(
                     ui,
                     None,
-                    updates.as_mut(),
+                    Services {
+                        updates: updates.as_mut(),
+                        radar: &mut app_radar::Monitor::default(),
+                    },
                     language,
                     MotionPreference::Reduced,
                     &mut store,
@@ -63,12 +66,82 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
     }
 }
 
+fn wheel_press(key: Key) -> Vec<Event> {
+    vec![
+        Event::ModifiersChanged(Modifiers::ALT),
+        Event::Key {
+            key,
+            pressed: true,
+            repeat: false,
+            physical_key: None,
+            modifiers: Modifiers::ALT,
+        },
+    ]
+}
+
+#[test]
+fn wheel_opens_appearance_at_theme_and_keeps_the_original_settings_entry() {
+    use app_preferences::SettingsCategory;
+    use app_window::test_support::pointer;
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
+    let language = Language::English;
+    let motion = MotionPreference::Reduced;
+    for (action, expected) in [
+        (
+            WheelAction::OpenSettings(SettingsCategory::Appearance),
+            Text::SystemTheme,
+        ),
+        (WheelAction::Settings, Text::ResetKeys),
+    ] {
+        let mut wheel = Wheel::default();
+        let mut ide = Ide {
+            wheel: Some(app_action_wheel::Session::hold(
+                0,
+                Key::R,
+                wheel.shortcut.unwrap(),
+                None,
+            )),
+            ..Default::default()
+        };
+        wheel.slots[0] = Some(action);
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                ide.show_wheel(ui.ctx(), language, motion, std::slice::from_ref(&wheel));
+                ide.show_settings(
+                    ui.ctx(),
+                    None,
+                    app_settings::View {
+                        language,
+                        motion,
+                        store: &mut store,
+                        profile: None,
+                        updates: false,
+                    },
+                );
+            })
+        };
+        draw(wheel_press(Key::R));
+        let target = find(&draw(vec![]), action.label(language)).rect.center();
+        draw(pointer(target, Some(true)));
+        draw(pointer(target, Some(false)));
+        let widgets = draw(vec![]);
+        assert!(
+            window
+                .screen()
+                .contains_rect(find(&widgets, language.text(expected)).rect)
+        );
+        assert!(ide.wheel.is_none());
+    }
+}
+
 #[test]
 fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatches_on_click_and_release() {
     use app_action_wheel::{Outcome, Session};
     use app_preferences::{Controls, Panel, WheelAction};
     use app_window::test_support::pointer;
-    use egui::{Key, pos2, vec2};
+    use egui::{pos2, vec2};
     let language = Language::Spanish;
     let motion = MotionPreference::Normal;
     let mut controls = Controls::default();
@@ -80,7 +153,8 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
     controls.wheels[1].shortcut = app_settings::shortcut(Key::B, Modifiers::ALT);
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
         let window = Window::new(size, 1., 1.);
-        let mut session = Session::click(1, egui::Id::unique("bar"));
+        let shortcut = controls.wheels[1].shortcut.unwrap();
+        let mut session = Session::hold(1, Key::B, shortcut, None);
         let mut draw = |events| {
             let mut result = Outcome::Open;
             let widgets = window.frame(events, |ui| {
@@ -88,7 +162,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
             });
             (widgets, result)
         };
-        draw(vec![]);
+        draw(wheel_press(Key::B));
         let (widgets, _) = draw(vec![]);
         assert!(widgets.iter().any(|w| w.text == "Mobile"));
         assert!(!widgets.iter().any(|w| w.text == "Default"));
@@ -107,28 +181,13 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
 
         // Hold Alt+B, move left toward Left panel, release B -> dispatches Left panel.
         let origin = pos2(size.x * 0.5, size.y * 0.5);
-        let mut held = Session::hold(
-            1,
-            egui::Id::unique("key"),
-            Key::B,
-            controls.wheels[1].shortcut.unwrap(),
-            Some(origin),
-        );
+        let mut held = Session::hold(1, Key::B, shortcut, Some(origin));
         let mut result = Outcome::Open;
-        window.frame(
-            vec![
-                Event::ModifiersChanged(Modifiers::ALT),
-                Event::Key {
-                    key: Key::B,
-                    pressed: true,
-                    repeat: false,
-                    physical_key: None,
-                    modifiers: Modifiers::ALT,
-                },
-                Event::PointerMoved(origin),
-            ],
-            |ui| result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held),
-        );
+        let mut events = wheel_press(Key::B);
+        events.push(Event::PointerMoved(origin));
+        window.frame(events, |ui| {
+            result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held)
+        });
         assert_eq!(result, Outcome::Open);
         window.frame(vec![Event::PointerMoved(origin + vec2(-90., 0.))], |ui| {
             result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held);
@@ -175,13 +234,7 @@ fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
     ];
     window.frame(events, |ui| {
         let trigger = shortcuts::pressed(ui.ctx(), &controls).unwrap();
-        let mut session = Session::hold(
-            0,
-            egui::Id::unique("key"),
-            trigger.key,
-            trigger.shortcut,
-            trigger.pointer,
-        );
+        let mut session = Session::hold(0, trigger.key, trigger.shortcut, trigger.pointer);
         let result = app_action_wheel::show(
             ui.ctx(),
             Language::English,

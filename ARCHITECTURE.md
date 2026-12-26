@@ -32,26 +32,7 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   ├── action_wheel/              # Workspace radial menu (app-action-wheel).
-│   │   └── settings/src/              # Settings dialog (app-settings).
-│   │       ├── lib.rs                 # Public Settings API.
-│   │       ├── modal/
-│   │       │   ├── mod.rs             # Compose the dialog, dismiss it and return focus.
-│   │       │   ├── layout.rs          # Dialog size, sidebar width and close button position.
-│   │       │   ├── style.rs           # Backdrop, panel surfaces, divider and close icon.
-│   │       │   └── tests.rs           # Resize, scaling and pointer interaction.
-│   │       ├── sidebar/               # Search, expanded categories and scroll targets.
-│   │       ├── content/               # Heading, scrolling pane and section state.
-│   │       ├── components/            # Local icons, surfaces and accent lighting.
-│   │       └── sections/              # Category registry and settings controls.
-│   │           ├── keybindings/       # Agents, global shortcuts, Code and Zen.
-│   │           ├── action_wheel/      # Editor, preview and activation.
-│   │           ├── pet/               # Gallery, customization and behavior.
-│   │           ├── appearance/        # Theme, accent, typography and motion.
-│   │           ├── audio/             # Music, effects and voice.
-│   │           ├── chat/              # Send shortcut preview for the open dialog.
-│   │           ├── general/           # Language, startup and updates.
-│   │           └── account/           # Profile and session.
+│   │   └── action_wheel/              # Workspace radial menu (app-action-wheel).
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
@@ -62,9 +43,40 @@ IDE/
 │           ├── mod.rs                 # Compose the IDE and return user actions.
 │           ├── title_bar/             # Compose the three regions and coordinate overlays.
 │           │   ├── left/
-│           │   │   ├── tools/         # Upload, settings and menu icons.
+│           │   │   ├── tools/         # Radar, settings and quick menu.
+│           │   │   │   ├── radar/
+│           │   │   │   │   ├── mod.rs             # Trigger and popup lifetime.
+│           │   │   │   │   ├── popup/             # Pinning, readings and options.
+│           │   │   │   │   ├── charts/            # Recent readings for pinned metrics.
+│           │   │   │   │   ├── style.rs           # Header, depth contours and dividers.
+│           │   │   │   │   ├── tests.rs           # Layout, keyboard and pointer interactions.
+│           │   │   │   │   └── engine/src/        # app-radar, independent of egui.
+│           │   │   │   │       ├── lib.rs         # Public readings and monitor API.
+│           │   │   │   │       ├── monitor.rs     # Worker, subscriptions and notifications.
+│           │   │   │   │       ├── history.rs     # One minute of in-memory samples.
+│           │   │   │   │       ├── sensors/       # CPU, memory, GPU, temperature, disk, network and battery.
+│           │   │   │   │       └── platform/      # System volume selection and free space.
+│           │   │   │   ├── settings/src/          # Settings dialog (app-settings).
+│           │   │   │   │   ├── lib.rs             # Public Settings API.
+│           │   │   │   │   ├── modal/
+│           │   │   │   │   │   ├── mod.rs         # Compose the dialog, dismiss it and return focus.
+│           │   │   │   │   │   ├── layout.rs      # Dialog size, sidebar width and close button position.
+│           │   │   │   │   │   ├── style.rs       # Backdrop, panel surfaces, divider and close icon.
+│           │   │   │   │   │   └── tests.rs       # Resize, scaling and pointer interaction.
+│           │   │   │   │   ├── sidebar/           # Search, expanded categories and scroll targets.
+│           │   │   │   │   ├── content/           # Heading, scrolling pane and section state.
+│           │   │   │   │   ├── components/        # Local icons, surfaces and accent lighting.
+│           │   │   │   │   └── sections/          # Category registry and settings controls.
+│           │   │   │   │       ├── keybindings/   # Agents and global mode, panel and wheel shortcuts.
+│           │   │   │   │       ├── action_wheel/  # Editor, preview and activation.
+│           │   │   │   │       ├── pet/           # Gallery, customization and behavior.
+│           │   │   │   │       ├── appearance/    # Theme, accent, typography and motion.
+│           │   │   │   │       ├── audio/         # Music, effects and voice.
+│           │   │   │   │       ├── chat/          # Send shortcut preview for the open dialog.
+│           │   │   │   │       ├── general/       # Language, startup and updates.
+│           │   │   │   │       └── account/       # Profile and session.
 │           │   │   │   └── menu/      # Quick preferences and manual update checks.
-│           │   │   │       ├── voice.rs  # Installed voices for the current language.
+│           │   │   │       ├── picker/   # Language and installed voice submenus.
 │           │   │   │       └── about/    # About window, technical details and artwork.
 │           │   │   └── mode/          # Code and Zen selector.
 │           │   ├── mid/               # Centered wordmark and expandable notch.
@@ -72,7 +84,9 @@ IDE/
 │           │       ├── update/        # Update button, popup, progress and client integration.
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
+│           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
 │           ├── status_bar/            # Accent logo and offline indicator.
+│           │   └── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
@@ -95,9 +109,17 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
-- The title bar reports the settings gear activation to `Ide`, which keeps `app-settings`
-  open over the workspace. The dialog returns focus to the gear when dismissed.
-- The [settings sections](crates/features/settings/src/sections/mod.rs) use the existing
+- `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
+  `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
+  While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
+  with it closed. It stops when there are no consumers. Samples stay in memory. Only the
+  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `settings.json`.
+  The engine uses `sysinfo` for hardware and process counters and `starship-battery` for charge.
+  Free space refers to the system volume. Unix uses the existing `rustix` filesystem API.
+- [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace
+  crate alongside the title bar tools. `Ide` owns the dialog and opens it from the gear or the action wheel.
+  The dialog returns focus to its opener when dismissed.
+- The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
   The account service retains the session and credentials.
@@ -106,19 +128,22 @@ IDE/
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
   when the selected family or weight changes. Settings previews named faces without changing
   the active fonts. `App` registers a single system font provider with egui. When Settings
-  opens, a background thread looks up the [Chinese language label](crates/features/settings/src/sections/general/language/mod.rs)
+  opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
-- [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
-  together. Only the left, bottom and right panel toggles have default bindings.
+- [Controls](crates/preferences/src/controls.rs) validates mode, panel and wheel shortcuts
+  together. CODE and ZEN default to Alt+1 and Alt+2 when those keys are free in older profiles.
   The IDE ignores them in text inputs, modal dialogs and open menus.
-- The [agent card](crates/features/settings/src/sections/keybindings/agents/mod.rs) saves the
+- The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
-- The [wheel editor](crates/features/settings/src/sections/action_wheel/mod.rs) assigns
+- The [wheel editor](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/action_wheel/mod.rs) assigns
   slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
   opens while its shortcut is held (running the hovered action on release, or cancelling
   when the pointer stays unmoved or returns to the center) and returns selections to the
   IDE. Both share the equal-proportion [radial control](crates/shared/design/src/components/radial.rs).
+  `app-preferences` stores category destinations alongside the original Settings action. The
+  IDE routes a destination to the first group in that category. The sidebar, editor and
+  workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.

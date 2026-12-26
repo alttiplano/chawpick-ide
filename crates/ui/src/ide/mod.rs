@@ -1,4 +1,5 @@
 mod panels;
+mod radar;
 mod shortcuts;
 mod status_bar;
 mod svg;
@@ -9,13 +10,21 @@ use app_account::Session;
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_preferences::{Binding, PreferenceStore, WheelAction};
+use app_preferences::{Binding, PreferenceStore, Wheel, WheelAction};
 use eframe::egui;
 
 pub(super) use title_bar::Updates;
 
+pub(super) struct Services<'a> {
+    pub updates: Option<&'a mut Updates>,
+    pub radar: &'a mut app_radar::Monitor,
+}
+
 pub(super) enum Clicked {
+    SetRadar(app_preferences::RadarPreferences),
+    RetryRadar,
     CheckForUpdates,
+    SetLanguage(Language),
     SetVoice(&'static str),
     SetAccent(app_preferences::AccentChoice),
     SignOut,
@@ -36,14 +45,14 @@ impl Ide {
         &mut self,
         ui: &mut egui::Ui,
         session: Option<&Session>,
-        mut updates: Option<&mut Updates>,
+        services: Services<'_>,
         language: Language,
         motion: MotionPreference,
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
+        let Services { mut updates, radar } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
-        let mut settings_opener = None;
         if session.is_some() {
             if !self.started {
                 self.started = true;
@@ -56,11 +65,11 @@ impl Ide {
                 && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
             {
                 match triggered.binding {
+                    Binding::Mode(mode) => self.title_bar.set_mode(mode),
                     Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                     Binding::Wheel(index) => {
                         self.wheel = Some(app_action_wheel::Session::hold(
                             index,
-                            egui::Id::unique("wheel_key"),
                             triggered.key,
                             triggered.shortcut,
                             triggered.pointer,
@@ -75,23 +84,40 @@ impl Ide {
             updates.as_deref_mut(),
             language,
             motion,
-            &mut self.panels.visibility,
+            title_bar::PanelControls {
+                visibility: &mut self.panels.visibility,
+                shortcuts: &preferences.controls,
+            },
         );
-        if let Some(id) = self.status_bar.show(
+        if session.is_some() && app_window::frame::is_visible(ui) {
+            let ctx = ui.ctx().clone();
+            radar.watch(self.title_bar.radar_open(), &preferences.radar, move || {
+                ctx.request_repaint()
+            });
+        } else {
+            radar.stop();
+        }
+        let view = radar::RadarView {
+            preferences: &preferences.radar,
+            history: radar.history(),
+            failed: radar.failed(),
+        };
+        let status_action = self.status_bar.show(
             ui,
             session.is_some_and(Session::is_offline),
             language,
-            session.is_some(),
-        ) {
-            self.wheel = Some(app_action_wheel::Session::click(0, id));
-        }
+            session.map(|_| view),
+        );
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
-            language,
-            motion,
             updates.as_deref(),
-            preferences.voice.as_deref(),
+            title_bar::OverlayView {
+                language,
+                motion,
+                voice: preferences.voice.as_deref(),
+                radar: view,
+            },
         );
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
@@ -104,21 +130,7 @@ impl Ide {
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
-            if let Some(session) = &mut self.wheel {
-                let opener = session.opener();
-                let result = app_action_wheel::show(ui.ctx(), language, motion, &preferences.controls.wheels, session);
-                if let app_action_wheel::Outcome::Run(action) = result {
-                    match action {
-                        WheelAction::Panel(panel) => self.panels.visibility.toggle(panel),
-                        WheelAction::Settings => settings_opener = Some(opener),
-                        _ => {}
-                    }
-                }
-                if result != app_action_wheel::Outcome::Open {
-                    self.wheel = None;
-                    ui.ctx().request_repaint();
-                }
-            }
+            self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let view = app_settings::View {
                 language,
                 motion,
@@ -130,7 +142,7 @@ impl Ide {
                 }),
                 updates: updates.is_some(),
             };
-            match self.show_settings(ui.ctx(), triggers.settings.or(settings_opener), view) {
+            match self.show_settings(ui.ctx(), triggers.settings, view) {
                 Some(app_settings::Action::CheckForUpdates) => return Some(Clicked::CheckForUpdates),
                 Some(app_settings::Action::ViewProfile) => {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(session.profile_url()))
@@ -139,7 +151,26 @@ impl Ide {
                 None => {}
             }
         }
-        clicked
+        clicked.or(status_action)
+    }
+
+    fn show_wheel(&mut self, ctx: &egui::Context, language: Language, motion: MotionPreference, wheels: &[Wheel]) {
+        let Some(session) = &mut self.wheel else { return };
+        let opener = egui::Id::unique("wheel_key");
+        let outcome = app_action_wheel::show(ctx, language, motion, wheels, session);
+        match outcome {
+            app_action_wheel::Outcome::Open => return,
+            app_action_wheel::Outcome::Run(WheelAction::Panel(panel)) => self.panels.visibility.toggle(panel),
+            app_action_wheel::Outcome::Run(WheelAction::Settings) => {
+                self.settings = Some(app_settings::Settings::open(ctx, opener));
+            }
+            app_action_wheel::Outcome::Run(WheelAction::OpenSettings(category)) => {
+                self.settings = Some(app_settings::Settings::open_at(ctx, opener, category));
+            }
+            _ => {}
+        }
+        self.wheel = None;
+        ctx.request_repaint();
     }
 
     fn show_settings(

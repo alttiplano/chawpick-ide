@@ -10,6 +10,7 @@ repository.workspace = true
 app-assets.workspace = true
 app-preferences.workspace = true
 egui.workspace = true
+vello_cpu.workspace = true
 
 [lints]
 workspace = true

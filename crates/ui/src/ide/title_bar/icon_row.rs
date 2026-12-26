@@ -1,4 +1,3 @@
-use app_design::theme::Palette;
 use eframe::egui::{self, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, vec2};
 
 use crate::ide::svg;
@@ -25,7 +24,7 @@ impl<const N: usize> IconRow<N> {
         ui: &Ui,
         sources: [&str; N],
         order: [usize; 3],
-        hovered: Option<usize>,
+        colors: [egui::Color32; 3],
         first: Pos2,
         gap: f32,
     ) -> Pos2 {
@@ -38,17 +37,11 @@ impl<const N: usize> IconRow<N> {
             };
             self.textures = sources.map(load);
         }
-        let palette = Palette::of(ui.ctx());
-        let idle = palette.muted.lerp_to_gamma(palette.foreground, 0.48);
         let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.));
         let mut center = first;
         for (slot, index) in order.into_iter().enumerate() {
             if let Some(texture) = &self.textures[index] {
-                let tint = if hovered == Some(slot) {
-                    palette.foreground
-                } else {
-                    idle
-                };
+                let tint = colors[slot];
                 let rect = Rect::from_center_size(center, Vec2::splat(SIDE));
                 ui.painter().image(texture.id(), rect, uv, tint);
             }

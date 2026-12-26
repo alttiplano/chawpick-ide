@@ -1,4 +1,4 @@
-use crate::{Controls, Typography};
+use crate::{Controls, RadarPreferences, Typography};
 use app_i18n::Language;
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +44,7 @@ pub struct Preferences {
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
     pub controls: Controls,
+    pub radar: RadarPreferences,
     pub agent_shortcuts: AgentShortcuts,
     pub pet: Pet,
     pub typography: Typography,
