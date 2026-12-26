@@ -46,7 +46,7 @@ fn modal_tracks_the_viewport_blocks_input_and_returns_focus_after_close() {
                 assert!(window.screen().contains_rect(bounds));
                 assert!(bounds.contains_rect(close));
                 assert!(bounds.center().distance(window.screen().center()) < 1.);
-                assert!(bounds.width() >= size.x * 0.94 && bounds.height() >= size.y * 0.94);
+                assert!((bounds.size() - size * 0.90).length() < 1.);
                 assert!(close.center().distance(bounds.right_top()) < 42.);
             }
         }

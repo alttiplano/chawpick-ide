@@ -29,7 +29,7 @@ impl Dialog {
             return true;
         }
         let viewport = ctx.content_rect().size();
-        let margin = (viewport * 0.025).min(Vec2::splat(theme::FRAME_MARGIN));
+        let margin = viewport * 0.05;
         let size = viewport - margin * 2.;
         let id = self.opener.with(self.app);
         let area = Modal::default_area(id)
