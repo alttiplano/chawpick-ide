@@ -6,7 +6,7 @@ members = [
     "crates/audio",
     "crates/brand",
     "crates/features/action_wheel",
-    "crates/features/settings",
+    "crates/ui/src/ide/title_bar/left/tools/setting",
     "crates/i18n",
     "crates/preferences",
     "crates/shared/assets",
@@ -36,7 +36,7 @@ app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
 app-action-wheel = { path = "crates/features/action_wheel" }
-app-settings = { path = "crates/features/settings" }
+app-settings = { path = "crates/ui/src/ide/title_bar/left/tools/setting" }
 app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
