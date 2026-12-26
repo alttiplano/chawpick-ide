@@ -49,6 +49,8 @@ egui = { version = "0.38.1", default-features = false } # Shared controls only n
 egui_system_font_provider = "0.38.1" # Share eframe's native fallback cache with background font lookups.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 xml-rs = "0.8.29"
+# Mini app logos use SVG gradients, clip paths and reusable symbols.
+resvg = { version = "0.47", default-features = false }
 
 # Radar reads hardware counters without launching external programs.
 sysinfo = { version = "0.40.5", default-features = false, features = ["system", "network", "component", "gpu"] }

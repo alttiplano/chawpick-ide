@@ -17,6 +17,7 @@ fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
     modes
         .chain(panels)
         .chain((0..wheels).map(|i| (Text::ShortcutWheels, Binding::Wheel(i), Text::Wheel)))
+        .chain([(Text::MiniApps, Binding::StartMenu, Text::ToggleStartMenu)])
 }
 
 fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Binding, Text)) -> bool {
@@ -34,10 +35,7 @@ fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Bindin
     let Some(key) = shortcut else {
         return lang.text(Text::Unassigned).to_lowercase().contains(query);
     };
-    let modifier = if key.ctrl { "ctrl" } else { "alt" };
-    let shift = if key.shift { "shift+" } else { "" };
-    let combination = format!("{modifier}+{shift}{}", key.key.to_ascii_lowercase());
-    combination.contains(&query.replace(' ', ""))
+    key.to_string().to_ascii_lowercase().contains(&query.replace(' ', ""))
 }
 
 pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) -> bool {

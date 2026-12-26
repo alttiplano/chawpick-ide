@@ -8,6 +8,7 @@ use crate::ide::{
     Clicked,
     radar::{self, RadarView},
 };
+use app_design::components::paint_pin_icon;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 
@@ -233,7 +234,7 @@ fn row(
     } else {
         palette.muted.gamma_multiply(0.45)
     };
-    radar::pin(p, pin, 14., pin_color, pinned);
+    paint_pin_icon(p, pin, 14., pin_color, pinned);
     let font = FontId::proportional(14.);
     let left = rect.left_center() + vec2(44., 0.);
     let right = pin - vec2(21., 0.);

@@ -69,7 +69,7 @@ impl Harness {
                 history: &self.history,
                 failed: false,
             };
-            let status = self.bar.show(ui, true, self.language, Some(view));
+            let status = self.bar.show(ui, true, self.language, Some(view), Default::default());
             if let Some(Clicked::SetRadar(value)) = self.radar.overlay(ui, self.language, view, false).or(status) {
                 change = Some(value);
             }

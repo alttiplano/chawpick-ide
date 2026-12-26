@@ -1,4 +1,4 @@
-use app_design::components::paint_settings_icon;
+use app_design::components::{paint_mini_apps_icon, paint_settings_icon};
 use app_i18n::Text;
 use app_preferences::SettingsCategory;
 use egui::{Color32, Painter, Pos2, Rect, StrokeKind, vec2};
@@ -8,6 +8,7 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
     let at = |x, y| center + vec2(x, y) * scale;
     match key {
         Text::Wheel => paint_settings_icon(p, center, SettingsCategory::Wheel, color, size),
+        Text::ToggleStartMenu => paint_mini_apps_icon(p, center, color, size),
         Text::SwitchCode => {
             let stroke = (1.5 * scale, color);
             for side in [-1., 1.] {

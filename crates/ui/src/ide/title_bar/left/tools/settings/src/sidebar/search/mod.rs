@@ -30,6 +30,8 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
             Text::ToggleLeft,
             Text::ToggleBottom,
             Text::ToggleRight,
+            Text::MiniApps,
+            Text::ToggleStartMenu,
             Text::ShortcutWheels,
         ],
         Text::Wheels => &[

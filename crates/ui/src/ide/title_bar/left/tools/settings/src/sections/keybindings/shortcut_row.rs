@@ -14,7 +14,12 @@ pub(super) fn show(
 ) -> (egui::Response, bool) {
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
-    let narrow = ui.available_width() < 460.;
+    let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
+        288.
+    } else {
+        220.
+    };
+    let narrow = ui.available_width() < 240. + shortcut_width;
     let (rect, button) = ui.allocate_exact_size(
         vec2(ui.available_width(), if narrow { 68. } else { 48. }),
         Sense::click(),
@@ -38,7 +43,7 @@ pub(super) fn show(
     } else {
         icon(painter, start, label, p.muted, 18.);
     }
-    let title_end = rect.right() - if narrow { 8. } else { 220. };
+    let title_end = rect.right() - if narrow { 8. } else { shortcut_width };
     painter
         .with_clip_rect(Rect::from_min_max(rect.min, egui::pos2(title_end, rect.bottom())))
         .text(
@@ -101,7 +106,8 @@ pub(super) fn show(
         for (i, part) in [
             Some(&*letter),
             key.shift.then_some("Shift"),
-            Some(if key.ctrl { "Ctrl" } else { "Alt" }),
+            key.alt.then_some("Alt"),
+            key.ctrl.then_some("Ctrl"),
         ]
         .into_iter()
         .flatten()

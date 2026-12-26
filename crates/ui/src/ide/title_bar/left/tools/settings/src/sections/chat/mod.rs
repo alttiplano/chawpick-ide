@@ -33,7 +33,7 @@ impl Chat {
         if !self.recording {
             return;
         }
-        let Some((key, mut modifiers)) = take_key(ctx) else {
+        let Some((key, _, mut modifiers)) = take_key(ctx) else {
             return;
         };
         if key == Key::Escape {

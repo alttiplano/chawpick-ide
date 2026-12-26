@@ -32,6 +32,11 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
+│   │   ├── mini_apps/                 # Reserved for independent application features.
+│   │   │   ├── photopick/             # Image editing.
+│   │   │   ├── compare_code/          # Source code comparison.
+│   │   │   ├── cordpick/              # Communication and screen sharing.
+│   │   │   └── share_code/            # Code image export.
 │   │   └── action_wheel/              # Workspace radial menu (app-action-wheel).
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
@@ -67,7 +72,7 @@ IDE/
 │           │   │   │   │   ├── content/           # Heading, scrolling pane and section state.
 │           │   │   │   │   ├── components/        # Local icons, surfaces and accent lighting.
 │           │   │   │   │   └── sections/          # Category registry and settings controls.
-│           │   │   │   │       ├── keybindings/   # Agents and global mode, panel and wheel shortcuts.
+│           │   │   │   │       ├── keybindings/   # Agent and global shortcuts, including Mini Apps.
 │           │   │   │   │       ├── action_wheel/  # Editor, preview and activation.
 │           │   │   │   │       ├── pet/           # Gallery, customization and behavior.
 │           │   │   │   │       ├── appearance/    # Theme, accent, typography and motion.
@@ -85,8 +90,15 @@ IDE/
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
-│           ├── status_bar/            # Accent logo and offline indicator.
-│           │   └── radar_pin/         # Pinned readings, unpin menu and overflow summary.
+│           ├── status_bar/            # Accent logo, offline indicator and status controls.
+│           │   ├── notifications/     # Bell and empty notification popup.
+│           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
+│           │   └── start_menu/        # Mini Apps button, pins and recent applications.
+│           │       ├── catalog.rs     # Application identities, labels and artwork.
+│           │       ├── icons.rs       # Color SVG rendering and texture cache.
+│           │       ├── style.rs       # Popup surface and dotted placeholders.
+│           │       ├── popup/         # All apps list and the two rows of shortcuts.
+│           │       └── modal/         # Shared modal surface, dismissal and focus.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
@@ -109,6 +121,13 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
+- The [Mini Apps launcher](crates/ui/src/ide/status_bar/start_menu/mod.rs) keeps pins and recent
+  selections for the current IDE session. Selecting an app closes the launcher and passes its
+  identity and the opener to `Ide`, which owns a single [modal](crates/ui/src/ide/status_bar/start_menu/modal/mod.rs).
+  The modal currently contains only a close button. The feature folders reserve future content.
+  The [catalog](crates/ui/src/ide/status_bar/start_menu/catalog.rs) embeds the [logos](assets/icons/mini-apps-logos/)
+  through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
+  logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
@@ -130,9 +149,11 @@ IDE/
   the active fonts. `App` registers a single system font provider with egui. When Settings
   opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
-- [Controls](crates/preferences/src/controls.rs) validates mode, panel and wheel shortcuts
-  together. CODE and ZEN default to Alt+1 and Alt+2 when those keys are free in older profiles.
-  The IDE ignores them in text inputs, modal dialogs and open menus.
+- [Controls](crates/preferences/src/controls.rs) validates mode, panel, wheel and start menu
+  shortcuts together. Older profiles receive the defaults for CODE (Alt+1), ZEN (Alt+2)
+  and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
+  the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
+  menus block global shortcuts, except that the start menu accepts its own toggle while open.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

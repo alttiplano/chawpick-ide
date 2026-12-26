@@ -179,8 +179,9 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     let progress = transition(ui, response, selected, motion);
     face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
     if selected && progress > 0. {
-        let accent = Accent::of(ui.ctx()).gamma_multiply(progress);
-        let tint = Accent::of(ui.ctx()).lerp_to_gamma(Color32::BLACK, 0.22);
+        let accent = Accent::of(ui.ctx());
+        let line = accent.lerp_to_gamma(Color32::BLACK, 0.18).gamma_multiply(progress);
+        let tint = accent.lerp_to_gamma(Color32::BLACK, 0.22);
         let mut glow = Mesh::default();
         let width = response.rect.width().min(52.);
         for step in 0..=10 {
@@ -196,7 +197,7 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
             }
         }
         ui.painter().add(glow);
-        ui.painter().line_segment([points[1], points[2]], (2., accent));
+        ui.painter().line_segment([points[1], points[2]], (2., line));
     }
 }
 

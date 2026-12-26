@@ -79,10 +79,19 @@ fn menu_fits_and_only_exposes_available_updates() {
                 } else {
                     Text::LightTheme
                 };
-                for text in [theme_key, Text::SetupLanguage] {
-                    h.click(find(&out.widgets, language.text(text)).rect.center());
-                    assert!(h.menu.open && h.action.is_none());
-                }
+                let button = find(&out.widgets, language.text(theme_key)).rect;
+                let hover = h.draw(pointer(button.center(), None));
+                assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Rect(r) if r.rect == button && r.corner_radius.nw > 0)));
+                h.click(button.center());
+                assert!(matches!(
+                    (theme, h.action.take()),
+                    (Theme::Dark, Some(Clicked::SetTheme(ThemeChoice::Light)))
+                        | (Theme::Light, Some(Clicked::SetTheme(ThemeChoice::Dark)))
+                ));
+                assert!(h.menu.open);
+                h.click(find(&out.widgets, language.text(Text::SetupLanguage)).rect.center());
+                assert!(h.menu.open && h.action.is_none());
                 h.updates = false;
                 assert!(
                     !h.draw(vec![])
@@ -266,6 +275,9 @@ fn keyboard_switches_accent_and_trigger_toggles_the_menu() {
     h.draw(press(Key::Enter));
     h.draw(vec![]);
     assert!(h.menu.is_open());
+    h.draw(press(Key::Enter));
+    assert!(matches!(h.action.take(), Some(Clicked::SetTheme(_))));
+    h.draw(press(Key::ArrowRight));
     h.draw(press(Key::ArrowRight));
     h.draw(press(Key::Enter));
     assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Orange))));

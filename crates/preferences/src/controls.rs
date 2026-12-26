@@ -20,7 +20,27 @@ impl Shortcut {
     }
 
     pub fn valid(self) -> bool {
-        (self.key.is_ascii_uppercase() || self.key.is_ascii_digit()) && self.alt != self.ctrl
+        // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
+        match self.key {
+            '`' => self.ctrl || self.alt,
+            'A'..='Z' | '0'..='9' => self.alt != self.ctrl,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.ctrl {
+            f.write_str("Ctrl+")?;
+        }
+        if self.alt {
+            f.write_str("Alt+")?;
+        }
+        if self.shift {
+            f.write_str("Shift+")?;
+        }
+        write!(f, "{}", self.key)
     }
 }
 
@@ -125,6 +145,8 @@ pub struct Controls {
     #[serde(default)]
     pub modes: [Option<Shortcut>; 2],
     pub panels: [Option<Shortcut>; 3],
+    #[serde(default)]
+    pub start_menu: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
 }
 
@@ -143,6 +165,7 @@ impl Default for Controls {
         Self {
             modes: Self::default_modes(),
             panels: Self::default_panels(),
+            start_menu: Some(Self::DEFAULT_START_MENU),
             wheels: vec![Wheel::default()],
         }
     }
@@ -163,11 +186,18 @@ impl Mode {
 pub enum Binding {
     Mode(Mode),
     Panel(Panel),
+    StartMenu,
     Wheel(usize),
 }
 
 impl Controls {
     pub const MAX_WHEELS: usize = 12;
+    pub const DEFAULT_START_MENU: Shortcut = Shortcut {
+        key: '`',
+        ctrl: true,
+        alt: true,
+        shift: false,
+    };
 
     // Older profiles could already have twelve custom wheels.
     pub(crate) fn migrate_wheels(&mut self) {
@@ -231,6 +261,9 @@ impl Controls {
     }
 
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
+        if self.start_menu == Some(key) {
+            return Some(Binding::StartMenu);
+        }
         if let Some(mode) = Mode::ALL
             .into_iter()
             .find(|&mode| self.modes[mode as usize] == Some(key))
@@ -261,6 +294,7 @@ impl Controls {
         match binding {
             Binding::Mode(mode) => &mut self.modes[mode as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
+            Binding::StartMenu => &mut self.start_menu,
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,
         }
     }
@@ -280,6 +314,7 @@ impl Controls {
     pub fn valid(&self) -> bool {
         self.wheels.first().is_some_and(|w| w.name == "Default")
             && self.wheels.len() <= Self::MAX_WHEELS + 1
+            && self.start_menu.is_none_or(Shortcut::valid)
             && Mode::ALL.into_iter().all(|mode| {
                 self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
             })

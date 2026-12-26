@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB729"/>
+      <stop offset="0.5" stop-color="#F47C08"/>
+      <stop offset="1" stop-color="#C24403"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="112" height="112" rx="25"/></clipPath>
+    <g id="symbol">
+      <path fill-rule="evenodd" d="M32 31H60V88H32Q24 88 24 80V39Q24 31 32 31Z
+        M31 44H53V51H31Z M32 62H52V67H32Z M32 74H45V79H32Z"/>
+      <path fill-rule="evenodd" d="M68 40H96Q104 40 104 48V89Q104 97 96 97H68Z
+        M82.5 46H89.5V53H97V60H89.5V67H82.5V60H75V53H82.5Z M76 73H96V78H76Z M76 85H89V90H76Z"/>
+    </g>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="8" y="8" width="112" height="112" rx="25" fill="url(#background)"/>
+    <path fill="none" stroke="#FFFFFF" stroke-opacity=".13" stroke-width=".75"
+          d="M22 8V120 M8 22H120 M36 8V120 M8 36H120 M50 8V120 M8 50H120 M64 8V120 M8 64H120 M78 8V120 M8 78H120 M92 8V120 M8 92H120 M106 8V120 M8 106H120"/>
+  </g>
+  <use href="#symbol" fill="#000000" opacity=".16" y="2"/>
+  <use href="#symbol" fill="#FFFFFF"/>
+</svg>

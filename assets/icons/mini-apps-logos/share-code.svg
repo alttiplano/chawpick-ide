@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#29DCA4"/>
+      <stop offset="0.5" stop-color="#04B782"/>
+      <stop offset="1" stop-color="#007C62"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="112" height="112" rx="25"/></clipPath>
+    <g id="symbol">
+      <path stroke="none" d="M52 97 63 52Q67 32 82 32V22L103 37 82 51V43Q76 43 74 53L63 97Z"/>
+      <path fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"
+            d="M43 55 24 74 43 93 M86 59 103 76 86 93"/>
+    </g>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="8" y="8" width="112" height="112" rx="25" fill="url(#background)"/>
+    <path fill="none" stroke="#FFFFFF" stroke-opacity=".13" stroke-width=".75"
+          d="M22 8V120 M8 22H120 M36 8V120 M8 36H120 M50 8V120 M8 50H120 M64 8V120 M8 64H120 M78 8V120 M8 78H120 M92 8V120 M8 92H120 M106 8V120 M8 106H120"/>
+  </g>
+  <use href="#symbol" fill="#000000" stroke="#000000" opacity=".16" y="2"/>
+  <use href="#symbol" fill="#FFFFFF" stroke="#FFFFFF"/>
+</svg>

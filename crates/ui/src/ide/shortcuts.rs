@@ -1,5 +1,15 @@
+use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
-use eframe::egui::{Context, Event, Key, Pos2};
+use eframe::egui::{Context, Event, Key, Pos2, Ui};
+
+pub(super) fn tooltip(ui: &mut Ui, language: Language, action: &str, key: Option<Shortcut>) {
+    if let Some(key) = key {
+        let shortcut = key.to_string();
+        ui.label(language.text_with(Text::PanelTooltip, &[("action", action), ("shortcut", &shortcut)]));
+    } else {
+        ui.label(action);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Triggered {
@@ -9,7 +19,7 @@ pub(super) struct Triggered {
     pub pointer: Option<Pos2>,
 }
 
-pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
+pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool) -> Option<Triggered> {
     if ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return None;
     }
@@ -25,13 +35,14 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
             }
             if let Event::Key {
                 key,
+                physical_key,
                 pressed: true,
                 repeat,
                 modifiers,
-                ..
             } = e
-                && let Some(shortcut) = app_settings::shortcut(*key, *modifiers)
+                && let Some(shortcut) = app_settings::shortcut(*key, *physical_key, *modifiers)
                 && let Some(binding) = controls.lookup(shortcut)
+                && (!start_menu_open || binding == Binding::StartMenu)
             {
                 if !repeat {
                     triggered.get_or_insert(Triggered {
@@ -55,12 +66,50 @@ mod tests {
     use crate::test_support::Window;
     use app_preferences::{Mode, Panel};
     use eframe::egui::Modifiers;
+
+    #[test]
+    fn backquote_respects_text_input_and_only_the_toggle_runs_inside_the_menu() {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut controls = Controls::default();
+        let ctrl = Shortcut {
+            alt: false,
+            ..Controls::DEFAULT_START_MENU
+        };
+        controls.set_shortcut(Binding::Panel(Panel::Left), Some(ctrl));
+        let event = |modifiers| {
+            [true, false]
+                .map(|pressed| Event::Key {
+                    key: Key::Quote,
+                    physical_key: Some(Key::Backtick),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .to_vec()
+        };
+        window.frame(event(Modifiers::CTRL), |ui| {
+            assert_eq!(
+                pressed(ui.ctx(), &controls, false).unwrap().binding,
+                Binding::Panel(Panel::Left)
+            );
+        });
+        window.frame(event(Modifiers::CTRL), |ui| {
+            assert!(pressed(ui.ctx(), &controls, true).is_none());
+            ui.text_edit_singleline(&mut String::new()).request_focus();
+        });
+        window.frame(event(Modifiers::CTRL | Modifiers::ALT), |ui| {
+            assert!(ui.ctx().text_edit_focused());
+            assert!(pressed(ui.ctx(), &controls, false).is_none());
+            assert!(ui.input(|i| i.key_pressed(Key::Quote)));
+        });
+    }
+
     #[test]
     fn exact_non_repeating_mode_panel_and_wheel_keys() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         let mut controls = Controls::default();
         controls.wheels.push(app_preferences::Wheel::empty("Desktop".into()));
-        controls.wheels[1].shortcut = app_settings::shortcut(Key::B, Modifiers::ALT);
+        controls.wheels[1].shortcut = app_settings::shortcut(Key::B, None, Modifiers::ALT);
         let draw = |key, modifiers| {
             let mut result = None;
             let event = Event::Key {
@@ -71,7 +120,7 @@ mod tests {
                 physical_key: None,
             };
             window.frame(vec![event], |ui| {
-                result = pressed(ui.ctx(), &controls).map(|t| t.binding);
+                result = pressed(ui.ctx(), &controls, false).map(|t| t.binding);
             });
             result
         };

@@ -2,10 +2,16 @@ use app_i18n::Text;
 use app_preferences::{Binding, Controls, Mode, Panel, PreferenceStore, Shortcut};
 use egui::{Context, Event, Key, Modifiers, Ui};
 
-/// The recorder and the workspace use the same rules. Exclude Ctrl+Alt
-/// combinations so typing with AltGr cannot toggle a panel.
-pub fn shortcut(key: Key, modifiers: Modifiers) -> Option<Shortcut> {
-    let [letter] = key.name().as_bytes() else { return None };
+/// Backquote follows the physical key left of 1. Letters and digits keep their layout.
+pub fn shortcut(key: Key, physical_key: Option<Key>, modifiers: Modifiers) -> Option<Shortcut> {
+    let key = match physical_key {
+        Some(Key::Backtick) => Key::Backtick,
+        Some(_) if key == Key::Backtick => return None,
+        _ => key,
+    };
+    let [letter] = key.symbol_or_name().as_bytes() else {
+        return None;
+    };
     let key = Shortcut {
         key: char::from(*letter),
         alt: modifiers.alt,
@@ -15,19 +21,19 @@ pub fn shortcut(key: Key, modifiers: Modifiers) -> Option<Shortcut> {
     (key.valid() && !modifiers.mac_cmd).then_some(key)
 }
 
-pub(crate) fn take_key(ctx: &Context) -> Option<(Key, Modifiers)> {
+pub(crate) fn take_key(ctx: &Context) -> Option<(Key, Option<Key>, Modifiers)> {
     ctx.input_mut(|input| {
         let mut pressed = None;
         input.events.retain(|event| match event {
             Event::Key {
                 key,
+                physical_key,
                 pressed: true,
                 repeat,
                 modifiers,
-                ..
             } => {
                 if !repeat && pressed.is_none() {
-                    pressed = Some((*key, *modifiers));
+                    pressed = Some((*key, *physical_key, *modifiers));
                 }
                 false
             }
@@ -57,6 +63,7 @@ impl Recorder {
         for (panel, key) in Panel::ALL.into_iter().zip(Controls::default_panels()) {
             controls.set_shortcut(Binding::Panel(panel), key);
         }
+        controls.set_shortcut(Binding::StartMenu, Some(Controls::DEFAULT_START_MENU));
         store.set_controls(controls);
     }
 
@@ -65,12 +72,12 @@ impl Recorder {
     }
     pub fn listen(&mut self, ctx: &Context, store: &mut PreferenceStore) {
         let Some(target) = self.target else { return };
-        if let Some((key, mods)) = take_key(ctx) {
+        if let Some((key, physical_key, mods)) = take_key(ctx) {
             if key == Key::Escape {
                 self.cancel();
                 return;
             }
-            if let Some(value) = shortcut(key, mods) {
+            if let Some(value) = shortcut(key, physical_key, mods) {
                 self.apply(store, target, Some(value));
             }
         }
@@ -102,6 +109,7 @@ pub(super) fn details<'a>(view: &'a crate::View<'_>, binding: Binding, label: Te
     match binding {
         Binding::Mode(mode) => (view.language.text(label), controls.modes[mode as usize]),
         Binding::Panel(panel) => (view.language.text(label), controls.panels[panel as usize]),
+        Binding::StartMenu => (view.language.text(label), controls.start_menu),
         Binding::Wheel(index) => {
             let wheel = &controls.wheels[index];
             (wheel.name.as_str(), wheel.shortcut)

@@ -688,6 +688,29 @@ mod editor_tests {
     }
 
     #[test]
+    fn start_menu_migration_and_backquote_reassignment_survive_reload() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        let mut controls = Controls::default();
+        controls.panels.swap(0, 1);
+        let mut legacy = serde_json::json!({"format":1,"controls":controls});
+        legacy["controls"].as_object_mut().unwrap().remove("start_menu");
+        std::fs::write(&path, legacy.to_string()).unwrap();
+        let mut store = PreferenceStore::load_from(path.clone());
+        assert_eq!(store.preferences().controls, controls);
+
+        let menu = Controls::DEFAULT_START_MENU;
+        let ctrl = Shortcut { alt: false, ..menu };
+        controls.set_shortcut(Binding::Mode(Mode::Code), Some(ctrl));
+        controls.set_shortcut(Binding::Panel(Panel::Left), Some(Shortcut { shift: true, ..ctrl }));
+        controls.set_shortcut(Binding::Wheel(0), Some(menu));
+        assert_eq!(controls.start_menu, None);
+        store.set_controls(controls.clone());
+        drop(store);
+        assert_eq!(PreferenceStore::load_from(path).preferences().controls, controls);
+    }
+
+    #[test]
     fn mode_defaults_respect_legacy_bindings_and_explicitly_cleared_keys() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("settings.json");

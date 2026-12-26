@@ -8,7 +8,7 @@ use crate::{
 };
 use app_design::theme::{Accent, Palette};
 use app_i18n::Text;
-use app_preferences::SaveState;
+use app_preferences::{Controls, SaveState};
 use egui::{Align, RichText, ScrollArea, Ui, UiBuilder};
 
 pub(crate) const HEADER_CONTROL_Y: f32 = 28.;
@@ -43,8 +43,9 @@ impl Content {
         let top = rect.top() + if compact { 56. } else { 72. };
         let mut bar = ui.new_child(UiBuilder::new().id_salt("header").max_rect(rect.with_max_y(top)));
         let controls = &view.store.preferences().controls;
-        let can_reset = controls.modes != app_preferences::Controls::default_modes()
-            || controls.panels != app_preferences::Controls::default_panels();
+        let can_reset = controls.modes != Controls::default_modes()
+            || controls.panels != Controls::default_panels()
+            || controls.start_menu != Some(Controls::DEFAULT_START_MENU);
         if header::show(&mut bar, view.language, nav.category, can_reset) {
             self.keys.recorder.reset(view.store);
         }

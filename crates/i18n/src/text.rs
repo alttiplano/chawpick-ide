@@ -139,8 +139,23 @@ texts! {
     LoginEmail,
     SignOut,
     ViewProfile,
+    Notifications,
+    NoNotifications,
     Offline,
     OfflineDetail,
+
+    // Mini Apps
+    MiniApps,
+    MiniAppsAll,
+    MiniAppsPinned,
+    MiniAppsRecent,
+    MiniAppsPin,
+    MiniAppsUnpin,
+    MiniAppsEscape,
+    PhotoPick,
+    CompareCode,
+    CordPick,
+    ShareCode,
 
     // Settings
     SearchSettings,
@@ -161,6 +176,7 @@ texts! {
     ToggleLeft,
     ToggleBottom,
     ToggleRight,
+    ToggleStartMenu,
     ResetKeys,
     Wheel,
     Wheels,
