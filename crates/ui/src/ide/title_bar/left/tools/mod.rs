@@ -24,7 +24,11 @@ fn tool_button(ui: &Ui, center: Pos2, id: &'static str) -> Response {
 }
 
 fn highlight(ui: &Ui, response: &Response) {
-    paint_highlight(ui, response, response.has_focus());
+    paint_highlight(
+        ui,
+        response,
+        crate::ide::title_bar::surface::menu_focus_visible(response),
+    );
 }
 
 fn paint_highlight(ui: &Ui, response: &Response, show_focus: bool) {

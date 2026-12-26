@@ -3,6 +3,12 @@ use crate::test_support::{Output, Window, find, press};
 use app_window::test_support::pointer;
 use egui::{Event, Theme};
 
+fn outlined(out: &Output, rect: egui::Rect) -> bool {
+    out.shapes
+        .iter()
+        .any(|item| matches!(&item.shape, egui::Shape::Rect(r) if rect.contains_rect(r.rect) && !r.stroke.is_empty()))
+}
+
 struct Harness {
     window: Window,
     menu: Menu,
@@ -93,16 +99,19 @@ fn menu_fits_and_only_exposes_available_updates() {
 fn accent_keeps_menu_open_update_closes_it_and_escape_restores_focus() {
     let mut h = Harness::new(Language::English);
     let out = h.open();
+    let trigger = find(&out.widgets, h.language.text(Text::QuickMenu)).rect;
     h.click(find(&out.widgets, "Green").rect.center());
     assert!(matches!(h.action.take(), Some(Clicked::SetAccent(AccentChoice::Green))));
     assert!(h.menu.open);
     h.click(find(&out.widgets, "Check for updates").rect.center());
     assert!(matches!(h.action.take(), Some(Clicked::CheckForUpdates)));
     assert!(!h.menu.open);
+    assert!(!outlined(&h.draw(vec![]), trigger));
     h.draw(press(Key::Enter));
     assert!(h.menu.open);
     h.draw(press(Key::Escape));
     assert!(!h.menu.open);
+    assert!(outlined(&h.draw(vec![]), trigger));
     h.draw(press(Key::Enter));
     assert!(h.menu.open);
     h.click(pos2(450., 310.));
@@ -122,6 +131,7 @@ fn voice_submenu_selects_by_stable_id_and_escape_only_closes_one_level() {
     assert!(target.left() > row.right());
     h.draw(pointer(row.right_center() + vec2(5., 0.), None));
     h.click(target.center());
+    assert!(!outlined(&h.draw(vec![]), row));
     assert!(matches!(h.action.take(), Some(Clicked::SetVoice("en-4"))));
     assert!(h.menu.open && !h.menu.picker.is_open());
     h.menu.picker = picker::Picker::fixture(Ok(vec![&voices[1]]));
@@ -154,6 +164,7 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
         for theme in [Theme::Dark, Theme::Light] {
             h.window.set_theme(theme);
             let out = h.open();
+            let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
             let about = find(&out.widgets, &about::title(language)).rect;
             assert!(about.top() > find(&out.widgets, language.text(Text::CheckForUpdates)).rect.bottom());
             h.click(about.center());
@@ -192,6 +203,7 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
                 ok.center()
             });
             assert!(h.menu.about.is_none());
+            assert!(!outlined(&h.draw(vec![]), trigger));
         }
     }
 }

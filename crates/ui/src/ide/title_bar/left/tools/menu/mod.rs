@@ -8,7 +8,7 @@ use app_i18n::{Language, Text};
 use app_preferences::AccentChoice;
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
-use crate::ide::Clicked;
+use crate::ide::{Clicked, title_bar::surface};
 
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Menu {
@@ -83,7 +83,7 @@ impl Menu {
             return None;
         }
         if !self.picker.is_open() && key(ui, Key::Escape) {
-            trigger.request_focus();
+            surface::restore_menu_focus(&trigger);
             self.open = false;
             return None;
         }
@@ -133,7 +133,7 @@ impl Menu {
         let (selection, inside) = self.picker.overlay(ui, language, selected, &row, panel.response.rect);
         if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
             self.open = false;
-            trigger.request_focus();
+            surface::restore_menu_focus(&trigger);
         } else if !trigger.clicked() && !inside && panel.response.clicked_elsewhere() {
             self.open = false;
             ctx.request_repaint();
@@ -210,7 +210,7 @@ fn navigate(ui: &Ui, buttons: &[Response], enter: bool) {
         return;
     };
     ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-    buttons[next].request_focus();
+    surface::restore_menu_focus(&buttons[next]);
 }
 
 #[cfg(test)]

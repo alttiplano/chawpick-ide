@@ -83,7 +83,7 @@ impl Avatar {
         Image::from_texture(&cached.texture)
             .corner_radius(11)
             .paint_at(ui, Rect::from_center_size(center, Vec2::splat(DIAMETER)));
-        if self.open || response.has_focus() || response.hovered() {
+        if self.open || surface::menu_focus_visible(&response) || response.hovered() {
             ui.painter().circle_stroke(
                 center,
                 DIAMETER / 2. + 1.5,

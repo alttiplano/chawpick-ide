@@ -6,7 +6,7 @@ use app_voice::InstalledList as List;
 use eframe::egui::{self, Align2, Key, Rect, Response, Sense, Ui, pos2, vec2};
 
 use super::{key, navigate, style};
-use crate::ide::Clicked;
+use crate::ide::{Clicked, title_bar::surface};
 
 const WIDTH: f32 = 184.;
 const HOVER_DELAY: f64 = 0.18;
@@ -135,7 +135,7 @@ impl Picker {
         } else {
             self.voice.dismissed = true;
         }
-        row.request_focus();
+        surface::restore_menu_focus(row);
         row.ctx.request_repaint();
     }
 

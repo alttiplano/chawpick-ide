@@ -2,6 +2,23 @@ use app_design::motion::MotionPreference;
 use app_design::theme::{self, Accent, Palette};
 use eframe::egui::{Color32, LayerId, Mesh, Order, Painter, Pos2, Rect, Response, Shape, Theme, Ui, pos2, vec2};
 
+// Keep Enter available after a pointer selection without painting a keyboard focus ring.
+pub(super) fn restore_menu_focus(button: &Response) {
+    let pointer = button.ctx.input(|i| i.pointer.primary_clicked());
+    button
+        .ctx
+        .data_mut(|data| data.insert_temp(button.id.with("pointer_return"), pointer));
+    button.request_focus();
+}
+
+pub(super) fn menu_focus_visible(button: &Response) -> bool {
+    button.has_focus()
+        && (button.focused_via() != Some(eframe::egui::FocusDirection::None)
+            || !button
+                .ctx
+                .data(|data| data.get_temp::<bool>(button.id.with("pointer_return")).unwrap_or(false)))
+}
+
 /// A vertical ramp across a rectangle or a beveled face, clockwise from the top left.
 fn gradient(painter: &Painter, corners: [Pos2; 4], top: Color32, bottom: Color32) {
     let mut mesh = Mesh::default();
