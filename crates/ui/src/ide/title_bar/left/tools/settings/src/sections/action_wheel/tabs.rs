@@ -241,6 +241,13 @@ fn text_button(ui: &mut Ui, lang: Language, action: Text, enabled: bool) -> Resp
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let ink = if !enabled {
         palette.muted
+    } else if matches!(action, Text::Cancel) {
+        if response.is_pointer_button_down_on() {
+            ui.painter().rect_filled(rect, 13., palette.control_pressed);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 13., palette.control_hover);
+        }
+        palette.muted
     } else if matches!(action, Text::RemoveWheel) {
         let pressed = response.is_pointer_button_down_on();
         let (ink, tint) = palette.danger_colors(pressed);
@@ -269,27 +276,32 @@ mod tests {
     use egui::{Shape, Theme};
 
     #[test]
-    fn delete_uses_danger_colors_independently_of_the_accent() {
+    fn delete_and_cancel_keep_their_colors_independently_of_the_accent() {
         let window = Window::new(app_window::MIN_SIZE, 1., 1.);
         for theme in [Theme::Light, Theme::Dark] {
             window.set_theme(theme);
             Accent::Green.apply(window.context());
             let palette = Palette::for_theme(theme);
-            let draw = |ui: &mut Ui| {
-                text_button(ui, Language::English, Text::RemoveWheel, true);
-            };
-            let label = Language::English.text(Text::RemoveWheel);
-            let pos = find(&window.run(vec![], draw).widgets, label).rect.center();
-            for (events, expected) in [
-                (vec![egui::Event::PointerGone], palette.danger),
-                (pointer(pos, None), palette.danger),
-                (pointer(pos, Some(true)), palette.danger_pressed),
-                (pointer(pos, Some(false)), palette.danger),
+            for (action, normal, pressed) in [
+                (Text::RemoveWheel, palette.danger, palette.danger_pressed),
+                (Text::Cancel, palette.muted, palette.muted),
             ] {
-                let output = window.run(events, draw);
-                assert!(output.shapes.iter().any(|item| matches!(&item.shape,
-                    Shape::Text(t) if t.galley.text() == label && t.override_text_color == Some(expected)
-                )));
+                let draw = |ui: &mut Ui| {
+                    text_button(ui, Language::English, action, true);
+                };
+                let label = Language::English.text(action);
+                let pos = find(&window.run(vec![], draw).widgets, label).rect.center();
+                for (events, expected) in [
+                    (vec![egui::Event::PointerGone], normal),
+                    (pointer(pos, None), normal),
+                    (pointer(pos, Some(true)), pressed),
+                    (pointer(pos, Some(false)), normal),
+                ] {
+                    let output = window.run(events, draw);
+                    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                        Shape::Text(t) if t.galley.text() == label && t.override_text_color == Some(expected)
+                    )));
+                }
             }
         }
     }
