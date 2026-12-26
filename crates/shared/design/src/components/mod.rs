@@ -1,7 +1,9 @@
 pub mod companion;
+mod pin_icon;
 pub mod radial;
 mod settings_icon;
-use egui::{Color32, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+use egui::{Color32, Id, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
+pub use pin_icon::paint_pin_icon;
 pub use settings_icon::paint_settings_icon;
 
 use crate::theme::{self, Palette};
@@ -47,6 +49,12 @@ impl BarButton {
             (false, false) => palette.muted,
         };
         (response, Some(color))
+    }
+}
+
+pub fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
+    for offset in [vec2(6., 6.), vec2(6., -6.)] {
+        painter.line_segment([center - offset, center + offset], (1.5, color));
     }
 }
 

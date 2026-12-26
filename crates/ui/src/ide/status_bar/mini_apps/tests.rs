@@ -1,0 +1,204 @@
+use super::*;
+use crate::ide::{Ide, status_bar::StatusBar};
+use crate::test_support::{Output, Window, find, press};
+use app_window::test_support::pointer;
+use egui::{Event, Pos2, Theme, vec2};
+
+#[test]
+fn logo_stays_white_and_centered_on_the_selected_accent() {
+    use app_design::theme::Accent;
+    let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut bar = StatusBar::default();
+    for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
+        window.resize(size * scale, scale, 1.);
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            let output = window.run(vec![], |ui| {
+                Accent::Green.apply(ui.ctx());
+                bar.show(ui, false, Language::English, None);
+            });
+            assert!(
+                !output
+                    .widgets
+                    .iter()
+                    .any(|w| w.text == Language::English.text(Text::Wheel))
+            );
+            let id = bar.launcher.logo.as_ref().unwrap().id();
+            let logo = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
+                        assert!(mesh.vertices.iter().all(|v| v.color == egui::Color32::WHITE));
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let square = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if r.rect.width() == r.rect.height() && r.rect.contains_rect(logo) => {
+                        assert_eq!(
+                            r.fill,
+                            Accent::Green.color(theme).lerp_to_gamma(egui::Color32::BLACK, 0.18)
+                        );
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(square.left_bottom(), window.screen().left_bottom());
+            assert_eq!(square.center(), logo.center());
+        }
+    }
+}
+
+#[derive(Default)]
+struct Harness {
+    ide: Ide,
+}
+
+impl Harness {
+    fn draw(&mut self, window: &Window, language: Language, events: Vec<Event>) -> Output {
+        window.run(events, |ui| {
+            self.ide.status_bar.show(ui, true, language, None);
+            self.ide.show_mini_apps(ui, language);
+        })
+    }
+
+    fn click(&mut self, window: &Window, pos: Pos2) -> Output {
+        for down in [true, false] {
+            self.draw(window, Language::English, pointer(pos, Some(down)));
+        }
+        self.draw(window, Language::English, vec![])
+    }
+}
+
+#[test]
+fn launch_from_list_pin_and_recent_returns_to_the_closed_launcher() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let first = h.draw(&window, Language::English, vec![]);
+    let logo = find(&first.widgets, "Mini Apps").rect.center();
+    let opened = h.click(&window, logo);
+    let pin = find(&opened.widgets, "Pin PhotoPick").rect.center();
+    let mut menu = h.click(&window, pin);
+    find(&menu.widgets, "Unpin PhotoPick");
+    assert!(h.ide.mini_app.is_none());
+    for (name, occurrence) in [
+        ("Compare Code", 0),
+        ("PhotoPick", 1),
+        ("Compare Code", 1),
+        ("CordPick", 0),
+        ("Share Code", 0),
+    ] {
+        let target = menu
+            .widgets
+            .iter()
+            .filter(|w| w.text == name)
+            .nth(occurrence)
+            .unwrap()
+            .rect;
+        let modal = h.click(&window, target.center());
+        assert!(h.ide.mini_app.is_some(), "{name}");
+        assert!(!h.ide.status_bar.menu_open());
+        let close = find(&modal.widgets, "Close").rect;
+        assert!(close.center().x > window.screen().width() * 0.9);
+        h.click(&window, logo);
+        assert!(h.ide.mini_app.is_some());
+        assert!(!h.ide.status_bar.menu_open());
+        h.click(&window, close.center());
+        assert!(h.ide.mini_app.is_none());
+        assert!(!h.ide.status_bar.menu_open());
+        menu = h.click(&window, logo);
+    }
+    let lists = &h.ide.status_bar.launcher.lists;
+    assert_eq!(lists.pinned, [MiniApp::PhotoPick]);
+    assert_eq!(
+        lists.recent,
+        [
+            MiniApp::ShareCode,
+            MiniApp::CordPick,
+            MiniApp::CompareCode,
+            MiniApp::PhotoPick
+        ]
+    );
+    h.click(&window, pin);
+    assert!(h.ide.status_bar.launcher.lists.pinned.is_empty());
+    assert!(h.ide.status_bar.menu_open());
+}
+
+#[test]
+fn launcher_fits_and_tracks_the_status_bar_during_resize() {
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let first = h.draw(&window, Language::English, vec![]);
+    h.click(&window, find(&first.widgets, "Mini Apps").rect.center());
+    for app in MiniApp::ALL {
+        h.ide.status_bar.launcher.lists.opened(app);
+        h.ide.status_bar.launcher.lists.toggle_pin(app);
+    }
+    for language in Language::ALL {
+        for theme in [Theme::Light, Theme::Dark] {
+            window.set_theme(theme);
+            for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
+                window.resize(size * scale, scale, 1.);
+                let output = h.draw(&window, language, vec![]);
+                let rect = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Rect(r)
+                            if r.corner_radius.nw == 14 && r.fill != Color32::TRANSPARENT && r.blur_width == 0. =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(window.screen().contains_rect(rect));
+                assert!((rect.left_bottom() - (window.screen().left_bottom() + vec2(8., -32.))).length() < 1.);
+                for app in MiniApp::ALL {
+                    let buttons: Vec<_> = output.widgets.iter().filter(|w| w.text == app.name(language)).collect();
+                    assert_eq!(buttons.len(), 3);
+                    for button in buttons {
+                        assert!(rect.contains_rect(button.rect), "{:?} {:?}", rect, button.rect);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn launcher_dismissal_and_keyboard_activation() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let first = h.draw(&window, Language::English, vec![]);
+    let logo = find(&first.widgets, "Mini Apps").rect.center();
+    for pos in [logo, window.screen().right_top() + vec2(-60., 60.)] {
+        h.click(&window, logo);
+        assert!(h.ide.status_bar.menu_open());
+        h.click(&window, pos);
+        assert!(!h.ide.status_bar.menu_open());
+    }
+    let opened = h.click(&window, logo);
+    h.click(&window, find(&opened.widgets, "Close").rect.center());
+    assert!(!h.ide.status_bar.menu_open());
+    let mut key = |key| {
+        h.draw(&window, Language::English, press(key));
+        h.draw(&window, Language::English, vec![])
+    };
+    find(&key(Key::Enter).widgets, "PhotoPick");
+    let closed = key(Key::Escape);
+    assert!(!closed.widgets.iter().any(|w| w.text == "PhotoPick"));
+    find(&key(Key::Enter).widgets, "PhotoPick");
+    let dialog = key(Key::Enter);
+    assert!(find(&dialog.widgets, "Close").rect.center().x > 1000.);
+    key(Key::Tab);
+    key(Key::Enter);
+    assert!(h.ide.mini_app.is_none());
+    assert!(!h.ide.status_bar.menu_open());
+}

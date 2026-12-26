@@ -12,6 +12,7 @@ eframe.workspace = true
 egui_system_font_provider.workspace = true
 vello_cpu.workspace = true
 xml-rs.workspace = true
+resvg.workspace = true
 app-account.workspace = true
 app-audio.workspace = true
 app-brand.workspace = true

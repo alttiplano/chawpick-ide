@@ -144,6 +144,19 @@ texts! {
     Offline,
     OfflineDetail,
 
+    // Mini Apps
+    MiniApps,
+    MiniAppsAll,
+    MiniAppsPinned,
+    MiniAppsRecent,
+    MiniAppsPin,
+    MiniAppsUnpin,
+    MiniAppsEscape,
+    PhotoPick,
+    CompareCode,
+    CordPick,
+    ShareCode,
+
     // Settings
     SearchSettings,
     DocsAndTutorials,

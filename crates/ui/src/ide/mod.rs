@@ -1,3 +1,4 @@
+mod mini_apps;
 mod panels;
 mod radar;
 mod shortcuts;
@@ -37,6 +38,7 @@ pub(super) struct Ide {
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
     settings: Option<app_settings::Settings>,
+    mini_app: Option<mini_apps::Dialog>,
     started: bool,
     wheel: Option<app_action_wheel::Session>,
 }
@@ -60,9 +62,10 @@ impl Ide {
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
             if self.settings.is_none()
+                && self.mini_app.is_none()
                 && self.wheel.is_none()
                 && !self.title_bar.menu_open()
-                && !self.status_bar.notifications_open()
+                && !self.status_bar.menu_open()
                 && !updates.as_ref().is_some_and(|u| u.is_open())
                 && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
             {
@@ -133,6 +136,7 @@ impl Ide {
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
+            self.show_mini_apps(ui, language);
             let view = app_settings::View {
                 language,
                 motion,
@@ -154,6 +158,17 @@ impl Ide {
             }
         }
         clicked.or(status_action)
+    }
+
+    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language) {
+        if let Some((app, opener)) = self.status_bar.show_launcher(ui, language) {
+            self.mini_app = Some(mini_apps::Dialog::open(app, opener));
+        }
+        if let Some(dialog) = &mut self.mini_app
+            && dialog.show(ui.ctx(), language)
+        {
+            self.mini_app = None;
+        }
     }
 
     fn show_wheel(&mut self, ctx: &egui::Context, language: Language, motion: MotionPreference, wheels: &[Wheel]) {

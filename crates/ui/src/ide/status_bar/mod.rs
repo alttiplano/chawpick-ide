@@ -1,23 +1,26 @@
+mod mini_apps;
 mod notifications;
 mod radar_pin;
 mod surface;
 
-use super::{Clicked, radar::RadarView};
+use super::{Clicked, mini_apps::MiniApp, radar::RadarView};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-const LOGO: &str = app_assets::icon!("chawpick.svg");
-
 #[derive(Default)]
 pub(super) struct StatusBar {
-    logo: Option<egui::TextureHandle>,
+    launcher: mini_apps::Launcher,
     notifications: notifications::Notifications,
     pins: radar_pin::Pins,
 }
 
 impl StatusBar {
-    pub(super) fn notifications_open(&self) -> bool {
-        self.notifications.is_open()
+    pub(super) fn menu_open(&self) -> bool {
+        self.notifications.is_open() || self.launcher.is_open()
+    }
+
+    pub(super) fn show_launcher(&mut self, ui: &egui::Ui, language: Language) -> Option<(MiniApp, egui::Id)> {
+        self.launcher.popup(ui, language)
     }
 
     pub(super) fn show(
@@ -33,36 +36,29 @@ impl StatusBar {
             .show(ui, |ui| {
                 let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
                 surface::shadow(ui, bar);
-                self.paint_logo(ui, bar);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.notifications.show(ui, bar, language);
-                    if offline {
-                        ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
+                let action = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.notifications.show(ui, bar, language);
+                        if offline {
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate(),
+                            )
                             .on_hover_text(language.text(Text::OfflineDetail));
-                    }
-                    let Some(view) = radar else {
-                        self.pins = radar_pin::Pins::default();
-                        return None;
-                    };
-                    let metric = self.pins.show(ui, language, view)?;
-                    let mut next = view.preferences.clone();
-                    next.pinned.remove(&metric);
-                    Some(Clicked::SetRadar(next))
-                })
-                .inner
+                        }
+                        let Some(view) = radar else {
+                            self.pins = radar_pin::Pins::default();
+                            return None;
+                        };
+                        let metric = self.pins.show(ui, language, view)?;
+                        let mut next = view.preferences.clone();
+                        next.pinned.remove(&metric);
+                        Some(Clicked::SetRadar(next))
+                    })
+                    .inner;
+                self.launcher.button(ui, bar, language);
+                action
             })
             .inner
-    }
-
-    fn paint_logo(&mut self, ui: &egui::Ui, bar: egui::Rect) {
-        let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
-        let response = ui
-            .interact(square, ui.scope_id().with("status_logo"), egui::Sense::hover())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let shade = if response.hovered() { 0.32 } else { 0.18 };
-        let background = app_design::theme::Accent::of(ui.ctx()).lerp_to_gamma(egui::Color32::BLACK, shade);
-        ui.painter().rect_filled(square, 0.0, background);
-        paint_icon(ui, &mut self.logo, LOGO, 100., square.shrink(3.), egui::Color32::WHITE);
     }
 }
 
@@ -95,57 +91,6 @@ fn paint_icon(
 mod tests {
     use super::*;
     use crate::test_support::{Window, find};
-
-    #[test]
-    fn logo_stays_white_and_centered_on_the_selected_accent() {
-        use app_design::theme::Accent;
-        let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
-        let mut bar = StatusBar::default();
-        for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
-            window.resize(size * scale, scale, 1.);
-            for theme in [egui::Theme::Dark, egui::Theme::Light] {
-                window.set_theme(theme);
-                let output = window.run(vec![], |ui| {
-                    Accent::Green.apply(ui.ctx());
-                    bar.show(ui, false, Language::English, None);
-                });
-                assert!(
-                    !output
-                        .widgets
-                        .iter()
-                        .any(|w| w.text == Language::English.text(Text::Wheel))
-                );
-                let id = bar.logo.as_ref().unwrap().id();
-                let logo = output
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
-                            assert!(mesh.vertices.iter().all(|v| v.color == egui::Color32::WHITE));
-                            Some(mesh.calc_bounds())
-                        }
-                        _ => None,
-                    })
-                    .unwrap();
-                let square = output
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Rect(r) if r.rect.width() == r.rect.height() && r.rect.contains_rect(logo) => {
-                            assert_eq!(
-                                r.fill,
-                                Accent::Green.color(theme).lerp_to_gamma(egui::Color32::BLACK, 0.18)
-                            );
-                            Some(r.rect)
-                        }
-                        _ => None,
-                    })
-                    .unwrap();
-                assert_eq!(square.left_bottom(), window.screen().left_bottom());
-                assert_eq!(square.center(), logo.center());
-            }
-        }
-    }
 
     #[test]
     fn both_icons_show_a_pointer_and_only_the_logo_darkens() {

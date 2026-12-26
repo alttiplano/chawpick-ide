@@ -1,0 +1,98 @@
+mod icons;
+mod popup;
+mod style;
+
+use crate::ide::mini_apps::MiniApp;
+use app_design::theme::Accent;
+use app_i18n::{Language, Text};
+use eframe::egui::{self, Color32, CursorIcon, Id, Key, Rect, Response, Sense, Ui};
+
+const LOGO: &str = app_assets::icon!("chawpick.svg");
+const SLOTS: usize = 4;
+
+#[derive(Default)]
+pub(super) struct Launcher {
+    logo: Option<egui::TextureHandle>,
+    trigger: Option<Response>,
+    icons: icons::Icons,
+    lists: Lists,
+}
+
+#[derive(Default)]
+struct Lists {
+    pinned: Vec<MiniApp>,
+    recent: Vec<MiniApp>,
+}
+
+impl Lists {
+    fn toggle_pin(&mut self, app: MiniApp) {
+        if let Some(index) = self.pinned.iter().position(|&item| item == app) {
+            self.pinned.remove(index);
+        } else if self.pinned.len() < SLOTS {
+            self.pinned.push(app);
+        }
+    }
+
+    fn opened(&mut self, app: MiniApp) {
+        self.recent.retain(|&item| item != app);
+        self.recent.insert(0, app);
+        self.recent.truncate(SLOTS);
+    }
+}
+
+impl Launcher {
+    pub(super) fn is_open(&self) -> bool {
+        self.trigger.is_some()
+    }
+
+    pub(super) fn button(&mut self, ui: &Ui, bar: Rect, language: Language) {
+        let square = Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
+        let response = ui
+            .interact(square, ui.scope_id().with("status_logo"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let open = self.is_open() != response.clicked();
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, language.text(Text::MiniApps)));
+        let shade = if response.hovered() || open { 0.32 } else { 0.18 };
+        let background = Accent::of(ui.ctx()).lerp_to_gamma(Color32::BLACK, shade);
+        ui.painter().rect_filled(square, 0.0, background);
+        super::paint_icon(ui, &mut self.logo, LOGO, 100., square.shrink(3.), Color32::WHITE);
+        if response.has_focus() {
+            ui.painter()
+                .rect_stroke(square.shrink(1.), 2., (1., Color32::WHITE), egui::StrokeKind::Inside);
+        }
+        self.trigger = open.then_some(response);
+    }
+
+    pub(super) fn popup(&mut self, ui: &Ui, language: Language) -> Option<(MiniApp, Id)> {
+        let trigger = self.trigger.as_ref()?;
+        let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        let action = if escape {
+            popup::Action::Close
+        } else {
+            popup::show(trigger, language, &mut self.icons, &self.lists)?
+        };
+        let launch = match action {
+            popup::Action::Pin(app) => {
+                self.lists.toggle_pin(app);
+                ui.ctx().request_repaint();
+                return None;
+            }
+            popup::Action::Open(app) => {
+                self.lists.opened(app);
+                Some((app, trigger.id))
+            }
+            popup::Action::Close => {
+                trigger.request_focus();
+                None
+            }
+            popup::Action::Outside => None,
+        };
+        self.trigger = None;
+        ui.ctx().request_repaint();
+        launch
+    }
+}
+
+#[cfg(test)]
+mod tests;

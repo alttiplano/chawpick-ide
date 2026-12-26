@@ -175,7 +175,7 @@ mod tests {
             let out = draw(&window, &mut bar, Language::English, vec![]);
             find(&out.widgets, "No notifications");
             draw(&window, &mut bar, Language::English, press(key));
-            assert!(!bar.notifications_open());
+            assert!(!bar.menu_open());
         }
     }
 

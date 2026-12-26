@@ -1,16 +1,11 @@
 mod icon;
 mod scroll;
 
+pub(crate) use app_design::components::paint_close_icon;
 use app_design::theme::{Accent, Palette};
-use egui::{Color32, Frame, Mesh, Painter, Pos2, Rect, TextEdit, Ui, vec2};
+use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
-
-pub(crate) fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
-    for offset in [vec2(6., 6.), vec2(6., -6.)] {
-        painter.line_segment([center - offset, center + offset], (1.5, color));
-    }
-}
 
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
