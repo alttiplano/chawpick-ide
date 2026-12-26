@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use app_design::{motion::MotionPreference, theme::Accent};
+use app_design::{
+    motion::{MotionPreference, ease_out_cubic},
+    theme::Accent,
+};
 use egui::{Mesh, Rect, Ui, pos2, scroll_area::ScrollAreaOutput};
 
 pub(crate) fn at_bottom(output: &ScrollAreaOutput<()>) -> bool {
@@ -9,22 +12,55 @@ pub(crate) fn at_bottom(output: &ScrollAreaOutput<()>) -> bool {
     range > 0. && offset > 0. && offset >= range - 1.
 }
 
+const RISE: f64 = 0.11;
+const HOLD: f64 = 0.35;
+const FADE: f64 = 0.50;
+
 #[derive(Default)]
 pub(crate) struct BottomGlow {
-    // Remember the arrival even after the light fades, until the pane leaves the bottom.
-    arrival: Option<(egui::Id, f64)>,
+    area: Option<egui::Id>,
+    rise_start: f64,
+    initial: f32,
+    fade_start: f64,
 }
 
 impl BottomGlow {
+    fn fading_intensity(&self, now: f64) -> f32 {
+        let t = ((now - self.fade_start) / FADE).clamp(0., 1.) as f32;
+        1. - t * t * (3. - 2. * t)
+    }
+
+    fn activate(&mut self, area: egui::Id, now: f64, motion: MotionPreference) {
+        if motion != MotionPreference::Normal {
+            self.area = Some(area);
+            self.initial = 1.;
+            self.fade_start = now + HOLD;
+            return;
+        }
+        // Repeated wheel events extend the hold without restarting a rise in progress.
+        if self.area != Some(area) || now >= self.fade_start {
+            self.initial = if self.area == Some(area) {
+                self.fading_intensity(now)
+            } else {
+                0.
+            };
+            self.rise_start = now;
+            self.area = Some(area);
+        }
+        self.fade_start = (self.rise_start + RISE).max(now) + HOLD;
+    }
+
     pub fn show(&mut self, ui: &Ui, panel: Rect, output: &ScrollAreaOutput<()>, motion: MotionPreference) {
-        const HOLD: f64 = 0.35;
-        const FADE: f64 = 0.50;
         if !at_bottom(output) {
-            self.arrival = None;
+            self.area = None;
+            return;
+        }
+        if !ui.is_visible() || ui.input(|i| i.viewport().minimized == Some(true) || i.viewport().occluded == Some(true))
+        {
             return;
         }
         let now = ui.input(|i| i.time);
-        // The scroll area may have consumed the delta even when the offset cannot move any further.
+        // The scroll area may consume the delta even when the offset cannot move any further.
         let down = ui.rect_contains_pointer(output.inner_rect)
             && ui.input(|i| {
                 i.events.iter().any(|event| {
@@ -34,23 +70,27 @@ impl BottomGlow {
                     )
                 })
             });
-        let (id, start) = self.arrival.get_or_insert((output.id, now));
-        if *id != output.id || down {
-            *id = output.id;
-            *start = now;
+        if self.area != Some(output.id) || down {
+            self.activate(output.id, now, motion);
         }
-        let elapsed = now - *start;
-        let intensity = if elapsed < HOLD {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(HOLD - elapsed));
-            1.
-        } else if motion == MotionPreference::Normal && elapsed < HOLD + FADE {
+        let animate = motion == MotionPreference::Normal;
+        let intensity = if animate && self.initial < 1. && now < self.rise_start + RISE {
             ui.ctx().request_repaint();
-            let t = ((elapsed - HOLD) / FADE) as f32;
-            1. - t * t * (3. - 2. * t)
+            let t = ((now - self.rise_start) / RISE) as f32;
+            egui::lerp(self.initial..=1., ease_out_cubic(t))
+        } else if now < self.fade_start {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(self.fade_start - now));
+            1.
+        } else if animate && now < self.fade_start + FADE {
+            ui.ctx().request_repaint();
+            self.fading_intensity(now)
         } else {
             return;
         };
-        paint(ui, panel, intensity);
+        if intensity > 0. {
+            paint(ui, panel, intensity);
+        }
     }
 }
 
@@ -58,8 +98,9 @@ fn paint(ui: &Ui, panel: Rect, intensity: f32) {
     let accent = Accent::of(ui.ctx());
     let mut mesh = Mesh::default();
     let bottom = panel.bottom() - 1.;
+    let width = panel.width() * egui::lerp(0.8..=1., intensity);
     for (x, strength) in [(0., 0.), (0.25, 0.75), (0.5, 1.), (0.75, 0.75), (1., 0.)] {
-        let x = panel.left() + panel.width() * x;
+        let x = panel.center().x + width * (x - 0.5);
         let start = mesh.vertices.len() as u32;
         for (height, opacity) in [(26., 0.), (7., 0.07), (1., 0.16), (0., 0.85)] {
             mesh.colored_vertex(
@@ -139,16 +180,23 @@ mod tests {
             ]
         };
         use MotionPreference::{Normal, Reduced};
-        let full = draw(0., 200., vec![], Normal);
-        assert!(full > 0);
-        assert_eq!(draw(0.2, 200., vec![], Normal), full);
+        assert_eq!(draw(0., 200., vec![], Normal), 0);
+        let rising = draw(0.04, 200., wheel(50.), Normal);
+        let full = draw(0.12, 200., wheel(50.), Normal);
+        assert!((1..full).contains(&rising));
+        assert_eq!(draw(0.4, 200., vec![], Normal), full);
         assert!((1..full).contains(&draw(0.6, 200., vec![], Normal)));
         assert_eq!(draw(1., 200., vec![], Normal), 0);
         assert_eq!(draw(2., 200., wheel(200.), Normal), 0);
-        assert_eq!(draw(3., 200., wheel(50.), Normal), full);
-        assert_eq!(draw(3.5, 200., wheel(50.), Normal), full);
+        assert_eq!(draw(3., 200., wheel(50.), Normal), 0);
+        assert_eq!(draw(3.2, 200., vec![], Normal), full);
+        let fading = draw(3.7, 200., vec![], Normal);
+        assert!((1..full).contains(&fading));
+        assert_eq!(draw(3.7, 200., wheel(50.), Normal), fading);
+        assert!((fading + 1..full).contains(&draw(3.75, 200., vec![], Normal)));
+        assert_eq!(draw(3.85, 200., vec![], Normal), full);
         assert_eq!(draw(4., 100., vec![], Normal), 0);
         assert_eq!(draw(5., 200., vec![], Reduced), full);
-        assert_eq!(draw(5.6, 200., vec![], Reduced), 0);
+        assert_eq!(draw(5.4, 200., vec![], Reduced), 0);
     }
 }
