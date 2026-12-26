@@ -153,31 +153,28 @@ fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: 
     let p = Palette::of(ui.ctx());
     let fill = |rest: f32| p.background.lerp_to_gamma(p.foreground, rest + hover * 0.075);
     let painter = ui.painter();
-    gradient(
-        painter,
-        points,
-        fill(0.09 + 0.13 * selection),
-        fill(0.025 + 0.08 * selection),
-    );
-    let edge = if response.has_focus() {
-        p.foreground
-    } else {
-        border(ui).lerp_to_gamma(p.foreground, 0.18 * selection)
-    };
+    let mut top = fill(0.09);
+    let mut bottom = fill(0.025);
+    let mut edge = border(ui);
+    if selection > 0. {
+        let accent = match (Accent::current(ui.ctx()), ui.ctx().theme()) {
+            (Accent::Blue, Theme::Dark) => Color32::from_rgb(0, 159, 213),
+            (accent, theme) => accent.color(theme),
+        };
+        top = top.lerp_to_gamma(accent, 0.30 * selection);
+        bottom = bottom.lerp_to_gamma(accent, 0.10 * selection);
+        edge = edge.lerp_to_gamma(accent, 0.56 * selection);
+    }
+    gradient(painter, points, top, bottom);
+    if response.has_focus() {
+        edge = p.foreground;
+    }
     painter.add(Shape::closed_line(points.to_vec(), (1., edge)));
 }
 
 pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, motion: MotionPreference) {
     let progress = transition(ui, response, selected, motion);
     face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
-    if progress > 0. {
-        let [tl, tr, br, bl] = points;
-        let stroke = (1.6, Accent::of(ui.ctx()).gamma_multiply(progress));
-        for (corner, side, direction) in [(tl, bl, 1.), (br, tr, -1.)] {
-            let path = vec![corner.lerp(side, 0.32), corner, corner + vec2(9. * direction, 0.)];
-            ui.painter().add(Shape::line(path, stroke));
-        }
-    }
 }
 
 pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
