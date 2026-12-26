@@ -73,6 +73,10 @@ impl Waiting {
         }
     }
 
+    pub(crate) fn use_profile_voice(&mut self, voice: Option<&str>) {
+        self.resume.voices = super::voice::Carousel::new(voice).into_choices();
+    }
+
     pub(crate) fn interrupt(&mut self) {
         self.preparation.interrupt();
     }

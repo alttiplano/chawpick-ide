@@ -113,6 +113,10 @@ impl Account {
         }
     }
 
+    pub(super) fn origin(&self) -> &str {
+        &self.web
+    }
+
     pub(super) fn session(&self) -> Option<&Session> {
         match &self.step {
             Step::SignedIn(session) => Some(session),
@@ -218,7 +222,7 @@ fn repaint(ctx: &egui::Context) -> impl Fn() + Send + Sync + 'static {
     move || ctx.request_repaint()
 }
 
-fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
+pub(super) fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
     let size = egui::vec2(BUTTON_WIDTH, ui.spacing().interact_size.y);
     let gap = ui.spacing().item_spacing.x;
     let row = egui::vec2(labels.len() as f32 * (size.x + gap) - gap, size.y);

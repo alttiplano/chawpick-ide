@@ -10,7 +10,7 @@ IDE/
 ├── crates/
 │   ├── brand/                         # Product identity, version and service origins.
 │   ├── i18n/                          # Language detection and translated messages.
-│   ├── preferences/                   # Read and save user choices in settings.json.
+│   ├── preferences/                   # Device preferences and per-account local profiles.
 │   ├── account/                       # Sign-in, credentials, session renewal and cached avatars.
 │   ├── audio/                         # Music, sound effects and voice preview playback.
 │   ├── voice/                         # Voice catalog, local availability, downloads and installation.
@@ -132,7 +132,7 @@ IDE/
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
   with it closed. It stops when there are no consumers. Samples stay in memory. Only the
-  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `settings.json`.
+  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `device.json`.
   The engine uses `sysinfo` for hardware and process counters and `starship-battery` for charge.
   Free space refers to the system volume. Unix uses the existing `rustix` filesystem API.
 - [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace
@@ -148,6 +148,25 @@ IDE/
   every two seconds while idle so other windows can end their session offline, without waking egui.
   [Sign-out](crates/account/src/session/sign_out.rs) confirms local invalidation independently of
   the web request. Restoration retries pending keychain cleanup only for the closed login.
+- [Local profiles](crates/preferences/src/profiles.rs) separate the signed-out onboarding draft
+  and device choices in `device.json` from `profiles/<key>/preferences.json` under the
+  [OS configuration directory](crates/preferences/src/location.rs). The key is a SHA-256 digest of
+  the length-prefixed web origin and the authenticated user ID. The key names a directory and
+  provides no encryption. Only the active file-backed profile exposes its sibling `notes/` path.
+  A fresh account starts with the language, voice and theme chosen during onboarding. Edits after
+  sign-in never update this draft. Motion, playback, Radar and startup layout stay on the device.
+  Pending voice installation belongs to the local account. Credentials stay in `app-account`.
+- [Profile loading](crates/ui/src/profile.rs) runs off the UI thread after sign-in or session
+  restoration. Sign-out drops the receiver, restores the draft and detaches pending writes with
+  their original destination. [Profile creation](crates/preferences/src/file/profile.rs) uses
+  the onboarding draft and built-in defaults, ignoring the old shared `settings.json`. Concurrent
+  first logins for the same account open the first complete file without overwriting it.
+  Storage failures offer retry, temporary use or sign-out.
+- The [preference writer](crates/preferences/src/file.rs) locks each destination and
+  [merges](crates/preferences/src/file/merge.rs) edits against the latest on-disk values before
+  replacing the file atomically. A shortcut transfer includes both bindings. Concurrent assignments
+  of the same key leave the last writer as its owner. Open windows refresh their snapshots on
+  profile load. A conflicting edit to a missing wheel fails instead of targeting a different wheel.
 - [Typography](crates/preferences/src/typography.rs) stores interface and code choices independently.
   The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and

@@ -2,6 +2,7 @@ mod controls;
 mod file;
 mod location;
 mod preferences;
+mod profiles;
 mod radar;
 mod typography;
 
@@ -12,6 +13,7 @@ use app_i18n::Language;
 pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
+pub use profiles::ProfileState;
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
 
@@ -27,6 +29,7 @@ pub struct PreferenceStore {
     preferences: Preferences,
     #[cfg(test)]
     found: bool,
+    profiles: Option<Box<profiles::Profiles>>,
     volatile: bool,
     // Without a settings directory, changes last only for this run.
     path: Option<PathBuf>,
@@ -34,9 +37,9 @@ pub struct PreferenceStore {
 }
 
 impl PreferenceStore {
-    /// Reads synchronously so the first frame can use the saved language.
+    /// Only device settings and the onboarding draft are visible before sign-in.
     pub fn load(app_id: &str) -> Self {
-        Self::open(location::settings_file(app_id))
+        Self::device(location::settings_file(app_id))
     }
 
     /// Loads preferences from a specific file path, useful for isolated profiles and tests.
@@ -49,6 +52,7 @@ impl PreferenceStore {
         Self {
             #[cfg(test)]
             found: saved.is_some(),
+            profiles: None,
             volatile: false,
             preferences: saved.unwrap_or_default(),
             path,
@@ -60,7 +64,13 @@ impl PreferenceStore {
         if self.volatile {
             return SaveState::Failed;
         }
-        self.writer.as_ref().map_or(SaveState::Saved, file::Writer::state)
+        let device = self.writer.as_ref().map_or(SaveState::Saved, file::Writer::state);
+        let profile = self.profiles.as_ref().map_or(SaveState::Saved, |p| p.active_save());
+        match (device, profile) {
+            (SaveState::Failed, _) | (_, SaveState::Failed) => SaveState::Failed,
+            (SaveState::Pending, _) | (_, SaveState::Pending) => SaveState::Pending,
+            _ => SaveState::Saved,
+        }
     }
 
     pub fn preferences(&self) -> &Preferences {
@@ -69,6 +79,9 @@ impl PreferenceStore {
 
     /// Retry only unsaved fields, without blocking the caller or making a clean profile dirty.
     pub fn retry_failed_save(&self) {
+        if let Some(profiles) = &self.profiles {
+            profiles.retry();
+        }
         if let Some(writer) = &self.writer {
             writer.retry_failed();
         }
@@ -154,12 +167,21 @@ impl PreferenceStore {
     }
 
     fn change(&mut self, change: Change) {
-        if !change.apply(&mut self.preferences) {
+        let edit = file::Edit::new(change, &self.preferences);
+        if !edit.change.apply(&mut self.preferences) {
             return;
         }
+        let edit = if let Some(profiles) = &mut self.profiles {
+            let Some(edit) = profiles.route(edit) else {
+                return;
+            };
+            edit
+        } else {
+            edit
+        };
         if let Some(path) = &self.path {
             let writer = self.writer.get_or_insert_with(|| file::Writer::start(path.clone()));
-            writer.save(change);
+            writer.save(edit);
         } else {
             self.volatile = true;
         }
@@ -211,7 +233,7 @@ mod tests {
         }
     }
 
-    fn settle(store: &PreferenceStore) -> SaveState {
+    pub(super) fn settle(store: &PreferenceStore) -> SaveState {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while store.save_state() == SaveState::Pending {
             assert!(std::time::Instant::now() < deadline);

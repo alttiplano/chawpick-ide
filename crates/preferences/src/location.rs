@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub(super) fn settings_file(app_id: &str) -> Option<PathBuf> {
-    settings_folder().map(|folder| folder.join(app_id).join("settings.json"))
+    settings_folder().map(|folder| folder.join(app_id).join(crate::file::profile::DEVICE))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

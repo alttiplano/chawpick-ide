@@ -55,6 +55,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::MuteMusic => "Silenciar la música",
         Text::UnmuteMusic => "Activar la música",
         Text::TryAgain => "Reintentar",
+        Text::LoadingProfile => "Cargando tus preferencias…",
+        Text::ProfileFailed => {
+            "No se pudieron abrir tus preferencias locales. Puedes reintentar o continuar sin guardar los cambios del perfil."
+        }
+        Text::TemporaryProfile => "Uso temporal",
         Text::RestoringSession => "Recuperando tu sesión…",
         Text::KeychainUnavailable => {
             "No se puede acceder al llavero del sistema. Desbloquéalo y reintenta o cancela para volver al inicio de sesión."

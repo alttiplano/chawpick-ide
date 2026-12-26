@@ -54,6 +54,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::MuteMusic => "Mute the music",
         Text::UnmuteMusic => "Unmute the music",
         Text::TryAgain => "Try again",
+        Text::LoadingProfile => "Loading your preferences…",
+        Text::ProfileFailed => {
+            "Couldn’t open your local preferences. You can retry or continue without saving changes to your profile."
+        }
+        Text::TemporaryProfile => "Use temporarily",
         Text::RestoringSession => "Restoring your session…",
         Text::KeychainUnavailable => {
             "The system keychain is unavailable. Unlock it and try again, or cancel to return to sign-in."

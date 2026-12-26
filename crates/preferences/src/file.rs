@@ -1,3 +1,8 @@
+mod merge;
+pub(crate) mod profile;
+use merge::Batch;
+pub(crate) use merge::Edit;
+
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -138,6 +143,10 @@ fn parse(text: &str) -> Preferences {
     let Ok(Value::Object(fields)) = serde_json::from_str(text) else {
         return Preferences::default();
     };
+    parse_fields(&fields)
+}
+
+fn parse_fields(fields: &Map<String, Value>) -> Preferences {
     let flag = |name: &str| fields.get(name).and_then(Value::as_bool).unwrap_or_default();
     Preferences {
         language: fields
@@ -226,14 +235,18 @@ fn to_text(fields: &Map<String, Value>) -> serde_json::Result<String> {
 // Drop joins the writer. Give slow saves time to finish without waiting indefinitely.
 const CONTENTION_LIMIT: Duration = Duration::from_secs(1);
 
-fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+fn save(path: &Path, changes: &Batch) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
+    retry_contention(|| try_save(path, changes))
+}
+
+fn retry_contention(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     let deadline = Instant::now() + CONTENTION_LIMIT;
     let mut delay = Duration::from_millis(5);
     loop {
-        let error = match try_save(path, changes) {
+        let error = match operation() {
             Ok(()) => return Ok(()),
             Err(error) => error,
         };
@@ -241,7 +254,7 @@ fn save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
         if remaining.is_zero() || !is_contention(&error) {
             #[cfg(test)]
             eprintln!(
-                "Preferences save failed: {:?} (OS code {:?})",
+                "Preferences file access failed: {:?} (OS code {:?})",
                 error.kind(),
                 error.raw_os_error()
             );
@@ -267,7 +280,7 @@ fn is_contention(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::WouldBlock
 }
 
-fn try_save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+fn try_save(path: &Path, changes: &Batch) -> io::Result<()> {
     // Keep the lock file in place. Recreating it could let two writers lock different files.
     let lock = File::options()
         .read(true)
@@ -283,21 +296,22 @@ fn try_save(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
 }
 
 // Another writer may have committed during backoff. Always merge against the latest file.
-fn merge_and_replace(path: &Path, changes: &Map<String, Value>) -> io::Result<()> {
+fn merge_and_replace(path: &Path, changes: &Batch) -> io::Result<()> {
     // A read error must never cause existing preferences to be overwritten.
     let text = read_text(path)?;
     let Some(mut fields) = fields_to_keep(text.as_deref()) else {
         return Err(io::Error::other("Unsupported settings format"));
     };
-    fields.extend(changes.clone());
+    changes.apply(&mut fields)?;
     let saved = to_text(&fields).map_err(io::Error::other)?;
     // Preserved fields and pretty-printing can push a valid file past the read limit.
     check_size(&saved)?;
-    replace(path, saved.as_bytes())
+    write_temp(path, saved.as_bytes())?.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
-// Rename a complete file so readers never see a partial write.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+// Write beside the destination so readers never see a partial file.
+fn write_temp(path: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> {
     let folder = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -305,14 +319,13 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
-    file.persist(path).map_err(|e| e.error)?;
-    Ok(())
+    Ok(file)
 }
 
 // ----------------------------- MARK: Background writer
 
 enum Request {
-    Save(Change),
+    Save(Edit),
     Retry,
 }
 
@@ -335,19 +348,18 @@ impl Writer {
             .name("settings".to_owned())
             .spawn(move || {
                 // Keep only the latest local value per field across failed batches.
-                let mut pending = Map::new();
+                let mut pending = Batch::default();
                 while let Ok(first) = inbox.recv() {
                     let mut count = 0;
                     for request in std::iter::once(first).chain(inbox.try_iter()) {
                         if let Request::Save(change) = request {
-                            let (key, value) = change.field();
-                            pending.insert(key.to_owned(), value);
+                            pending.push(change);
                         }
                         count += 1;
                     }
                     let saved = pending.is_empty() || save(&path, &pending).is_ok();
                     if saved {
-                        pending.clear();
+                        pending = Batch::default();
                     }
                     failure.store(!saved, Ordering::Release);
                     worker.fetch_sub(count, Ordering::Release);
@@ -373,7 +385,7 @@ impl Writer {
         }
     }
 
-    pub(super) fn save(&self, change: Change) {
+    pub(super) fn save(&self, change: Edit) {
         self.enqueue(Request::Save(change));
     }
 
@@ -420,7 +432,7 @@ mod tests {
         let path = folder.path().join("settings.json");
         fs::write(&path, r#"{"language":"es"}"#).unwrap();
         let reader = File::options().read(true).share_mode(0).open(&path).unwrap();
-        let changes = Map::from_iter([("music_paused".to_owned(), Value::Bool(true))]);
+        let changes = Batch::single(Change::MusicPaused(true));
         let error = try_save(&path, &changes).unwrap_err();
         assert!(is_contention(&error), "{error:?}");
         drop(reader);

@@ -1,6 +1,7 @@
 mod account;
 mod ide;
 mod onboarding;
+mod profile;
 
 #[cfg(test)]
 mod test_support;
@@ -142,9 +143,8 @@ impl App {
             }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
-                self.radar.stop();
-                self.ide = Ide::default();
-                ui.ctx().request_repaint();
+                self.leave_profile(ui.ctx());
+                return;
             }
             None => {}
         }
@@ -185,8 +185,10 @@ impl eframe::App for App {
         let had_session = self.account.session().is_some();
         self.account.update(ui.ctx());
         if had_session && self.account.session().is_none() {
-            self.radar.stop();
-            self.ide = Ide::default();
+            self.leave_profile(ui.ctx());
+        }
+        if self.account.session().is_some() && !self.prepare_profile(ui) {
+            return;
         }
         if let Some(updates) = &mut self.updates {
             let ready = !self.preference_store.preferences().voice_pending
@@ -195,7 +197,7 @@ impl eframe::App for App {
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                self.preference_store.save_state(),
+                self.preference_store.restart_save_state(),
                 self.launch,
             ) {
                 self.radar.stop();
