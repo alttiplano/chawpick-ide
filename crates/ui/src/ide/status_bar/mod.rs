@@ -5,12 +5,13 @@ use super::{Clicked, radar::RadarView};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
+const BELL: &str = app_assets::icon!("layout/icons-status-bar/bell.svg");
 const LOGO: &str = app_assets::icon!("chawpick.svg");
 
 #[derive(Default)]
 pub(super) struct StatusBar {
     logo: Option<egui::TextureHandle>,
-    logo_pixels: u32,
+    bell: Option<egui::TextureHandle>,
     pins: radar_pin::Pins,
 }
 
@@ -30,6 +31,20 @@ impl StatusBar {
                 surface::shadow(ui, bar);
                 self.paint_logo(ui, bar);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let width = bar.height() - (bar.right() - ui.max_rect().right());
+                    let (id, slot) = ui.allocate_space(egui::vec2(width, ui.available_height()));
+                    let area = egui::Rect::from_min_max(egui::pos2(slot.left(), bar.top()), bar.max);
+                    ui.interact(area, id, egui::Sense::hover())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let icon = egui::Rect::from_center_size(area.center(), egui::Vec2::splat(16.));
+                    paint_icon(
+                        ui,
+                        &mut self.bell,
+                        BELL,
+                        16.,
+                        icon,
+                        app_design::theme::Palette::of(ui.ctx()).muted,
+                    );
                     if offline {
                         ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
                             .on_hover_text(language.text(Text::OfflineDetail));
@@ -50,25 +65,40 @@ impl StatusBar {
 
     fn paint_logo(&mut self, ui: &egui::Ui, bar: egui::Rect) {
         let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
-        let accent = app_design::theme::Accent::of(ui.ctx());
+        let response = ui
+            .interact(square, ui.scope_id().with("status_logo"), egui::Sense::hover())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let mut accent = app_design::theme::Accent::of(ui.ctx());
+        if response.hovered() {
+            accent = accent.lerp_to_gamma(egui::Color32::BLACK, 0.18);
+        }
         ui.painter().rect_filled(square, 0.0, accent);
-        let rect = square.shrink(3.0);
-        let pixels = (rect.width() * ui.pixels_per_point()).round() as u32;
-        if self.logo_pixels != pixels {
-            self.logo_pixels = pixels;
-            self.logo = super::svg::render(LOGO, pixels as f32 / 100.0).map(|image| {
-                ui.ctx()
-                    .load_texture("status_logo", image, egui::TextureOptions::LINEAR)
-            });
-        }
-        if let Some(logo) = &self.logo {
-            ui.painter().image(
-                logo.id(),
-                rect,
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                egui::Color32::WHITE,
-            );
-        }
+        paint_icon(ui, &mut self.logo, LOGO, 100., square.shrink(3.), egui::Color32::WHITE);
+    }
+}
+
+fn paint_icon(
+    ui: &egui::Ui,
+    texture: &mut Option<egui::TextureHandle>,
+    source: &str,
+    side: f32,
+    rect: egui::Rect,
+    tint: egui::Color32,
+) {
+    let pixels = (rect.width() * ui.pixels_per_point()).round().max(1.) as usize;
+    if texture.as_ref().is_none_or(|icon| icon.resolution()[0] != pixels) {
+        *texture = super::svg::render(source, pixels as f32 / side).map(|image| {
+            ui.ctx()
+                .load_texture("status_icon", image, egui::TextureOptions::LINEAR)
+        });
+    }
+    if let Some(icon) = texture {
+        ui.painter().image(
+            icon.id(),
+            rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            tint,
+        );
     }
 }
 
@@ -122,6 +152,36 @@ mod tests {
                 assert_eq!(square.left_bottom(), window.screen().left_bottom());
                 assert_eq!(square.center(), logo.center());
             }
+        }
+    }
+
+    #[test]
+    fn both_icons_show_a_pointer_and_only_the_logo_darkens() {
+        use app_design::theme::Accent;
+        use app_window::test_support::pointer;
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(egui::Theme::Dark);
+        let mut bar = StatusBar::default();
+        let screen = window.screen();
+        let logo = screen.left_bottom() + egui::vec2(13., -13.);
+        let bell = screen.right_bottom() - egui::vec2(13., 13.);
+        for pos in [screen.center(), logo, bell, screen.center()] {
+            let out = window.run(pointer(pos, None), |ui| {
+                Accent::Green.apply(ui.ctx());
+                assert!(bar.show(ui, false, Language::English, None).is_none());
+            });
+            assert_eq!(out.cursor == egui::CursorIcon::PointingHand, pos == logo || pos == bell);
+            let green = Accent::Green.color(egui::Theme::Dark);
+            let expected = if pos == logo {
+                green.lerp_to_gamma(egui::Color32::BLACK, 0.18)
+            } else {
+                green
+            };
+            assert!(out.shapes.iter().any(
+                |item| matches!(&item.shape, egui::Shape::Rect(r) if r.rect.center() == logo && r.fill == expected)
+            ));
+            let id = bar.bell.as_ref().unwrap().id();
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape, egui::Shape::Mesh(m) if m.texture_id == id && m.calc_bounds().center() == bell)));
         }
     }
 
