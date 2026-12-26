@@ -72,6 +72,7 @@ pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Respo
                 );
                 ui.add(
                     TextEdit::singleline(query)
+                        .align(egui::Align2::LEFT_CENTER)
                         .desired_width(ui.available_width())
                         .frame(Frame::NONE)
                         .hint_text(hint)
@@ -81,4 +82,39 @@ pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Respo
             .inner
         })
         .inner
+}
+
+#[cfg(test)]
+#[test]
+fn search_hint_and_query_stay_centered_with_the_icon() {
+    use app_window::test_support::Window;
+    use egui::Shape;
+
+    for scale in [1., 1.5, 2.] {
+        let window = Window::new(app_window::MIN_SIZE * scale, scale, 1.);
+        for value in ["", "code"] {
+            let mut query = value.to_owned();
+            let output = window.run(vec![], |ui| {
+                ui.spacing_mut().interact_size.y = 24.;
+                search(ui, &mut query, "Search");
+            });
+            let center = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Rect(r) if r.corner_radius.nw == 7 => Some(r.rect.center().y),
+                    _ => None,
+                })
+                .unwrap();
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Text(t) if !t.galley.text().is_empty() => Some(t.pos.y + t.galley.size().y / 2.),
+                    _ => None,
+                })
+                .unwrap();
+            assert!((center - text).abs() <= 1., "{scale} {value:?} {center} {text}");
+        }
+    }
 }
