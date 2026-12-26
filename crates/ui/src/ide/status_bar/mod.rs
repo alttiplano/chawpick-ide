@@ -1,3 +1,4 @@
+mod notifications;
 mod radar_pin;
 mod surface;
 
@@ -5,17 +6,20 @@ use super::{Clicked, radar::RadarView};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
-const BELL: &str = app_assets::icon!("layout/icons-status-bar/bell.svg");
 const LOGO: &str = app_assets::icon!("chawpick.svg");
 
 #[derive(Default)]
 pub(super) struct StatusBar {
     logo: Option<egui::TextureHandle>,
-    bell: Option<egui::TextureHandle>,
+    notifications: notifications::Notifications,
     pins: radar_pin::Pins,
 }
 
 impl StatusBar {
+    pub(super) fn notifications_open(&self) -> bool {
+        self.notifications.is_open()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -31,20 +35,7 @@ impl StatusBar {
                 surface::shadow(ui, bar);
                 self.paint_logo(ui, bar);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let width = bar.height() - (bar.right() - ui.max_rect().right());
-                    let (id, slot) = ui.allocate_space(egui::vec2(width, ui.available_height()));
-                    let area = egui::Rect::from_min_max(egui::pos2(slot.left(), bar.top()), bar.max);
-                    ui.interact(area, id, egui::Sense::hover())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let icon = egui::Rect::from_center_size(area.center(), egui::Vec2::splat(16.));
-                    paint_icon(
-                        ui,
-                        &mut self.bell,
-                        BELL,
-                        16.,
-                        icon,
-                        app_design::theme::Palette::of(ui.ctx()).muted,
-                    );
+                    self.notifications.show(ui, bar, language);
                     if offline {
                         ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
                             .on_hover_text(language.text(Text::OfflineDetail));
@@ -180,8 +171,7 @@ mod tests {
             assert!(out.shapes.iter().any(
                 |item| matches!(&item.shape, egui::Shape::Rect(r) if r.rect.center() == logo && r.fill == expected)
             ));
-            let id = bar.bell.as_ref().unwrap().id();
-            assert!(out.shapes.iter().any(|item| matches!(&item.shape, egui::Shape::Mesh(m) if m.texture_id == id && m.calc_bounds().center() == bell)));
+            assert_eq!(find(&out.widgets, "Notifications").rect.center(), bell);
         }
     }
 

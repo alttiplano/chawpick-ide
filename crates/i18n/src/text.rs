@@ -139,6 +139,8 @@ texts! {
     LoginEmail,
     SignOut,
     ViewProfile,
+    Notifications,
+    NoNotifications,
     Offline,
     OfflineDetail,
 

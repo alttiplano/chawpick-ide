@@ -62,6 +62,7 @@ impl Ide {
             if self.settings.is_none()
                 && self.wheel.is_none()
                 && !self.title_bar.menu_open()
+                && !self.status_bar.notifications_open()
                 && !updates.as_ref().is_some_and(|u| u.is_open())
                 && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
             {

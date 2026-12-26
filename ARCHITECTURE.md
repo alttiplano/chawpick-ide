@@ -85,7 +85,8 @@ IDE/
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
-│           ├── status_bar/            # Accent logo and offline indicator.
+│           ├── status_bar/            # Accent logo, offline indicator and status controls.
+│           │   ├── notifications/     # Bell and empty notification popup.
 │           │   └── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.

@@ -216,6 +216,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::LoginEmail => "邮箱",
         Text::SignOut => "退出登录",
         Text::ViewProfile => "查看个人资料",
+        Text::Notifications => "通知",
+        Text::NoNotifications => "暂无通知",
         Text::Offline => "离线",
         Text::OfflineDetail => "无法连接到网站。你的登录状态会保留，并在后台自动重试。",
         Text::WhatsNew => "更新内容",

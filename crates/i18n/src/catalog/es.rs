@@ -218,6 +218,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::LoginEmail => "Correo",
         Text::SignOut => "Cerrar sesión",
         Text::ViewProfile => "Ver perfil",
+        Text::Notifications => "Notificaciones",
+        Text::NoNotifications => "No hay notificaciones",
         Text::Offline => "Sin conexión",
         Text::OfflineDetail => {
             "No se pudo conectar con el sitio web. Tu sesión se conserva y se reintenta en segundo plano."
