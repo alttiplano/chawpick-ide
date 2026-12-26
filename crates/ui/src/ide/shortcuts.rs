@@ -53,10 +53,10 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls) -> Option<Triggered> {
 mod tests {
     use super::*;
     use crate::test_support::Window;
-    use app_preferences::Panel;
+    use app_preferences::{Mode, Panel};
     use eframe::egui::Modifiers;
     #[test]
-    fn exact_non_repeating_panel_and_wheel_keys() {
+    fn exact_non_repeating_mode_panel_and_wheel_keys() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         let mut controls = Controls::default();
         controls.wheels.push(app_preferences::Wheel::empty("Desktop".into()));
@@ -75,6 +75,10 @@ mod tests {
             });
             result
         };
+        for (key, mode) in [(Key::Num1, Mode::Code), (Key::Num2, Mode::Zen)] {
+            assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Mode(mode)));
+            assert_eq!(draw(key, Modifiers::ALT), None);
+        }
         for (key, panel) in [Key::Q, Key::W, Key::E].into_iter().zip(Panel::ALL) {
             assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Panel(panel)));
             assert_eq!(draw(key, Modifiers::ALT), None);

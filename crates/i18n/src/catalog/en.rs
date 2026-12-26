@@ -97,6 +97,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ApplyToAllAgents => "Apply to all agents",
         Text::AgentShortcutSlot => "Shortcut {number}",
         Text::ModeHint => "This mode uses the global shortcuts.",
+        Text::SwitchCode => "Switch to CODE",
+        Text::SwitchZen => "Switch to ZEN",
         Text::ToggleLeft => "Toggle left panel",
         Text::ToggleBottom => "Toggle bottom panel",
         Text::ToggleRight => "Toggle right panel",

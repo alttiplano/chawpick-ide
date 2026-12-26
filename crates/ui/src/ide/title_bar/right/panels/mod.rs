@@ -69,14 +69,7 @@ impl Panels {
             let label = language.text(if *visible { hide } else { show });
             response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
             response.on_hover_ui(|ui| {
-                if let Some(key) = shortcuts[index] {
-                    let modifier = if key.ctrl { "Ctrl" } else { "Alt" };
-                    let shift = if key.shift { "Shift+" } else { "" };
-                    let shortcut = format!("{modifier}+{shift}{}", key.key);
-                    ui.label(language.text_with(Text::PanelTooltip, &[("action", label), ("shortcut", &shortcut)]));
-                } else {
-                    ui.label(label);
-                }
+                super::super::shortcut_tooltip(ui, language, label, shortcuts[index]);
             });
         }
         self.icons

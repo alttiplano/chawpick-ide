@@ -36,7 +36,7 @@ impl Right {
             }
             separator(ui, ui.spacing().item_spacing.x);
             self.panels
-                .show(ui, language, panels.visibility, panels.shortcuts, motion);
+                .show(ui, language, panels.visibility, panels.shortcuts.panels, motion);
             response
         });
         if let Some(updates) = updates {

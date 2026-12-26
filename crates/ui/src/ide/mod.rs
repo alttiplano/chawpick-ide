@@ -65,6 +65,7 @@ impl Ide {
                 && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
             {
                 match triggered.binding {
+                    Binding::Mode(mode) => self.title_bar.set_mode(mode),
                     Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                     Binding::Wheel(index) => {
                         self.wheel = Some(app_action_wheel::Session::hold(
@@ -85,7 +86,7 @@ impl Ide {
             motion,
             title_bar::PanelControls {
                 visibility: &mut self.panels.visibility,
-                shortcuts: preferences.controls.panels,
+                shortcuts: &preferences.controls,
             },
         );
         if session.is_some() && app_window::frame::is_visible(ui) {

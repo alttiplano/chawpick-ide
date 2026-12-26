@@ -13,12 +13,24 @@ mod surface;
 use crate::ide::panels::Visibility;
 use app_account::Session;
 use app_design::{motion::MotionPreference, theme};
-use app_i18n::Language;
+use app_i18n::{Language, Text};
+use app_preferences::{Controls, Mode, Shortcut};
 use app_window::frame;
 use eframe::egui::{self, Response, Ui};
 
 use super::Clicked;
 pub(crate) use right::Updates;
+
+fn shortcut_tooltip(ui: &mut Ui, language: Language, action: &str, key: Option<Shortcut>) {
+    if let Some(key) = key {
+        let modifier = if key.ctrl { "Ctrl" } else { "Alt" };
+        let shift = if key.shift { "Shift+" } else { "" };
+        let shortcut = format!("{modifier}+{shift}{}", key.key);
+        ui.label(language.text_with(Text::PanelTooltip, &[("action", action), ("shortcut", &shortcut)]));
+    } else {
+        ui.label(action);
+    }
+}
 
 fn separator(ui: &mut Ui, existing_gap: f32) {
     ui.add_space(2. * surface::control_padding(ui) - existing_gap);
@@ -39,7 +51,7 @@ pub(super) struct OverlayView<'a> {
 
 pub(super) struct PanelControls<'a> {
     pub visibility: &'a mut Visibility,
-    pub shortcuts: [Option<app_preferences::Shortcut>; 3],
+    pub shortcuts: &'a Controls,
 }
 
 #[derive(Default)]
@@ -50,6 +62,10 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
+    pub(super) fn set_mode(&mut self, mode: Mode) {
+        self.left.mode = mode;
+    }
+
     pub(super) fn radar_open(&self) -> bool {
         self.left.tools.radar.is_open()
     }
@@ -77,11 +93,12 @@ impl TitleBar {
                 separator(ui, 0.);
             }
             // Reserve the right side before sizing the mode selector.
+            let modes = panels.shortcuts.modes;
             triggers.avatar = self
                 .right
                 .show(ui, session, updates.as_deref_mut(), language, motion, panels);
             if session.is_some()
-                && let Some(tool) = self.left.show(ui, language, motion)
+                && let Some(tool) = self.left.show(ui, language, motion, modes)
             {
                 if let Some(updates) = updates {
                     updates.dismiss();

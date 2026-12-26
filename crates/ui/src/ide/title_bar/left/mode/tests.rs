@@ -9,7 +9,14 @@ fn code_is_initial_and_both_modes_support_pointer_and_keyboard() {
     let mut mode = Mode::default();
     let mut draw = |events| {
         let widgets = window.frame(events, |ui| {
-            mode.show(ui, pos2(104., 16.), Language::English, MotionPreference::Reduced)
+            show(
+                &mut mode,
+                ui,
+                pos2(104., 16.),
+                Language::English,
+                MotionPreference::Reduced,
+                [None; 2],
+            )
         });
         (widgets, mode)
     };
@@ -58,7 +65,7 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                         brand_left = size.x / 2. - surface::brand_half_width(ui);
                         separator(ui, 0.);
                         let _ = ui.button(label);
-                        mode.show(ui, end, language, MotionPreference::Reduced);
+                        show(&mut mode, ui, end, language, MotionPreference::Reduced, [None; 2]);
                     });
                 });
                 let code = find(&widgets, "CODE").rect;
@@ -82,7 +89,14 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                 let output = window.run(vec![], |ui| {
                     let end = ui.available_rect_before_wrap().left_center();
                     ui.set_max_width(16. + SLANT + surface::CONTROL_GAP + 2. * width + theme::BUTTON_GAP);
-                    mode.show(ui, end, Language::English, MotionPreference::Reduced);
+                    show(
+                        &mut mode,
+                        ui,
+                        end,
+                        Language::English,
+                        MotionPreference::Reduced,
+                        [None; 2],
+                    );
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);

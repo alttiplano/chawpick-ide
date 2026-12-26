@@ -40,7 +40,9 @@ impl Content {
         let padding = if compact { 14 } else { 32 };
         let top = rect.top() + if compact { 56. } else { 72. };
         let mut bar = ui.new_child(UiBuilder::new().id_salt("header").max_rect(rect.with_max_y(top)));
-        let can_reset = view.store.preferences().controls.panels != app_preferences::Controls::default_panels();
+        let controls = &view.store.preferences().controls;
+        let can_reset = controls.modes != app_preferences::Controls::default_modes()
+            || controls.panels != app_preferences::Controls::default_panels();
         if header::show(&mut bar, view.language, nav.category, can_reset) {
             self.keys.recorder.reset(view.store);
         }

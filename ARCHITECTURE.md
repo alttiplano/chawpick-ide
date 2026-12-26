@@ -130,8 +130,8 @@ IDE/
   the active fonts. `App` registers a single system font provider with egui. When Settings
   opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
-- [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
-  together. The panel toggles and the default wheel have initial bindings.
+- [Controls](crates/preferences/src/controls.rs) validates mode, panel and wheel shortcuts
+  together. CODE and ZEN default to Alt+1 and Alt+2 when those keys are free in older profiles.
   The IDE ignores them in text inputs, modal dialogs and open menus.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six

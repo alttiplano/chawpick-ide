@@ -98,6 +98,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ApplyToAllAgents => "应用于所有智能体",
         Text::AgentShortcutSlot => "快捷键 {number}",
         Text::ModeHint => "此模式使用全局快捷键。",
+        Text::SwitchCode => "切换到 CODE",
+        Text::SwitchZen => "切换到 ZEN",
         Text::ToggleLeft => "切换左侧面板",
         Text::ToggleBottom => "切换底部面板",
         Text::ToggleRight => "切换右侧面板",

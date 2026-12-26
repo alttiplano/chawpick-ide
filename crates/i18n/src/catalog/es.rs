@@ -100,6 +100,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ApplyToAllAgents => "Aplicar a todos los agentes",
         Text::AgentShortcutSlot => "Atajo {number}",
         Text::ModeHint => "Este modo usa los atajos globales.",
+        Text::SwitchCode => "Cambiar a CODE",
+        Text::SwitchZen => "Cambiar a ZEN",
         Text::ToggleLeft => "Mostrar u ocultar el panel izquierdo",
         Text::ToggleBottom => "Mostrar u ocultar el panel inferior",
         Text::ToggleRight => "Mostrar u ocultar el panel derecho",

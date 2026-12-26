@@ -170,6 +170,11 @@ fn parse(text: &str) -> Preferences {
                 if v.get("has_default_wheel").is_none() {
                     controls.migrate_wheels();
                 }
+                if v.get("modes").is_none() {
+                    // Keep existing panel and wheel assignments in older profiles.
+                    controls.modes =
+                        Controls::default_modes().map(|key| key.filter(|&key| controls.lookup(key).is_none()));
+                }
                 Some(controls)
             })
             .filter(|value| value.valid())

@@ -8,6 +8,23 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
     let at = |x, y| center + vec2(x, y) * scale;
     match key {
         Text::Wheel => paint_settings_icon(p, center, SettingsCategory::Wheel, color, size),
+        Text::SwitchCode => {
+            let stroke = (1.5 * scale, color);
+            for side in [-1., 1.] {
+                p.line_segment([at(side * 4., -5.), at(side * 9., 0.)], stroke);
+                p.line_segment([at(side * 9., 0.), at(side * 4., 5.)], stroke);
+            }
+            p.line_segment([at(2., -7.), at(-2., 7.)], stroke);
+        }
+        Text::SwitchZen => {
+            for x in [-1., 1.] {
+                for y in [-1., 1.] {
+                    let corner = at(7. * x, 7. * y);
+                    p.line_segment([corner, at(3. * x, 7. * y)], (1.5 * scale, color));
+                    p.line_segment([corner, at(7. * x, 3. * y)], (1.5 * scale, color));
+                }
+            }
+        }
         Text::SearchSettings => {
             let stroke = (1.5 * scale, color);
             p.circle_stroke(at(-2., -2.), 5.8 * scale, stroke);

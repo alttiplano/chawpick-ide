@@ -257,6 +257,28 @@ fn agent_slot_dismisses_on_escape_blank_space_or_clear_without_removing_the_slot
 }
 
 #[test]
+fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let code = Language::English.text(Text::SwitchCode);
+    let zen = Language::English.text(Text::SwitchZen);
+    let rows = h.draw(vec![]);
+    assert!(find(&rows, code).rect.bottom() < find(&rows, zen).rect.top());
+    assert!(find(&rows, zen).rect.bottom() < find(&rows, Language::English.text(Text::ToggleLeft)).rect.top());
+    h.click(zen);
+    h.press(Key::Num1, Modifiers::ALT);
+    assert_eq!(
+        h.store.preferences().controls.modes,
+        [None, app_preferences::Controls::default_modes()[0]]
+    );
+    h.click(zen);
+    h.click(Language::English.text(Text::ClearSlot));
+    assert_eq!(h.store.preferences().controls.modes, [None; 2]);
+    h.click(Language::English.text(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+}
+
+#[test]
 fn shortcut_recording_transfers_keys_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

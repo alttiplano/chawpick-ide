@@ -152,6 +152,8 @@ texts! {
     ApplyToAllAgents,
     AgentShortcutSlot,
     ModeHint,
+    SwitchCode,
+    SwitchZen,
     ToggleLeft,
     ToggleBottom,
     ToggleRight,

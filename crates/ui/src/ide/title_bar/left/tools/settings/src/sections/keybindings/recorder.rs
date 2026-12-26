@@ -1,5 +1,5 @@
 use app_i18n::Text;
-use app_preferences::{Binding, Controls, Panel, PreferenceStore, Shortcut};
+use app_preferences::{Binding, Controls, Mode, Panel, PreferenceStore, Shortcut};
 use egui::{Context, Event, Key, Modifiers, Ui};
 
 /// The recorder and the workspace use the same rules. Exclude Ctrl+Alt
@@ -51,6 +51,9 @@ impl Recorder {
     pub fn reset(&mut self, store: &mut PreferenceStore) {
         self.cancel();
         let mut controls = store.preferences().controls.clone();
+        for (mode, key) in Mode::ALL.into_iter().zip(Controls::default_modes()) {
+            controls.set_shortcut(Binding::Mode(mode), key);
+        }
         for (panel, key) in Panel::ALL.into_iter().zip(Controls::default_panels()) {
             controls.set_shortcut(Binding::Panel(panel), key);
         }
@@ -90,7 +93,7 @@ impl Recorder {
     ) {
         let recording = self.target == Some(binding);
         let title = match binding {
-            Binding::Panel(_) => view.language.text(label),
+            Binding::Mode(_) | Binding::Panel(_) => view.language.text(label),
             Binding::Wheel(index) => &view.store.preferences().controls.wheels[index].name,
         };
         let (row, clear) = super::shortcut_row::show(ui, view.language, label, title, value, recording);

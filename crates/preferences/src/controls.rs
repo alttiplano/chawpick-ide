@@ -10,6 +10,15 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
+    fn alt(key: char) -> Self {
+        Self {
+            key,
+            alt: true,
+            ctrl: false,
+            shift: false,
+        }
+    }
+
     pub fn valid(self) -> bool {
         (self.key.is_ascii_uppercase() || self.key.is_ascii_digit()) && self.alt != self.ctrl
     }
@@ -113,6 +122,8 @@ impl Wheel {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Controls {
+    #[serde(default)]
+    pub modes: [Option<Shortcut>; 2],
     pub panels: [Option<Shortcut>; 3],
     pub wheels: Vec<Wheel>,
 }
@@ -122,12 +133,7 @@ impl Default for Wheel {
         Self {
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
-            shortcut: Some(Shortcut {
-                key: 'R',
-                alt: true,
-                ctrl: false,
-                shift: false,
-            }),
+            shortcut: Some(Shortcut::alt('R')),
         }
     }
 }
@@ -135,14 +141,27 @@ impl Default for Wheel {
 impl Default for Controls {
     fn default() -> Self {
         Self {
+            modes: Self::default_modes(),
             panels: Self::default_panels(),
             wheels: vec![Wheel::default()],
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    #[default]
+    Code,
+    Zen,
+}
+
+impl Mode {
+    pub const ALL: [Self; 2] = [Self::Code, Self::Zen];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
+    Mode(Mode),
     Panel(Panel),
     Wheel(usize),
 }
@@ -203,18 +222,21 @@ impl Controls {
         }
     }
 
+    pub fn default_modes() -> [Option<Shortcut>; 2] {
+        ['1', '2'].map(|key| Some(Shortcut::alt(key)))
+    }
+
     pub fn default_panels() -> [Option<Shortcut>; 3] {
-        ['Q', 'W', 'E'].map(|key| {
-            Some(Shortcut {
-                key,
-                alt: true,
-                ctrl: false,
-                shift: false,
-            })
-        })
+        ['Q', 'W', 'E'].map(|key| Some(Shortcut::alt(key)))
     }
 
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
+        if let Some(mode) = Mode::ALL
+            .into_iter()
+            .find(|&mode| self.modes[mode as usize] == Some(key))
+        {
+            return Some(Binding::Mode(mode));
+        }
         Panel::ALL
             .into_iter()
             .find(|&panel| self.panels[panel as usize] == Some(key))
@@ -237,6 +259,7 @@ impl Controls {
 
     fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
         match binding {
+            Binding::Mode(mode) => &mut self.modes[mode as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,
         }
@@ -257,6 +280,9 @@ impl Controls {
     pub fn valid(&self) -> bool {
         self.wheels.first().is_some_and(|w| w.name == "Default")
             && self.wheels.len() <= Self::MAX_WHEELS + 1
+            && Mode::ALL.into_iter().all(|mode| {
+                self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
+            })
             && Panel::ALL.into_iter().all(|panel| {
                 self.panels[panel as usize]
                     .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))

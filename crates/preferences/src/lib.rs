@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
-pub use controls::{Binding, Controls, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
+pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
@@ -684,6 +684,29 @@ mod editor_tests {
             let store = PreferenceStore::load_from(path.clone());
             assert_eq!(store.preferences().typography.interface.family, Typeface::Geist);
             assert_eq!(store.preferences().typography.code, FontChoice::CODE);
+        }
+    }
+
+    #[test]
+    fn mode_defaults_respect_legacy_bindings_and_explicitly_cleared_keys() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        let [code, zen] = Controls::default_modes();
+        for owner in [Binding::Panel(Panel::Left), Binding::Wheel(0)] {
+            let mut controls = Controls::default();
+            controls.set_shortcut(owner, code);
+            let mut legacy = serde_json::json!({"format":1,"controls":controls});
+            legacy["controls"].as_object_mut().unwrap().remove("modes");
+            std::fs::write(&path, legacy.to_string()).unwrap();
+            let mut store = PreferenceStore::load_from(path.clone());
+            assert_eq!(store.preferences().controls, controls);
+            controls.set_shortcut(Binding::Mode(Mode::Code), zen);
+            store.set_controls(controls.clone());
+            drop(store);
+            assert_eq!(
+                PreferenceStore::load_from(path.clone()).preferences().controls,
+                controls
+            );
         }
     }
 
