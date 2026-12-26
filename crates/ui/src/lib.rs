@@ -2,6 +2,7 @@ mod account;
 mod ide;
 mod onboarding;
 mod profile;
+mod voice;
 
 #[cfg(test)]
 mod test_support;
@@ -101,6 +102,7 @@ impl App {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
 
+        let before_save = self.preference_store.save_state();
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
         match self.ide.show(
@@ -149,6 +151,14 @@ impl App {
             None => {}
         }
 
+        // A writer can finish after the last input event, including after Settings closes.
+        let save = self.preference_store.save_state();
+        if save != before_save {
+            ui.ctx().request_repaint();
+        }
+        if save == app_preferences::SaveState::Pending {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
         let saved = self.preference_store.preferences();
         if saved.theme != theme {
             ui.ctx().set_theme(theme_preference(saved.theme));
@@ -233,7 +243,13 @@ impl eframe::App for App {
         {
             let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
             match waiting.show(ui, self.preference_store.preferences(), motion, progress) {
-                onboarding::WaitingOutcome::Done => {
+                onboarding::WaitingOutcome::WithoutVoice(id, reason) if signed_in => {
+                    self.ide.voice = voice::Recovery::failed(id, reason, 0, std::time::Instant::now());
+                    self.preference_store.set_voice_pending(false);
+                    self.onboarding = None;
+                    ui.ctx().request_repaint();
+                }
+                onboarding::WaitingOutcome::Done if signed_in => {
                     self.preference_store.set_voice_pending(false);
                     self.onboarding = None;
                     self.show_main(ui, frame, motion);
@@ -242,7 +258,9 @@ impl eframe::App for App {
                     self.account.reopen_browser(ui.ctx());
                     frame::resize_edges(ui);
                 }
-                onboarding::WaitingOutcome::Stay => {
+                onboarding::WaitingOutcome::Stay
+                | onboarding::WaitingOutcome::Done
+                | onboarding::WaitingOutcome::WithoutVoice(..) => {
                     frame::resize_edges(ui);
                 }
             }

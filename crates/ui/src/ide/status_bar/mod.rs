@@ -15,8 +15,15 @@ pub(super) struct MenuShortcut {
     pub pressed: bool,
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) struct Alerts {
+    pub save_failed: bool,
+    pub voice: Option<Result<u8, Text>>,
+}
+
 #[derive(Default)]
 pub(super) struct StatusBar {
+    pub(super) alerts: Alerts,
     start_menu: start_menu::StartMenu,
     notifications: notifications::Notifications,
     pins: radar_pin::Pins,
@@ -51,7 +58,7 @@ impl StatusBar {
                 surface::shadow(ui, bar);
                 let action = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.notifications.show(ui, bar, language);
+                        self.notifications.show(ui, bar, language, offline, self.alerts);
                         if offline {
                             ui.add(
                                 egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate(),

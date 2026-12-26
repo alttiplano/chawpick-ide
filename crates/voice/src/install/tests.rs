@@ -315,6 +315,22 @@ fn resuming_also_checks_the_bytes_already_on_disk() {
 }
 
 #[test]
+fn voice_service_recovers_from_a_temporary_outage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut failed = false;
+    let server = Server::new(move |_, stream| {
+        if failed {
+            reply(stream, 200, "", b"abcdef");
+        } else {
+            failed = true;
+            reply(stream, 503, "", b"");
+        }
+    });
+    assert!(fetch_test(tmp.path(), &server).is_ok());
+    assert_eq!(server.count(), 2);
+}
+
+#[test]
 fn redirects_and_corruption_are_rejected_and_retries_stop() {
     for (status, body, error, count) in [
         (302, &b""[..], InstallError::InvalidResponse, 1),

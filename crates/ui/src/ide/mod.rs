@@ -38,6 +38,7 @@ pub(super) struct Ide {
     panels: panels::Panels,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
+    pub(super) voice: crate::voice::Recovery,
     started: bool,
     wheel: Option<app_action_wheel::Session>,
 }
@@ -90,6 +91,15 @@ impl Ide {
             history: radar.history(),
             failed: radar.failed(),
         };
+        if session.is_some() {
+            self.voice.retain_selection(preferences.voice.as_deref());
+            self.voice.update(ui.ctx(), None);
+        }
+        let save = store.save_state();
+        self.status_bar.alerts = status_bar::Alerts {
+            save_failed: save == app_preferences::SaveState::Failed,
+            voice: self.voice.status(),
+        };
         let status_action = self.status_bar.show(
             ui,
             session.is_some_and(Session::is_offline),
@@ -111,6 +121,16 @@ impl Ide {
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
+            if self.status_bar.alerts.save_failed && self.settings.is_none() {
+                egui::Panel::top("local_save_error").show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(language.text(Text::SaveError));
+                        if ui.button(language.text(Text::TryAgain)).clicked() {
+                            store.retry_failed_save();
+                        }
+                    });
+                });
+            }
             if !session.is_saved() {
                 egui::Panel::top("temporary_session").show(ui, |ui| {
                     ui.label(language.text(Text::SessionNotSaved));
@@ -129,11 +149,13 @@ impl Ide {
                     name: session.display_name(),
                     offline: session.is_offline(),
                     saved: session.is_saved(),
+                    voice_download: self.voice.status(),
                 }),
                 updates: updates.is_some(),
             };
             match self.show_settings(ui.ctx(), triggers.settings, view) {
                 Some(app_settings::Action::CheckForUpdates) => return Some(Clicked::CheckForUpdates),
+                Some(app_settings::Action::InstallVoice(id)) => self.voice.update(ui.ctx(), Some(id)),
                 Some(app_settings::Action::ViewProfile) => {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(session.profile_url()))
                 }

@@ -42,6 +42,7 @@ IDE/
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
 │       ├── account.rs                 # Sign-in prompts and pending session states.
+│       ├── voice.rs                   # Voice errors and background recovery for the active account.
 │       ├── onboarding/                # First-run flow, screens, scenes and widgets.
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.
@@ -90,8 +91,8 @@ IDE/
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
-│           ├── status_bar/            # Accent logo, offline indicator and status controls.
-│           │   ├── notifications/     # Bell and empty notification popup.
+│           ├── status_bar/            # Accent logo, account renewal indicator and status controls.
+│           │   ├── notifications/     # Bell, active errors and voice progress.
 │           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           │   └── start_menu/        # Mini Apps button, pins and recent applications.
 │           │       ├── catalog.rs     # Application identities, labels and artwork.
@@ -191,6 +192,13 @@ IDE/
   IDE routes a destination to the first group in that category. The sidebar, editor and
   workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
+- The status bar reports account renewal separately from local writes and voice availability.
+  The bell reflects active issues and clears them as each service recovers. Settings and the
+  editor offer retries for failed local writes.
+- A signed-in user can continue after a voice failure. This clears the blocking profile flag.
+  [Voice recovery](crates/ui/src/voice.rs) belongs to the active IDE and survives closing Settings.
+  Transient failures have bounded retries. Sign-out drops the job. Settings can request a missing
+  selected voice again after restart.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.
   Settings starts audio only on an explicit preview or language change with effects enabled.

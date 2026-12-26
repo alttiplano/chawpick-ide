@@ -82,11 +82,14 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::SessionReady => "Iniciada",
         Text::SetupVoice => "Voz · {voice}",
         Text::VoiceReady => "Lista",
+        Text::WithoutVoice => "Continuar sin voz",
+        Text::SavingLocal => "Guardando en el equipo…",
+        Text::InstallVoice => "Descargar {voice}",
         Text::VoiceFailed => "No se pudo instalar la voz",
         Text::VoiceUnsupported => "Voz no disponible en este sistema",
         Text::VoiceStorage => "Revisa el espacio y los permisos",
         Text::VoiceInvalid => "No se pudo verificar la voz",
-        Text::VoiceNetwork => "Revisa tu conexión a Internet",
+        Text::VoiceNetwork => "Descarga de voz no disponible",
         Text::VoiceDownloading => "Descargando · {percent} %",
         Text::PreparingWorkspace => "Preparando tu espacio",
         Text::EditorWillOpen => "El editor se abrirá cuando la voz esté lista.",
@@ -248,10 +251,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ViewProfile => "Ver perfil",
         Text::Notifications => "Notificaciones",
         Text::NoNotifications => "No hay notificaciones",
-        Text::Offline => "Sin conexión",
-        Text::OfflineDetail => {
-            "No se pudo conectar con el sitio web. Tu sesión se conserva y se reintenta en segundo plano."
-        }
+        Text::Offline => "Reconectando cuenta",
+        Text::OfflineDetail => "No se pudo renovar la sesión. Puedes seguir trabajando mientras reintentamos.",
         Text::WhatsNew => "Novedades",
         Text::UpdateAndRestart => "Actualizar y reiniciar",
         Text::Update => "Actualizar",

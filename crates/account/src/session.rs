@@ -739,6 +739,23 @@ mod tests {
     }
 
     #[test]
+    fn restored_account_recovers_after_a_temporary_web_failure() {
+        let (origin, web) = fake_web(&[("503 Service Unavailable", ""), ("200 OK", RENEWED)]);
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut session = restored(&origin).unwrap();
+        assert!(eventually(|| !session.has_ended() && session.is_offline()));
+        assert_eq!(session.username(), "zorin");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(super::FIRST_RETRY) + PATIENCE;
+        while session.is_offline() {
+            assert!(!session.has_ended());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(web.join().unwrap().len(), 2);
+    }
+
+    #[test]
     fn offline_keeps_the_session_and_its_keychain_entry() {
         let origin = closed_origin();
         store::save(&origin, &saved("r1")).unwrap();

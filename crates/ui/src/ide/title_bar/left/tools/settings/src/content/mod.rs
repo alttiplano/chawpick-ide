@@ -46,7 +46,32 @@ impl Content {
         if header::show(&mut bar, view.language, nav.category, can_reset) {
             self.keys.recorder.reset(view.store);
         }
-        let area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
+        let mut area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
+        let save = view.store.save_state();
+        if save == SaveState::Pending {
+            // Keep controls stationary while the writer finishes between pointer events.
+            let line = area
+                .with_min_y(top - 12.)
+                .with_max_y(top + 6.)
+                .shrink2(egui::vec2(padding as f32, 0.));
+            bar.put(
+                line,
+                egui::Label::new(RichText::new(view.language.text(Text::SavingLocal)).size(11.).weak()).truncate(),
+            );
+        } else if save == SaveState::Failed {
+            let mut notice = ui.new_child(
+                UiBuilder::new()
+                    .id_salt("save_state")
+                    .max_rect(area.shrink2(egui::vec2(padding as f32, 0.))),
+            );
+            notice.horizontal_wrapped(|ui| {
+                ui.label(view.language.text(Text::SaveError));
+                if ui.button(view.language.text(Text::TryAgain)).clicked() {
+                    view.store.retry_failed_save();
+                }
+            });
+            area.min.y = notice.min_rect().bottom() + 4.;
+        }
         let mut body = ui.new_child(UiBuilder::new().id_salt("body").max_rect(area));
         let groups = crate::sections::groups(nav.category);
         let mut active = groups[0];
@@ -62,14 +87,6 @@ impl Content {
                 .inner_margin(egui::Margin::symmetric(padding, 4))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    if view.store.save_state() == SaveState::Failed {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(view.language.text(Text::SaveError));
-                            if ui.button(view.language.text(Text::TryAgain)).clicked() {
-                                view.store.retry_failed_save();
-                            }
-                        });
-                    }
                     for (index, &group) in groups.iter().enumerate() {
                         if index > 0 {
                             ui.add_space(29.);
@@ -101,7 +118,7 @@ impl Content {
                             Category::Appearance => self.appearance.show(ui, group, view),
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
-                            Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
+                            Category::Audio => self.audio.show(ui, group, view, &mut self.sound, &mut self.action),
                             Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });

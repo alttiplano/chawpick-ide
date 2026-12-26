@@ -17,7 +17,14 @@ impl Notifications {
         self.open
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, bar: Rect, language: Language) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        bar: Rect,
+        language: Language,
+        reconnecting: bool,
+        alerts: super::Alerts,
+    ) {
         let width = bar.height() - (bar.right() - ui.max_rect().right());
         let (id, slot) = ui.allocate_space(vec2(width, ui.available_height()));
         let area = Rect::from_min_max(pos2(slot.left(), bar.top()), bar.max);
@@ -33,6 +40,10 @@ impl Notifications {
         let color = highlight(ui, &trigger, self.open);
         let icon = Rect::from_center_size(area.center(), vec2(16., 16.));
         super::paint_icon(ui, &mut self.bell, BELL, 16., icon, color);
+        let has_alerts = alerts.save_failed || reconnecting || alerts.voice.is_some();
+        if has_alerts {
+            ui.painter().circle_filled(icon.right_top(), 3., Accent::of(ui.ctx()));
+        }
         if !self.open {
             return;
         }
@@ -55,7 +66,29 @@ impl Notifications {
                     .show(ui, |ui| {
                         ui.set_min_size(SIZE - frame.total_margin().sum());
                         let close = header(ui, language);
-                        self.empty_state(ui, language);
+                        if has_alerts {
+                            ui.set_max_width(SIZE.x - frame.total_margin().sum().x);
+                            ui.separator();
+                            if alerts.save_failed {
+                                ui.label(language.text(Text::SaveError));
+                            }
+                            if reconnecting {
+                                ui.label(language.text(Text::OfflineDetail));
+                            }
+                            if let Some(status) = alerts.voice {
+                                match status {
+                                    Ok(percent) => ui.label(
+                                        language
+                                            .text_with(Text::VoiceDownloading, &[("percent", &percent.to_string())]),
+                                    ),
+                                    Err(reason) => {
+                                        ui.label(format!("{} · {}", language.text(Text::Voice), language.text(reason)))
+                                    }
+                                };
+                            }
+                        } else {
+                            self.empty_state(ui, language);
+                        }
                         close
                     })
                     .inner
@@ -140,6 +173,39 @@ mod tests {
         window.run(events, |ui| {
             assert!(bar.show(ui, false, language, None, Default::default()).is_none());
         })
+    }
+
+    #[test]
+    fn notifications_follow_each_service_and_clear_on_recovery() {
+        for language in Language::ALL {
+            let window = Window::new(crate::MIN_SIZE, 1., 1.);
+            let mut bar = StatusBar::default();
+            bar.notifications.open = true;
+            bar.alerts.voice = Some(Err(Text::VoiceNetwork));
+            draw(&window, &mut bar, language, vec![]);
+            let out = draw(&window, &mut bar, language, vec![]);
+            assert!(
+                out.widgets
+                    .iter()
+                    .any(|w| w.text.contains(language.text(Text::VoiceNetwork)))
+            );
+            assert!(!out.widgets.iter().any(|w| w.text == language.text(Text::Offline)));
+            bar.alerts.save_failed = true;
+            let out = window.run(vec![], |ui| {
+                bar.show(ui, true, language, None, Default::default());
+            });
+            for key in [Text::SaveError, Text::OfflineDetail, Text::VoiceNetwork] {
+                let widget = out
+                    .widgets
+                    .iter()
+                    .find(|w| w.text.contains(language.text(key)))
+                    .unwrap();
+                assert!(window.screen().contains_rect(widget.rect));
+            }
+            bar.alerts = Default::default();
+            let out = draw(&window, &mut bar, language, vec![]);
+            find(&out.widgets, language.text(Text::NoNotifications));
+        }
     }
 
     #[test]
