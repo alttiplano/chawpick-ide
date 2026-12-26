@@ -59,11 +59,9 @@ impl StatusBar {
         let response = ui
             .interact(square, ui.scope_id().with("status_logo"), egui::Sense::hover())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let mut accent = app_design::theme::Accent::of(ui.ctx());
-        if response.hovered() {
-            accent = accent.lerp_to_gamma(egui::Color32::BLACK, 0.18);
-        }
-        ui.painter().rect_filled(square, 0.0, accent);
+        let shade = if response.hovered() { 0.32 } else { 0.18 };
+        let background = app_design::theme::Accent::of(ui.ctx()).lerp_to_gamma(egui::Color32::BLACK, shade);
+        ui.painter().rect_filled(square, 0.0, background);
         paint_icon(ui, &mut self.logo, LOGO, 100., square.shrink(3.), egui::Color32::WHITE);
     }
 }
@@ -134,7 +132,10 @@ mod tests {
                     .iter()
                     .find_map(|item| match &item.shape {
                         egui::Shape::Rect(r) if r.rect.width() == r.rect.height() && r.rect.contains_rect(logo) => {
-                            assert_eq!(r.fill, Accent::Green.color(theme));
+                            assert_eq!(
+                                r.fill,
+                                Accent::Green.color(theme).lerp_to_gamma(egui::Color32::BLACK, 0.18)
+                            );
                             Some(r.rect)
                         }
                         _ => None,
@@ -151,27 +152,28 @@ mod tests {
         use app_design::theme::Accent;
         use app_window::test_support::pointer;
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
-        window.set_theme(egui::Theme::Dark);
         let mut bar = StatusBar::default();
         let screen = window.screen();
         let logo = screen.left_bottom() + egui::vec2(13., -13.);
         let bell = screen.right_bottom() - egui::vec2(13., 13.);
-        for pos in [screen.center(), logo, bell, screen.center()] {
-            let out = window.run(pointer(pos, None), |ui| {
-                Accent::Green.apply(ui.ctx());
-                assert!(bar.show(ui, false, Language::English, None).is_none());
-            });
-            assert_eq!(out.cursor == egui::CursorIcon::PointingHand, pos == logo || pos == bell);
-            let green = Accent::Green.color(egui::Theme::Dark);
-            let expected = if pos == logo {
-                green.lerp_to_gamma(egui::Color32::BLACK, 0.18)
-            } else {
-                green
-            };
-            assert!(out.shapes.iter().any(
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            for accent in [Accent::Green, Accent::Blue, Accent::Orange] {
+                for pos in [screen.center(), logo, bell, screen.center()] {
+                    let out = window.run(pointer(pos, None), |ui| {
+                        accent.apply(ui.ctx());
+                        assert!(bar.show(ui, false, Language::English, None).is_none());
+                    });
+                    assert_eq!(out.cursor == egui::CursorIcon::PointingHand, pos == logo || pos == bell);
+                    let expected = accent
+                        .color(theme)
+                        .lerp_to_gamma(egui::Color32::BLACK, if pos == logo { 0.32 } else { 0.18 });
+                    assert!(out.shapes.iter().any(
                 |item| matches!(&item.shape, egui::Shape::Rect(r) if r.rect.center() == logo && r.fill == expected)
             ));
-            assert_eq!(find(&out.widgets, "Notifications").rect.center(), bell);
+                    assert_eq!(find(&out.widgets, "Notifications").rect.center(), bell);
+                }
+            }
         }
     }
 
