@@ -44,7 +44,7 @@ IDE/
 │           ├── title_bar/             # Compose the three regions and coordinate overlays.
 │           │   ├── left/
 │           │   │   ├── tools/         # Upload, settings and menu icons.
-│           │   │   │   ├── setting/src/           # Settings dialog (app-settings).
+│           │   │   │   ├── settings/src/          # Settings dialog (app-settings).
 │           │   │   │   │   ├── lib.rs             # Public Settings API.
 │           │   │   │   │   ├── modal/
 │           │   │   │   │   │   ├── mod.rs         # Compose the dialog, dismiss it and return focus.
@@ -95,10 +95,10 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
-- [`app-settings`](crates/ui/src/ide/title_bar/left/tools/setting/Cargo.toml) is a separate workspace
+- [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace
   crate alongside the title bar tools. `Ide` owns the dialog and opens it from the gear or the action wheel.
   The dialog returns focus to its opener when dismissed.
-- The [settings sections](crates/ui/src/ide/title_bar/left/tools/setting/src/sections/mod.rs) use the existing
+- The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
   The account service retains the session and credentials.
@@ -107,15 +107,15 @@ IDE/
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
   when the selected family or weight changes. Settings previews named faces without changing
   the active fonts. `App` registers a single system font provider with egui. When Settings
-  opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/setting/src/sections/general/language/mod.rs)
+  opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
 - [Controls](crates/preferences/src/controls.rs) validates panel bindings and named wheels
   together. The panel toggles and the default wheel have initial bindings.
   The IDE ignores them in text inputs, modal dialogs and open menus.
-- The [agent card](crates/ui/src/ide/title_bar/left/tools/setting/src/sections/keybindings/agents/mod.rs) saves the
+- The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
-- The [wheel editor](crates/ui/src/ide/title_bar/left/tools/setting/src/sections/action_wheel/mod.rs) assigns
+- The [wheel editor](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/action_wheel/mod.rs) assigns
   slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
   opens while its shortcut is held (running the hovered action on release, or cancelling
   when the pointer stays unmoved or returns to the center) and returns selections to the

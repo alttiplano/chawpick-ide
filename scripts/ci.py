@@ -22,7 +22,7 @@ def classify(path):
     if path.endswith(".md") and ("/" not in path or path.startswith(("public/docs/", "packaging/"))):
         return {"docs"}
     # app-settings is a separate workspace crate nested under the title bar.
-    if path.startswith("crates/ui/src/ide/title_bar/left/tools/setting/"):
+    if path.startswith("crates/ui/src/ide/title_bar/left/tools/settings/"):
         return FULL
     if path.startswith("crates/ui/src/") and path.endswith(".rs"):
         return UI
