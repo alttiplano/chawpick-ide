@@ -257,6 +257,103 @@ fn agent_slot_dismisses_on_escape_blank_space_or_clear_without_removing_the_slot
 }
 
 #[test]
+fn shortcut_search_shares_the_global_and_modes_heading_space() {
+    let mut h = Harness::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        h.window.set_theme(theme);
+        for (size, scale) in [
+            (app_window::MIN_SIZE, 1.5),
+            (app_window::INITIAL_SIZE, 1.),
+            (vec2(1920., 1080.), 2.),
+        ] {
+            h.window.resize(size * scale, scale, 1.);
+            h.draw(vec![]);
+            h.press(egui::Key::F, egui::Modifiers::CTRL);
+            h.draw(vec![]);
+            for lang in Language::ALL {
+                let output = h.window.run(vec![], |ui| {
+                    h.dialog.show(ui.ctx(), view(&mut h.store, lang));
+                });
+                let heading = output
+                    .widgets
+                    .iter()
+                    .filter(|w| w.text == lang.text(Text::GlobalKeys))
+                    .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+                    .unwrap()
+                    .rect;
+                let modes = find(&output.widgets, lang.text(Text::ShortcutModes)).rect;
+                let row = find(&output.widgets, lang.text(Text::SwitchCode)).rect;
+                let field = output
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        Shape::Rect(r) if r.corner_radius.nw == 7 && r.rect.left() > heading.right() => {
+                            assert!(item.clip_rect.expand(1.).contains_rect(r.rect));
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(field.left() > modes.right());
+                assert!((field.center().y - heading.union(modes).center().y).abs() < 2.);
+                assert!(field.bottom() > modes.center().y && field.bottom() < row.top());
+                assert!((field.right() - row.right() - 7.).abs() < 1.);
+            }
+        }
+    }
+}
+
+#[test]
+fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    let code = Language::English.text(Text::SwitchCode);
+    h.click("Global");
+    h.press(Key::F, Modifiers::CTRL);
+    let results = h.draw(vec![Event::Text("aLt + Q".into())]);
+    find(&results, left);
+    assert!(!results.iter().any(|w| w.text == code));
+    h.click(left);
+    h.press(Key::F, Modifiers::CTRL);
+    let results = h.draw(vec![]);
+    find(&results, "No matches");
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'F');
+    h.press(Key::Escape, Modifiers::NONE);
+    let results = h.draw(vec![]);
+    find(&results, code);
+    find(&results, "Codex");
+    h.press(Key::F, Modifiers::COMMAND);
+    let results = h.draw(vec![Event::Text("PaNel".into())]);
+    find(&results, left);
+    find(&results, Language::English.text(Text::ToggleRight));
+    assert!(!results.iter().any(|w| w.text == code));
+    h.click("AI agents");
+    find(&h.draw(vec![]), "Codex");
+    find(&h.draw(vec![]), code);
+}
+
+#[test]
+fn shortcut_search_filters_custom_wheels_and_leaves_agents_alone() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let mut controls = h.store.preferences().controls.clone();
+    controls.wheels.push(app_preferences::Wheel::empty("Desktop".into()));
+    h.store.set_controls(controls);
+    h.press(Key::F, Modifiers::CTRL);
+    let results = h.draw(vec![Event::Text("codex".into())]);
+    find(&results, "Codex");
+    find(&results, "No matches");
+    assert!(!results.iter().any(|w| w.text == "Desktop"));
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::F, Modifiers::CTRL);
+    let results = h.draw(vec![Event::Text("desk".into())]);
+    find(&results, "Desktop");
+    find(&results, "Codex");
+    assert!(!results.iter().any(|w| w.text == "Default"));
+}
+
+#[test]
 fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

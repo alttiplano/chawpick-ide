@@ -4,7 +4,7 @@ mod recorder;
 mod shortcut_row;
 
 use crate::View;
-use app_i18n::Text;
+use app_i18n::{Language, Text};
 use egui::Ui;
 
 pub use recorder::shortcut;
@@ -13,10 +13,25 @@ pub(crate) use recorder::{Recorder, take_key};
 #[derive(Default)]
 pub(crate) struct Keys {
     agents: agents::Agents,
+    query: String,
+    filter: String,
     pub recorder: Recorder,
 }
 
 impl Keys {
+    pub fn clear_search(&mut self) {
+        self.query.clear();
+        self.filter.clear();
+    }
+
+    pub fn search(&mut self, ui: &mut Ui, top: f32, lang: Language) {
+        if global::search(ui, top, lang, &mut self.query) {
+            self.filter = self.query.trim().to_lowercase();
+            self.agents.selected_slot = None;
+            self.recorder.cancel();
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>) {
         match group {
             Text::Agents => {
@@ -26,7 +41,7 @@ impl Keys {
                 }
             }
             Text::GlobalKeys => {
-                global::show(ui, view, &mut self.recorder);
+                global::show(ui, view, &mut self.recorder, &self.filter);
                 if self.recorder.is_recording() {
                     self.agents.selected_slot = None;
                 }

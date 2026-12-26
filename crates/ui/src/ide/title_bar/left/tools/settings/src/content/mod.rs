@@ -32,6 +32,7 @@ impl Content {
             if nav.category != Category::Audio {
                 self.audio = audio::Audio::default();
             }
+            self.keys.clear_search();
             self.sound = None;
             self.confirm = false;
         }
@@ -90,6 +91,9 @@ impl Content {
                             ui.painter().circle_filled(center, 2.5, Accent::of(ui.ctx()));
                         } else {
                             ui.label(heading);
+                        }
+                        if group == Text::GlobalKeys {
+                            self.keys.search(ui, y, view.language);
                         }
                         ui.add_space(8.);
                         ui.push_id(group as u32, |ui| match nav.category {

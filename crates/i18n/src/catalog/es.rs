@@ -92,6 +92,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnreachable => "No se pudo conectar con el sitio web. Revisa tu conexión.",
         Text::WebsiteUnexpected => "El sitio web envió una respuesta que esta versión no entiende.",
         Text::SearchSettings => "Buscar ajustes",
+        Text::SearchShortcuts => "Buscar atajos",
         Text::SearchAgents => "Buscar agentes",
         Text::NoSettings => "Sin resultados",
         Text::Shortcuts => "Atajos de teclado",
