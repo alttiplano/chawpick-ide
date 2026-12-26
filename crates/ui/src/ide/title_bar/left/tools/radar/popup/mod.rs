@@ -23,6 +23,7 @@ pub(super) fn show(
     egui::Area::new(trigger.id.with("dropdown"))
         .fixed_pos(pos2(ctx.content_rect().left() + 8., bounds.top() + 4.))
         .default_width(width)
+        .constrain(false)
         .order(egui::Order::Foreground)
         .fade_in(false)
         .sense(Sense::hover())
@@ -30,6 +31,8 @@ pub(super) fn show(
             style::frame(ui)
                 .show(ui, |ui| {
                     ui.set_width(width - 2.);
+                    // Area remembers the shorter pins-only frame until the other sensors respond.
+                    ui.set_max_height(height - 2.);
                     ui.spacing_mut().item_spacing.y = 0.;
                     let mut buttons = Vec::with_capacity(9);
                     let controls = header(ui, language, *options);
@@ -38,9 +41,8 @@ pub(super) fn show(
                         ui.ctx().request_repaint();
                     }
                     buttons.push(controls);
-                    let available = height - style::HEADER;
+                    let available = ui.available_height();
                     let action = egui::ScrollArea::vertical()
-                        .max_height(available)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             if *options {
@@ -96,8 +98,10 @@ fn metrics(
 ) -> Option<Clicked> {
     let pins = &view.preferences.pinned;
     let mut changed = None;
-    let compact = available < 353.;
-    let row_height = if compact { 28. } else { 36. };
+    const FOOTER: f32 = 5.;
+    let heading_height = (available * 0.08).floor().clamp(23., 34.);
+    let rows = available - 2. * heading_height - FOOTER;
+    let row_height = (rows / Metric::ALL.len() as f32).floor().clamp(28., 42.);
     for (pinned, heading) in [(true, Text::RadarPinned), (false, Text::RadarSystem)] {
         let mut first = true;
         for metric in Metric::ALL {
@@ -105,10 +109,7 @@ fn metrics(
                 continue;
             }
             if first {
-                let (rect, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), if compact { 23. } else { 30. }),
-                    Sense::hover(),
-                );
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), heading_height), Sense::hover());
                 ui.painter().text(
                     rect.left_center() + vec2(14., 1.),
                     Align2::LEFT_CENTER,
@@ -138,7 +139,7 @@ fn metrics(
             ui.add_space(14.);
         });
     }
-    ui.add_space(5.);
+    ui.add_space(FOOTER);
     changed
 }
 

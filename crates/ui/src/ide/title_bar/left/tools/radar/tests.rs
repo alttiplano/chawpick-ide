@@ -210,3 +210,49 @@ fn opening_another_tool_closes_radar_and_an_active_modal_blocks_it() {
     assert!(click(Text::Radar, false));
     assert!(!click(Text::QuickMenu, false));
 }
+
+#[test]
+fn popup_grows_when_the_first_full_sample_arrives_and_after_leaving_options() {
+    let mut h = Harness::new(Language::English);
+    h.window.resize(crate::INITIAL_SIZE, 1., 1.);
+    let full = std::mem::take(&mut h.history);
+    h.history.record(
+        Instant::now(),
+        [
+            (Metric::Cpu, Reading::Percent(18.4)),
+            (Metric::Ram, Reading::Percent(65.5)),
+        ],
+    );
+    h.click("Radar");
+    h.history = full;
+    let check = |out: Output| {
+        for label in ["CPU", "Battery"] {
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(t) if t.galley.text() == label && item.clip_rect.contains_rect(t.visual_bounding_rect())
+            )), "{label} should be fully visible without scrolling");
+        }
+    };
+    check(h.draw(vec![]));
+    h.click("Radar settings");
+    check(h.click("Radar settings"));
+    for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        check(h.draw(vec![]));
+    }
+}
+
+#[test]
+fn status_readings_use_the_secondary_text_color_in_both_themes() {
+    let mut h = Harness::new(Language::English);
+    for theme in [Theme::Light, Theme::Dark] {
+        h.window.set_theme(theme);
+        let muted = app_design::theme::Palette::for_theme(theme).muted;
+        let out = h.draw(vec![]);
+        for label in ["CPU 18.4 %", "RAM 65.5 %"] {
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(t) if t.galley.text() == label && t.galley.job.sections[0].format.color == muted
+            )));
+        }
+    }
+}

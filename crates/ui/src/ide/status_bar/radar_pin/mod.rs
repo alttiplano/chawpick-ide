@@ -24,7 +24,7 @@ pub(super) fn show(ui: &mut Ui, language: Language, view: RadarView<'_>) {
         };
         let size = ui
             .painter()
-            .layout_no_wrap(text.clone(), font.clone(), palette.foreground)
+            .layout_no_wrap(text.clone(), font.clone(), palette.muted)
             .size();
         let width = (size.x + 33.).max(106.);
         if remaining >= width + 32. && overflow.is_empty() {
@@ -36,7 +36,7 @@ pub(super) fn show(ui: &mut Ui, language: Language, view: RadarView<'_>) {
     }
     ui.spacing_mut().item_spacing.x = 0.;
     if !overflow.is_empty() && remaining >= 32. {
-        ui.label(format!("+{}", overflow.len()))
+        ui.colored_label(palette.muted, format!("+{}", overflow.len()))
             .on_hover_text(overflow.join("\n"));
     }
     for (i, (metric, text, detail, width)) in pins.into_iter().rev().enumerate() {
@@ -55,14 +55,14 @@ pub(super) fn show(ui: &mut Ui, language: Language, view: RadarView<'_>) {
             metric,
             rect.left_center() + vec2(14., 0.),
             15.,
-            palette.foreground,
+            palette.muted,
         );
         ui.painter().text(
             rect.left_center() + vec2(26., 0.),
             Align2::LEFT_CENTER,
             text,
             font.clone(),
-            palette.foreground,
+            palette.muted,
         );
     }
 }
