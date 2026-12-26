@@ -49,6 +49,8 @@ fn waves(ui: &Ui, rect: Rect, progress: f32) {
     }
 
     let accent = Accent::of(ui.ctx());
+    // Reserve room for the moving crest and a clear edge on both sides.
+    let outer_spread = rect.height() * 0.5 - 10.;
     let phase = (1. - progress) * 3.8;
     for row in -3..=3 {
         let depth = row as f32 / 3.;
@@ -63,7 +65,7 @@ fn waves(ui: &Ui, rect: Rect, progress: f32) {
             let t = column as f32 / 48.;
             let x = gap + span * t;
             // Fan out from the logo, then settle into parallel contours.
-            let spread = 21.5 - 12. * (1. - t).powi(6);
+            let spread = egui::lerp(outer_spread..=9.5, (1. - t).powi(6));
             let angle = t * 8. - 0.2 + phase + depth * 0.28;
             let y = depth * spread - angle.sin() * (10. - 6. * t);
             left.push(center + vec2(-x, y));
@@ -77,24 +79,34 @@ fn waves(ui: &Ui, rect: Rect, progress: f32) {
 #[test]
 fn waves_stay_mirrored_and_clear_of_the_logo_during_reveal() {
     let window = crate::test_support::Window::new(crate::MIN_SIZE, 1., 1.);
-    let rect = Rect::from_center_size(window.screen().center(), vec2(style::SIZE.x, style::LOGO));
-    for progress in [0., 0.5, 1.] {
-        let output = window.run(vec![], |ui| waves(ui, rect, progress));
-        let paths: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|item| match &item.shape {
-                egui::Shape::Path(path) => Some(&path.points),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(paths.len(), 14);
-        for pair in paths.as_chunks::<2>().0 {
-            for (left, right) in pair[0].iter().zip(pair[1]) {
-                assert!(rect.contains(*left) && rect.contains(*right));
-                assert!(left.x < rect.center().x - style::LOGO * 0.5);
-                assert!((left.x + right.x - 2. * rect.center().x).abs() < 0.01);
-                assert_eq!(left.y, right.y);
+    for height in [style::LOGO, style::ART_HEIGHT] {
+        let rect = Rect::from_center_size(window.screen().center(), vec2(style::SIZE.x, height));
+        let inner = rect.shrink(2.);
+        for step in 0..=20 {
+            let progress = step as f32 / 20.;
+            let output = window.run(vec![], |ui| waves(ui, rect, progress));
+            let paths: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) => Some(&path.points),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(paths.len(), 14);
+            let extent = paths
+                .iter()
+                .flat_map(|path| path.iter())
+                .map(|point| (point.y - rect.center().y).abs())
+                .fold(0_f32, f32::max);
+            assert!(extent > height * 0.5 - 7.);
+            for pair in paths.as_chunks::<2>().0 {
+                for (left, right) in pair[0].iter().zip(pair[1]) {
+                    assert!(inner.contains(*left) && inner.contains(*right));
+                    assert!(left.x < rect.center().x - style::LOGO * 0.5);
+                    assert!((left.x + right.x - 2. * rect.center().x).abs() < 0.01);
+                    assert_eq!(left.y, right.y);
+                }
             }
         }
     }
