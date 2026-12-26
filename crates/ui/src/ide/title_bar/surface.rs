@@ -85,7 +85,7 @@ impl BrandFace {
             && (pos.x - self.bounds.center().x).abs() <= self.bounds.width() / 2. - self.inset * depth
     }
 
-    pub fn paint(self, ui: &Ui, pinned: bool) {
+    pub fn paint(self, ui: &Ui) {
         let painter = ui.painter();
         let [left, right, mut base_right, mut base_left] = corners(self.bounds);
         base_right.x -= self.inset;
@@ -95,19 +95,10 @@ impl BrandFace {
         } else {
             (Color32::WHITE, Color32::from_gray(234))
         };
-        let accent = Accent::of(ui.ctx());
-        let bottom = if pinned {
-            bottom.lerp_to_gamma(accent, 0.19)
-        } else {
-            bottom
-        };
         gradient(painter, [left, right, base_right, base_left], top, bottom);
-        let edge = if pinned { accent } else { border(ui) };
+        let edge = border(ui);
         painter.line_segment([left, base_left], (1., edge));
         painter.line_segment([right, base_right], (1., edge));
-        if pinned {
-            painter.line_segment([base_left, base_right], (1.3, accent));
-        }
     }
 }
 

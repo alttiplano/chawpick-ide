@@ -43,7 +43,7 @@ impl Wordmark {
             self.state.toggle_pin();
         }
         let pinned = self.state == notch::State::Pinned;
-        face.paint(ui, pinned);
+        face.paint(ui);
         response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), pinned, app_brand::DISPLAY_NAME));
         self.trigger = Some(face);
         let palette = Palette::of(ui.ctx());
