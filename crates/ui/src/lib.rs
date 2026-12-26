@@ -183,7 +183,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.system.update(ui.ctx());
         let had_session = self.account.session().is_some();
-        self.account.update();
+        self.account.update(ui.ctx());
         if had_session && self.account.session().is_none() {
             self.radar.stop();
             self.ide = Ide::default();

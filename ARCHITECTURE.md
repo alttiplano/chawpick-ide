@@ -141,7 +141,13 @@ IDE/
 - The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
-  The account service retains the session and credentials.
+- [Account](crates/account/src/session.rs) owns credentials and session renewal. Each saved login
+  has a random local ID that survives token rotation. A [per-origin record](crates/account/src/session/local.rs)
+  in the OS state directory contains only this ID and the active or signed-out state. Existing
+  credentials without an ID remain readable on upgrade. The renewal worker checks this record
+  every two seconds while idle so other windows can end their session offline, without waking egui.
+  [Sign-out](crates/account/src/session/sign_out.rs) confirms local invalidation independently of
+  the web request. Restoration retries pending keychain cleanup only for the closed login.
 - [Typography](crates/preferences/src/typography.rs) stores interface and code choices independently.
   The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and

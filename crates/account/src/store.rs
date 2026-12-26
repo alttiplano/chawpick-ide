@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 /// Enough to restore the offline profile and renew without storing the access token.
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Saved {
+    #[serde(default)]
+    pub login: [u8; 16],
     pub user_id: String,
     pub username: String,
     pub refresh_token: String,
@@ -105,6 +107,10 @@ pub(crate) mod keychain {
         lock(&MISSING).insert(origin.to_owned());
     }
 
+    pub(crate) fn unlock(origin: &str) {
+        lock(&MISSING).remove(origin);
+    }
+
     pub(crate) fn get(origin: &str) -> Result<Option<String>, NoKeychain> {
         check(origin)?;
         Ok(lock(&ENTRIES).get(origin).cloned())
@@ -141,6 +147,7 @@ mod tests {
 
     fn saved(token: &str) -> Saved {
         Saved {
+            login: [0; 16],
             user_id: "u".to_owned(),
             username: "zorin".to_owned(),
             refresh_token: token.to_owned(),

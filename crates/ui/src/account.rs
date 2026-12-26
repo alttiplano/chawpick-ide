@@ -1,4 +1,4 @@
-use app_account::{Error, Restore, Session, SignIn};
+use app_account::{Error, Restore, RestoreError, Session, SignIn, SignOut};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
@@ -9,6 +9,7 @@ const BUTTON_WIDTH: f32 = 120.0;
 
 enum Step {
     Restoring(Restore),
+    SigningOut { task: SignOut, close_after: bool },
     SignedOut,
     Expired,
     Waiting(SignIn),
@@ -17,6 +18,7 @@ enum Step {
 }
 
 enum Failure {
+    Restore(RestoreError),
     SignIn(Error),
     // The OS supplies this error in its own language.
     Start(String),
@@ -25,6 +27,12 @@ enum Failure {
 impl Failure {
     fn message(&self, language: Language) -> String {
         match self {
+            Self::Restore(error) => language
+                .text(match error {
+                    RestoreError::Keychain => Text::KeychainUnavailable,
+                    RestoreError::Storage => Text::RestoreFailed,
+                })
+                .to_owned(),
             Self::SignIn(error) => language
                 .text(match error {
                     Error::TimedOut => Text::SignInTimedOut,
@@ -53,12 +61,31 @@ impl Account {
     }
 
     /// Poll before drawing, even while the sign-in screen is hidden.
-    pub(super) fn update(&mut self) {
+    pub(super) fn update(&mut self, ctx: &egui::Context) {
         let next = match &mut self.step {
             Step::Restoring(restore) => restore.poll().map(|found| match found {
-                Some(session) => Step::SignedIn(session),
-                None => Step::SignedOut,
+                Ok(Some(session)) => Step::SignedIn(session),
+                Ok(None) => Step::SignedOut,
+                Err(error) => Step::Failed(Failure::Restore(error)),
             }),
+            Step::SigningOut { task, close_after } => {
+                if task.failed() {
+                    return;
+                }
+                let closed = task.poll();
+                if closed == Some(true) {
+                    if *close_after {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Some(Step::SignedOut)
+                } else {
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                        *close_after = true;
+                    }
+                    None
+                }
+            }
             Step::Waiting(sign_in) => sign_in.poll().map(|outcome| match outcome {
                 Ok(session) => Step::SignedIn(session),
                 Err(error) => Step::Failed(Failure::SignIn(error)),
@@ -95,7 +122,10 @@ impl Account {
 
     pub(super) fn sign_out(&mut self) {
         if let Step::SignedIn(session) = std::mem::replace(&mut self.step, Step::SignedOut) {
-            session.sign_out();
+            self.step = Step::SigningOut {
+                task: session.sign_out(),
+                close_after: false,
+            };
         }
     }
 
@@ -131,7 +161,20 @@ impl Account {
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.3);
             match &mut self.step {
-                Step::Restoring(_) => {}
+                Step::Restoring(_) => {
+                    ui.label(language.text(Text::RestoringSession));
+                }
+                Step::SigningOut { task, .. } if task.failed() => {
+                    ui.colored_label(ui.visuals().error_fg_color, language.text(Text::SignOutFailed));
+                    ui.add_space(GAP);
+                    if buttons(ui, &[language.text(Text::TryAgain)]).is_some() {
+                        task.retry();
+                        ui.ctx().request_repaint();
+                    }
+                }
+                Step::SigningOut { .. } => {
+                    ui.label(language.text(Text::SigningOut));
+                }
                 Step::Failed(failure) => {
                     ui.colored_label(ui.visuals().error_fg_color, failure.message(language));
                     ui.add_space(GAP);
@@ -148,7 +191,12 @@ impl Account {
             self.step = Step::SignedOut;
             ui.ctx().request_repaint();
         } else if retry {
-            self.start_sign_in(ui.ctx());
+            if matches!(self.step, Step::Failed(Failure::Restore(_))) {
+                self.step = Step::Restoring(Restore::start(&self.web, repaint(ui.ctx())));
+            } else {
+                self.start_sign_in(ui.ctx());
+            }
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -192,6 +240,29 @@ mod tests {
     use super::*;
     use crate::test_support::{Window, find};
     use egui::{Event, Modifiers, PointerButton, vec2};
+
+    #[test]
+    fn recovery_errors_offer_a_retry_and_a_way_back_in_every_language() {
+        let window = Window::new(crate::MIN_SIZE, 1.0, 1.0);
+        for language in Language::ALL {
+            for (error, label) in [
+                (RestoreError::Keychain, Text::KeychainUnavailable),
+                (RestoreError::Storage, Text::RestoreFailed),
+            ] {
+                let mut account = Account {
+                    web: "http://127.0.0.1".into(),
+                    step: Step::Failed(Failure::Restore(error)),
+                };
+                let widgets = window.frame(Vec::new(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| account.show_pending(ui, language));
+                });
+                for text in [label, Text::Cancel, Text::TryAgain] {
+                    assert!(window.screen().contains_rect(find(&widgets, language.text(text)).rect));
+                }
+                assert!(!account.waiting());
+            }
+        }
+    }
 
     #[test]
     fn one_browser_request_per_attempt_and_cancel_allows_retry() {

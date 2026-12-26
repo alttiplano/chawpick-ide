@@ -54,6 +54,15 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::MuteMusic => "Mute the music",
         Text::UnmuteMusic => "Unmute the music",
         Text::TryAgain => "Try again",
+        Text::RestoringSession => "Restoring your session…",
+        Text::KeychainUnavailable => {
+            "The system keychain is unavailable. Unlock it and try again, or cancel to return to sign-in."
+        }
+        Text::RestoreFailed => "Couldn’t read the local session status. Check folder permissions and try again.",
+        Text::SigningOut => "Signing out…",
+        Text::SignOutFailed => {
+            "Couldn’t confirm sign-out on this device. Your account may reopen when you restart. Please try again."
+        }
         Text::SessionEnded => "Your session ended. Sign in again to continue.",
         Text::CouldNotStartSignIn => "Couldn't start signing in: {error}",
         Text::WaitingForBrowser => "Sign in using your browser",

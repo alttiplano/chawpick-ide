@@ -55,6 +55,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::MuteMusic => "Silenciar la música",
         Text::UnmuteMusic => "Activar la música",
         Text::TryAgain => "Reintentar",
+        Text::RestoringSession => "Recuperando tu sesión…",
+        Text::KeychainUnavailable => {
+            "No se puede acceder al llavero del sistema. Desbloquéalo y reintenta o cancela para volver al inicio de sesión."
+        }
+        Text::RestoreFailed => {
+            "No se pudo leer el estado de la sesión local. Revisa los permisos de la carpeta y vuelve a intentarlo."
+        }
+        Text::SigningOut => "Cerrando sesión…",
+        Text::SignOutFailed => {
+            "No se pudo confirmar el cierre en este equipo. Tu cuenta podría volver a abrirse al reiniciar. Vuelve a intentarlo."
+        }
         Text::SessionEnded => "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",
         Text::CouldNotStartSignIn => "No se pudo comenzar el inicio de sesión: {error}",
         Text::WaitingForBrowser => "Inicia sesión en tu navegador",
