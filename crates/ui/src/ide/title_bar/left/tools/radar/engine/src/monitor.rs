@@ -27,6 +27,7 @@ struct Sample {
     demand: Demand,
     at: Instant,
     readings: Readings,
+    measured: [bool; Metric::ALL.len()],
 }
 
 struct Worker {
@@ -60,7 +61,10 @@ impl Monitor {
     /// Call on each visible frame to drain samples without blocking the UI.
     pub fn watch(&mut self, open: bool, preferences: &RadarPreferences, wake: impl Fn() + Send + 'static) {
         if !open && preferences.pinned.is_empty() {
-            self.stop();
+            if self.worker.take().is_some() {
+                self.history.clear_samples();
+            }
+            self.failed = None;
             return;
         }
         let demand = Demand::new(open, preferences);
@@ -75,7 +79,9 @@ impl Monitor {
             }
             loop {
                 match worker.samples.try_recv() {
-                    Ok(sample) if sample.demand == demand => self.history.push(sample.at, sample.readings),
+                    Ok(sample) if sample.demand == demand => {
+                        self.history.push(sample.at, sample.readings, sample.measured)
+                    }
                     Ok(_) => continue,
                     Err(mpsc::TryRecvError::Empty) => return,
                     Err(mpsc::TryRecvError::Disconnected) => break,
@@ -130,6 +136,7 @@ impl Worker {
                 demand,
                 at: Instant::now(),
                 readings,
+                measured: sensors.measured(demand),
             };
             if send.send(sample).is_err() {
                 return;
@@ -185,6 +192,7 @@ mod tests {
         send.send(Sample {
             demand,
             at: Instant::now(),
+            measured: demand.metrics,
             readings: [(Metric::Gpu, Reading::Percent(35.))].into_iter().collect(),
         })
         .unwrap();
@@ -195,11 +203,13 @@ mod tests {
         let sample = || Sample {
             demand: requested,
             at: Instant::now(),
+            measured: requested.metrics,
             readings: [(Metric::Ram, Reading::Percent(62.))].into_iter().collect(),
         };
         send.send(sample()).unwrap();
         monitor.watch(false, &prefs, || panic!());
         assert_eq!(monitor.history().latest(Metric::Ram), Some(Reading::Percent(62.)));
+        assert!(!monitor.history().is_unavailable(Metric::Battery));
         assert!(changes.try_recv().is_err());
         let mut updated = prefs;
         for interval in RadarInterval::ALL {
@@ -225,6 +235,7 @@ mod tests {
         let receive = || worker.samples.recv_timeout(Duration::from_secs(5)).unwrap();
         let first = receive();
         assert!(matches!(first.readings, Readings::Snapshot(values) if values[Metric::Network as usize].is_none()));
+        assert_eq!(first.measured[Metric::Network as usize], !has_counters);
         if has_counters {
             let rate = receive();
             assert!(
@@ -233,6 +244,7 @@ mod tests {
             );
         }
         let next = receive();
+        assert!(next.measured[Metric::Network as usize]);
         assert!(matches!(next.readings, Readings::Snapshot(_)));
         assert!(next.at.duration_since(first.at) >= demand.interval);
     }

@@ -6,6 +6,7 @@ use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, System};
 pub(super) struct Cpu {
     previous: Option<Instant>,
     last: Option<Reading>,
+    pub(super) warming_up: bool,
 }
 
 impl Cpu {
@@ -17,7 +18,10 @@ impl Cpu {
             return self.last;
         }
         system.refresh_cpu_usage();
-        self.previous.replace(Instant::now())?;
+        self.warming_up = self.previous.replace(Instant::now()).is_none();
+        if self.warming_up {
+            return None;
+        }
         let usage = system.global_cpu_usage();
         self.last = (!system.cpus().is_empty() && usage.is_finite()).then(|| Reading::Percent(usage.clamp(0., 100.)));
         self.last

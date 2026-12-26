@@ -219,19 +219,91 @@ fn opening_another_tool_closes_radar_and_an_active_modal_blocks_it() {
 }
 
 #[test]
-fn popup_grows_when_the_first_full_sample_arrives_and_after_leaving_options() {
+fn opening_reserves_all_rows_until_the_last_reading_arrives() {
+    for language in Language::ALL {
+        for (size, scale, theme) in [
+            (crate::INITIAL_SIZE, 1., Theme::Dark),
+            (crate::MIN_SIZE, 1.5, Theme::Light),
+        ] {
+            let mut h = Harness::new(language);
+            h.window.resize(size * scale, scale, 1.);
+            h.window.set_theme(theme);
+            let full = std::mem::take(&mut h.history);
+            let positions = |out: &Output| {
+                Metric::ALL.map(|metric| {
+                    let name = crate::ide::radar::label(language, metric);
+                    out.shapes
+                        .iter()
+                        .find_map(|item| match &item.shape {
+                            egui::Shape::Text(t) if t.galley.text() == name => {
+                                assert!(item.clip_rect.contains_rect(t.visual_bounding_rect()));
+                                Some(t.pos)
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| panic!("missing {name}"))
+                })
+            };
+            let first = h.click(language.text(Text::Radar));
+            let initial = positions(&first);
+            let placeholders = |out: &Output| {
+                out.shapes
+                    .iter()
+                    .filter(|item| matches!(&item.shape, egui::Shape::Text(t) if matches!(t.galley.text(), "…" | "—")))
+                    .count()
+            };
+            assert_eq!(placeholders(&first), Metric::ALL.len());
+            for (metrics, waiting) in [(&[Metric::Cpu, Metric::Ram][..], 6), (&Metric::ALL[..], 1)] {
+                h.history.record(
+                    Instant::now(),
+                    metrics
+                        .iter()
+                        .copied()
+                        .filter(|&m| m != Metric::Network)
+                        .map(|m| (m, full.latest(m).unwrap())),
+                );
+                let partial = h.draw(vec![]);
+                assert_eq!(positions(&partial), initial);
+                assert_eq!(placeholders(&partial), waiting);
+            }
+            h.history = full;
+            let ready = h.draw(vec![]);
+            assert_eq!(positions(&ready), initial);
+            assert_eq!(placeholders(&ready), 0);
+        }
+    }
+}
+
+#[test]
+fn pending_rows_cannot_be_pinned_and_missing_rows_are_omitted_on_reopen() {
+    let mut h = Harness::new(Language::English);
+    h.preferences.pinned.clear();
+    h.history = History::default();
+    let first = h.click("Radar");
+    let battery = find(&first.widgets, "Battery · Measuring…").rect;
+    let point = find(&first.widgets, "Graphics · Measuring…").rect.center();
+    h.draw(pointer(point, Some(true)));
+    h.draw(pointer(point, Some(false)));
+    assert!(h.preferences.pinned.is_empty());
+    h.history
+        .record(Instant::now(), [(Metric::Battery, Reading::Percent(80.))]);
+    let measured = h.draw(vec![]);
+    find(&measured.widgets, "Graphics · Unavailable");
+    assert_eq!(find(&measured.widgets, "Pin Battery").rect, battery);
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert!(h.preferences.pinned.contains(&Metric::Battery));
+    h.draw(press(Key::Escape));
+    let reopened = h.click("Radar");
+    assert!(!reopened.widgets.iter().any(|w| w.text.contains("Graphics")));
+    find(&reopened.widgets, "Unpin Battery");
+}
+
+#[test]
+fn popup_fits_after_returning_from_options_and_resizing() {
     let mut h = Harness::new(Language::English);
     h.window.resize(crate::INITIAL_SIZE, 1., 1.);
-    let full = std::mem::take(&mut h.history);
-    h.history.record(
-        Instant::now(),
-        [
-            (Metric::Cpu, Reading::Percent(18.4)),
-            (Metric::Ram, Reading::Percent(65.5)),
-        ],
-    );
     h.click("Radar");
-    h.history = full;
     let check = |out: Output| {
         for label in ["CPU", "Battery"] {
             assert!(out.shapes.iter().any(|item| matches!(&item.shape,

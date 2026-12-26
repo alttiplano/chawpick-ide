@@ -29,6 +29,18 @@ impl Sensors {
         self.network.read().map(Readings::FirstNetwork)
     }
 
+    // A baseline for a rate is not yet a measurement of that rate.
+    pub(super) fn measured(&self, demand: Demand) -> [bool; Metric::ALL.len()] {
+        Metric::ALL.map(|metric| {
+            demand.wants(metric)
+                && match metric {
+                    Metric::Cpu => !self.cpu.warming_up,
+                    Metric::Network => self.first_network_at().is_none(),
+                    _ => true,
+                }
+        })
+    }
+
     pub(super) fn read(&mut self, demand: Demand) -> Readings {
         // Start the rate window before probing potentially slow hardware.
         let network = if demand.wants(Metric::Network) {

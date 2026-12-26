@@ -22,14 +22,35 @@ impl FromIterator<(Metric, Reading)> for Readings {
 #[derive(Default)]
 pub struct History {
     samples: VecDeque<(Instant, Readings)>,
+    unavailable: [bool; Metric::ALL.len()],
 }
 
 impl History {
+    /// Record a complete scan. Missing metrics were measured but unavailable.
     pub fn record(&mut self, at: Instant, readings: impl IntoIterator<Item = (Metric, Reading)>) {
-        self.push(at, readings.into_iter().collect());
+        self.push(at, readings.into_iter().collect(), [true; Metric::ALL.len()]);
     }
 
-    pub(super) fn push(&mut self, at: Instant, readings: Readings) {
+    /// Unrequested sensors retain their last known availability, never their previous value.
+    pub fn is_unavailable(&self, metric: Metric) -> bool {
+        self.unavailable[metric as usize]
+    }
+
+    pub(super) fn clear_samples(&mut self) {
+        self.samples = VecDeque::new();
+    }
+
+    pub(super) fn push(&mut self, at: Instant, readings: Readings, measured: [bool; Metric::ALL.len()]) {
+        match &readings {
+            Readings::Snapshot(values) => {
+                for (i, checked) in measured.into_iter().enumerate() {
+                    if checked {
+                        self.unavailable[i] = values[i].is_none();
+                    }
+                }
+            }
+            Readings::FirstNetwork(_) => self.unavailable[Metric::Network as usize] = false,
+        }
         while self
             .samples
             .front()
@@ -90,7 +111,11 @@ fn first_network_rate_keeps_other_series_intact_and_uses_its_own_time() {
     history.record(start, [ram]);
     history.record(start + Duration::from_secs(2), [ram]);
     let before = history.series(Metric::Ram).collect::<Vec<_>>();
-    history.push(start + Duration::from_millis(2250), Readings::FirstNetwork(rate));
+    history.push(
+        start + Duration::from_millis(2250),
+        Readings::FirstNetwork(rate),
+        [false; Metric::ALL.len()],
+    );
     assert_eq!(history.latest(Metric::Network), Some(rate));
     assert_eq!(history.latest(Metric::Ram), Some(ram.1));
     assert_eq!(history.series(Metric::Ram).collect::<Vec<_>>(), before);
@@ -103,4 +128,29 @@ fn first_network_rate_keeps_other_series_intact_and_uses_its_own_time() {
     history.record(start + Duration::from_secs(6), [ram]);
     assert_eq!(history.latest(Metric::Network), None);
     assert_eq!(history.series(Metric::Network).count(), 0);
+}
+
+#[test]
+fn partial_scans_remember_missing_hardware_without_reusing_old_values() {
+    let mut history = History::default();
+    let now = Instant::now();
+    let pins = Metric::ALL.map(|m| matches!(m, Metric::Cpu | Metric::Ram));
+    let ram = (Metric::Ram, Reading::Percent(40.));
+    history.push(now, [ram].into_iter().collect(), pins);
+    assert!(history.is_unavailable(Metric::Cpu));
+    assert!(!history.is_unavailable(Metric::Battery));
+    let battery = (Metric::Battery, Reading::Percent(80.));
+    let measured = Metric::ALL.map(|m| !matches!(m, Metric::Cpu | Metric::Network));
+    history.push(now, [ram, battery].into_iter().collect(), measured);
+    assert!(!history.is_unavailable(Metric::Network));
+    assert!(history.is_unavailable(Metric::Gpu));
+    history.push(now, [ram].into_iter().collect(), pins);
+    assert_eq!(history.latest(Metric::Battery), None);
+    assert!(!history.is_unavailable(Metric::Battery));
+    assert!(history.is_unavailable(Metric::Gpu));
+    history.clear_samples();
+    assert_eq!(history.latest(Metric::Ram), None);
+    assert!(history.is_unavailable(Metric::Gpu));
+    history.record(now, [(Metric::Gpu, Reading::Percent(12.))]);
+    assert!(!history.is_unavailable(Metric::Gpu));
 }

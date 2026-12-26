@@ -38,7 +38,7 @@ pub(super) fn show(
             style::frame(ui)
                 .show(ui, |ui| {
                     ui.set_width(width - 2.);
-                    // Area remembers the shorter pins-only frame until the other sensors respond.
+                    // Area remembers the shorter frame when returning from options.
                     ui.set_max_height(height - 2.);
                     ui.spacing_mut().item_spacing.y = 0.;
                     let mut buttons = Vec::with_capacity(9);
@@ -62,7 +62,7 @@ pub(super) fn show(
                                 buttons.push(retry);
                                 result
                             } else {
-                                metrics(ui, language, view, available, &mut buttons)
+                                metrics(ui, language, view, available, &mut radar.reserved, &mut buttons)
                             }
                         })
                         .inner;
@@ -113,6 +113,7 @@ fn metrics(
     language: Language,
     view: RadarView<'_>,
     available: f32,
+    reserved: &mut [bool; Metric::ALL.len()],
     buttons: &mut Vec<Response>,
 ) -> Option<Clicked> {
     let pins = &view.preferences.pinned;
@@ -125,8 +126,16 @@ fn metrics(
     for (pinned, heading) in [(true, Text::RadarPinned), (false, Text::RadarSystem)] {
         let mut first = true;
         for metric in Metric::ALL {
-            if pins.contains(&metric) != pinned || (!pinned && view.history.latest(metric).is_none()) {
+            if pins.contains(&metric) != pinned {
                 continue;
+            }
+            // Remove missing sensors on the next opening so controls stay under the pointer.
+            if !pinned {
+                let slot = &mut reserved[metric as usize];
+                if !*slot && view.history.is_unavailable(metric) {
+                    continue;
+                }
+                *slot = true;
             }
             if let Some(rect) = previous_row {
                 style::divider(ui, rect, 13.);
@@ -144,7 +153,9 @@ fn metrics(
             }
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::hover());
             previous_row = Some(rect);
-            let response = row(ui, language, view, metric, pinned, rect);
+            let Some(response) = row(ui, language, view, metric, pinned, rect) else {
+                continue;
+            };
             if response.clicked() {
                 let mut preferences = view.preferences.clone();
                 if pinned {
@@ -157,10 +168,10 @@ fn metrics(
             buttons.push(response);
         }
     }
-    if buttons.len() == 1 {
+    if previous_row.is_none() {
         ui.vertical_centered(|ui| {
             ui.add_space(14.);
-            ui.label(language.text(Text::RadarLoading));
+            ui.label(language.text(Text::RadarUnavailable));
             ui.add_space(14.);
         });
     }
@@ -168,35 +179,61 @@ fn metrics(
     changed
 }
 
-fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pinned: bool, rect: Rect) -> Response {
-    let response = ui
-        .interact(rect.shrink2(vec2(6., 1.)), ui.scope_id().with(metric), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+fn row(
+    ui: &mut Ui,
+    language: Language,
+    view: RadarView<'_>,
+    metric: Metric,
+    pinned: bool,
+    rect: Rect,
+) -> Option<Response> {
     let name = radar::label(language, metric);
-    let action = language.text_with(
-        if pinned { Text::RadarUnpin } else { Text::RadarPin },
-        &[("metric", name)],
-    );
     let value = view
         .history
         .latest(metric)
         .map(|reading| radar::value(language, metric, reading));
-    let detail = value
-        .as_deref()
-        .unwrap_or_else(|| language.text(Text::RadarUnavailable));
-    response.widget_info(|| {
-        let mut info = WidgetInfo::selected(egui::Role::CheckBox, true, pinned, &action);
-        info.current_text_value = Some(detail.to_owned());
-        info
-    });
-    super::super::highlight(ui, &response);
+    let (text, detail) = match value.as_deref() {
+        Some(text) => (text, text),
+        None if view.history.is_unavailable(metric) => ("—", language.text(Text::RadarUnavailable)),
+        None => ("…", language.text(Text::RadarLoading)),
+    };
+    let active = pinned || value.is_some();
+    let sense = if active { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect.shrink2(vec2(6., 1.)), ui.scope_id().with(metric), sense);
+    let button = if active {
+        let action = language.text_with(
+            if pinned { Text::RadarUnpin } else { Text::RadarPin },
+            &[("metric", name)],
+        );
+        response.widget_info(|| {
+            let mut info = WidgetInfo::selected(egui::Role::CheckBox, true, pinned, &action);
+            info.current_text_value = Some(detail.to_owned());
+            info
+        });
+        super::super::highlight(ui, &response);
+        Some(
+            response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("{action} · {detail}")),
+        )
+    } else {
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{name} · {detail}")));
+        response.on_hover_text(detail);
+        None
+    };
     let p = ui.painter();
     let palette = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     radar::icon(p, metric, rect.left_center() + vec2(25., 0.), 18., palette.foreground);
     let pin = rect.right_center() - vec2(23., 0.);
-    style::pin(p, pin, if pinned { accent } else { palette.muted }, pinned);
-    let text = value.as_deref().unwrap_or("—");
+    let pin_color = if pinned {
+        accent
+    } else if active {
+        palette.muted
+    } else {
+        palette.muted.gamma_multiply(0.45)
+    };
+    style::pin(p, pin, pin_color, pinned);
     let font = FontId::proportional(14.);
     let left = rect.left_center() + vec2(44., 0.);
     let right = pin - vec2(21., 0.);
@@ -209,7 +246,12 @@ fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pin
     size *= ((right.x - left.x - 6.) / (width(name) + width(text))).min(1.);
     let font = FontId::proportional(size);
     let name_rect = p.text(left, Align2::LEFT_CENTER, name, font.clone(), palette.foreground);
-    let value_rect = p.text(right, Align2::RIGHT_CENTER, text, font, palette.foreground);
+    let ink = if value.is_some() {
+        palette.foreground
+    } else {
+        palette.muted
+    };
+    let value_rect = p.text(right, Align2::RIGHT_CENTER, text, font, ink);
     if pinned && view.preferences.charts {
         let chart = Rect::from_min_max(
             pos2((rect.left() + 118.).max(name_rect.right() + 10.), rect.top() + 6.),
@@ -219,7 +261,7 @@ fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pin
             charts::draw(p, chart, view.history, metric, accent);
         }
     }
-    response.on_hover_text(format!("{action} · {detail}"))
+    button
 }
 
 fn navigate(ui: &Ui, buttons: &[Response], enter: bool) {

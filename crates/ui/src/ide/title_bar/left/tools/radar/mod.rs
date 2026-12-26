@@ -5,6 +5,7 @@ mod style;
 use crate::ide::{Clicked, radar::RadarView};
 use app_design::theme::Accent;
 use app_i18n::{Language, Text};
+use app_radar::Metric;
 use eframe::egui::{self, Key, Pos2, Response, Ui, WidgetInfo};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -29,6 +30,7 @@ pub(in crate::ide::title_bar) struct Radar {
     open: bool,
     page: Page,
     interval: popup::Interval,
+    reserved: [bool; Metric::ALL.len()],
 }
 
 impl Radar {
@@ -45,9 +47,12 @@ impl Radar {
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
         let response = super::tool_button(ui, center, "radar");
         if response.clicked() {
-            self.open = !self.open;
-            self.page = Page::Metrics;
-            self.interval = Default::default();
+            if self.open {
+                self.dismiss();
+            } else {
+                self.open = true;
+                self.reserved.fill(false);
+            }
         }
         super::highlight(ui, &response);
         response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, self.open, language.text(Text::Radar)));
