@@ -22,17 +22,37 @@ pub(super) fn heading(ui: &mut Ui, title: &str) {
     });
 }
 
-pub(super) fn info(ui: &mut Ui, name: &str, value: &str) {
-    let color = Palette::of(ui.ctx()).muted;
+pub(super) fn theme_button(ui: &mut Ui, name: &str, value: &str) -> Response {
+    let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.set_height(ROW);
         ui.add_space(8.);
-        ui.colored_label(Palette::of(ui.ctx()).foreground, name);
+        ui.colored_label(palette.foreground, name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(8.);
-            ui.colored_label(color, value);
-        });
-    });
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let text = ui.painter().layout_no_wrap(value.to_owned(), font, palette.muted);
+            let size = vec2(text.size().x + 16., 26.);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), value));
+            let focused = super::surface::menu_focus_visible(&response);
+            let color = if response.hovered() || focused {
+                ui.painter().rect_filled(rect, 5., palette.control_hover);
+                palette.foreground.lerp_to_gamma(palette.muted, 0.1)
+            } else {
+                palette.muted
+            };
+            if focused {
+                ui.painter()
+                    .rect_stroke(rect, 5., (1., super::Accent::of(ui.ctx())), egui::StrokeKind::Inside);
+            }
+            ui.painter()
+                .galley_with_override_text_color(rect.center() - text.size() * 0.5, text, color);
+            response
+        })
+        .inner
+    })
+    .inner
 }
 
 pub(super) fn check(ui: &Ui, center: Pos2, color: egui::Color32) {

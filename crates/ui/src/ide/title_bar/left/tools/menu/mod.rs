@@ -5,7 +5,7 @@ mod style;
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::AccentChoice;
+use app_preferences::{AccentChoice, ThemeChoice};
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
 use crate::ide::{Clicked, title_bar::surface};
@@ -103,7 +103,7 @@ impl Menu {
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(7);
+                        let mut buttons = Vec::with_capacity(8);
                         let mut action = appearance(ui, language, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
@@ -147,15 +147,15 @@ impl Menu {
 
 fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> Option<Clicked> {
     let theme = ui.ctx().theme();
-    let key = if theme == egui::Theme::Dark {
-        Text::DarkTheme
-    } else {
-        Text::LightTheme
+    let (key, next) = match theme {
+        egui::Theme::Dark => (Text::DarkTheme, ThemeChoice::Light),
+        egui::Theme::Light => (Text::LightTheme, ThemeChoice::Dark),
     };
     style::heading(ui, language.text(Text::MenuAppearance));
-    style::info(ui, language.text(Text::SetupTheme), language.text(key));
+    let button = style::theme_button(ui, language.text(Text::SetupTheme), language.text(key));
+    let mut action = button.clicked().then_some(Clicked::SetTheme(next));
+    buttons.push(button);
     let current = Accent::current(ui.ctx());
-    let mut action = None;
     ui.horizontal(|ui| {
         ui.add_space(8.);
         ui.set_height(style::ROW);

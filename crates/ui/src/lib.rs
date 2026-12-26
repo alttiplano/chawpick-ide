@@ -134,6 +134,9 @@ impl App {
                 self.radar.stop();
                 ui.ctx().request_repaint();
             }
+            Some(Clicked::SetTheme(choice)) => {
+                self.preference_store.set_theme(choice);
+            }
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
             }

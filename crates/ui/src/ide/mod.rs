@@ -26,6 +26,7 @@ pub(super) enum Clicked {
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
+    SetTheme(app_preferences::ThemeChoice),
     SetAccent(app_preferences::AccentChoice),
     SignOut,
 }
