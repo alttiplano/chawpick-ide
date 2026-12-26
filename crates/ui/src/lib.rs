@@ -21,6 +21,7 @@ pub use app_window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};
 pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
+    radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
     preference_store: PreferenceStore,
@@ -54,6 +55,7 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
+            radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
@@ -103,7 +105,10 @@ impl App {
         match self.ide.show(
             ui,
             self.account.session(),
-            self.updates.as_mut(),
+            ide::Services {
+                updates: self.updates.as_mut(),
+                radar: &mut self.radar,
+            },
             self.language,
             motion,
             &mut self.preference_store,
@@ -118,11 +123,20 @@ impl App {
                 self.preference_store.set_voice(id);
                 ui.ctx().request_repaint();
             }
+            Some(Clicked::SetRadar(value)) => {
+                self.preference_store.set_radar(value);
+                ui.ctx().request_repaint();
+            }
+            Some(Clicked::RetryRadar) => {
+                self.radar.stop();
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
             }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
+                self.radar.stop();
                 self.ide = Ide::default();
                 ui.ctx().request_repaint();
             }
@@ -165,6 +179,7 @@ impl eframe::App for App {
         let had_session = self.account.session().is_some();
         self.account.update();
         if had_session && self.account.session().is_none() {
+            self.radar.stop();
             self.ide = Ide::default();
         }
         if let Some(updates) = &mut self.updates {
@@ -177,6 +192,7 @@ impl eframe::App for App {
                 self.preference_store.save_state(),
                 self.launch,
             ) {
+                self.radar.stop();
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.centered_and_justified(|ui| ui.label(self.language.text(app_i18n::Text::UpdateRestarting)));
                 });

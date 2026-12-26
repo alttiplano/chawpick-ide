@@ -1,4 +1,5 @@
 mod panels;
+mod radar;
 mod shortcuts;
 mod status_bar;
 mod svg;
@@ -14,7 +15,14 @@ use eframe::egui;
 
 pub(super) use title_bar::Updates;
 
+pub(super) struct Services<'a> {
+    pub updates: Option<&'a mut Updates>,
+    pub radar: &'a mut app_radar::Monitor,
+}
+
 pub(super) enum Clicked {
+    SetRadar(app_preferences::RadarPreferences),
+    RetryRadar,
     CheckForUpdates,
     SetVoice(&'static str),
     SetAccent(app_preferences::AccentChoice),
@@ -36,11 +44,12 @@ impl Ide {
         &mut self,
         ui: &mut egui::Ui,
         session: Option<&Session>,
-        mut updates: Option<&mut Updates>,
+        services: Services<'_>,
         language: Language,
         motion: MotionPreference,
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
+        let Services { mut updates, radar } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         if session.is_some() {
@@ -78,15 +87,35 @@ impl Ide {
                 shortcuts: preferences.controls.panels,
             },
         );
-        self.status_bar
-            .show(ui, session.is_some_and(Session::is_offline), language);
+        if session.is_some() && app_window::frame::is_visible(ui) {
+            let ctx = ui.ctx().clone();
+            radar.watch(self.title_bar.radar_open(), &preferences.radar.pinned, move || {
+                ctx.request_repaint()
+            });
+        } else {
+            radar.stop();
+        }
+        let view = radar::RadarView {
+            preferences: &preferences.radar,
+            history: radar.history(),
+            failed: radar.failed(),
+        };
+        self.status_bar.show(
+            ui,
+            session.is_some_and(Session::is_offline),
+            language,
+            session.map(|_| view),
+        );
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
-            language,
-            motion,
             updates.as_deref(),
-            preferences.voice.as_deref(),
+            title_bar::OverlayView {
+                language,
+                motion,
+                voice: preferences.voice.as_deref(),
+                radar: view,
+            },
         );
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))

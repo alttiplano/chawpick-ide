@@ -6,6 +6,7 @@ use app_i18n::Language;
 use eframe::egui::{Id, Ui};
 
 pub(super) enum Tool {
+    Radar,
     Menu,
     Settings(Id),
 }

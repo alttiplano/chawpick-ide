@@ -21,8 +21,11 @@ def classify(path):
         return FULL  # Release notes are build inputs.
     if path.endswith(".md") and ("/" not in path or path.startswith(("public/docs/", "packaging/"))):
         return {"docs"}
-    # app-settings is a separate workspace crate nested under the title bar.
-    if path.startswith("crates/ui/src/ide/title_bar/left/tools/settings/"):
+    # Workspace crates nested under the title bar still need platform checks.
+    if path.startswith((
+        "crates/ui/src/ide/title_bar/left/tools/settings/",
+        "crates/ui/src/ide/title_bar/left/tools/radar/engine/",
+    )):
         return FULL
     if path.startswith("crates/ui/src/") and path.endswith(".rs"):
         return UI

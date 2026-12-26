@@ -1,3 +1,6 @@
+mod radar_pin;
+
+use super::radar::RadarView;
 use app_i18n::{Language, Text};
 use eframe::egui;
 
@@ -10,15 +13,18 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, offline: bool, language: Language) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, offline: bool, language: Language, radar: Option<RadarView<'_>>) {
         egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
             self.paint_logo(ui);
-            if offline {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if offline {
                     ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
                         .on_hover_text(language.text(Text::OfflineDetail));
-                });
-            }
+                }
+                if let Some(view) = radar {
+                    radar_pin::show(ui, language, view);
+                }
+            });
         });
     }
 
@@ -63,7 +69,7 @@ mod tests {
                 window.set_theme(theme);
                 let output = window.run(vec![], |ui| {
                     Accent::Green.apply(ui.ctx());
-                    bar.show(ui, false, Language::English);
+                    bar.show(ui, false, Language::English, None);
                 });
                 assert!(
                     !output
@@ -104,7 +110,7 @@ mod tests {
     fn offline_status_has_no_menu_actions() {
         for language in Language::ALL {
             let widgets = Window::new(crate::MIN_SIZE, 1., 1.).frame(vec![], |ui| {
-                StatusBar::default().show(ui, true, language);
+                StatusBar::default().show(ui, true, language, None);
             });
             let offline = find(&widgets, language.text(Text::Offline)).rect;
             assert!(offline.left() > crate::MIN_SIZE.x / 2. && offline.right() <= crate::MIN_SIZE.x);

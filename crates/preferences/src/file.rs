@@ -12,7 +12,9 @@ use serde_json::{Map, Value};
 
 use app_i18n::Language;
 
-use crate::{AccentChoice, AgentShortcuts, Controls, OnboardingStep, Pet, Preferences, ThemeChoice, Typography};
+use crate::{
+    AccentChoice, AgentShortcuts, Controls, OnboardingStep, Pet, Preferences, RadarPreferences, ThemeChoice, Typography,
+};
 
 // ----------------------------- MARK: File format
 
@@ -31,6 +33,7 @@ pub(super) enum Change {
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     Controls(Controls),
+    Radar(RadarPreferences),
     AgentShortcuts(AgentShortcuts),
     Pet(Pet),
     Typography(Typography),
@@ -58,6 +61,7 @@ impl Change {
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
+            Self::Radar(value) => replace(&mut preferences.radar, value.clone()),
             Self::Controls(value) => replace(&mut preferences.controls, value.clone()),
             Self::AgentShortcuts(value) => replace(&mut preferences.agent_shortcuts, value.clone()),
             Self::Pet(value) => replace(&mut preferences.pet, value.clone()),
@@ -79,6 +83,7 @@ impl Change {
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
+            Self::Radar(value) => ("radar", serde_json::json!(value)),
             Self::Controls(value) => {
                 let mut data = serde_json::json!(value);
                 data["has_default_wheel"] = true.into();
@@ -154,6 +159,10 @@ fn parse(text: &str) -> Preferences {
             .and_then(|value| OnboardingStep::deserialize(value).ok())
             .unwrap_or_default(),
         animation_paused: flag("animation_paused"),
+        radar: fields
+            .get("radar")
+            .and_then(|v| RadarPreferences::deserialize(v).ok())
+            .unwrap_or_default(),
         controls: fields
             .get("controls")
             .and_then(|v| {

@@ -2,6 +2,7 @@ mod controls;
 mod file;
 mod location;
 mod preferences;
+mod radar;
 mod typography;
 
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ use app_i18n::Language;
 pub use controls::{Binding, Controls, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
+pub use radar::{RadarMetric, RadarPreferences};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +110,10 @@ impl PreferenceStore {
 
     pub fn set_music_paused(&mut self, paused: bool) {
         self.change(Change::MusicPaused(paused));
+    }
+
+    pub fn set_radar(&mut self, value: RadarPreferences) {
+        self.change(Change::Radar(value));
     }
 
     pub fn set_controls(&mut self, value: Controls) {
@@ -212,6 +218,24 @@ mod tests {
             thread::sleep(std::time::Duration::from_millis(5));
         }
         store.save_state()
+    }
+
+    #[test]
+    fn existing_profiles_get_default_pins_and_can_persist_an_empty_selection() {
+        let folder = Folder::new();
+        folder.write(r#"{"language":"es","theme":"dark","other":42}"#);
+        let mut store = folder.open();
+        let mut radar = store.preferences().radar.clone();
+        assert_eq!(radar.pinned, [RadarMetric::Cpu, RadarMetric::Ram].into());
+        radar.pinned.clear();
+        radar.charts = false;
+        store.set_radar(radar.clone());
+        drop(store);
+        let reopened = folder.open();
+        assert_eq!(reopened.preferences().radar, radar);
+        assert_eq!(reopened.preferences().theme, ThemeChoice::Dark);
+        let file: serde_json::Value = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
+        assert_eq!(file["other"], 42);
     }
 
     #[test]

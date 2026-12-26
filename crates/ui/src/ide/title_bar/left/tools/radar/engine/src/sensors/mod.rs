@@ -1,0 +1,65 @@
+mod battery;
+mod cpu;
+mod gpu;
+mod memory;
+mod network;
+mod storage;
+mod temperature;
+
+use crate::{Metric, Reading, monitor::Demand};
+use sysinfo::System;
+
+#[derive(Default)]
+pub(super) struct Sensors {
+    system: Option<System>,
+    cpu: cpu::Cpu,
+    network: network::Network,
+    gpu: gpu::Gpu,
+    temperature: temperature::Temperature,
+    battery: battery::Battery,
+}
+
+impl Sensors {
+    pub(super) fn read(&mut self, demand: Demand) -> Vec<(Metric, Reading)> {
+        if !demand.wants(Metric::Network) {
+            self.network = network::Network::default();
+        }
+        if !demand.wants(Metric::Gpu) {
+            self.gpu = gpu::Gpu::default();
+        }
+        if !demand.wants(Metric::Cpu) {
+            self.cpu = cpu::Cpu::default();
+        }
+        if !demand.wants(Metric::CpuTemperature) {
+            self.temperature = temperature::Temperature::default();
+        }
+        if !demand.wants(Metric::Battery) {
+            self.battery = battery::Battery::default();
+        }
+        let needs_system = [Metric::Cpu, Metric::Ram, Metric::AppMemory]
+            .into_iter()
+            .any(|m| demand.wants(m));
+        if !needs_system {
+            self.system = None;
+        } else if self.system.is_none() {
+            self.system = System::new().ok();
+        }
+        Metric::ALL
+            .into_iter()
+            .filter(|&m| demand.wants(m))
+            .filter_map(|metric| {
+                let value = match metric {
+                    Metric::Cpu => self.cpu.read(self.system.as_mut()?),
+                    Metric::Ram => memory::ram(self.system.as_mut()?),
+                    Metric::AppMemory => memory::app(self.system.as_mut()?),
+                    Metric::Gpu => self.gpu.read(),
+                    Metric::CpuTemperature => self.temperature.read(),
+                    Metric::Disk => storage::read(),
+                    Metric::Network => self.network.read(),
+                    Metric::Battery => self.battery.read(),
+                }?;
+                Some((metric, value))
+            })
+            .collect()
+    }
+}

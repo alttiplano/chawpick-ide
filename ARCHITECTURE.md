@@ -43,7 +43,19 @@ IDE/
 │           ├── mod.rs                 # Compose the IDE and return user actions.
 │           ├── title_bar/             # Compose the three regions and coordinate overlays.
 │           │   ├── left/
-│           │   │   ├── tools/         # Upload, settings and menu icons.
+│           │   │   ├── tools/         # Radar, settings and quick menu.
+│           │   │   │   ├── radar/
+│           │   │   │   │   ├── mod.rs             # Trigger and popup lifetime.
+│           │   │   │   │   ├── popup/             # Pinning, readings and options.
+│           │   │   │   │   ├── charts/            # Recent readings for pinned metrics.
+│           │   │   │   │   ├── style.rs           # Header, depth contours and pin shapes.
+│           │   │   │   │   ├── tests.rs           # Layout, keyboard and pointer interactions.
+│           │   │   │   │   └── engine/src/        # app-radar, independent of egui.
+│           │   │   │   │       ├── lib.rs         # Public readings and monitor API.
+│           │   │   │   │       ├── monitor.rs     # Worker, subscriptions and notifications.
+│           │   │   │   │       ├── history.rs     # One minute of in-memory samples.
+│           │   │   │   │       ├── sensors/       # CPU, memory, GPU, temperature, disk, network and battery.
+│           │   │   │   │       └── platform/      # System volume selection and free space.
 │           │   │   │   ├── settings/src/          # Settings dialog (app-settings).
 │           │   │   │   │   ├── lib.rs             # Public Settings API.
 │           │   │   │   │   ├── modal/
@@ -72,7 +84,9 @@ IDE/
 │           │       ├── update/        # Update button, popup, progress and client integration.
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
+│           ├── radar.rs               # Shared metric labels, values and icons for both bars.
 │           ├── status_bar/            # Accent logo and offline indicator.
+│           │   └── radar_pin/         # Pinned readings and overflow summary.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
@@ -95,6 +109,13 @@ IDE/
   and playback stay with the callers.
 - A feature view may use its own engine and shared controls. Route cross-feature work
   through the application so chat can handle an unavailable terminal.
+- `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
+  `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
+  While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
+  with it closed. It stops when there are no consumers. Samples stay in memory. Only the
+  [pin selection and chart preference](crates/preferences/src/radar.rs) go to `settings.json`.
+  The engine uses `sysinfo` for hardware and process counters and `starship-battery` for charge.
+  Free space refers to the system volume. Unix uses the existing `rustix` filesystem API.
 - [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace
   crate alongside the title bar tools. `Ide` owns the dialog and opens it from the gear or the action wheel.
   The dialog returns focus to its opener when dismissed.

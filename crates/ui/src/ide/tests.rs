@@ -52,7 +52,10 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                 ide.show(
                     ui,
                     None,
-                    updates.as_mut(),
+                    Services {
+                        updates: updates.as_mut(),
+                        radar: &mut app_radar::Monitor::default(),
+                    },
                     language,
                     MotionPreference::Reduced,
                     &mut store,

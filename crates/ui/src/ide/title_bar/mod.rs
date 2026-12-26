@@ -30,6 +30,13 @@ pub(super) struct Triggers {
     pub(super) settings: Option<egui::Id>,
 }
 
+pub(super) struct OverlayView<'a> {
+    pub language: Language,
+    pub motion: MotionPreference,
+    pub voice: Option<&'a str>,
+    pub radar: super::radar::RadarView<'a>,
+}
+
 pub(super) struct PanelControls<'a> {
     pub visibility: &'a mut Visibility,
     pub shortcuts: [Option<app_preferences::Shortcut>; 3],
@@ -43,8 +50,12 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
+    pub(super) fn radar_open(&self) -> bool {
+        self.left.tools.radar.is_open()
+    }
+
     pub(super) fn menu_open(&self) -> bool {
-        self.left.tools.menu.is_open() || self.right.avatar.is_open()
+        self.radar_open() || self.left.tools.menu.is_open() || self.right.avatar.is_open()
     }
 
     pub(super) fn show(
@@ -98,29 +109,43 @@ impl TitleBar {
         &mut self,
         ui: &Ui,
         account: Option<(&Session, Response)>,
-        language: Language,
-        motion: MotionPreference,
         updates: Option<&Updates>,
-        voice: Option<&str>,
+        view: OverlayView<'_>,
     ) -> Option<Clicked> {
+        let OverlayView {
+            language,
+            motion,
+            voice,
+            radar: readings,
+        } = view;
         let blocked = updates.is_some_and(Updates::is_open) || ui.memory(|m| m.top_modal_layer().is_some());
         let menu = &mut self.left.tools.menu;
         let avatar_clicked = account.as_ref().is_some_and(|(_, trigger)| trigger.clicked());
+        let radar = &mut self.left.tools.radar;
+        let radar_action = radar.overlay(ui, language, readings, blocked || avatar_clicked);
         let action = menu.overlay(
             ui,
             language,
             updates.is_some(),
-            blocked || avatar_clicked,
+            blocked || avatar_clicked || radar.is_open(),
             voice,
             motion,
         );
         let clicked = account.and_then(|(session, trigger)| {
-            self.right
-                .avatar
-                .menu(ui, &trigger, session, language, motion, blocked || menu.is_open())
+            self.right.avatar.menu(
+                ui,
+                &trigger,
+                session,
+                language,
+                motion,
+                blocked || radar.is_open() || menu.is_open(),
+            )
         });
-        self.mid
-            .overlay(ui, motion, blocked || menu.is_open() || self.right.avatar.is_open());
-        action.or(clicked)
+        self.mid.overlay(
+            ui,
+            motion,
+            blocked || radar.is_open() || menu.is_open() || self.right.avatar.is_open(),
+        );
+        radar_action.or(action).or(clicked)
     }
 }

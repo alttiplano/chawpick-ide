@@ -1,4 +1,5 @@
 mod menu;
+mod radar;
 
 use super::Tool;
 use app_design::theme::{self, Accent, Palette};
@@ -40,6 +41,7 @@ fn paint_highlight(ui: &Ui, response: &Response, show_focus: bool) {
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Tools {
     icons: IconRow,
+    pub(in crate::ide::title_bar) radar: radar::Radar,
     settings_opened_by_pointer: bool,
     pub(in crate::ide::title_bar) menu: menu::Menu,
 }
@@ -48,6 +50,7 @@ impl Tools {
     pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, Option<Tool>) {
         let first = ui.available_rect_before_wrap().left_center() + vec2(theme::FRAME_MARGIN, 0.);
         let step = vec2(SIDE + TOOL_GAP, 0.);
+        let radar = self.radar.button(ui, first, language);
         let gear = tool_button(ui, first + step, "settings");
         gear.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), language.text(Text::Settings)));
         if gear.clicked() {
@@ -63,7 +66,12 @@ impl Tools {
         paint_highlight(ui, &gear, show_focus);
         let center = first + 2. * step;
         let trigger = self.menu.button(ui, center, language);
-        let highlight = if gear.hovered() || show_focus {
+        if gear.clicked() || trigger.clicked() {
+            self.radar.dismiss();
+        }
+        let highlight = if self.radar.is_open() || radar.hovered() {
+            Some(0)
+        } else if gear.hovered() || show_focus {
             Some(1)
         } else {
             (self.menu.is_open() || trigger.hovered()).then_some(2)
@@ -74,7 +82,9 @@ impl Tools {
             colors[i] = palette.foreground;
         }
         let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], colors, first, TOOL_GAP);
-        let clicked = if gear.clicked() {
+        let clicked = if radar.clicked() {
+            Some(Tool::Radar)
+        } else if gear.clicked() {
             Some(Tool::Settings(gear.id))
         } else {
             trigger.clicked().then_some(Tool::Menu)
@@ -162,7 +172,7 @@ mod tests {
                     .inner;
                 let opener = match action {
                     Some(Tool::Settings(id)) => Some(id),
-                    Some(Tool::Menu) => panic!("unexpected quick menu"),
+                    Some(Tool::Menu | Tool::Radar) => panic!("unexpected tool"),
                     None => None,
                 };
                 ide.show_settings(
