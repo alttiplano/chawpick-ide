@@ -1,7 +1,8 @@
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use app_preferences::RadarPreferences;
 use app_radar::{History, Metric, Reading};
-use eframe::egui::{Color32, Painter, Pos2, Rect, StrokeKind, vec2};
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, vec2};
 
 #[derive(Clone, Copy)]
 pub(super) struct RadarView<'a> {
@@ -64,6 +65,49 @@ pub(super) fn value(language: Language, metric: Metric, reading: Reading) -> Str
             language.text_with(Text::RadarRate, &[("down", &bytes(down)), ("up", &bytes(up))])
         }
     }
+}
+
+pub(super) fn frame(ui: &Ui) -> egui::Frame {
+    let palette = Palette::of(ui.ctx());
+    egui::Frame::popup(ui.style())
+        .fill(palette.background)
+        .corner_radius(7)
+        .stroke((1., palette.muted.gamma_multiply(0.32)))
+        .inner_margin(0)
+}
+
+pub(super) fn pin(p: &Painter, center: Pos2, color: Color32, pinned: bool) {
+    let at = |x, y| center + vec2(x, y);
+    let outline = vec![
+        at(-4., -5.),
+        at(-4., -7.),
+        at(4., -7.),
+        at(4., -5.),
+        at(2.6, -5.),
+        at(2.6, -1.),
+        at(5., 1.),
+        at(5., 2.),
+        at(-5., 2.),
+        at(-5., 1.),
+        at(-2.6, -1.),
+        at(-2.6, -5.),
+    ];
+    if pinned {
+        p.rect_filled(Rect::from_min_max(at(-4., -7.), at(4., -5.)), 1., color);
+        p.rect_filled(Rect::from_min_max(at(-3., -6.), at(3., 1.)), 1., color);
+        p.add(Shape::convex_polygon(
+            vec![at(-3., -1.), at(3., -1.), at(5., 2.), at(-5., 2.)],
+            color,
+            Stroke::NONE,
+        ));
+    }
+    p.add(Shape::closed_line(outline, (1.4, color)));
+    p.line_segment([at(0., 2.), at(0., 7.)], (1.5, color));
+}
+
+pub(super) fn unpin_icon(p: &Painter, center: Pos2, ink: Color32) {
+    pin(p, center, ink, false);
+    p.line_segment([center - vec2(7., 7.), center + vec2(7., 7.)], (1.5, ink));
 }
 
 pub(super) fn icon(p: &Painter, metric: Metric, center: Pos2, size: f32, color: Color32) {

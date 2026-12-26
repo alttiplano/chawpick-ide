@@ -5,15 +5,6 @@ use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, St
 pub(super) const WIDTH: f32 = 348.;
 pub(super) const HEADER: f32 = 52.;
 
-pub(super) fn frame(ui: &Ui) -> egui::Frame {
-    let palette = Palette::of(ui.ctx());
-    egui::Frame::popup(ui.style())
-        .fill(palette.background)
-        .corner_radius(7)
-        .stroke((1., palette.muted.gamma_multiply(0.32)))
-        .inner_margin(0)
-}
-
 pub(super) fn heading_font(ui: &Ui, size: u8) -> FontId {
     let font = fonts::preview(FontChoice {
         family: Typeface::Geist,
@@ -93,35 +84,6 @@ pub(super) fn navigation(p: &Painter, center: Pos2, color: Color32, back: bool) 
             p.circle_filled(center + vec2(x, 0.), 1.9, color);
         }
     }
-}
-
-pub(super) fn pin(p: &Painter, center: Pos2, color: Color32, pinned: bool) {
-    let at = |x, y| center + vec2(x, y);
-    let outline = vec![
-        at(-4., -5.),
-        at(-4., -7.),
-        at(4., -7.),
-        at(4., -5.),
-        at(2.6, -5.),
-        at(2.6, -1.),
-        at(5., 1.),
-        at(5., 2.),
-        at(-5., 2.),
-        at(-5., 1.),
-        at(-2.6, -1.),
-        at(-2.6, -5.),
-    ];
-    if pinned {
-        p.rect_filled(Rect::from_min_max(at(-4., -7.), at(4., -5.)), 1., color);
-        p.rect_filled(Rect::from_min_max(at(-3., -6.), at(3., 1.)), 1., color);
-        p.add(Shape::convex_polygon(
-            vec![at(-3., -1.), at(3., -1.), at(5., 2.), at(-5., 2.)],
-            color,
-            Stroke::NONE,
-        ));
-    }
-    p.add(Shape::closed_line(outline, (1.4, color)));
-    p.line_segment([at(0., 2.), at(0., 7.)], (1.5, color));
 }
 
 pub(super) fn divider(ui: &Ui, rect: Rect, inset: f32) {

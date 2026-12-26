@@ -69,8 +69,8 @@ impl Harness {
                 history: &self.history,
                 failed: false,
             };
-            self.bar.show(ui, true, self.language, Some(view));
-            if let Some(Clicked::SetRadar(value)) = self.radar.overlay(ui, self.language, view, false) {
+            let status = self.bar.show(ui, true, self.language, Some(view));
+            if let Some(Clicked::SetRadar(value)) = self.radar.overlay(ui, self.language, view, false).or(status) {
                 change = Some(value);
             }
         });
@@ -80,12 +80,66 @@ impl Harness {
         out
     }
 
+    fn right_click(&mut self, label: &str) -> Output {
+        let pos = find(&self.draw(vec![]).widgets, label).rect.center();
+        for pressed in [true, false] {
+            self.draw(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
+        self.draw(vec![])
+    }
+
     fn click(&mut self, label: &str) -> Output {
         let point = find(&self.draw(vec![]).widgets, label).rect.center();
         self.draw(pointer(point, Some(true)));
         self.draw(pointer(point, Some(false)));
         self.draw(vec![])
     }
+}
+
+#[test]
+fn status_menu_unpins_only_the_selected_reading() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new(Language::Spanish);
+        h.window.set_theme(theme);
+        let out = h.click("CPU 18,4 %");
+        assert!(!out.widgets.iter().any(|w| w.text == "Desfijar CPU"));
+        let out = h.right_click("CPU 18,4 %");
+        let action = find(&out.widgets, "Desfijar CPU").rect;
+        assert!(h.window.screen().contains_rect(action));
+        assert!(action.bottom() < find(&out.widgets, "CPU 18,4 %").rect.top());
+        let out = h.click("Desfijar CPU");
+        assert!(!out.widgets.iter().any(|w| w.text == "CPU 18,4 %"));
+        find(&out.widgets, "RAM 65,5 %");
+        let out = h.click("Radar");
+        find(&out.widgets, "Fijar CPU");
+        find(&out.widgets, "Desfijar RAM");
+    }
+}
+
+#[test]
+fn status_menu_can_switch_target_and_dismiss_without_unpinning() {
+    let mut h = Harness::new(Language::Spanish);
+    h.right_click("RAM 65,5 %");
+    let out = h.right_click("CPU 18,4 %");
+    find(&out.widgets, "Desfijar CPU");
+    assert!(!out.widgets.iter().any(|w| w.text == "Desfijar RAM"));
+    let out = h.draw(press(Key::Escape));
+    assert!(!out.widgets.iter().any(|w| w.text == "Desfijar CPU"));
+    h.right_click("RAM 65,5 %");
+    for pressed in [true, false] {
+        h.draw(pointer(pos2(100., 100.), Some(pressed)));
+    }
+    let out = h.draw(vec![]);
+    assert!(!out.widgets.iter().any(|w| w.text == "Desfijar RAM"));
+    assert_eq!(h.preferences.pinned, RadarPreferences::default().pinned);
 }
 
 #[test]
@@ -460,4 +514,20 @@ fn interval_hover_allows_crossing_and_closes_only_after_leaving() {
     h.draw(press(Key::Escape));
     h.draw_at(7., vec![]);
     assert!(!h.radar.interval.is_open());
+}
+
+#[test]
+fn status_menu_restores_keyboard_focus_on_escape() {
+    let mut h = Harness::new(Language::Spanish);
+    h.right_click("RAM 65,5 %");
+    h.draw(press(Key::Escape));
+    let mut shortcut = press(Key::F10);
+    if let Event::Key { modifiers, .. } = &mut shortcut[0] {
+        *modifiers = egui::Modifiers::SHIFT;
+    }
+    h.draw(shortcut);
+    find(&h.draw(vec![]).widgets, "Desfijar RAM");
+    h.draw(press(Key::Enter));
+    assert!(!h.preferences.pinned.contains(&Metric::Ram));
+    assert!(h.preferences.pinned.contains(&Metric::Cpu));
 }

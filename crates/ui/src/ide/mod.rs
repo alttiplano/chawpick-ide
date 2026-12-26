@@ -101,7 +101,7 @@ impl Ide {
             history: radar.history(),
             failed: radar.failed(),
         };
-        self.status_bar.show(
+        let status_action = self.status_bar.show(
             ui,
             session.is_some_and(Session::is_offline),
             language,
@@ -150,7 +150,7 @@ impl Ide {
                 None => {}
             }
         }
-        clicked
+        clicked.or(status_action)
     }
 
     fn show_wheel(&mut self, ctx: &egui::Context, language: Language, motion: MotionPreference, wheels: &[Wheel]) {

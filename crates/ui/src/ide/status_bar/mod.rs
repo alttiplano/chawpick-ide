@@ -1,6 +1,6 @@
 mod radar_pin;
 
-use super::radar::RadarView;
+use super::{Clicked, radar::RadarView};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
@@ -10,22 +10,38 @@ const LOGO: &str = app_assets::icon!("chawpick.svg");
 pub(super) struct StatusBar {
     logo: Option<egui::TextureHandle>,
     logo_pixels: u32,
+    pins: radar_pin::Pins,
 }
 
 impl StatusBar {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, offline: bool, language: Language, radar: Option<RadarView<'_>>) {
-        egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
-            self.paint_logo(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if offline {
-                    ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
-                        .on_hover_text(language.text(Text::OfflineDetail));
-                }
-                if let Some(view) = radar {
-                    radar_pin::show(ui, language, view);
-                }
-            });
-        });
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        offline: bool,
+        language: Language,
+        radar: Option<RadarView<'_>>,
+    ) -> Option<Clicked> {
+        egui::Panel::bottom("status_bar")
+            .exact_size(26.0)
+            .show(ui, |ui| {
+                self.paint_logo(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if offline {
+                        ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
+                            .on_hover_text(language.text(Text::OfflineDetail));
+                    }
+                    let Some(view) = radar else {
+                        self.pins = radar_pin::Pins::default();
+                        return None;
+                    };
+                    let metric = self.pins.show(ui, language, view)?;
+                    let mut next = view.preferences.clone();
+                    next.pinned.remove(&metric);
+                    Some(Clicked::SetRadar(next))
+                })
+                .inner
+            })
+            .inner
     }
 
     fn paint_logo(&mut self, ui: &egui::Ui) {

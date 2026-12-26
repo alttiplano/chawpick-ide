@@ -1,7 +1,7 @@
 use super::{
     Clicked, navigate,
     options::{row, seconds},
-    style,
+    radar,
 };
 use app_design::theme::Accent;
 use app_i18n::Language;
@@ -69,7 +69,7 @@ impl Interval {
             .fade_in(false)
             .sense(Sense::hover())
             .show(ui.ctx(), |ui| {
-                style::frame(ui)
+                radar::frame(ui)
                     .show(ui, |ui| choices(ui, language, preferences, activate))
                     .inner
             });

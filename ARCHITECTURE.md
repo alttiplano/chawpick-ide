@@ -48,7 +48,7 @@ IDE/
 │           │   │   │   │   ├── mod.rs             # Trigger and popup lifetime.
 │           │   │   │   │   ├── popup/             # Pinning, readings and options.
 │           │   │   │   │   ├── charts/            # Recent readings for pinned metrics.
-│           │   │   │   │   ├── style.rs           # Header, depth contours and pin shapes.
+│           │   │   │   │   ├── style.rs           # Header, depth contours and dividers.
 │           │   │   │   │   ├── tests.rs           # Layout, keyboard and pointer interactions.
 │           │   │   │   │   └── engine/src/        # app-radar, independent of egui.
 │           │   │   │   │       ├── lib.rs         # Public readings and monitor API.
@@ -84,9 +84,9 @@ IDE/
 │           │       ├── update/        # Update button, popup, progress and client integration.
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
-│           ├── radar.rs               # Shared metric labels, values and icons for both bars.
+│           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
 │           ├── status_bar/            # Accent logo and offline indicator.
-│           │   └── radar_pin/         # Pinned readings and overflow summary.
+│           │   └── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           ├── panels/                # Panel visibility and layout order.
 │           │   ├── left_panel/        # Item selection.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.

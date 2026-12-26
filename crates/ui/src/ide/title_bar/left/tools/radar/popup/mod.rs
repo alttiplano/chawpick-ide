@@ -35,7 +35,7 @@ pub(super) fn show(
         .fade_in(false)
         .sense(Sense::hover())
         .show(ctx, |ui| {
-            style::frame(ui)
+            radar::frame(ui)
                 .show(ui, |ui| {
                     ui.set_width(width - 2.);
                     // Area remembers the shorter frame when returning from options.
@@ -233,7 +233,7 @@ fn row(
     } else {
         palette.muted.gamma_multiply(0.45)
     };
-    style::pin(p, pin, pin_color, pinned);
+    radar::pin(p, pin, pin_color, pinned);
     let font = FontId::proportional(14.);
     let left = rect.left_center() + vec2(44., 0.);
     let right = pin - vec2(21., 0.);

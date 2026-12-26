@@ -1,4 +1,4 @@
-use super::{Clicked, style};
+use super::{Clicked, radar, style};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::{RadarInterval, RadarPreferences};
@@ -124,10 +124,7 @@ fn icon(ui: &Ui, rect: Rect, key: Text) {
             p.circle_stroke(c, 7., stroke);
             p.add(Shape::line(vec![at(0., -4.), c, at(3., 2.)], stroke));
         }
-        Text::RadarClear => {
-            style::pin(p, c, ink, false);
-            p.line_segment([at(-7., -7.), at(7., 7.)], stroke);
-        }
+        Text::RadarClear => radar::unpin_icon(p, c, ink),
         Text::RadarReset => {
             let arc = (0..=24)
                 .map(|i| c + egui::Vec2::angled(-2.9 + i as f32 * 0.22) * 7.)
