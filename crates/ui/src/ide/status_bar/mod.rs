@@ -1,4 +1,5 @@
 mod radar_pin;
+mod surface;
 
 use super::{Clicked, radar::RadarView};
 use app_i18n::{Language, Text};
@@ -23,8 +24,11 @@ impl StatusBar {
     ) -> Option<Clicked> {
         egui::Panel::bottom("status_bar")
             .exact_size(26.0)
+            .show_separator_line(false)
             .show(ui, |ui| {
-                self.paint_logo(ui);
+                let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
+                surface::shadow(ui, bar);
+                self.paint_logo(ui, bar);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if offline {
                         ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
@@ -44,8 +48,7 @@ impl StatusBar {
             .inner
     }
 
-    fn paint_logo(&mut self, ui: &egui::Ui) {
-        let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
+    fn paint_logo(&mut self, ui: &egui::Ui, bar: egui::Rect) {
         let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
         let accent = app_design::theme::Accent::of(ui.ctx());
         ui.painter().rect_filled(square, 0.0, accent);
@@ -119,6 +122,32 @@ mod tests {
                 assert_eq!(square.left_bottom(), window.screen().left_bottom());
                 assert_eq!(square.center(), logo.center());
             }
+        }
+    }
+
+    #[test]
+    fn shadow_fades_up_from_the_status_bar() {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut bar = StatusBar::default();
+        for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
+            window.set_theme(theme);
+            let output = window.run(vec![], |ui| {
+                bar.show(ui, false, Language::English, None);
+            });
+            let screen = window.screen();
+            let edge = screen.bottom() - 26.;
+            let bounds = egui::Rect::from_x_y_ranges(screen.x_range(), edge - 8. ..=edge);
+            assert!(output.shapes.iter().any(|item| {
+                let egui::Shape::Mesh(mesh) = &item.shape else {
+                    return false;
+                };
+                mesh.calc_bounds() == bounds
+                    && item.clip_rect.contains_rect(bounds)
+                    && mesh
+                        .vertices
+                        .iter()
+                        .all(|v| v.color == egui::Color32::from_black_alpha(if v.pos.y == edge { alpha } else { 0 }))
+            }));
         }
     }
 
