@@ -64,10 +64,34 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                 let code = find(&widgets, "CODE").rect;
                 let zen = find(&widgets, "ZEN").rect;
                 assert!(code.left() - SLANT / 2. > tools_right);
-                assert!((zen.left() - code.right() - 4.).abs() < 0.01);
+                assert!((zen.left() - code.right() - surface::CONTROL_GAP).abs() < 0.01);
                 assert!(zen.right() + SLANT / 2. < find(&widgets, label).rect.left());
                 assert!(zen.right() + SLANT / 2. <= brand_left - theme::BUTTON_GAP);
             }
         }
+    }
+}
+
+#[test]
+fn only_the_selected_mode_has_opposite_accent_corners() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for mut mode in [Mode::Code, Mode::Zen] {
+        let output = window.run(vec![], |ui| {
+            mode.show(ui, pos2(104., 16.), Language::English, MotionPreference::Reduced);
+        });
+        let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" });
+        let corners: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Path(path) if !path.closed && path.points.len() == 3 => Some(path.points[1]),
+                _ => None,
+            })
+            .collect();
+        let skew = vec2(SLANT / 2., 0.);
+        assert_eq!(
+            corners,
+            [selected.rect.left_top() + skew, selected.rect.right_bottom() - skew]
+        );
     }
 }

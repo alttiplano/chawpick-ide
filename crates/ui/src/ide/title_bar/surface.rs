@@ -151,10 +151,7 @@ pub(super) fn window_divider(ui: &Ui, center: Pos2) {
 
 fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: f32) {
     let p = Palette::of(ui.ctx());
-    let fill = |rest| {
-        p.background
-            .lerp_to_gamma(p.foreground, rest + selection * 0.11 + hover * 0.075)
-    };
+    let fill = |rest: f32| p.background.lerp_to_gamma(p.foreground, rest + hover * 0.075);
     let painter = ui.painter();
     gradient(painter, points, fill(0.09), fill(0.025));
     let edge = if response.has_focus() {
@@ -169,33 +166,13 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     let progress = transition(ui, response, selected, motion);
     face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
     if progress > 0. {
-        let base = points[3].lerp(points[2], 0.5);
-        let width = (points[2].x - points[3].x) * 0.39;
-        ui.painter()
-            .add(mode_glow(base, width, Accent::of(ui.ctx()).gamma_multiply(progress)));
-    }
-}
-
-// Confine the accent to a short glow that fades upward and towards both ends.
-fn mode_glow(base: Pos2, half_width: f32, accent: Color32) -> Mesh {
-    let mut mesh = Mesh::default();
-    for (column, x) in [-1., -0.5, 0., 0.5, 1.].into_iter().enumerate() {
-        let strength = 1. - x * x;
-        for (height, alpha) in [(9., 0.), (2., 0.18), (0.75, 0.85), (-0.5, 0.)] {
-            mesh.colored_vertex(
-                base + vec2(x * half_width, -height),
-                accent.gamma_multiply(strength * alpha),
-            );
-        }
-        if column > 0 {
-            for row in 0..3 {
-                let i = (column as u32 - 1) * 4 + row;
-                mesh.add_triangle(i, i + 1, i + 4);
-                mesh.add_triangle(i + 1, i + 5, i + 4);
-            }
+        let [tl, tr, br, bl] = points;
+        let stroke = (1.6, Accent::of(ui.ctx()).gamma_multiply(progress));
+        for (corner, side, direction) in [(tl, bl, 1.), (br, tr, -1.)] {
+            let path = vec![corner.lerp(side, 0.32), corner, corner + vec2(9. * direction, 0.)];
+            ui.painter().add(Shape::line(path, stroke));
         }
     }
-    mesh
 }
 
 pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
@@ -209,25 +186,6 @@ pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
     ];
     let hover = transition(ui, response, response.hovered() || response.has_focus(), motion);
     face(ui, points, response, 0., hover);
-}
-
-#[test]
-fn mode_glow_fades_upward_and_at_both_ends() {
-    let base = pos2(40., 29.);
-    let mesh = mode_glow(base, 28., Accent::Blue.color(Theme::Dark));
-    assert!(mesh.is_valid());
-    let bounds = mesh.calc_bounds();
-    assert!(bounds.height() < theme::WINDOW_BAR_HEIGHT / 3.);
-    let mut peak = 0;
-    for vertex in mesh.vertices {
-        if vertex.pos.y == bounds.top() || vertex.pos.x == bounds.left() || vertex.pos.x == bounds.right() {
-            assert_eq!(vertex.color, Color32::TRANSPARENT);
-        }
-        if vertex.color.a() > peak {
-            peak = vertex.color.a();
-        }
-    }
-    assert!(peak > 0);
 }
 
 #[test]
