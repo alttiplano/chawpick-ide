@@ -2,7 +2,7 @@ use crate::ide::radar::{self, RadarView};
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use app_radar::Metric;
-use eframe::egui::{self, Align2, FontId, Key, Rect, Sense, Ui, WidgetInfo, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Key, Rect, Sense, Ui, WidgetInfo, vec2};
 
 #[derive(Default)]
 pub(super) struct Pins {
@@ -115,7 +115,7 @@ fn unpin_menu(ui: &Ui, anchor: Rect, id: egui::Id, label: &str, opened: bool) ->
     let palette = Palette::of(ui.ctx());
     let text = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), FontId::proportional(13.), egui::Color32::PLACEHOLDER);
+        .layout_no_wrap(label.to_owned(), FontId::proportional(13.), Color32::PLACEHOLDER);
     let width = text.size().x + 38.;
     egui::Area::new(id.with("unpin"))
         .pivot(Align2::CENTER_BOTTOM)
@@ -135,12 +135,21 @@ fn unpin_menu(ui: &Ui, anchor: Rect, id: egui::Id, label: &str, opened: bool) ->
                     if opened {
                         button.request_focus();
                     }
-                    if button.hovered() || button.has_focus() {
-                        ui.painter().rect_filled(rect, 5., palette.control_hover);
-                    }
-                    let ink = if button.hovered() {
-                        palette.muted
+                    let pressed = button.is_pointer_button_down_on();
+                    let ink = if pressed || button.hovered() {
+                        let red = match (ui.visuals().dark_mode, pressed) {
+                            (true, false) => Color32::from_rgb(255, 133, 133),
+                            (true, true) => Color32::from_rgb(255, 107, 107),
+                            (false, false) => Color32::from_rgb(178, 48, 48),
+                            (false, true) => Color32::from_rgb(154, 32, 32),
+                        };
+                        let tint = red.gamma_multiply(if pressed { 0.14 } else { 0.08 });
+                        ui.painter().rect_filled(rect, 5., tint);
+                        red
                     } else {
+                        if button.has_focus() {
+                            ui.painter().rect_filled(rect, 5., palette.control_hover);
+                        }
                         palette.foreground
                     };
                     radar::unpin_icon(ui.painter(), rect.left_center() + vec2(13., 0.), 12., ink);
