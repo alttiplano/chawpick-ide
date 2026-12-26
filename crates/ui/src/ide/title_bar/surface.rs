@@ -180,6 +180,22 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
     if selected && progress > 0. {
         let accent = Accent::of(ui.ctx()).gamma_multiply(progress);
+        let tint = Accent::of(ui.ctx()).lerp_to_gamma(Color32::BLACK, 0.22);
+        let mut glow = Mesh::default();
+        let width = response.rect.width().min(52.);
+        for step in 0..=10 {
+            let t = step as f32 / 10.;
+            let inset = vec2(width * t, 0.);
+            let color = tint.gamma_multiply(progress * 0.34 * (1. - t).powi(4));
+            let index = glow.vertices.len() as u32;
+            glow.colored_vertex(points[1] - inset, color);
+            glow.colored_vertex(points[2] - inset, color);
+            if step > 0 {
+                glow.add_triangle(index - 2, index - 1, index);
+                glow.add_triangle(index, index - 1, index + 1);
+            }
+        }
+        ui.painter().add(glow);
         ui.painter().line_segment([points[1], points[2]], (2., accent));
     }
 }

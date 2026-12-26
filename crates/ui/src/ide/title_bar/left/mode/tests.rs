@@ -114,6 +114,24 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                     .collect();
                 let skew = vec2(SLANT / 2., 0.);
                 assert_eq!(lines, [[selected.right_top() + skew, selected.right_bottom() - skew]]);
+                let glow = app_design::theme::Accent::Blue
+                    .color(theme)
+                    .lerp_to_gamma(egui::Color32::BLACK, 0.22)
+                    .gamma_multiply(0.34);
+                let mut meshes = output.shapes.iter().filter_map(|item| match &item.shape {
+                    egui::Shape::Mesh(mesh) if mesh.vertices.first().is_some_and(|v| v.color == glow) => Some(mesh),
+                    _ => None,
+                });
+                let mesh = meshes.next().unwrap();
+                assert!(meshes.next().is_none());
+                for (edge, top) in lines[0].iter().zip(mesh.vertices.iter()) {
+                    assert_eq!(top.pos, *edge);
+                }
+                for pair in mesh.vertices.windows(3) {
+                    assert!(pair[2].pos.x < pair[0].pos.x);
+                    assert!(pair[2].color.a() <= pair[0].color.a());
+                }
+                assert_eq!(mesh.vertices.last().unwrap().color.a(), 0);
             }
         }
     }
