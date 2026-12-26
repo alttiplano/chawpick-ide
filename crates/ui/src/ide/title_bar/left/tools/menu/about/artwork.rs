@@ -63,7 +63,7 @@ fn waves(ui: &Ui, rect: Rect, progress: f32) {
             let t = column as f32 / 48.;
             let x = gap + span * t;
             // Fan out from the logo, then settle into parallel contours.
-            let spread = 17. - 12. * (1. - t).powi(6);
+            let spread = 21.5 - 12. * (1. - t).powi(6);
             let angle = t * 8. - 0.2 + phase + depth * 0.28;
             let y = depth * spread - angle.sin() * (10. - 6. * t);
             left.push(center + vec2(-x, y));
