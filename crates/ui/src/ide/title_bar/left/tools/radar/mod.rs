@@ -12,7 +12,6 @@ enum Page {
     #[default]
     Metrics,
     Options,
-    Interval,
 }
 
 impl Page {
@@ -20,7 +19,6 @@ impl Page {
         match self {
             Self::Metrics => None,
             Self::Options => Some(Self::Metrics),
-            Self::Interval => Some(Self::Options),
         }
     }
 }
@@ -30,6 +28,7 @@ pub(in crate::ide::title_bar) struct Radar {
     trigger: Option<Response>,
     open: bool,
     page: Page,
+    interval: popup::Interval,
 }
 
 impl Radar {
@@ -40,6 +39,7 @@ impl Radar {
     pub(super) fn dismiss(&mut self) {
         self.open = false;
         self.page = Page::Metrics;
+        self.interval = Default::default();
     }
 
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
@@ -47,6 +47,7 @@ impl Radar {
         if response.clicked() {
             self.open = !self.open;
             self.page = Page::Metrics;
+            self.interval = Default::default();
         }
         super::highlight(ui, &response);
         response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, self.open, language.text(Text::Radar)));
@@ -77,7 +78,7 @@ impl Radar {
             ui.ctx().request_repaint();
             return None;
         }
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        if !self.interval.is_open() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             if let Some(parent) = self.page.parent() {
                 self.page = parent;
             } else {
@@ -87,12 +88,12 @@ impl Radar {
             ui.ctx().request_repaint();
             return None;
         }
-        let panel = popup::show(ui, &trigger, language, view, &mut self.page);
-        if !trigger.clicked() && panel.response.clicked_elsewhere() {
+        let (action, outside) = popup::show(ui, &trigger, language, view, self);
+        if !trigger.clicked() && outside {
             self.dismiss();
             ui.ctx().request_repaint();
         }
-        panel.inner
+        action
     }
 }
 

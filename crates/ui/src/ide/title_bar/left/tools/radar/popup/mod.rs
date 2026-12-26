@@ -1,4 +1,7 @@
+mod interval;
 mod options;
+
+pub(super) use interval::Interval;
 
 use super::{Page, charts, style};
 use crate::ide::{
@@ -16,13 +19,15 @@ pub(super) fn show(
     trigger: &Response,
     language: Language,
     view: RadarView<'_>,
-    page: &mut Page,
-) -> egui::InnerResponse<Option<Clicked>> {
+    radar: &mut super::Radar,
+) -> (Option<Clicked>, bool) {
+    let page = &mut radar.page;
+    let mut interval_row = None;
     let ctx = ui.ctx();
     let bounds = ui.available_rect_before_wrap();
     let width = style::WIDTH.min(bounds.width() - 16.);
     let height = bounds.height() - 12.;
-    egui::Area::new(trigger.id.with("dropdown"))
+    let panel = egui::Area::new(trigger.id.with("dropdown"))
         .fixed_pos(pos2(ctx.content_rect().left() + 8., bounds.top() + 4.))
         .default_width(width)
         .constrain(false)
@@ -49,7 +54,7 @@ pub(super) fn show(
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             if *page != Page::Metrics {
-                                options::show(ui, language, view.preferences, page, &mut buttons)
+                                options::show(ui, language, view.preferences, &mut interval_row, &mut buttons)
                             } else if view.failed {
                                 ui.label(language.text(Text::RadarFailed));
                                 let retry = ui.button(language.text(Text::TryAgain));
@@ -61,11 +66,22 @@ pub(super) fn show(
                             }
                         })
                         .inner;
-                    navigate(ui, &buttons, trigger.has_focus());
+                    if !radar.interval.is_open() {
+                        navigate(ui, &buttons, trigger.has_focus());
+                    }
                     action
                 })
                 .inner
-        })
+        });
+    let (selection, inside) = if let Some(row) = interval_row {
+        radar
+            .interval
+            .show(ui, language, view.preferences, &row, panel.response.rect)
+    } else {
+        radar.interval = Interval::default();
+        (None, false)
+    };
+    (panel.inner.or(selection), !inside && panel.response.clicked_elsewhere())
 }
 
 fn header(ui: &mut Ui, language: Language, back: bool) -> Response {

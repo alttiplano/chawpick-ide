@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 struct Harness {
     window: Window,
+    time: f64,
     radar: Radar,
     bar: StatusBar,
     language: Language,
@@ -42,6 +43,7 @@ impl Harness {
             );
         }
         Self {
+            time: 0.,
             window: Window::new(crate::MIN_SIZE, 1., 1.),
             radar: Radar::default(),
             bar: StatusBar::default(),
@@ -52,8 +54,13 @@ impl Harness {
     }
 
     fn draw(&mut self, events: Vec<Event>) -> Output {
+        self.draw_at(self.time + 1. / 60., events)
+    }
+
+    fn draw_at(&mut self, time: f64, events: Vec<Event>) -> Output {
+        self.time = time;
         let mut change = None;
-        let out = self.window.run(events, |ui| {
+        let out = self.window.run_at(time, events, |ui| {
             egui::Panel::top("bar").exact_size(32.).show(ui, |ui| {
                 self.radar.button(ui, pos2(24., 16.), self.language);
             });
@@ -299,9 +306,9 @@ fn interval_selection_back_and_reset_in_all_languages() {
                 let out = h.click(&name);
                 assert!(h.window.screen().contains_rect(find(&out.widgets, &name).rect));
                 assert_eq!(h.preferences.interval.seconds().to_string(), seconds);
-                assert_eq!(h.radar.page, Page::Interval);
+                assert!(h.radar.interval.is_open());
             }
-            h.click(language.text(Text::Back));
+            h.draw(press(Key::Escape));
             assert_eq!(h.radar.page, Page::Options);
             h.click(language.text(Text::RadarReset));
             assert_eq!(h.preferences, RadarPreferences::default());
@@ -326,14 +333,59 @@ fn keyboard_can_choose_an_interval_and_return_one_level_at_a_time() {
     h.draw(press(Key::ArrowDown));
     h.draw(press(Key::ArrowDown));
     h.draw(press(Key::Enter));
-    assert_eq!(h.radar.page, Page::Interval);
+    assert!(h.radar.interval.is_open());
     h.draw(vec![]);
-    h.draw(press(Key::ArrowDown));
     h.draw(press(Key::Enter));
     assert_eq!(h.preferences.interval.seconds(), 1);
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert_eq!(h.preferences.interval.seconds(), 2);
+    h.draw(press(Key::ArrowLeft));
+    assert!(!h.radar.interval.is_open());
+    h.draw(press(Key::ArrowRight));
+    assert!(h.radar.interval.is_open());
     for page in [Page::Options, Page::Metrics] {
         h.draw(press(Key::Escape));
         assert_eq!(h.radar.page, page);
         assert!(h.radar.is_open());
     }
+}
+
+#[test]
+fn interval_hover_allows_crossing_and_closes_only_after_leaving() {
+    let mut h = Harness::new(Language::Spanish);
+    h.click("Radar");
+    let out = h.click(h.language.text(Text::RadarOptions));
+    let row = find(&out.widgets, h.language.text(Text::RadarInterval)).rect;
+    h.draw_at(1., pointer(row.center(), None));
+    h.draw_at(1.179, vec![]);
+    assert!(!h.radar.interval.is_open());
+    h.draw_at(1.18, vec![]);
+    assert!(h.radar.interval.is_open());
+    let out = h.draw_at(1.2, vec![]);
+    let choice = find(&out.widgets, "5 s").rect;
+    assert!(choice.left() > row.right());
+    h.draw_at(1.3, pointer(row.right_center() + egui::vec2(8., 0.), None));
+    h.draw_at(2., vec![]);
+    assert!(h.radar.interval.is_open());
+    h.draw_at(2.1, pointer(choice.center(), None));
+    h.click("5 s");
+    assert_eq!(h.preferences.interval.seconds(), 5);
+    let outside = pos2(550., 300.);
+    h.draw_at(3., pointer(outside, None));
+    h.draw_at(3.199, pointer(row.center(), None));
+    h.draw_at(4., vec![]);
+    assert!(h.radar.interval.is_open());
+    h.draw_at(5., pointer(outside, None));
+    h.draw_at(5.199, vec![]);
+    assert!(h.radar.interval.is_open());
+    h.draw_at(5.2, vec![]);
+    assert!(!h.radar.interval.is_open());
+    assert!(h.radar.is_open() && h.radar.page == Page::Options);
+    h.draw_at(6., pointer(row.center(), None));
+    h.draw_at(6.2, vec![]);
+    assert!(h.radar.interval.is_open());
+    h.draw(press(Key::Escape));
+    h.draw_at(7., vec![]);
+    assert!(!h.radar.interval.is_open());
 }
