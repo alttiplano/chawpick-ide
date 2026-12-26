@@ -115,6 +115,7 @@ texts! {
     // Status bar and account menu
     Settings,
     QuickMenu,
+    MenuAppearance,
     Appearance,
     AccentColor,
     AccentBlue,

@@ -158,7 +158,7 @@ fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> O
     } else {
         Text::LightTheme
     };
-    style::heading(ui, language.text(Text::Appearance));
+    style::heading(ui, language.text(Text::MenuAppearance));
     style::info(ui, language.text(Text::SetupTheme), language.text(key));
     let current = Accent::current(ui.ctx());
     let mut action = None;

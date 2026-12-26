@@ -188,6 +188,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::SaveError => "No se guardaron los ajustes",
         Text::Settings => "Configuración",
         Text::QuickMenu => "Menú rápido",
+        Text::MenuAppearance => "Menú Apariencia",
         Text::Appearance => "Apariencia",
         Text::AccentColor => "Color de acento",
         Text::AccentBlue => "Azul",

@@ -186,6 +186,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::SaveError => "无法保存设置",
         Text::Settings => "设置",
         Text::QuickMenu => "快捷菜单",
+        Text::MenuAppearance => "菜单 外观",
         Text::Appearance => "外观",
         Text::AccentColor => "强调色",
         Text::AccentBlue => "蓝色",
