@@ -153,7 +153,12 @@ fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: 
     let p = Palette::of(ui.ctx());
     let fill = |rest: f32| p.background.lerp_to_gamma(p.foreground, rest + hover * 0.075);
     let painter = ui.painter();
-    gradient(painter, points, fill(0.09), fill(0.025));
+    gradient(
+        painter,
+        points,
+        fill(0.09 + 0.13 * selection),
+        fill(0.025 + 0.08 * selection),
+    );
     let edge = if response.has_focus() {
         p.foreground
     } else {

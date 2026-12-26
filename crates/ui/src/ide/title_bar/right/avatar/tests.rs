@@ -54,6 +54,7 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
             window.set_theme(theme);
             let (idle, _, _, edge) = draw(pointer(window.screen().center(), None));
             assert_eq!(idle.len(), 5);
+            assert_ne!(idle[0].1, idle[1].1);
             let hover = draw(pointer(idle[1].0, None)).0[1].1;
             assert_ne!(hover, idle[1].1);
             for index in 2..5 {
