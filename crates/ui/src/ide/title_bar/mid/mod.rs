@@ -47,10 +47,12 @@ impl Wordmark {
         response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), pinned, app_brand::DISPLAY_NAME));
         self.trigger = Some(face);
         let palette = Palette::of(ui.ctx());
-        let tint = if pinned || hovered || response.has_focus() {
+        let tint = if pinned {
             palette.foreground
+        } else if hovered || response.has_focus() {
+            palette.muted.lerp_to_gamma(palette.foreground, 0.65)
         } else {
-            palette.muted.lerp_to_gamma(palette.foreground, 0.55)
+            palette.muted.lerp_to_gamma(palette.foreground, 0.21)
         };
         ui.painter()
             .image(texture.id(), rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);
@@ -78,7 +80,7 @@ fn wordmark_renders_both_symbol_and_letters_at_display_scale() {
 
 #[cfg(test)]
 #[test]
-fn pinned_wordmark_keeps_the_hover_tint_after_pointer_exit() {
+fn wordmark_distinguishes_rest_hover_and_pinned_in_both_themes() {
     use eframe::egui::{Event, Shape, Theme};
 
     for theme in [Theme::Dark, Theme::Light] {
@@ -100,9 +102,14 @@ fn pinned_wordmark_keeps_the_hover_tint_after_pointer_exit() {
         };
         let resting = tint(&mut wordmark, Event::PointerGone);
         let hover = tint(&mut wordmark, Event::PointerMoved(center));
-        assert_ne!(resting, hover);
         wordmark.state.toggle_pin();
-        assert_eq!(tint(&mut wordmark, Event::PointerGone), hover);
+        let pinned = tint(&mut wordmark, Event::PointerMoved(center));
+        assert_eq!(pinned, Palette::for_theme(theme).foreground);
+        assert_eq!(tint(&mut wordmark, Event::PointerGone), pinned);
+        match theme {
+            Theme::Dark => assert_eq!([resting.r(), hover.r(), pinned.r()], [181, 222, 255]),
+            Theme::Light => assert!(resting.r() > hover.r() && hover.r() > pinned.r()),
+        }
         wordmark.state.toggle_pin();
         assert_eq!(tint(&mut wordmark, Event::PointerGone), resting);
     }
