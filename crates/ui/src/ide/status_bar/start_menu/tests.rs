@@ -111,9 +111,7 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
         assert!(!h.ide.status_bar.menu_open());
         h.click(&window, close.center());
         let closed = h.draw(&window, Language::English, vec![]);
-        assert!(!closed.shapes.iter().any(|item| matches!(&item.shape,
-            egui::Shape::Rect(r) if r.rect.center() == logo && r.stroke.color == Color32::WHITE
-        )));
+        assert!(!logo_has_ring(&closed, logo));
         assert!(h.ide.mini_app.is_none());
         assert!(!h.ide.status_bar.menu_open());
         menu = h.click(&window, logo);
@@ -176,12 +174,23 @@ fn start_menu_fits_and_tracks_the_status_bar_during_resize() {
     }
 }
 
+fn logo_has_ring(output: &Output, logo: Pos2) -> bool {
+    output.shapes.iter().any(|item| {
+        matches!(&item.shape,
+            egui::Shape::Rect(r) if r.rect.center() == logo && r.stroke.color == Color32::WHITE
+        )
+    })
+}
+
 #[test]
 fn start_menu_dismissal_and_keyboard_activation() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut h = Harness::default();
     let first = h.draw(&window, Language::English, vec![]);
     let logo = find(&first.widgets, "Mini Apps").rect.center();
+    h.draw(&window, Language::English, press(Key::Tab));
+    let focused = h.draw(&window, Language::English, press(Key::Tab));
+    assert!(logo_has_ring(&focused, logo));
     for pos in [logo, window.screen().right_top() + vec2(-60., 60.)] {
         h.click(&window, logo);
         assert!(h.ide.status_bar.menu_open());
@@ -190,7 +199,8 @@ fn start_menu_dismissal_and_keyboard_activation() {
     }
     let opened = h.click(&window, logo);
     let opener = h.ide.status_bar.start_menu.trigger.as_ref().unwrap().id;
-    h.click(&window, find(&opened.widgets, "Close").rect.center());
+    let dismissed = h.click(&window, find(&opened.widgets, "Close").rect.center());
+    assert!(!logo_has_ring(&dismissed, logo));
     assert!(!h.ide.status_bar.menu_open());
     let mut key = |key| {
         h.draw(&window, Language::English, press(key));
@@ -198,6 +208,7 @@ fn start_menu_dismissal_and_keyboard_activation() {
     };
     find(&key(Key::Enter).widgets, "PhotoPick");
     let closed = key(Key::Escape);
+    assert!(!logo_has_ring(&closed, logo));
     assert!(!closed.widgets.iter().any(|w| w.text == "PhotoPick"));
     find(&key(Key::Enter).widgets, "PhotoPick");
     let dialog = key(Key::Enter);

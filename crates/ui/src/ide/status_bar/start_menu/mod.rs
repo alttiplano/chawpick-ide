@@ -60,7 +60,11 @@ impl StartMenu {
         let background = Accent::of(ui.ctx()).lerp_to_gamma(Color32::BLACK, shade);
         ui.painter().rect_filled(square, 0.0, background);
         super::paint_icon(ui, &mut self.logo, LOGO, 100., square.shrink(3.), Color32::WHITE);
-        if response.has_focus() {
+        // Returning focus on dismissal keeps Enter usable without leaving a ring on the logo.
+        if response
+            .focused_via()
+            .is_some_and(|via| via != egui::FocusDirection::None)
+        {
             ui.painter()
                 .rect_stroke(square.shrink(1.), 2., (1., Color32::WHITE), egui::StrokeKind::Inside);
         }
