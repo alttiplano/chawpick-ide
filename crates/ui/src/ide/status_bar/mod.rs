@@ -10,23 +10,19 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        offline: bool,
-        language: Language,
-        signed_in: bool,
-    ) -> Option<egui::Id> {
-        egui::Panel::bottom("status_bar")
-            .exact_size(26.0)
-            .show(ui, |ui| {
-                let width = self.paint_logo(ui);
-                items(ui, offline, language, width, signed_in)
-            })
-            .inner
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, offline: bool, language: Language) {
+        egui::Panel::bottom("status_bar").exact_size(26.0).show(ui, |ui| {
+            self.paint_logo(ui);
+            if offline {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
+                        .on_hover_text(language.text(Text::OfflineDetail));
+                });
+            }
+        });
     }
 
-    fn paint_logo(&mut self, ui: &egui::Ui) -> f32 {
+    fn paint_logo(&mut self, ui: &egui::Ui) {
         let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
         let square = egui::Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
         let accent = app_design::theme::Accent::of(ui.ctx());
@@ -48,28 +44,7 @@ impl StatusBar {
                 egui::Color32::WHITE,
             );
         }
-        square.width()
     }
-}
-
-fn items(ui: &mut egui::Ui, offline: bool, language: Language, logo_width: f32, signed_in: bool) -> Option<egui::Id> {
-    let mut opener = None;
-    ui.horizontal_centered(|ui| {
-        ui.add_space(logo_width);
-        if signed_in {
-            let wheel = ui.add(egui::Button::new(egui::RichText::new(language.text(Text::Wheel)).small()).frame(false));
-            if wheel.clicked() {
-                opener = Some(wheel.id);
-            }
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if offline {
-                ui.add(egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate())
-                    .on_hover_text(language.text(Text::OfflineDetail));
-            }
-        });
-    });
-    opener
 }
 
 #[cfg(test)]
@@ -88,8 +63,14 @@ mod tests {
                 window.set_theme(theme);
                 let output = window.run(vec![], |ui| {
                     Accent::Green.apply(ui.ctx());
-                    bar.show(ui, false, Language::English, true);
+                    bar.show(ui, false, Language::English);
                 });
+                assert!(
+                    !output
+                        .widgets
+                        .iter()
+                        .any(|w| w.text == Language::English.text(Text::Wheel))
+                );
                 let id = bar.logo.as_ref().unwrap().id();
                 let logo = output
                     .shapes
@@ -123,12 +104,12 @@ mod tests {
     fn offline_status_has_no_menu_actions() {
         for language in Language::ALL {
             let widgets = Window::new(crate::MIN_SIZE, 1., 1.).frame(vec![], |ui| {
-                StatusBar::default().show(ui, true, language, true);
+                StatusBar::default().show(ui, true, language);
             });
             let offline = find(&widgets, language.text(Text::Offline)).rect;
-            assert!(offline.right() <= crate::MIN_SIZE.x);
+            assert!(offline.left() > crate::MIN_SIZE.x / 2. && offline.right() <= crate::MIN_SIZE.x);
             assert!(!widgets.iter().any(|item| item.text.contains(app_brand::DISPLAY_NAME)));
-            for action in [Text::CheckForUpdates, Text::ViewProfile, Text::SignOut] {
+            for action in [Text::Wheel, Text::CheckForUpdates, Text::ViewProfile, Text::SignOut] {
                 assert!(!widgets.iter().any(|w| w.text == language.text(action)));
             }
         }

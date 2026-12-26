@@ -17,24 +17,27 @@ fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
     }
 }
 
+fn start_wheel(index: usize, origin: Pos2) -> (Session, Vec<Event>) {
+    let shortcut = Wheel::default().shortcut.unwrap();
+    let session = Session::hold(index, Key::R, shortcut, Some(origin));
+    let events = vec![
+        Event::ModifiersChanged(Modifiers::ALT),
+        key_event(Key::R, true, Modifiers::ALT),
+        Event::PointerMoved(origin),
+    ];
+    (session, events)
+}
+
 #[test]
 fn hold_without_moving_cancels_and_move_then_release_runs_hovered_action() {
     let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
     let wheels = vec![Wheel::default()];
-    let shortcut = wheels[0].shortcut.unwrap();
     let origin = pos2(600., 380.);
 
     // Holding and releasing Alt+R without moving the mouse cancels (nothing runs).
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
+    let (mut session, start) = start_wheel(0, origin);
     let mut result = Outcome::Open;
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(origin),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     assert_eq!(result, Outcome::Open);
     window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
         result = draw(ui, &wheels, &mut session);
@@ -42,15 +45,8 @@ fn hold_without_moving_cancels_and_move_then_release_runs_hovered_action() {
     assert_eq!(result, Outcome::Cancel);
 
     // Holding Alt+R, sweeping upward onto Settings, then releasing Alt executes Settings.
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(origin),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    let (mut session, start) = start_wheel(0, origin);
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     assert_eq!(result, Outcome::Open);
     window.run(vec![Event::PointerMoved(origin + vec2(0., -140.))], |ui| {
         result = draw(ui, &wheels, &mut session);
@@ -63,15 +59,8 @@ fn hold_without_moving_cancels_and_move_then_release_runs_hovered_action() {
 
     // Even when opened with the cursor in a corner, the wheel stays centered and unmoved release cancels.
     let corner = pos2(40., 40.);
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(corner));
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(corner),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    let (mut session, start) = start_wheel(0, corner);
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     let output = window.run(vec![], |ui| {
         result = draw(ui, &wheels, &mut session);
     });
@@ -93,20 +82,12 @@ fn returning_to_center_or_losing_focus_or_hovering_unavailable_cancels_on_releas
     let mut wheel = Wheel::default();
     wheel.slots[2] = Some(WheelAction::BunDev);
     let wheels = vec![wheel];
-    let shortcut = wheels[0].shortcut.unwrap();
     let origin = pos2(600., 380.);
 
     // Move to Left panel then back to center -> release cancels.
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
+    let (mut session, start) = start_wheel(0, origin);
     let mut result = Outcome::Open;
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(origin),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     window.run(vec![Event::PointerMoved(origin + vec2(-130., 0.))], |ui| {
         result = draw(ui, &wheels, &mut session);
     });
@@ -119,15 +100,8 @@ fn returning_to_center_or_losing_focus_or_hovering_unavailable_cancels_on_releas
     assert_eq!(result, Outcome::Cancel);
 
     // Move onto unavailable BunDev -> release cancels.
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(origin),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    let (mut session, start) = start_wheel(0, origin);
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     window.run(vec![Event::PointerMoved(origin + vec2(130., 0.))], |ui| {
         result = draw(ui, &wheels, &mut session);
     });
@@ -137,15 +111,8 @@ fn returning_to_center_or_losing_focus_or_hovering_unavailable_cancels_on_releas
     assert_eq!(result, Outcome::Cancel);
 
     // Move onto Left panel, then lose window focus (e.g., Alt+Tab) -> cancels instead of running.
-    let mut session = Session::hold(0, Id::unique("k"), Key::R, shortcut, Some(origin));
-    window.run(
-        vec![
-            Event::ModifiersChanged(Modifiers::ALT),
-            key_event(Key::R, true, Modifiers::ALT),
-            Event::PointerMoved(origin),
-        ],
-        |ui| result = draw(ui, &wheels, &mut session),
-    );
+    let (mut session, start) = start_wheel(0, origin);
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
     window.run(vec![Event::PointerMoved(origin + vec2(-130., 0.))], |ui| {
         result = draw(ui, &wheels, &mut session);
     });
@@ -162,8 +129,8 @@ fn overlay_has_no_square_frame_no_wheel_switcher_and_shows_active_name_in_center
     let mut custom = Wheel::empty("Workspace".into());
     custom.slots[0] = Some(WheelAction::Panel(Panel::Left));
     wheels.push(custom);
-    let mut session = Session::click(1, Id::unique("bar"));
-    window.run(vec![], |ui| {
+    let (mut session, start) = start_wheel(1, window.screen().center());
+    window.run(start, |ui| {
         draw(ui, &wheels, &mut session);
     });
     let output = window.run(vec![], |ui| {
@@ -181,7 +148,6 @@ fn overlay_has_no_square_frame_no_wheel_switcher_and_shows_active_name_in_center
     assert!(!output.shapes.iter().any(|item| matches!(&item.shape,
         Shape::Rect(r) if r.rect != window.screen() && r.fill != Color32::TRANSPARENT && r.rect.width() > 100.
     )));
-    // Clicking the center cancels in click mode.
     let mut result = Outcome::Open;
     window.run(pointer(center_widget.rect.center(), Some(true)), |ui| {
         result = draw(ui, &wheels, &mut session);
@@ -207,7 +173,7 @@ fn release_uses_the_pointer_at_that_event_and_cancellation_still_wins() {
         ] {
             let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
             let origin = window.screen().center();
-            let mut session = Session::hold(0, Id::unique("key"), Key::R, shortcut, Some(origin));
+            let mut session = Session::hold(0, Key::R, shortcut, Some(origin));
             window.run(
                 vec![
                     Event::ModifiersChanged(Modifiers::ALT),
@@ -249,11 +215,11 @@ fn selection_grows_then_rests_and_never_carries_over_to_a_new_session() {
     let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
     let center = window.screen().center();
     let wheels = [Wheel::default()];
-    let mut session = Session::click(0, Id::unique("bar"));
+    let (mut session, start) = start_wheel(0, center);
     let frame = |time, events, session: &mut Session| {
         window.run_at(time, events, |ui| assert_eq!(draw(ui, &wheels, session), Outcome::Open))
     };
-    frame(0., pointer(center, None), &mut session);
+    frame(0., start, &mut session);
     let rest = frame(0.02, vec![], &mut session);
     let growing = frame(0.04, pointer(center + vec2(120., 0.), None), &mut session);
     let settled = frame(0.2, vec![], &mut session);
@@ -265,10 +231,10 @@ fn selection_grows_then_rests_and_never_carries_over_to_a_new_session() {
     let idle = frame(0.24, vec![], &mut session);
     assert!(!idle.repaint_delay.is_zero());
 
-    let mut reopened = Session::click(0, Id::unique("bar"));
-    let reset = frame(0.26, pointer(center, None), &mut reopened);
+    let (mut reopened, start) = start_wheel(0, center);
+    let reset = frame(0.26, start, &mut reopened);
     assert_eq!(right_edge(&reset), right_edge(&rest));
-    assert_eq!(reset.cursor, CursorIcon::PointingHand);
+    assert_eq!(reset.cursor, rest.cursor);
 }
 
 #[test]
@@ -281,13 +247,13 @@ fn reduced_motion_and_hidden_windows_settle_without_intermediate_frames() {
         let window = Window::new(app_window::MIN_SIZE, 1., 1.);
         let center = window.screen().center();
         let wheels = [Wheel::default()];
-        let mut session = Session::click(0, Id::unique("bar"));
+        let (mut session, start) = start_wheel(0, center);
         let mut frame = |events| {
             window.run(events, |ui| {
                 show(ui.ctx(), Language::English, motion, &wheels, &mut session);
             })
         };
-        frame(pointer(center, None));
+        frame(start);
         let rest = frame(vec![]);
         window.set_occluded(hidden);
         let moved = frame(pointer(center + vec2(110., 0.), None));
@@ -300,17 +266,17 @@ fn reduced_motion_and_hidden_windows_settle_without_intermediate_frames() {
 #[test]
 fn expanded_edge_is_clickable_during_motion_and_after_resize() {
     let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
-    let mut session = Session::click(0, Id::unique("bar"));
     let wheels = [Wheel::default()];
     for (size, scale, radius) in [(app_window::INITIAL_SIZE, 1., 192.), (app_window::MIN_SIZE, 1.5, 160.)] {
         window.resize(size * scale, scale, 1.);
         let center = window.screen().center();
+        let (mut session, start) = start_wheel(0, center);
         let mut frame = |events| {
             let mut result = Outcome::Open;
             window.run(events, |ui| result = draw(ui, &wheels, &mut session));
             result
         };
-        frame(pointer(center, None));
+        frame(start);
         frame(vec![]);
         let rim = center + vec2(radius * (radial::OUTER_RADIUS + HIT_OUTER_RADIUS) * 0.5, 0.);
         assert_eq!(frame(pointer(rim, Some(true))), Outcome::Open);

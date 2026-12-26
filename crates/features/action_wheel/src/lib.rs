@@ -1,6 +1,6 @@
 use app_design::components::radial::{self, CENTER_RADIUS, HIT_INNER_RADIUS, HIT_OUTER_RADIUS, Sector, SectorState};
 use app_design::motion::MotionPreference;
-use app_design::theme::{Accent, Palette};
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use app_preferences::{Shortcut, Wheel, WheelAction};
 use egui::{
@@ -18,7 +18,7 @@ pub enum Outcome {
     Run(WheelAction),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 struct Hold {
     key: Key,
     shortcut: Shortcut,
@@ -31,43 +31,26 @@ struct Hold {
 #[derive(Debug)]
 pub struct Session {
     index: usize,
-    opener: Id,
-    hold: Option<Hold>,
+    hold: Hold,
     occupied: [bool; 8],
     sectors: Vec<Sector>,
 }
 
 impl Session {
-    pub fn hold(index: usize, opener: Id, key: Key, shortcut: Shortcut, pointer: Option<Pos2>) -> Self {
+    pub fn hold(index: usize, key: Key, shortcut: Shortcut, pointer: Option<Pos2>) -> Self {
         Self {
-            hold: Some(Hold {
+            index,
+            hold: Hold {
                 key,
                 shortcut,
                 saw_modifiers: false,
                 origin_pointer: pointer,
                 pointer,
                 moved: false,
-            }),
-            ..Self::click(index, opener)
-        }
-    }
-
-    pub fn click(index: usize, opener: Id) -> Self {
-        Self {
-            index,
-            opener,
-            hold: None,
+            },
             occupied: [false; 8],
             sectors: Vec::new(),
         }
-    }
-
-    pub fn index(&self) -> usize {
-        self.index
-    }
-
-    pub fn opener(&self) -> Id {
-        self.opener
     }
 }
 
@@ -87,22 +70,6 @@ fn build_sectors(occupied: [bool; 8]) -> Vec<Sector> {
         .enumerate()
         .map(|(k, &slot)| Sector::equal(slot, origin + k as f32 * span, filled.len(), &[]))
         .collect()
-}
-
-fn hit_sector(sectors: &[Sector], offset: Vec2, unbounded_outer: bool) -> Option<usize> {
-    let distance = offset.length();
-    if unbounded_outer {
-        return (distance > CENTER_RADIUS)
-            .then(|| radial::nearest_sector(sectors, offset.angle()))
-            .flatten();
-    }
-    if !(HIT_INNER_RADIUS..=HIT_OUTER_RADIUS).contains(&distance) {
-        return None;
-    }
-    sectors
-        .iter()
-        .find(|sector| sector.contains(offset))
-        .map(|sector| sector.slot)
 }
 
 impl Hold {
@@ -143,7 +110,7 @@ impl Hold {
     }
 }
 
-fn inspect_input(ctx: &Context, hold: &mut Option<Hold>) -> (bool, bool, Option<Pos2>) {
+fn inspect_input(ctx: &Context, hold: &mut Hold) -> (bool, bool) {
     ctx.input_mut(|input| {
         let mut cancelled = !input.focused;
         input.events.retain(|event| match event {
@@ -164,14 +131,10 @@ fn inspect_input(ctx: &Context, hold: &mut Option<Hold>) -> (bool, bool, Option<
                 pressed: true,
                 repeat: true,
                 ..
-            } if hold.is_some_and(|h| *key == h.key) => false,
+            } if *key == hold.key => false,
             _ => true,
         });
-        if let Some(state) = hold {
-            (cancelled, state.update(input), state.pointer)
-        } else {
-            (cancelled, false, input.pointer.latest_pos())
-        }
+        (cancelled, hold.update(input))
     })
 }
 
@@ -185,7 +148,7 @@ pub fn show(
     let Some(wheel) = wheels.get(session.index) else {
         return Outcome::Cancel;
     };
-    let (cancelled, released, pointer) = inspect_input(ctx, &mut session.hold);
+    let (cancelled, released) = inspect_input(ctx, &mut session.hold);
     if cancelled {
         return Outcome::Cancel;
     }
@@ -200,13 +163,11 @@ pub fn show(
         session.occupied = occupied;
         session.sectors = build_sectors(occupied);
     }
-    let sectors = &session.sectors;
-    let holding = session.hold.is_some();
-    let can_pick = session.hold.is_none_or(|state| state.moved);
-    let hovered_slot = can_pick
-        .then_some(pointer)
-        .flatten()
-        .and_then(|pos| hit_sector(sectors, (pos - center) / radius, holding));
+    let hovered_slot = session
+        .hold
+        .pointer
+        .filter(|pos| session.hold.moved && pos.distance(center) > radius * CENTER_RADIUS)
+        .and_then(|pos| radial::nearest_sector(&session.sectors, (pos - center).angle()));
 
     if released {
         return hovered_slot
@@ -230,7 +191,7 @@ pub fn show(
         .frame(Frame::NONE)
         .show(ctx, |ui| {
             let animate = !changed && radial::animate_selection(ui, motion);
-            draw_wheel(ui, diameter, wheel, session, hovered_slot, language, animate)
+            draw_wheel(ui, diameter, wheel, &session.sectors, hovered_slot, language, animate)
         });
 
     if modal.inner != Outcome::Open {
@@ -242,17 +203,31 @@ pub fn show(
     }
 }
 
+fn click_outcome(wheel: &Wheel, sectors: &[Sector], offset: Vec2) -> Outcome {
+    let distance = offset.length();
+    if distance <= CENTER_RADIUS || distance > HIT_OUTER_RADIUS {
+        return Outcome::Cancel;
+    }
+    if distance < HIT_INNER_RADIUS {
+        return Outcome::Open;
+    }
+    sectors
+        .iter()
+        .find(|sector| sector.contains(offset))
+        .and_then(|sector| wheel.slots[sector.slot])
+        .filter(|action| !action.needs_project())
+        .map_or(Outcome::Open, Outcome::Run)
+}
+
 fn draw_wheel(
     ui: &mut Ui,
     diameter: f32,
     wheel: &Wheel,
-    session: &Session,
+    sectors: &[Sector],
     hovered_slot: Option<usize>,
     language: Language,
     animate: bool,
 ) -> Outcome {
-    let holding = session.hold.is_some();
-    let sectors = &session.sectors;
     let (rect, area) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::CLICK);
     let center = rect.center();
     let radius = diameter * 0.5;
@@ -262,31 +237,14 @@ fn draw_wheel(
     radial::paint_housing(painter, center, radius, p);
 
     let hovered_runnable = hovered_slot.is_some_and(|i| wheel.slots[i].is_some_and(|a| !a.needs_project()));
-    let center_hovered = !holding
-        && ui.input(|input| {
-            input
-                .pointer
-                .hover_pos()
-                .is_some_and(|pos| pos.distance(center) <= radius * CENTER_RADIUS)
-        });
-    if hovered_runnable || center_hovered {
+    if hovered_runnable {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
 
     let mut outcome = if area.clicked() {
-        area.interact_pointer_pos()
-            .map(|pos| (pos - center) / radius)
-            .map_or(Outcome::Open, |offset| {
-                let distance = offset.length();
-                if distance <= CENTER_RADIUS || distance > HIT_OUTER_RADIUS {
-                    Outcome::Cancel
-                } else {
-                    hit_sector(sectors, offset, false)
-                        .and_then(|slot| wheel.slots[slot])
-                        .filter(|action| !action.needs_project())
-                        .map_or(Outcome::Open, Outcome::Run)
-                }
-            })
+        area.interact_pointer_pos().map_or(Outcome::Open, |pos| {
+            click_outcome(wheel, sectors, (pos - center) / radius)
+        })
     } else {
         Outcome::Open
     };
@@ -318,38 +276,26 @@ fn draw_wheel(
         }
     }
 
-    if center_circle(ui, id, center, radius, &wheel.name, center_hovered, holding) {
+    if center_circle(ui, id, center, radius, &wheel.name) {
         outcome = Outcome::Cancel;
     }
 
     outcome
 }
 
-fn center_circle(ui: &Ui, id: Id, center: Pos2, radius: f32, name: &str, hovered: bool, holding: bool) -> bool {
+fn center_circle(ui: &Ui, id: Id, center: Pos2, radius: f32, name: &str) -> bool {
     let p = Palette::of(ui.ctx());
-    let accent = Accent::of(ui.ctx());
     let painter = ui.painter();
     let base = radial::base_fill(p);
     let edge = radial::edge_stroke(p);
     let button = ui.interact(
         Rect::from_center_size(center, Vec2::splat(radius * 0.445)),
         id.with("center"),
-        if holding { Sense::CLICK } else { Sense::click() },
+        Sense::CLICK,
     );
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-    let highlight = hovered || button.has_focus();
-    let fill = if highlight {
-        p.background.lerp_to_gamma(p.foreground, 0.10)
-    } else {
-        base
-    };
-    let ink = if highlight { p.foreground } else { p.muted };
-    painter.circle(
-        center,
-        radius * CENTER_RADIUS,
-        fill,
-        (1., if button.has_focus() { accent } else { edge }),
-    );
+    painter.circle(center, radius * CENTER_RADIUS, base, (1., edge));
+    let ink = p.muted;
     let size = (radius * 0.078).clamp(11., 14.5);
     let limit = radius * 0.50;
     let text = painter.layout_no_wrap(name.to_owned(), FontId::proportional(size), ink);

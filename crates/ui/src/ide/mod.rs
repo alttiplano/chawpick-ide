@@ -59,7 +59,6 @@ impl Ide {
                     Binding::Wheel(index) => {
                         self.wheel = Some(app_action_wheel::Session::hold(
                             index,
-                            egui::Id::unique("wheel_key"),
                             triggered.key,
                             triggered.shortcut,
                             triggered.pointer,
@@ -79,14 +78,8 @@ impl Ide {
                 shortcuts: preferences.controls.panels,
             },
         );
-        if let Some(id) = self.status_bar.show(
-            ui,
-            session.is_some_and(Session::is_offline),
-            language,
-            session.is_some(),
-        ) {
-            self.wheel = Some(app_action_wheel::Session::click(0, id));
-        }
+        self.status_bar
+            .show(ui, session.is_some_and(Session::is_offline), language);
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
@@ -132,7 +125,7 @@ impl Ide {
 
     fn show_wheel(&mut self, ctx: &egui::Context, language: Language, motion: MotionPreference, wheels: &[Wheel]) {
         let Some(session) = &mut self.wheel else { return };
-        let opener = session.opener();
+        let opener = egui::Id::unique("wheel_key");
         let outcome = app_action_wheel::show(ctx, language, motion, wheels, session);
         match outcome {
             app_action_wheel::Outcome::Open => return,
