@@ -76,7 +76,7 @@ IDE/
 │           │   │   │   │       ├── general/       # Language, startup and updates.
 │           │   │   │   │       └── account/       # Profile and session.
 │           │   │   │   └── menu/      # Quick preferences and manual update checks.
-│           │   │   │       ├── voice.rs  # Installed voices for the current language.
+│           │   │   │       ├── picker/   # Language and installed voice submenus.
 │           │   │   │       └── about/    # About window, technical details and artwork.
 │           │   │   └── mode/          # Code and Zen selector.
 │           │   ├── mid/               # Centered wordmark and expandable notch.

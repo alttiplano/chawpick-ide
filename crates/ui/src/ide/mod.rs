@@ -24,6 +24,7 @@ pub(super) enum Clicked {
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
     CheckForUpdates,
+    SetLanguage(Language),
     SetVoice(&'static str),
     SetAccent(app_preferences::AccentChoice),
     SignOut,

@@ -5,6 +5,7 @@ mod sections;
 mod sidebar;
 
 pub use modal::Settings;
+pub use sections::general::{language_name, prepare_language_font};
 pub use sections::keybindings::shortcut;
 
 pub struct Profile<'a> {

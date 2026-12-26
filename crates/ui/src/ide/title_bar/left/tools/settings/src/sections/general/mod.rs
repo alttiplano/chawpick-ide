@@ -4,7 +4,7 @@ use crate::{Action, View};
 use app_i18n::Text;
 use egui::Ui;
 
-pub(crate) use language::prepare_language_font;
+pub use language::{language_name, prepare_language_font};
 
 pub(crate) fn show(
     ui: &mut Ui,

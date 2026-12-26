@@ -6,6 +6,7 @@ use app_voice::InstalledList as List;
 use eframe::egui::{self, Align2, Key, Rect, Response, Sense, Ui, pos2, vec2};
 
 use super::{key, navigate, style};
+use crate::ide::Clicked;
 
 const WIDTH: f32 = 184.;
 const HOVER_DELAY: f64 = 0.18;
@@ -18,26 +19,29 @@ fn start(ctx: &egui::Context, language: Language) -> List {
 
 #[derive(Default)]
 pub(super) struct Picker {
-    list: Option<List>,
-    hover_since: Option<f64>,
+    content: Option<Content>,
+    language: Trigger,
+    voice: Trigger,
     pointer_active: bool,
     leave_at: Option<f64>,
-    dismissed: bool,
     focus: bool,
 }
 
-impl Picker {
-    pub(super) fn is_open(&self) -> bool {
-        self.list.is_some()
-    }
+enum Content {
+    Languages,
+    Voices(List),
+}
 
-    pub(super) fn row(&mut self, ui: &mut Ui, language: Language, selected: Option<&str>) -> Response {
-        let response = style::row(ui, language.text(Text::Voice), 8.);
+#[derive(Default)]
+struct Trigger {
+    hover_since: Option<f64>,
+    dismissed: bool,
+}
+
+impl Trigger {
+    fn row(&mut self, ui: &mut Ui, label: &str, name: &str, open: bool) -> (Response, bool, bool) {
+        let response = style::row(ui, label, 8.);
         let end = response.rect.right_center() - vec2(14., 0.);
-        let name = selected
-            .and_then(app_voice::find)
-            .filter(|v| v.speaks(language))
-            .map_or(language.text(Text::VoiceNone), |v| v.name);
         let color = Palette::of(ui.ctx()).muted;
         ui.painter().text(
             end - vec2(14., 0.),
@@ -55,11 +59,8 @@ impl Picker {
             self.dismissed = false;
         }
         let activate = response.clicked() || (response.has_focus() && key(ui, Key::ArrowRight));
-        if !self.is_open() && (activate || self.hover_ready(ui, &response)) {
-            self.list = Some(start(ui.ctx(), language));
-            self.focus = activate;
-        }
-        response
+        let show = !open && (activate || self.hover_ready(ui, &response));
+        (response, show, activate)
     }
 
     fn hover_ready(&mut self, ui: &Ui, row: &Response) -> bool {
@@ -74,10 +75,66 @@ impl Picker {
         ui.ctx().request_repaint_after(Duration::from_secs_f64(remaining));
         false
     }
+}
+
+impl Picker {
+    pub(super) fn is_open(&self) -> bool {
+        self.content.is_some()
+    }
+
+    pub(super) fn rows(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        selected: Option<&str>,
+        buttons: &mut Vec<Response>,
+    ) -> Response {
+        let (languages, show_languages, focus_language) = self.language.row(
+            ui,
+            language.text(Text::SetupLanguage),
+            language.text(Text::LanguageName),
+            matches!(self.content, Some(Content::Languages)),
+        );
+        let name = selected
+            .and_then(app_voice::find)
+            .filter(|v| v.speaks(language))
+            .map_or(language.text(Text::VoiceNone), |v| v.name);
+        let (voices, show_voices, focus_voice) = self.voice.row(
+            ui,
+            language.text(Text::Voice),
+            name,
+            matches!(self.content, Some(Content::Voices(_))),
+        );
+        if show_languages {
+            app_settings::prepare_language_font(ui.ctx());
+            self.content = Some(Content::Languages);
+            self.focus = focus_language;
+        } else if show_voices {
+            self.content = Some(Content::Voices(start(ui.ctx(), language)));
+            self.focus = focus_voice;
+        }
+        if show_languages || show_voices {
+            self.pointer_active = false;
+            self.leave_at = None;
+        }
+        let anchor = if matches!(self.content, Some(Content::Languages)) {
+            &languages
+        } else {
+            &voices
+        }
+        .clone();
+        buttons.extend([languages, voices]);
+        anchor
+    }
 
     fn close(&mut self, row: &Response) {
+        let language = matches!(self.content, Some(Content::Languages));
         *self = Self::default();
-        self.dismissed = true;
+        if language {
+            self.language.dismissed = true;
+        } else {
+            self.voice.dismissed = true;
+        }
         row.request_focus();
         row.ctx.request_repaint();
     }
@@ -89,8 +146,8 @@ impl Picker {
         selected: Option<&str>,
         row: &Response,
         menu: Rect,
-    ) -> (Option<&'static str>, bool) {
-        let Some(list) = &mut self.list else {
+    ) -> (Option<Clicked>, bool) {
+        let Some(content) = &mut self.content else {
             return (None, false);
         };
         if key(ui, Key::Escape) || key(ui, Key::ArrowLeft) {
@@ -110,10 +167,10 @@ impl Picker {
             .iter()
             .any(|&key| i.key_pressed(key))
         });
-        list.poll();
+
         let screen = ui.ctx().content_rect();
         let pos = position(menu, row.rect, screen);
-        let popup = egui::Area::new(row.id.with("voices"))
+        let popup = egui::Area::new(row.id.with("choices"))
             .fixed_pos(pos)
             .default_width(WIDTH)
             .order(egui::Order::Foreground)
@@ -125,44 +182,10 @@ impl Picker {
                     .show(ui, |ui| {
                         ui.set_width(WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        match list {
-                            List::Loading(_) => {
-                                ui.label(language.text(Text::VoiceLoading));
-                            }
-                            List::Ready(Ok(voices)) if voices.is_empty() => {
-                                ui.label(language.text(Text::VoiceEmpty));
-                            }
-                            List::Ready(Ok(voices)) => {
-                                let mut buttons = Vec::with_capacity(voices.len());
-                                for voice in voices {
-                                    let button = style::row(ui, voice.name, 32.);
-                                    if Some(voice.id) == selected {
-                                        style::check(
-                                            ui,
-                                            button.rect.left_center() + vec2(15., 0.),
-                                            Accent::of(ui.ctx()),
-                                        );
-                                    }
-                                    if button.clicked() {
-                                        return Some(voice.id);
-                                    }
-                                    buttons.push(button);
-                                }
-                                navigate(ui, &buttons, std::mem::take(&mut self.focus));
-                            }
-                            List::Ready(Err(_)) => {
-                                ui.label(language.text(Text::VoiceReadError));
-                                let retry = style::row(ui, language.text(Text::TryAgain), 8.);
-                                if std::mem::take(&mut self.focus) {
-                                    retry.request_focus();
-                                }
-                                if retry.clicked() {
-                                    *list = start(ui.ctx(), language);
-                                    self.focus = true;
-                                }
-                            }
+                        match content {
+                            Content::Languages => languages(ui, language, std::mem::take(&mut self.focus)),
+                            Content::Voices(list) => voices(ui, language, selected, list, &mut self.focus),
                         }
-                        None
                     })
                     .inner
             });
@@ -203,6 +226,67 @@ impl Picker {
     }
 }
 
+fn languages(ui: &mut Ui, current: Language, focus: bool) -> Option<Clicked> {
+    let mut action = None;
+    let buttons = Language::ALL.map(|language| {
+        let name = app_settings::language_name(ui.ctx(), current, language);
+        let button = style::row(ui, name, 32.);
+        if current == language {
+            style::check(ui, button.rect.left_center() + vec2(15., 0.), Accent::of(ui.ctx()));
+        }
+        if button.clicked() {
+            action = Some(Clicked::SetLanguage(language));
+        }
+        button
+    });
+    navigate(ui, &buttons, focus);
+    action
+}
+
+fn voices(
+    ui: &mut Ui,
+    language: Language,
+    selected: Option<&str>,
+    list: &mut List,
+    focus: &mut bool,
+) -> Option<Clicked> {
+    list.poll();
+    match list {
+        List::Loading(_) => {
+            ui.label(language.text(Text::VoiceLoading));
+        }
+        List::Ready(Ok(voices)) if voices.is_empty() => {
+            ui.label(language.text(Text::VoiceEmpty));
+        }
+        List::Ready(Ok(voices)) => {
+            let mut buttons = Vec::with_capacity(voices.len());
+            for voice in voices {
+                let button = style::row(ui, voice.name, 32.);
+                if Some(voice.id) == selected {
+                    style::check(ui, button.rect.left_center() + vec2(15., 0.), Accent::of(ui.ctx()));
+                }
+                if button.clicked() {
+                    return Some(Clicked::SetVoice(voice.id));
+                }
+                buttons.push(button);
+            }
+            navigate(ui, &buttons, std::mem::take(focus));
+        }
+        List::Ready(Err(_)) => {
+            ui.label(language.text(Text::VoiceReadError));
+            let retry = style::row(ui, language.text(Text::TryAgain), 8.);
+            if std::mem::take(focus) {
+                retry.request_focus();
+            }
+            if retry.clicked() {
+                *list = start(ui.ctx(), language);
+                *focus = true;
+            }
+        }
+    }
+    None
+}
+
 fn position(menu: Rect, row: Rect, screen: Rect) -> egui::Pos2 {
     let right = menu.right() + style::GAP;
     let x = if right + WIDTH <= screen.right() {
@@ -218,7 +302,7 @@ fn position(menu: Rect, row: Rect, screen: Rect) -> egui::Pos2 {
 impl Picker {
     pub(super) fn fixture(choices: app_voice::InstalledChoices) -> Self {
         Self {
-            list: Some(List::Ready(choices)),
+            content: Some(Content::Voices(List::Ready(choices))),
             focus: true,
             ..Self::default()
         }

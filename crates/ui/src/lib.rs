@@ -119,6 +119,9 @@ impl App {
                     updates.check(ui.ctx());
                 }
             }
+            Some(Clicked::SetLanguage(language)) => {
+                self.preference_store.set_language(language);
+            }
             Some(Clicked::SetVoice(id)) => {
                 self.preference_store.set_voice(id);
                 ui.ctx().request_repaint();

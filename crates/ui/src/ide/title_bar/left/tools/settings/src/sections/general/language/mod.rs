@@ -18,7 +18,7 @@ fn font_state(ctx: &Context) -> Option<LanguageFont> {
     ctx.data(|data| data.get_temp(font_id()))
 }
 
-pub(crate) fn prepare_language_font(ctx: &Context) {
+pub fn prepare_language_font(ctx: &Context) {
     if matches!(font_state(ctx), Some(LanguageFont::Ready | LanguageFont::Loading)) {
         return;
     }
@@ -52,19 +52,23 @@ pub(crate) fn prepare_language_font(ctx: &Context) {
     }
 }
 
+/// Uses the language tag while the system font for the native name is unavailable.
+pub fn language_name(ctx: &Context, lang: Language, language: Language) -> &'static str {
+    if language == Language::SimplifiedChinese
+        && lang != language
+        && matches!(font_state(ctx), Some(LanguageFont::Loading | LanguageFont::Unavailable))
+    {
+        language.tag()
+    } else {
+        language.text(Text::LanguageName)
+    }
+}
+
 pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, sound: &mut Option<app_audio::Sound>) {
     let lang = view.language;
-    let font = font_state(ui.ctx());
     ui.horizontal_wrapped(|ui| {
         for language in Language::ALL {
-            let name = if language == Language::SimplifiedChinese
-                && lang != language
-                && matches!(font, Some(LanguageFont::Loading | LanguageFont::Unavailable))
-            {
-                language.tag()
-            } else {
-                language.text(Text::LanguageName)
-            };
+            let name = language_name(ui.ctx(), lang, language);
             if ui.selectable_label(lang == language, name).clicked() && lang != language {
                 view.store.set_language(language);
                 if !view.store.preferences().effects_muted {
