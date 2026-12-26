@@ -13,7 +13,13 @@ pub(super) enum Action {
     Outside,
 }
 
-pub(super) fn show(trigger: &Response, language: Language, icons: &mut Icons, lists: &Lists) -> Option<Action> {
+pub(super) fn show(
+    trigger: &Response,
+    language: Language,
+    icons: &mut Icons,
+    lists: &Lists,
+    focus_first: bool,
+) -> Option<Action> {
     let ctx = &trigger.ctx;
     let screen = ctx.content_rect();
     let anchor = trigger.rect.left_top() + vec2(8., -6.);
@@ -38,8 +44,7 @@ pub(super) fn show(trigger: &Response, language: Language, icons: &mut Icons, li
             ui.painter().vline(split, body.y_range(), line);
             let left = body.with_max_x(split - 12.);
             let right = body.with_min_x(split + 14.);
-            let focus = trigger.clicked() && !trigger.clicked_by(egui::PointerButton::Primary);
-            let all = all::show(ui, left, language, icons, &lists.pinned, focus);
+            let all = all::show(ui, left, language, icons, &lists.pinned, focus_first);
             ui.painter().hline(right.x_range(), right.center().y, line);
             let tiles = tiles::show(ui, right, language, icons, lists);
             if close { Some(Action::Close) } else { all.or(tiles) }
@@ -53,7 +58,7 @@ pub(super) fn show(trigger: &Response, language: Language, icons: &mut Icons, li
 
 fn header(ui: &Ui, body: Rect, language: Language) -> bool {
     let center = body.left_top() + vec2(10., 12.);
-    style::grid(ui, center, Accent::of(ui.ctx()));
+    app_design::components::paint_mini_apps_icon(ui.painter(), center, Accent::of(ui.ctx()), 18.);
     style::heading(ui, center + vec2(20., 0.), language.text(Text::MiniApps), 19.);
     let esc = Rect::from_center_size(body.right_top() + vec2(-20., 12.), vec2(40., 24.));
     let button = ui

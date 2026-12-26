@@ -72,7 +72,7 @@ IDE/
 │           │   │   │   │   ├── content/           # Heading, scrolling pane and section state.
 │           │   │   │   │   ├── components/        # Local icons, surfaces and accent lighting.
 │           │   │   │   │   └── sections/          # Category registry and settings controls.
-│           │   │   │   │       ├── keybindings/   # Agents and global mode, panel and wheel shortcuts.
+│           │   │   │   │       ├── keybindings/   # Agent and global shortcuts, including Mini Apps.
 │           │   │   │   │       ├── action_wheel/  # Editor, preview and activation.
 │           │   │   │   │       ├── pet/           # Gallery, customization and behavior.
 │           │   │   │   │       ├── appearance/    # Theme, accent, typography and motion.
@@ -149,9 +149,11 @@ IDE/
   the active fonts. `App` registers a single system font provider with egui. When Settings
   opens, a background thread looks up the [Chinese language label](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/general/language/mod.rs)
   in that provider. The egui context tracks the result across dialog openings.
-- [Controls](crates/preferences/src/controls.rs) validates mode, panel and wheel shortcuts
-  together. CODE and ZEN default to Alt+1 and Alt+2 when those keys are free in older profiles.
-  The IDE ignores them in text inputs, modal dialogs and open menus.
+- [Controls](crates/preferences/src/controls.rs) validates mode, panel, wheel and start menu
+  shortcuts together. Older profiles receive the defaults for CODE (Alt+1), ZEN (Alt+2)
+  and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
+  the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
+  menus block global shortcuts, except that the start menu accepts its own toggle while open.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

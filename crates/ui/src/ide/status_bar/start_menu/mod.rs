@@ -17,6 +17,7 @@ const SLOTS: usize = 4;
 pub(super) struct StartMenu {
     logo: Option<egui::TextureHandle>,
     trigger: Option<Response>,
+    focus_first: bool,
     icons: icons::Icons,
     lists: Lists,
 }
@@ -48,12 +49,17 @@ impl StartMenu {
         self.trigger.is_some()
     }
 
-    pub(super) fn button(&mut self, ui: &Ui, bar: Rect, language: Language) {
+    pub(super) fn button(&mut self, ui: &Ui, bar: Rect, language: Language, shortcut: super::MenuShortcut) {
         let square = Rect::from_min_size(bar.min, egui::Vec2::splat(bar.height()));
         let response = ui
             .interact(square, ui.scope_id().with("status_logo"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
-        let open = self.is_open() != response.clicked();
+        let open = self.is_open() != (response.clicked() || shortcut.pressed);
+        self.focus_first =
+            shortcut.pressed || (response.clicked() && !response.clicked_by(egui::PointerButton::Primary));
+        if shortcut.pressed && !open {
+            response.request_focus();
+        }
         response
             .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, language.text(Text::MiniApps)));
         let shade = if response.hovered() || open { 0.32 } else { 0.18 };
@@ -68,7 +74,14 @@ impl StartMenu {
             ui.painter()
                 .rect_stroke(square.shrink(1.), 2., (1., Color32::WHITE), egui::StrokeKind::Inside);
         }
-        self.trigger = open.then_some(response);
+        self.trigger = if open {
+            Some(response)
+        } else {
+            response.on_hover_ui(|ui| {
+                crate::ide::shortcuts::tooltip(ui, language, language.text(Text::MiniApps), shortcut.key);
+            });
+            None
+        };
     }
 
     pub(super) fn popup(&mut self, ui: &Ui, language: Language) -> Option<(MiniApp, Id)> {
@@ -77,7 +90,7 @@ impl StartMenu {
         let action = if escape {
             popup::Action::Close
         } else {
-            popup::show(trigger, language, &mut self.icons, &self.lists)?
+            popup::show(trigger, language, &mut self.icons, &self.lists, self.focus_first)?
         };
         let launch = match action {
             popup::Action::Pin(app) => {

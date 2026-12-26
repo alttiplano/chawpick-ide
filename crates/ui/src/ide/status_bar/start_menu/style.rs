@@ -1,5 +1,5 @@
 use app_design::theme::{Accent, Palette};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, StrokeKind, TextWrapMode, Ui, Vec2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, StrokeKind, TextWrapMode, Ui, vec2};
 
 pub(super) fn surface(ui: &Ui, bounds: Rect) {
     let palette = Palette::of(ui.ctx());
@@ -44,15 +44,6 @@ pub(super) fn label(ui: &Ui, name: &str, bounds: Rect, align: Align2, size: f32)
     let pos = align.align_size_within_rect(galley.size(), bounds).min;
     ui.painter()
         .galley_with_override_text_color(pos, galley, Palette::of(ui.ctx()).foreground);
-}
-
-pub(super) fn grid(ui: &Ui, center: egui::Pos2, color: Color32) {
-    for x in [-5., 5.] {
-        for y in [-5., 5.] {
-            let square = Rect::from_center_size(center + vec2(x, y), Vec2::splat(8.));
-            ui.painter().rect_filled(square, 2., color);
-        }
-    }
 }
 
 pub(super) fn clock(ui: &Ui, center: egui::Pos2, color: Color32) {

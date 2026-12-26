@@ -58,6 +58,16 @@ pub fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
     }
 }
 
+pub fn paint_mini_apps_icon(painter: &Painter, center: Pos2, color: Color32, size: f32) {
+    let scale = size / 18.;
+    for x in [-5., 5.] {
+        for y in [-5., 5.] {
+            let square = Rect::from_center_size(center + vec2(x, y) * scale, egui::Vec2::splat(8. * scale));
+            painter.rect_filled(square, 2. * scale, color);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

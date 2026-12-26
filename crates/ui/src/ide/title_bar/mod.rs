@@ -13,24 +13,13 @@ mod surface;
 use crate::ide::panels::Visibility;
 use app_account::Session;
 use app_design::{motion::MotionPreference, theme};
-use app_i18n::{Language, Text};
-use app_preferences::{Controls, Mode, Shortcut};
+use app_i18n::Language;
+use app_preferences::{Controls, Mode};
 use app_window::frame;
 use eframe::egui::{self, Response, Ui};
 
-use super::Clicked;
+use super::{Clicked, shortcuts::tooltip as shortcut_tooltip};
 pub(crate) use right::Updates;
-
-fn shortcut_tooltip(ui: &mut Ui, language: Language, action: &str, key: Option<Shortcut>) {
-    if let Some(key) = key {
-        let modifier = if key.ctrl { "Ctrl" } else { "Alt" };
-        let shift = if key.shift { "Shift+" } else { "" };
-        let shortcut = format!("{modifier}+{shift}{}", key.key);
-        ui.label(language.text_with(Text::PanelTooltip, &[("action", action), ("shortcut", &shortcut)]));
-    } else {
-        ui.label(action);
-    }
-}
 
 fn separator(ui: &mut Ui, existing_gap: f32) {
     ui.add_space(2. * surface::control_padding(ui) - existing_gap);

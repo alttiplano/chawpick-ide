@@ -117,6 +117,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ToggleLeft => "Toggle left panel",
         Text::ToggleBottom => "Toggle bottom panel",
         Text::ToggleRight => "Toggle right panel",
+        Text::ToggleStartMenu => "Toggle start menu",
         Text::ResetKeys => "Reset shortcuts",
         Text::Wheel => "Action wheel",
         Text::Wheels => "My wheels",

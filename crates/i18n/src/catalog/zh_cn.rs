@@ -118,6 +118,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ToggleLeft => "切换左侧面板",
         Text::ToggleBottom => "切换底部面板",
         Text::ToggleRight => "切换右侧面板",
+        Text::ToggleStartMenu => "切换开始菜单",
         Text::ResetKeys => "重置快捷键",
         Text::Wheel => "操作转盘",
         Text::Wheels => "我的转盘",

@@ -138,7 +138,7 @@ mod tests {
 
     fn draw(window: &Window, bar: &mut StatusBar, language: Language, events: Vec<Event>) -> Output {
         window.run(events, |ui| {
-            assert!(bar.show(ui, false, language, None).is_none());
+            assert!(bar.show(ui, false, language, None, Default::default()).is_none());
         })
     }
 
@@ -175,7 +175,7 @@ mod tests {
             let out = draw(&window, &mut bar, Language::English, vec![]);
             find(&out.widgets, "No notifications");
             draw(&window, &mut bar, Language::English, press(key));
-            assert!(!bar.menu_open());
+            assert!(!bar.notifications_open());
         }
     }
 

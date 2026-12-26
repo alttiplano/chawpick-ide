@@ -357,6 +357,56 @@ fn shortcut_search_filters_custom_wheels_and_leaves_agents_alone() {
 }
 
 #[test]
+fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
+    use app_preferences::Controls;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let code = Language::English.text(Text::SwitchCode);
+    let menu = Language::English.text(Text::ToggleStartMenu);
+    h.click("Global");
+    h.click(code);
+    h.press(Key::Backtick, Modifiers::CTRL);
+    let ctrl = h.store.preferences().controls.modes[0].unwrap();
+    assert_eq!(ctrl.to_string(), "Ctrl+`");
+
+    let press = |key, physical_key, modifiers| {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: Some(physical_key),
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    };
+    h.click(code);
+    h.draw(press(Key::Backtick, Key::Quote, Modifiers::CTRL | Modifiers::SHIFT));
+    assert_eq!(h.store.preferences().controls.modes[0], Some(ctrl));
+    h.draw(press(Key::Pipe, Key::Backtick, Modifiers::CTRL | Modifiers::SHIFT));
+    assert_eq!(
+        h.store.preferences().controls.modes[0].unwrap().to_string(),
+        "Ctrl+Shift+`"
+    );
+
+    h.press(Key::F, Modifiers::CTRL);
+    let results = h.draw(vec![Event::Text("Ctrl + Alt + `".into())]);
+    find(&results, menu);
+    assert!(!results.iter().any(|w| w.text == code));
+    h.click(menu);
+    h.click(Language::English.text(Text::ClearSlot));
+    assert_eq!(h.store.preferences().controls.start_menu, None);
+    h.click(Language::English.text(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, Controls::default());
+    h.press(Key::Escape, Modifiers::NONE);
+    h.click(code);
+    h.draw(press(Key::Quote, Key::Backtick, Modifiers::CTRL | Modifiers::ALT));
+    let controls = &h.store.preferences().controls;
+    assert_eq!(controls.start_menu, None);
+    assert_eq!(controls.modes[0], Some(Controls::DEFAULT_START_MENU));
+}
+
+#[test]
 fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

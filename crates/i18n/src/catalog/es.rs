@@ -120,6 +120,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ToggleLeft => "Mostrar u ocultar el panel izquierdo",
         Text::ToggleBottom => "Mostrar u ocultar el panel inferior",
         Text::ToggleRight => "Mostrar u ocultar el panel derecho",
+        Text::ToggleStartMenu => "Abrir o cerrar el menú de inicio",
         Text::ResetKeys => "Restablecer atajos",
         Text::Wheel => "Rueda de acciones",
         Text::Wheels => "Mis ruedas",

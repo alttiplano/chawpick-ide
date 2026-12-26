@@ -1,8 +1,11 @@
 use super::*;
-use crate::ide::{Ide, status_bar::StatusBar};
+use crate::ide::{
+    Ide,
+    status_bar::{MenuShortcut, StatusBar},
+};
 use crate::test_support::{Output, Window, find, press};
 use app_window::test_support::pointer;
-use egui::{Event, Pos2, Theme, vec2};
+use egui::{Event, Modifiers, Pos2, Theme, vec2};
 
 #[test]
 fn logo_stays_white_and_centered_on_the_selected_accent() {
@@ -15,7 +18,7 @@ fn logo_stays_white_and_centered_on_the_selected_accent() {
             window.set_theme(theme);
             let output = window.run(vec![], |ui| {
                 Accent::Green.apply(ui.ctx());
-                bar.show(ui, false, Language::English, None);
+                bar.show(ui, false, Language::English, None, Default::default());
             });
             assert!(
                 !output
@@ -58,12 +61,18 @@ fn logo_stays_white_and_centered_on_the_selected_accent() {
 #[derive(Default)]
 struct Harness {
     ide: Ide,
+    controls: app_preferences::Controls,
 }
 
 impl Harness {
     fn draw(&mut self, window: &Window, language: Language, events: Vec<Event>) -> Output {
         window.run(events, |ui| {
-            self.ide.status_bar.show(ui, true, language, None);
+            let mut menu = MenuShortcut {
+                key: self.controls.start_menu,
+                pressed: false,
+            };
+            self.ide.handle_shortcuts(ui.ctx(), &self.controls, &mut menu);
+            self.ide.status_bar.show(ui, true, language, None, menu);
             self.ide.show_mini_apps(ui, language);
         })
     }
@@ -103,17 +112,17 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
             .rect;
         let modal = h.click(&window, target.center());
         assert!(h.ide.mini_app.is_some(), "{name}");
-        assert!(!h.ide.status_bar.menu_open());
+        assert!(!h.ide.status_bar.start_menu_open());
         let close = find(&modal.widgets, "Close").rect;
         assert!(close.center().x > window.screen().width() * 0.9);
         h.click(&window, logo);
         assert!(h.ide.mini_app.is_some());
-        assert!(!h.ide.status_bar.menu_open());
+        assert!(!h.ide.status_bar.start_menu_open());
         h.click(&window, close.center());
         let closed = h.draw(&window, Language::English, vec![]);
         assert!(!logo_has_ring(&closed, logo));
         assert!(h.ide.mini_app.is_none());
-        assert!(!h.ide.status_bar.menu_open());
+        assert!(!h.ide.status_bar.start_menu_open());
         menu = h.click(&window, logo);
     }
     let lists = &h.ide.status_bar.start_menu.lists;
@@ -129,7 +138,7 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
     );
     h.click(&window, pin);
     assert!(h.ide.status_bar.start_menu.lists.pinned.is_empty());
-    assert!(h.ide.status_bar.menu_open());
+    assert!(h.ide.status_bar.start_menu_open());
 }
 
 #[test]
@@ -183,6 +192,44 @@ fn logo_has_ring(output: &Output, logo: Pos2) -> bool {
 }
 
 #[test]
+fn physical_backquote_toggles_once_per_press_and_focuses_the_first_app() {
+    let event = |pressed| Event::Key {
+        key: Key::Pipe,
+        physical_key: Some(Key::Backtick),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::CTRL | Modifiers::ALT,
+    };
+    for (size, theme) in [(crate::MIN_SIZE, Theme::Light), (crate::INITIAL_SIZE, Theme::Dark)] {
+        let window = Window::new(size, 1., 1.);
+        window.set_theme(theme);
+        let mut h = Harness::default();
+        let lang = Language::English;
+        let initial = h.draw(&window, lang, vec![]);
+        let logo = find(&initial.widgets, "Mini Apps").rect.center();
+        h.draw(&window, lang, vec![event(true)]);
+        let held = h.draw(&window, lang, vec![event(true), event(false)]);
+        find(&held.widgets, "PhotoPick");
+        assert!(h.ide.status_bar.start_menu_open());
+        h.draw(&window, lang, vec![event(true), event(false)]);
+        assert!(!h.ide.status_bar.start_menu_open());
+        assert!(!logo_has_ring(&h.draw(&window, lang, vec![]), logo));
+
+        h.draw(&window, lang, vec![event(true), event(false)]);
+        h.draw(&window, lang, vec![]);
+        h.draw(&window, lang, press(Key::Enter));
+        assert!(h.ide.mini_app.is_some());
+        let dialog = h.draw(&window, lang, vec![event(true), event(false)]);
+        assert!(!h.ide.status_bar.start_menu_open());
+        h.click(&window, find(&dialog.widgets, "Close").rect.center());
+        assert!(h.ide.mini_app.is_none());
+        h.controls.start_menu = None;
+        h.draw(&window, lang, vec![event(true), event(false)]);
+        assert!(!h.ide.status_bar.start_menu_open());
+    }
+}
+
+#[test]
 fn start_menu_dismissal_and_keyboard_activation() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut h = Harness::default();
@@ -193,15 +240,15 @@ fn start_menu_dismissal_and_keyboard_activation() {
     assert!(logo_has_ring(&focused, logo));
     for pos in [logo, window.screen().right_top() + vec2(-60., 60.)] {
         h.click(&window, logo);
-        assert!(h.ide.status_bar.menu_open());
+        assert!(h.ide.status_bar.start_menu_open());
         h.click(&window, pos);
-        assert!(!h.ide.status_bar.menu_open());
+        assert!(!h.ide.status_bar.start_menu_open());
     }
     let opened = h.click(&window, logo);
     let opener = h.ide.status_bar.start_menu.trigger.as_ref().unwrap().id;
     let dismissed = h.click(&window, find(&opened.widgets, "Close").rect.center());
     assert!(!logo_has_ring(&dismissed, logo));
-    assert!(!h.ide.status_bar.menu_open());
+    assert!(!h.ide.status_bar.start_menu_open());
     let mut key = |key| {
         h.draw(&window, Language::English, press(key));
         h.draw(&window, Language::English, vec![])
@@ -217,5 +264,5 @@ fn start_menu_dismissal_and_keyboard_activation() {
     key(Key::Enter);
     assert!(window.context().memory(|m| m.has_focus(opener)));
     assert!(h.ide.mini_app.is_none());
-    assert!(!h.ide.status_bar.menu_open());
+    assert!(!h.ide.status_bar.start_menu_open());
 }

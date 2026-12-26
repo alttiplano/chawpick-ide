@@ -10,7 +10,7 @@ use app_account::Session;
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_preferences::{Binding, PreferenceStore, Wheel, WheelAction};
+use app_preferences::{Binding, Controls, PreferenceStore, Wheel, WheelAction};
 use eframe::egui;
 
 pub(super) use title_bar::Updates;
@@ -55,31 +55,15 @@ impl Ide {
         let Services { mut updates, radar } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
+        let mut menu = status_bar::MenuShortcut::default();
         if session.is_some() {
+            menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
-            if self.settings.is_none()
-                && self.mini_app.is_none()
-                && self.wheel.is_none()
-                && !self.title_bar.menu_open()
-                && !self.status_bar.menu_open()
-                && !updates.as_ref().is_some_and(|u| u.is_open())
-                && let Some(triggered) = shortcuts::pressed(ui.ctx(), &preferences.controls)
-            {
-                match triggered.binding {
-                    Binding::Mode(mode) => self.title_bar.set_mode(mode),
-                    Binding::Panel(panel) => self.panels.visibility.toggle(panel),
-                    Binding::Wheel(index) => {
-                        self.wheel = Some(app_action_wheel::Session::hold(
-                            index,
-                            triggered.key,
-                            triggered.shortcut,
-                            triggered.pointer,
-                        ));
-                    }
-                }
+            if !updates.as_ref().is_some_and(|u| u.is_open()) {
+                self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
             }
         }
         let triggers = self.title_bar.show(
@@ -111,6 +95,7 @@ impl Ide {
             session.is_some_and(Session::is_offline),
             language,
             session.map(|_| view),
+            menu,
         );
         let clicked = self.title_bar.overlays(
             ui,
@@ -157,6 +142,30 @@ impl Ide {
             }
         }
         clicked.or(status_action)
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        if self.settings.is_none()
+            && self.mini_app.is_none()
+            && self.wheel.is_none()
+            && !self.title_bar.menu_open()
+            && !self.status_bar.notifications_open()
+            && let Some(triggered) = shortcuts::pressed(ctx, controls, self.status_bar.start_menu_open())
+        {
+            match triggered.binding {
+                Binding::Mode(mode) => self.title_bar.set_mode(mode),
+                Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::StartMenu => menu.pressed = true,
+                Binding::Wheel(index) => {
+                    self.wheel = Some(app_action_wheel::Session::hold(
+                        index,
+                        triggered.key,
+                        triggered.shortcut,
+                        triggered.pointer,
+                    ));
+                }
+            }
+        }
     }
 
     fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language) {

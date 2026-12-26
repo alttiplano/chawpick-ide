@@ -150,7 +150,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
         ..app_preferences::Wheel::empty("Mobile".into())
     });
     controls.wheels[1].slots[0] = Some(WheelAction::BunDev);
-    controls.wheels[1].shortcut = app_settings::shortcut(Key::B, Modifiers::ALT);
+    controls.wheels[1].shortcut = app_settings::shortcut(Key::B, None, Modifiers::ALT);
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
         let window = Window::new(size, 1., 1.);
         let shortcut = controls.wheels[1].shortcut.unwrap();
@@ -214,7 +214,7 @@ fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut controls = Controls::default();
     let modifiers = Modifiers::ALT | Modifiers::SHIFT;
-    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::R, modifiers);
+    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::R, None, modifiers);
     let origin = window.screen().center();
     window.frame(vec![Event::PointerMoved(origin)], |_| {});
     let key = |pressed| Event::Key {
@@ -233,7 +233,7 @@ fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
         key(false),
     ];
     window.frame(events, |ui| {
-        let trigger = shortcuts::pressed(ui.ctx(), &controls).unwrap();
+        let trigger = shortcuts::pressed(ui.ctx(), &controls, false).unwrap();
         let mut session = Session::hold(0, trigger.key, trigger.shortcut, trigger.pointer);
         let result = app_action_wheel::show(
             ui.ctx(),

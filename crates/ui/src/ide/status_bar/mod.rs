@@ -10,6 +10,12 @@ pub(super) use start_menu::Dialog as MiniAppDialog;
 use start_menu::MiniApp;
 
 #[derive(Default)]
+pub(super) struct MenuShortcut {
+    pub key: Option<app_preferences::Shortcut>,
+    pub pressed: bool,
+}
+
+#[derive(Default)]
 pub(super) struct StatusBar {
     start_menu: start_menu::StartMenu,
     notifications: notifications::Notifications,
@@ -17,8 +23,12 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
-    pub(super) fn menu_open(&self) -> bool {
-        self.notifications.is_open() || self.start_menu.is_open()
+    pub(super) fn notifications_open(&self) -> bool {
+        self.notifications.is_open()
+    }
+
+    pub(super) fn start_menu_open(&self) -> bool {
+        self.start_menu.is_open()
     }
 
     pub(super) fn show_start_menu(&mut self, ui: &egui::Ui, language: Language) -> Option<(MiniApp, egui::Id)> {
@@ -31,6 +41,7 @@ impl StatusBar {
         offline: bool,
         language: Language,
         radar: Option<RadarView<'_>>,
+        menu: MenuShortcut,
     ) -> Option<Clicked> {
         egui::Panel::bottom("status_bar")
             .exact_size(26.0)
@@ -57,7 +68,7 @@ impl StatusBar {
                         Some(Clicked::SetRadar(next))
                     })
                     .inner;
-                self.start_menu.button(ui, bar, language);
+                self.start_menu.button(ui, bar, language, menu);
                 action
             })
             .inner
@@ -109,7 +120,10 @@ mod tests {
                 for pos in [screen.center(), logo, bell, screen.center()] {
                     let out = window.run(pointer(pos, None), |ui| {
                         accent.apply(ui.ctx());
-                        assert!(bar.show(ui, false, Language::English, None).is_none());
+                        assert!(
+                            bar.show(ui, false, Language::English, None, Default::default())
+                                .is_none()
+                        );
                     });
                     assert_eq!(out.cursor == egui::CursorIcon::PointingHand, pos == logo || pos == bell);
                     let expected = accent
@@ -131,7 +145,7 @@ mod tests {
         for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
             window.set_theme(theme);
             let output = window.run(vec![], |ui| {
-                bar.show(ui, false, Language::English, None);
+                bar.show(ui, false, Language::English, None, Default::default());
             });
             let screen = window.screen();
             let edge = screen.bottom() - 26.;
@@ -154,7 +168,7 @@ mod tests {
     fn offline_status_has_no_menu_actions() {
         for language in Language::ALL {
             let widgets = Window::new(crate::MIN_SIZE, 1., 1.).frame(vec![], |ui| {
-                StatusBar::default().show(ui, true, language, None);
+                StatusBar::default().show(ui, true, language, None, Default::default());
             });
             let offline = find(&widgets, language.text(Text::Offline)).rect;
             assert!(offline.left() > crate::MIN_SIZE.x / 2. && offline.right() <= crate::MIN_SIZE.x);

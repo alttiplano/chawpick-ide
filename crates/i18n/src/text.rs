@@ -176,6 +176,7 @@ texts! {
     ToggleLeft,
     ToggleBottom,
     ToggleRight,
+    ToggleStartMenu,
     ResetKeys,
     Wheel,
     Wheels,

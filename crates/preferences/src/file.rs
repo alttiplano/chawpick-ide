@@ -175,6 +175,9 @@ fn parse(text: &str) -> Preferences {
                     controls.modes =
                         Controls::default_modes().map(|key| key.filter(|&key| controls.lookup(key).is_none()));
                 }
+                if v.get("start_menu").is_none() && controls.lookup(Controls::DEFAULT_START_MENU).is_none() {
+                    controls.start_menu = Some(Controls::DEFAULT_START_MENU);
+                }
                 Some(controls)
             })
             .filter(|value| value.valid())
