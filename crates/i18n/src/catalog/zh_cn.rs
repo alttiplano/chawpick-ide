@@ -89,6 +89,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WebsiteUnavailable => "网站当前繁忙或暂时无法访问。",
         Text::WebsiteUnreachable => "无法连接到网站，请检查网络连接。",
         Text::WebsiteUnexpected => "网站返回了此版本无法识别的响应。",
+        Text::DocsAndTutorials => "文档和教程",
         Text::SearchSettings => "搜索设置",
         Text::SearchShortcuts => "搜索快捷键",
         Text::SearchAgents => "搜索智能体",

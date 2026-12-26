@@ -144,6 +144,7 @@ texts! {
 
     // Settings
     SearchSettings,
+    DocsAndTutorials,
     SearchShortcuts,
     SearchAgents,
     NoSettings,

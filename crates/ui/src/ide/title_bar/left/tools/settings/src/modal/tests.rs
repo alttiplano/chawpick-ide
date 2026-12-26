@@ -61,6 +61,9 @@ fn modal_resizes_and_keeps_both_panels_and_close_button_inside() {
                 assert_eq!(panels[0], expected);
                 assert_eq!(panels[1].left_top(), expected.left_top());
                 assert_eq!(panels[1].bottom(), expected.bottom());
+                let docs = find(&output.widgets, language.text(Text::DocsAndTutorials)).rect;
+                assert!(panels[1].contains_rect(docs));
+                assert!((docs.center().y - expected.bottom() + 28.).abs() < 1.);
                 assert!((panels[1].width() - sidebar_width).abs() < 0.01);
             }
         }

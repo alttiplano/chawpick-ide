@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 app-assets.workspace = true
 app-audio.workspace = true
+app-brand.workspace = true
 app-preferences.workspace = true
 app-voice.workspace = true
 vello_cpu.workspace = true

@@ -319,6 +319,7 @@ version = "0.0.3"
 dependencies = [
  "app-assets",
  "app-audio",
+ "app-brand",
  "app-design",
  "app-i18n",
  "app-preferences",

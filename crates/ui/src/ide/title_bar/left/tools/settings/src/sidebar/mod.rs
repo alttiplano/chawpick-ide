@@ -2,6 +2,10 @@ mod navigation;
 mod search;
 
 use crate::sections::{Category, groups};
+use app_design::{
+    motion::MotionPreference,
+    theme::{Accent, Palette},
+};
 use app_i18n::{Language, Text};
 use egui::{RichText, ScrollArea, Ui};
 
@@ -26,13 +30,7 @@ impl Sidebar {
         }
     }
 
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        panel: egui::Rect,
-        lang: Language,
-        motion: app_design::motion::MotionPreference,
-    ) -> Option<Text> {
+    pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language, motion: MotionPreference) -> Option<Text> {
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
         ui.label(
@@ -47,8 +45,10 @@ impl Sidebar {
         ui.add_space(10.);
         let mut first = None;
         let mut clicked = None;
+        let footer = ui.max_rect().with_min_y(panel.bottom() - 44.);
         let output = ScrollArea::vertical()
             .id_salt("categories")
+            .max_height((footer.top() - ui.next_widget_position().y).max(0.))
             .animated(false)
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -89,7 +89,8 @@ impl Sidebar {
                     ui.weak(lang.text(Text::NoSettings));
                 }
             });
-        self.glow.show(ui, panel, &output, motion);
+        self.glow.show(ui, panel.with_max_y(footer.top()), &output, motion);
+        docs_link(ui, footer, lang, motion);
         let (category, group) = clicked.or(if enter { first } else { None })?;
         self.category = category;
         self.group = group;
@@ -98,4 +99,74 @@ impl Sidebar {
         ui.ctx().request_repaint();
         Some(group)
     }
+}
+
+fn docs_link(ui: &Ui, footer: egui::Rect, lang: Language, motion: MotionPreference) {
+    let label = lang.text(Text::DocsAndTutorials);
+    let palette = Palette::of(ui.ctx());
+    let accent = Accent::of(ui.ctx());
+    let mut font = egui::FontId::proportional(14.);
+    let mut text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), palette.muted);
+    let available = footer.width() - 6.;
+    if text.size().x > available {
+        font.size *= available / text.size().x;
+        text = ui.painter().layout_no_wrap(label.to_owned(), font, palette.muted);
+    }
+    let start = footer.left_top() + egui::vec2(4., 16.);
+    let hit = egui::Rect::from_center_size(
+        start + egui::vec2(text.size().x * 0.5, 0.),
+        egui::vec2(text.size().x, 30.),
+    );
+    let link = ui
+        .interact(hit, ui.scope_id().with("docs"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, label));
+    let duration = if motion == MotionPreference::Normal { 0.12 } else { 0. };
+    let progress = ui
+        .ctx()
+        .animate_bool_with_time(link.id, link.hovered() || link.has_focus(), duration);
+    let color = palette.muted.lerp_to_gamma(accent, progress);
+    let origin = start - egui::vec2(0., text.size().y * 0.5);
+    if progress > 0. {
+        ui.painter().hline(
+            start.x..=start.x + text.size().x * progress,
+            origin.y + text.size().y + 1.,
+            (1., color),
+        );
+    }
+    ui.painter().galley_with_override_text_color(origin, text, color);
+    if link.clicked() {
+        ui.ctx()
+            .open_url(egui::OpenUrl::new_tab(format!("{}/ide/docs", app_brand::web_origin())));
+    }
+}
+
+#[test]
+fn docs_link_opens_the_guide_by_pointer_and_keyboard() {
+    use app_window::test_support::{Window, pointer, press};
+    use egui::{Key, OutputCommand, vec2};
+    let window = Window::new(vec2(220., 48.), 1., 1.);
+    let url = format!("{}/ide/docs", app_brand::web_origin());
+    let draw = |events| {
+        let mut opened = false;
+        window.run(events, |ui| {
+            docs_link(ui, ui.max_rect(), Language::English, MotionPreference::Reduced);
+            opened |= ui.ctx().output(|o| {
+                o.commands.iter().any(|cmd| {
+                    matches!(cmd,
+                        OutputCommand::OpenUrl(link) if link.new_tab && link.url == url
+                    )
+                })
+            });
+        });
+        opened
+    };
+    assert!(!draw(vec![]));
+    assert!(!draw(press(Key::Tab)));
+    assert!(draw(press(Key::Enter)));
+    let pos = egui::pos2(40., 16.);
+    assert!(!draw(pointer(pos, Some(true))));
+    assert!(draw(pointer(pos, Some(false))));
 }
