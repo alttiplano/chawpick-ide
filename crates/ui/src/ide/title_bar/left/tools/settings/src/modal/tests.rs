@@ -142,6 +142,18 @@ impl Harness {
         self.draw(pointer(pos, Some(false)));
         self.draw(vec![]);
     }
+    fn click_wheel_shortcut(&mut self, name: &str) {
+        let pos = self
+            .draw(vec![])
+            .into_iter()
+            .find(|w| w.text == name && w.rect.height() >= 48.)
+            .unwrap()
+            .rect
+            .center();
+        self.draw(pointer(pos, Some(true)));
+        self.draw(pointer(pos, Some(false)));
+    }
+
     fn click_wheel_control(&mut self, name: &str) {
         let widgets = self.draw(vec![]);
         let tab = widgets
@@ -660,15 +672,7 @@ fn wheel_edits_are_isolated_and_can_take_a_panel_key() {
     assert_eq!(h.dialog.take_action(), None);
     h.click_wheel_control("Default");
     h.click(Language::English.text(Text::WheelKey));
-    let widgets = h.draw(vec![]);
-    let binding = widgets
-        .iter()
-        .find(|w| w.text == "Mobile" && w.rect.height() >= 48.)
-        .unwrap()
-        .rect
-        .center();
-    h.draw(pointer(binding, Some(true)));
-    h.draw(pointer(binding, Some(false)));
+    h.click_wheel_shortcut("Mobile");
     h.press(egui::Key::Q, egui::Modifiers::ALT);
     assert_eq!(h.store.preferences().controls.panels[0], None);
     assert_eq!(h.store.preferences().controls.wheels[1].shortcut.unwrap().key, 'Q');
@@ -695,7 +699,7 @@ fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
 }
 
 #[test]
-fn reset_only_highlights_when_panel_shortcuts_differ() {
+fn reset_highlights_only_when_shortcuts_differ() {
     use app_design::theme::{Accent, Palette};
     let mut h = Harness::new();
     let reset = Language::English.text(Text::ResetKeys);
@@ -739,6 +743,46 @@ fn reset_only_highlights_when_panel_shortcuts_differ() {
 }
 
 #[test]
+fn reset_shortcuts_responds_to_a_wheel_edit_in_the_action_wheel_section() {
+    let mut h = Harness::new();
+    let label = |key| Language::English.text(key);
+    h.click(label(Text::Wheel));
+    h.click(label(Text::WheelKey));
+    h.click_wheel_shortcut("Default");
+    h.press(egui::Key::D, egui::Modifiers::ALT);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].shortcut.unwrap().to_string(),
+        "Alt+D"
+    );
+
+    h.click(label(Text::Shortcuts));
+    h.click(label(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
+}
+
+#[test]
+fn reset_shortcuts_clears_custom_wheel_keys_without_changing_the_wheels() {
+    use app_preferences::{Controls, Wheel, WheelAction};
+    let mut h = Harness::new();
+    let mut expected = Controls::default();
+    expected.wheels[0].slots[1] = Some(WheelAction::GitPull);
+    let mut custom = Wheel::empty("Desktop".into());
+    custom.slots[0] = Some(WheelAction::CargoRun);
+    expected.wheels.push(custom);
+    h.store.set_controls(expected.clone());
+    h.click("Global");
+    h.click("Desktop");
+    h.press(egui::Key::J, egui::Modifiers::ALT);
+    assert_eq!(h.store.preferences().controls.wheels[1].shortcut.unwrap().key, 'J');
+    h.click(Language::English.text(Text::ResetKeys));
+    assert_eq!(h.store.preferences().controls, expected);
+
+    drop(h.store);
+    let restored = PreferenceStore::load_from(h._folder.path().join("settings.json"));
+    assert_eq!(restored.preferences().controls, expected);
+}
+
+#[test]
 fn reset_reclaims_default_panel_keys_from_wheels() {
     use app_preferences::{Binding, Controls};
     let mut h = Harness::new();
@@ -746,9 +790,7 @@ fn reset_reclaims_default_panel_keys_from_wheels() {
     controls.set_shortcut(Binding::Wheel(0), controls.panels[0]);
     h.store.set_controls(controls);
     h.click(Language::English.text(Text::ResetKeys));
-    let mut expected = Controls::default();
-    expected.wheels[0].shortcut = None;
-    assert_eq!(h.store.preferences().controls, expected);
+    assert_eq!(h.store.preferences().controls, Controls::default());
 }
 
 #[test]
