@@ -6,7 +6,8 @@ mod network;
 mod storage;
 mod temperature;
 
-use crate::{Metric, Reading, monitor::Demand};
+use crate::{Metric, history::Readings, monitor::Demand};
+use std::time::Instant;
 use sysinfo::System;
 
 #[derive(Default)]
@@ -20,10 +21,22 @@ pub(super) struct Sensors {
 }
 
 impl Sensors {
-    pub(super) fn read(&mut self, demand: Demand) -> Vec<(Metric, Reading)> {
-        if !demand.wants(Metric::Network) {
+    pub(super) fn first_network_at(&self) -> Option<Instant> {
+        self.network.first_rate_at()
+    }
+
+    pub(super) fn read_network(&mut self) -> Option<Readings> {
+        self.network.read().map(Readings::FirstNetwork)
+    }
+
+    pub(super) fn read(&mut self, demand: Demand) -> Readings {
+        // Start the rate window before probing potentially slow hardware.
+        let network = if demand.wants(Metric::Network) {
+            self.network.read()
+        } else {
             self.network = network::Network::default();
-        }
+            None
+        };
         if !demand.wants(Metric::Gpu) {
             self.gpu = gpu::Gpu::default();
         }
@@ -55,7 +68,7 @@ impl Sensors {
                     Metric::Gpu => self.gpu.read(),
                     Metric::CpuTemperature => self.temperature.read(),
                     Metric::Disk => storage::read(),
-                    Metric::Network => self.network.read(),
+                    Metric::Network => network,
                     Metric::Battery => self.battery.read(),
                 }?;
                 Some((metric, value))

@@ -1,4 +1,4 @@
-use crate::{History, Metric, Reading, sensors::Sensors};
+use crate::{History, Metric, history::Readings, sensors::Sensors};
 use app_preferences::RadarPreferences;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
@@ -26,7 +26,7 @@ impl Demand {
 struct Sample {
     demand: Demand,
     at: Instant,
-    readings: Vec<(Metric, Reading)>,
+    readings: Readings,
 }
 
 struct Worker {
@@ -75,7 +75,7 @@ impl Monitor {
             }
             loop {
                 match worker.samples.try_recv() {
-                    Ok(sample) if sample.demand == demand => self.history.record(sample.at, sample.readings),
+                    Ok(sample) if sample.demand == demand => self.history.push(sample.at, sample.readings),
                     Ok(_) => continue,
                     Err(mpsc::TryRecvError::Empty) => return,
                     Err(mpsc::TryRecvError::Disconnected) => break,
@@ -93,31 +93,12 @@ impl Monitor {
 }
 
 impl Worker {
-    fn start(mut demand: Demand, wake: impl Fn() + Send + 'static) -> Option<Self> {
+    fn start(demand: Demand, wake: impl Fn() + Send + 'static) -> Option<Self> {
         let (requests, changes) = mpsc::channel();
         let (send, samples) = mpsc::sync_channel(1);
         thread::Builder::new()
             .name("radar".into())
-            .spawn(move || {
-                let mut sensors = Sensors::default();
-                loop {
-                    let readings = sensors.read(demand);
-                    let sample = Sample {
-                        demand,
-                        at: Instant::now(),
-                        readings,
-                    };
-                    if send.send(sample).is_err() {
-                        break;
-                    }
-                    wake();
-                    match changes.recv_timeout(demand.interval) {
-                        Ok(next) => demand = changes.try_iter().last().unwrap_or(next),
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            })
+            .spawn(move || Self::run(demand, changes, send, wake))
             .ok()?;
         Some(Self {
             demand,
@@ -125,11 +106,48 @@ impl Worker {
             samples,
         })
     }
+
+    fn run(mut demand: Demand, changes: Receiver<Demand>, send: mpsc::SyncSender<Sample>, wake: impl Fn()) {
+        let mut sensors = Sensors::default();
+        let mut refresh_at = Instant::now();
+        let mut network_at = None;
+        loop {
+            let deadline = network_at.unwrap_or(refresh_at);
+            let readings = match changes.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(next) => {
+                    demand = changes.try_iter().last().unwrap_or(next);
+                    sensors.read(demand)
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) if network_at.take().is_some() => {
+                    let Some(rate) = sensors.read_network() else { continue };
+                    rate
+                }
+                Err(RecvTimeoutError::Timeout) => sensors.read(demand),
+            };
+            let full = matches!(readings, Readings::Snapshot(_));
+            let sample = Sample {
+                demand,
+                at: Instant::now(),
+                readings,
+            };
+            if send.send(sample).is_err() {
+                return;
+            }
+            wake();
+            // The early rate must not postpone the next scheduled sample.
+            if full {
+                refresh_at = Instant::now() + demand.interval;
+                network_at = sensors.first_network_at();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Reading;
     use app_preferences::RadarInterval;
 
     fn preferences(pins: &[Metric]) -> RadarPreferences {
@@ -167,7 +185,7 @@ mod tests {
         send.send(Sample {
             demand,
             at: Instant::now(),
-            readings: vec![(Metric::Gpu, Reading::Percent(35.))],
+            readings: [(Metric::Gpu, Reading::Percent(35.))].into_iter().collect(),
         })
         .unwrap();
         monitor.watch(false, &prefs, || panic!());
@@ -177,7 +195,7 @@ mod tests {
         let sample = || Sample {
             demand: requested,
             at: Instant::now(),
-            readings: vec![(Metric::Ram, Reading::Percent(62.))],
+            readings: [(Metric::Ram, Reading::Percent(62.))].into_iter().collect(),
         };
         send.send(sample()).unwrap();
         monitor.watch(false, &prefs, || panic!());
@@ -195,6 +213,36 @@ mod tests {
         monitor.stop();
         assert!(send.send(sample()).is_err());
         assert!(monitor.history().latest(Metric::Ram).is_none());
+    }
+
+    #[test]
+    fn pinned_network_gets_one_early_rate_between_regular_samples() {
+        let mut prefs = preferences(&[Metric::Network]);
+        prefs.interval = RadarInterval::OneSecond;
+        let demand = Demand::new(false, &prefs);
+        let has_counters = sysinfo::Networks::new_with_refreshed_list().is_ok_and(|interfaces| !interfaces.is_empty());
+        let worker = Worker::start(demand, || {}).unwrap();
+        let receive = || worker.samples.recv_timeout(Duration::from_secs(5)).unwrap();
+        let first = receive();
+        assert!(matches!(first.readings, Readings::Snapshot(values) if values[Metric::Network as usize].is_none()));
+        if has_counters {
+            let rate = receive();
+            assert!(
+                matches!(rate.readings, Readings::FirstNetwork(Reading::Network { down, up })
+                if down.is_finite() && up.is_finite() && down >= 0. && up >= 0.)
+            );
+        }
+        let next = receive();
+        assert!(matches!(next.readings, Readings::Snapshot(_)));
+        assert!(next.at.duration_since(first.at) >= demand.interval);
+    }
+
+    #[test]
+    fn unpinning_network_drops_its_pending_rate() {
+        let mut sensors = Sensors::default();
+        sensors.read(Demand::new(false, &preferences(&[Metric::Network])));
+        sensors.read(Demand::new(false, &preferences(&[Metric::Ram])));
+        assert_eq!(sensors.first_network_at(), None);
     }
 
     #[test]

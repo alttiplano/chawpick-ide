@@ -1,6 +1,9 @@
 use crate::Reading;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use sysinfo::Networks;
+
+const MIN_INTERVAL: Duration = Duration::from_millis(200);
+const FIRST_RATE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub(super) struct Network {
@@ -10,8 +13,15 @@ pub(super) struct Network {
 }
 
 impl Network {
+    pub(super) fn first_rate_at(&self) -> Option<Instant> {
+        if self.last.is_some() || self.interfaces.as_ref()?.is_empty() {
+            return None;
+        }
+        Some(self.previous? + FIRST_RATE_DELAY)
+    }
+
     pub(super) fn read(&mut self) -> Option<Reading> {
-        if self.previous.is_some_and(|time| time.elapsed().as_millis() < 200) {
+        if self.previous.is_some_and(|time| time.elapsed() < MIN_INTERVAL) {
             return self.last;
         }
         if self.interfaces.is_none() {
