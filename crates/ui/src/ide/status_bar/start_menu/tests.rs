@@ -209,13 +209,23 @@ fn physical_backquote_toggles_once_per_press_and_focuses_the_first_app() {
         let logo = find(&initial.widgets, "Mini Apps").rect.center();
         h.draw(&window, lang, vec![event(true)]);
         let held = h.draw(&window, lang, vec![event(true), event(false)]);
-        let first = find(&held.widgets, "PhotoPick").rect;
-        assert!(
-            !held
-                .shapes
-                .iter()
-                .any(|item| { matches!(&item.shape, egui::Shape::Rect(r) if r.rect == first && r.stroke.width > 0.) })
-        );
+        let check_highlight = |output: &Output, name: &str| {
+            let row = find(&output.widgets, name).rect;
+            let fill = app_design::theme::Palette::for_theme(theme).control_hover;
+            let mut highlighted = false;
+            for item in &output.shapes {
+                if let egui::Shape::Rect(r) = &item.shape
+                    && r.rect == row
+                {
+                    assert_eq!(r.stroke.width, 0., "{name}");
+                    highlighted |= r.fill == fill;
+                }
+            }
+            assert!(highlighted, "{name}");
+        };
+        check_highlight(&held, "PhotoPick");
+        h.draw(&window, lang, press(Key::ArrowDown));
+        check_highlight(&h.draw(&window, lang, vec![]), "Compare Code");
         assert!(h.ide.status_bar.start_menu_open());
         h.draw(&window, lang, vec![event(true), event(false)]);
         assert!(!h.ide.status_bar.start_menu_open());

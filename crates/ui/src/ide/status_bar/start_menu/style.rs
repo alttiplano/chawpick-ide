@@ -1,4 +1,4 @@
-use app_design::theme::{Accent, Palette};
+use app_design::theme::Palette;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, StrokeKind, TextWrapMode, Ui, vec2};
 
 pub(super) fn surface(ui: &Ui, bounds: Rect) {
@@ -18,13 +18,6 @@ pub(super) fn highlight(ui: &Ui, button: &Response) {
     if button.hovered() || button.has_focus() {
         let palette = Palette::of(ui.ctx());
         ui.painter().rect_filled(button.rect, 7., palette.control_hover);
-        if button
-            .focused_via()
-            .is_some_and(|via| via != egui::FocusDirection::None)
-        {
-            ui.painter()
-                .rect_stroke(button.rect, 7., (1.5, Accent::of(ui.ctx())), StrokeKind::Inside);
-        }
     }
 }
 
