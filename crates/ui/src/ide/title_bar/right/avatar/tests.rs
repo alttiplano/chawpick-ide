@@ -27,6 +27,7 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
                         ui,
                         Language::English,
                         &mut Default::default(),
+                        [None; 3],
                         MotionPreference::Reduced,
                     );
                     left.show(ui, Language::English, MotionPreference::Reduced);
@@ -95,7 +96,13 @@ fn avatar_fits_between_wordmark_and_window_controls() {
                     separator(ui, app_design::theme::BUTTON_GAP);
                     avatar.draw(ui, "demo", None, "Demo", "demo");
                     separator(ui, ui.spacing().item_spacing.x);
-                    panels.show(ui, language, &mut Default::default(), MotionPreference::Reduced);
+                    panels.show(
+                        ui,
+                        language,
+                        &mut Default::default(),
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    );
                     left.show(ui, language, MotionPreference::Reduced);
                     mark.show(ui, size.x / 2.);
                 });

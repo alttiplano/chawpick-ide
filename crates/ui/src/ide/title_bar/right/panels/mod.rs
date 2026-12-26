@@ -1,5 +1,6 @@
 use app_design::{motion::MotionPreference, theme::Palette};
 use app_i18n::{Language, Text};
+use app_preferences::Shortcut;
 use eframe::egui::{Role, Sense, Ui, WidgetInfo, vec2};
 
 use crate::ide::panels::Visibility;
@@ -28,6 +29,7 @@ impl Panels {
         ui: &mut Ui,
         language: Language,
         visibility: &mut Visibility,
+        shortcuts: [Option<Shortcut>; 3],
         motion: MotionPreference,
     ) {
         // Keep the wordmark centered at the minimum window width.
@@ -66,7 +68,16 @@ impl Panels {
             }
             let label = language.text(if *visible { hide } else { show });
             response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-            response.on_hover_text(label);
+            response.on_hover_ui(|ui| {
+                if let Some(key) = shortcuts[index] {
+                    let modifier = if key.ctrl { "Ctrl" } else { "Alt" };
+                    let shift = if key.shift { "Shift+" } else { "" };
+                    let shortcut = format!("{modifier}+{shift}{}", key.key);
+                    ui.label(language.text_with(Text::PanelTooltip, &[("action", label), ("shortcut", &shortcut)]));
+                } else {
+                    ui.label(label);
+                }
+            });
         }
         self.icons
             .paint(ui, RIGHT_ICONS, order, colors, first_panel, pitch - SIDE);

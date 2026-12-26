@@ -15,6 +15,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::HideBottomPanel => "隐藏底部面板",
         Text::ShowBottomPanel => "显示底部面板",
         Text::HideRightPanel => "隐藏右侧面板",
+        Text::PanelTooltip => "{action}（{shortcut}）",
         Text::ShowRightPanel => "显示右侧面板",
         Text::ChooseYourTheme => "选择主题",
         Text::SystemTheme => "跟随系统",

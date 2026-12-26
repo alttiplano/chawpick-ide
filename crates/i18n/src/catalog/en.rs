@@ -14,6 +14,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::HideBottomPanel => "Hide bottom panel",
         Text::ShowBottomPanel => "Show bottom panel",
         Text::HideRightPanel => "Hide right panel",
+        Text::PanelTooltip => "{action} ({shortcut})",
         Text::ShowRightPanel => "Show right panel",
         Text::ChooseYourTheme => "Choose your theme",
         Text::SystemTheme => "System",

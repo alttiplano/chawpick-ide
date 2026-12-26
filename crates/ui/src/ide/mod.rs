@@ -74,7 +74,10 @@ impl Ide {
             updates.as_deref_mut(),
             language,
             motion,
-            &mut self.panels.visibility,
+            title_bar::PanelControls {
+                visibility: &mut self.panels.visibility,
+                shortcuts: preferences.controls.panels,
+            },
         );
         if let Some(id) = self.status_bar.show(
             ui,

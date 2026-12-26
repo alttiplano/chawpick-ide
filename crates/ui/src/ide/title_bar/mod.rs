@@ -30,6 +30,11 @@ pub(super) struct Triggers {
     pub(super) settings: Option<egui::Id>,
 }
 
+pub(super) struct PanelControls<'a> {
+    pub visibility: &'a mut Visibility,
+    pub shortcuts: [Option<app_preferences::Shortcut>; 3],
+}
+
 #[derive(Default)]
 pub(super) struct TitleBar {
     left: left::Left,
@@ -49,7 +54,7 @@ impl TitleBar {
         mut updates: Option<&mut Updates>,
         language: Language,
         motion: MotionPreference,
-        visibility: &mut Visibility,
+        panels: PanelControls<'_>,
     ) -> Triggers {
         let center = ui.max_rect().center().x;
         let mut triggers = Triggers::default();
@@ -63,7 +68,7 @@ impl TitleBar {
             // Reserve the right side before sizing the mode selector.
             triggers.avatar = self
                 .right
-                .show(ui, session, updates.as_deref_mut(), language, motion, visibility);
+                .show(ui, session, updates.as_deref_mut(), language, motion, panels);
             if session.is_some()
                 && let Some(tool) = self.left.show(ui, language, motion)
             {

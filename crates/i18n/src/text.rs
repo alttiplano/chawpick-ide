@@ -28,6 +28,7 @@ texts! {
     HideBottomPanel,
     ShowBottomPanel,
     HideRightPanel,
+    PanelTooltip,
     ShowRightPanel,
 
     // Onboarding
