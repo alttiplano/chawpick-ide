@@ -1,21 +1,25 @@
 use crate::{History, Metric, Reading, sensors::Sensors};
-use std::collections::BTreeSet;
+use app_preferences::RadarPreferences;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const INTERVAL: Duration = Duration::from_secs(2);
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Demand([bool; Metric::ALL.len()]);
+pub(super) struct Demand {
+    metrics: [bool; Metric::ALL.len()],
+    interval: Duration,
+}
 
 impl Demand {
-    fn new(open: bool, pins: &BTreeSet<Metric>) -> Self {
-        Self(Metric::ALL.map(|metric| open || pins.contains(&metric)))
+    fn new(open: bool, preferences: &RadarPreferences) -> Self {
+        Self {
+            metrics: Metric::ALL.map(|metric| open || preferences.pinned.contains(&metric)),
+            interval: Duration::from_secs(preferences.interval.seconds()),
+        }
     }
 
     pub(super) fn wants(self, metric: Metric) -> bool {
-        self.0[metric as usize]
+        self.metrics[metric as usize]
     }
 }
 
@@ -54,12 +58,12 @@ impl Monitor {
 
     /// Start or retarget a single worker. Only the wake callback passed at startup is retained.
     /// Call on each visible frame to drain samples without blocking the UI.
-    pub fn watch(&mut self, open: bool, pins: &BTreeSet<Metric>, wake: impl Fn() + Send + 'static) {
-        if !open && pins.is_empty() {
+    pub fn watch(&mut self, open: bool, preferences: &RadarPreferences, wake: impl Fn() + Send + 'static) {
+        if !open && preferences.pinned.is_empty() {
             self.stop();
             return;
         }
-        let demand = Demand::new(open, pins);
+        let demand = Demand::new(open, preferences);
         if self.failed == Some(demand) {
             return;
         }
@@ -107,7 +111,7 @@ impl Worker {
                         break;
                     }
                     wake();
-                    match changes.recv_timeout(INTERVAL) {
+                    match changes.recv_timeout(demand.interval) {
                         Ok(next) => demand = changes.try_iter().last().unwrap_or(next),
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
@@ -126,24 +130,32 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use app_preferences::RadarInterval;
+
+    fn preferences(pins: &[Metric]) -> RadarPreferences {
+        RadarPreferences {
+            pinned: pins.iter().copied().collect(),
+            ..Default::default()
+        }
+    }
 
     #[test]
     fn pins_only_when_closed_and_no_worker_without_consumers() {
         let mut monitor = Monitor::default();
-        monitor.watch(false, &BTreeSet::new(), || panic!());
+        monitor.watch(false, &preferences(&[]), || panic!());
         assert!(monitor.worker.is_none());
-        let pins = BTreeSet::from([Metric::Ram]);
-        assert!(Demand::new(true, &pins).wants(Metric::Battery));
-        assert!(!Demand::new(false, &pins).wants(Metric::Battery));
-        assert!(Demand::new(false, &pins).wants(Metric::Ram));
+        let prefs = preferences(&[Metric::Ram]);
+        assert!(Demand::new(true, &prefs).wants(Metric::Battery));
+        assert!(!Demand::new(false, &prefs).wants(Metric::Battery));
+        assert!(Demand::new(false, &prefs).wants(Metric::Ram));
     }
 
     #[test]
     fn changing_demand_ignores_late_samples_and_disconnects_on_stop() {
         let (requests, changes) = mpsc::channel();
         let (send, samples) = mpsc::channel();
-        let pins = BTreeSet::from([Metric::Ram]);
-        let demand = Demand::new(true, &pins);
+        let prefs = preferences(&[Metric::Ram]);
+        let demand = Demand::new(true, &prefs);
         let mut monitor = Monitor {
             worker: Some(Worker {
                 demand,
@@ -158,19 +170,28 @@ mod tests {
             readings: vec![(Metric::Gpu, Reading::Percent(35.))],
         })
         .unwrap();
-        monitor.watch(false, &pins, || panic!());
+        monitor.watch(false, &prefs, || panic!());
         assert!(monitor.history().latest(Metric::Gpu).is_none());
         let requested = changes.try_recv().unwrap();
-        assert_eq!(requested, Demand::new(false, &pins));
+        assert_eq!(requested, Demand::new(false, &prefs));
         let sample = || Sample {
             demand: requested,
             at: Instant::now(),
             readings: vec![(Metric::Ram, Reading::Percent(62.))],
         };
         send.send(sample()).unwrap();
-        monitor.watch(false, &pins, || panic!());
+        monitor.watch(false, &prefs, || panic!());
         assert_eq!(monitor.history().latest(Metric::Ram), Some(Reading::Percent(62.)));
         assert!(changes.try_recv().is_err());
+        let mut updated = prefs;
+        for interval in RadarInterval::ALL {
+            updated.interval = interval;
+            monitor.watch(false, &updated, || panic!());
+            let request = changes.try_recv().unwrap();
+            assert_eq!(request.interval, Duration::from_secs(interval.seconds()));
+            assert!(request.wants(Metric::Ram));
+            assert_eq!(monitor.history().latest(Metric::Ram), Some(Reading::Percent(62.)));
+        }
         monitor.stop();
         assert!(send.send(sample()).is_err());
         assert!(monitor.history().latest(Metric::Ram).is_none());
@@ -180,14 +201,14 @@ mod tests {
     fn worker_wakes_the_caller_and_stops_after_last_pin() {
         let mut monitor = Monitor::default();
         let (tx, rx) = mpsc::channel();
-        let pins = BTreeSet::from([Metric::Ram]);
-        monitor.watch(false, &pins, move || {
+        let prefs = preferences(&[Metric::Ram]);
+        monitor.watch(false, &prefs, move || {
             let _ = tx.send(());
         });
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        monitor.watch(false, &pins, || panic!());
+        monitor.watch(false, &prefs, || panic!());
         assert_eq!(monitor.history().latest(Metric::AppMemory), None);
-        monitor.watch(false, &BTreeSet::new(), || panic!());
+        monitor.watch(false, &preferences(&[]), || panic!());
         assert!(matches!(
             rx.recv_timeout(Duration::from_secs(2)),
             Err(mpsc::RecvTimeoutError::Disconnected)

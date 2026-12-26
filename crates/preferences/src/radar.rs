@@ -27,11 +27,30 @@ impl RadarMetric {
     ];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RadarInterval {
+    #[serde(rename = "1s")]
+    OneSecond = 1,
+    #[default]
+    #[serde(rename = "2s")]
+    TwoSeconds = 2,
+    #[serde(rename = "5s")]
+    FiveSeconds = 5,
+}
+
+impl RadarInterval {
+    pub const ALL: [Self; 3] = [Self::OneSecond, Self::TwoSeconds, Self::FiveSeconds];
+    pub fn seconds(self) -> u64 {
+        self as u64
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RadarPreferences {
     pub pinned: BTreeSet<RadarMetric>,
     pub charts: bool,
+    pub interval: RadarInterval,
 }
 
 impl Default for RadarPreferences {
@@ -39,6 +58,7 @@ impl Default for RadarPreferences {
         Self {
             pinned: BTreeSet::from([RadarMetric::Cpu, RadarMetric::Ram]),
             charts: true,
+            interval: RadarInterval::default(),
         }
     }
 }

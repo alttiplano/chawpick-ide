@@ -113,7 +113,7 @@ IDE/
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
   with it closed. It stops when there are no consumers. Samples stay in memory. Only the
-  [pin selection and chart preference](crates/preferences/src/radar.rs) go to `settings.json`.
+  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `settings.json`.
   The engine uses `sysinfo` for hardware and process counters and `starship-battery` for charge.
   Free space refers to the system volume. Unix uses the existing `rustix` filesystem API.
 - [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace

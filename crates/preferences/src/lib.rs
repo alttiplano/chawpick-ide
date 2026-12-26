@@ -12,7 +12,7 @@ use app_i18n::Language;
 pub use controls::{Binding, Controls, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
-pub use radar::{RadarMetric, RadarPreferences};
+pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +221,17 @@ mod tests {
     }
 
     #[test]
+    fn previous_radar_profiles_keep_pins_and_charts_with_a_two_second_interval() {
+        let folder = Folder::new();
+        folder.write(r#"{"radar":{"pinned":["gpu"],"charts":false}}"#);
+        let store = folder.open();
+        let radar = &store.preferences().radar;
+        assert_eq!(radar.pinned, [RadarMetric::Gpu].into());
+        assert!(!radar.charts);
+        assert_eq!(radar.interval.seconds(), 2);
+    }
+
+    #[test]
     fn existing_profiles_get_default_pins_and_can_persist_an_empty_selection() {
         let folder = Folder::new();
         folder.write(r#"{"language":"es","theme":"dark","other":42}"#);
@@ -229,6 +240,7 @@ mod tests {
         assert_eq!(radar.pinned, [RadarMetric::Cpu, RadarMetric::Ram].into());
         radar.pinned.clear();
         radar.charts = false;
+        radar.interval = RadarInterval::FiveSeconds;
         store.set_radar(radar.clone());
         drop(store);
         let reopened = folder.open();

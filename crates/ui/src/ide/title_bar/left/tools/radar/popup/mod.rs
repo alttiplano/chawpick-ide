@@ -1,11 +1,13 @@
-use super::{charts, style};
+mod options;
+
+use super::{Page, charts, style};
 use crate::ide::{
     Clicked,
     radar::{self, RadarView},
 };
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::RadarPreferences;
+
 use app_radar::Metric;
 use eframe::egui::{self, Align2, FontId, Key, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
 
@@ -14,7 +16,7 @@ pub(super) fn show(
     trigger: &Response,
     language: Language,
     view: RadarView<'_>,
-    options: &mut bool,
+    page: &mut Page,
 ) -> egui::InnerResponse<Option<Clicked>> {
     let ctx = ui.ctx();
     let bounds = ui.available_rect_before_wrap();
@@ -35,18 +37,19 @@ pub(super) fn show(
                     ui.set_max_height(height - 2.);
                     ui.spacing_mut().item_spacing.y = 0.;
                     let mut buttons = Vec::with_capacity(9);
-                    let controls = header(ui, language, *options);
+                    let controls = header(ui, language, *page != Page::Metrics);
                     if controls.clicked() {
-                        *options = !*options;
+                        *page = page.parent().unwrap_or(Page::Options);
                         ui.ctx().request_repaint();
                     }
                     buttons.push(controls);
                     let available = ui.available_height();
                     let action = egui::ScrollArea::vertical()
+                        .id_salt(*page)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            if *options {
-                                settings(ui, language, view.preferences, &mut buttons)
+                            if *page != Page::Metrics {
+                                options::show(ui, language, view.preferences, page, &mut buttons)
                             } else if view.failed {
                                 ui.label(language.text(Text::RadarFailed));
                                 let retry = ui.button(language.text(Text::TryAgain));
@@ -65,7 +68,7 @@ pub(super) fn show(
         })
 }
 
-fn header(ui: &mut Ui, language: Language, options: bool) -> Response {
+fn header(ui: &mut Ui, language: Language, back: bool) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), style::HEADER), Sense::hover());
     style::heading(ui, rect, language.text(Text::Radar));
     style::divider(ui, rect, 0.);
@@ -77,15 +80,15 @@ fn header(ui: &mut Ui, language: Language, options: bool) -> Response {
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let name = language.text(Text::RadarOptions);
-    response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, options, name));
+    let name = language.text(if back { Text::Back } else { Text::RadarOptions });
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
     super::super::highlight(ui, &response);
-    let ink = if options {
+    let ink = if back || response.hovered() || response.has_focus() {
         Accent::of(ui.ctx())
     } else {
         Palette::of(ui.ctx()).foreground
     };
-    style::sliders(ui.painter(), center, ink);
+    style::navigation(ui.painter(), center, ink, back);
     response.on_hover_text(name)
 }
 
@@ -201,54 +204,6 @@ fn row(ui: &mut Ui, language: Language, view: RadarView<'_>, metric: Metric, pin
         }
     }
     response.on_hover_text(format!("{action} · {detail}"))
-}
-
-fn settings(
-    ui: &mut Ui,
-    language: Language,
-    preferences: &RadarPreferences,
-    buttons: &mut Vec<Response>,
-) -> Option<Clicked> {
-    let mut change = None;
-    ui.add_space(6.);
-    for key in [Text::RadarCharts, Text::RadarClear, Text::RadarReset] {
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::click());
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        super::super::highlight(ui, &response);
-        let name = language.text(key);
-        ui.painter().text(
-            rect.left_center() + vec2(15., 0.),
-            Align2::LEFT_CENTER,
-            name,
-            FontId::proportional(14.),
-            Palette::of(ui.ctx()).foreground,
-        );
-        if key == Text::RadarCharts {
-            response.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, true, preferences.charts, name));
-            if preferences.charts {
-                let center = rect.right_center() - vec2(23., 0.);
-                let stroke = (2., Accent::of(ui.ctx()));
-                ui.painter()
-                    .line_segment([center - vec2(5., 0.), center + vec2(-1., 4.)], stroke);
-                ui.painter()
-                    .line_segment([center + vec2(-1., 4.), center + vec2(6., -4.)], stroke);
-            }
-        } else {
-            response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
-        }
-        if response.clicked() {
-            let mut next = preferences.clone();
-            match key {
-                Text::RadarCharts => next.charts = !next.charts,
-                Text::RadarClear => next.pinned.clear(),
-                _ => next = RadarPreferences::default(),
-            }
-            change = Some(Clicked::SetRadar(next));
-        }
-        buttons.push(response);
-    }
-    ui.add_space(6.);
-    change
 }
 
 fn navigate(ui: &Ui, buttons: &[Response], enter: bool) {

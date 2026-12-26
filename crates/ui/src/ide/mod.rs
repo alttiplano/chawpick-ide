@@ -89,7 +89,7 @@ impl Ide {
         );
         if session.is_some() && app_window::frame::is_visible(ui) {
             let ctx = ui.ctx().clone();
-            radar.watch(self.title_bar.radar_open(), &preferences.radar.pinned, move || {
+            radar.watch(self.title_bar.radar_open(), &preferences.radar, move || {
                 ctx.request_repaint()
             });
         } else {

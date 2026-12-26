@@ -7,11 +7,29 @@ use app_design::theme::Accent;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Key, Pos2, Response, Ui, WidgetInfo};
 
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug, Hash)]
+enum Page {
+    #[default]
+    Metrics,
+    Options,
+    Interval,
+}
+
+impl Page {
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::Metrics => None,
+            Self::Options => Some(Self::Metrics),
+            Self::Interval => Some(Self::Options),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Radar {
     trigger: Option<Response>,
     open: bool,
-    options: bool,
+    page: Page,
 }
 
 impl Radar {
@@ -21,14 +39,14 @@ impl Radar {
 
     pub(super) fn dismiss(&mut self) {
         self.open = false;
-        self.options = false;
+        self.page = Page::Metrics;
     }
 
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
         let response = super::tool_button(ui, center, "radar");
         if response.clicked() {
             self.open = !self.open;
-            self.options = false;
+            self.page = Page::Metrics;
         }
         super::highlight(ui, &response);
         response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, self.open, language.text(Text::Radar)));
@@ -60,8 +78,8 @@ impl Radar {
             return None;
         }
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-            if self.options {
-                self.options = false;
+            if let Some(parent) = self.page.parent() {
+                self.page = parent;
             } else {
                 self.dismiss();
             }
@@ -69,7 +87,7 @@ impl Radar {
             ui.ctx().request_repaint();
             return None;
         }
-        let panel = popup::show(ui, &trigger, language, view, &mut self.options);
+        let panel = popup::show(ui, &trigger, language, view, &mut self.page);
         if !trigger.clicked() && panel.response.clicked_elsewhere() {
             self.dismiss();
             ui.ctx().request_repaint();

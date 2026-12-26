@@ -80,12 +80,18 @@ pub(super) fn heading(ui: &Ui, rect: Rect, title: &str) {
     }
 }
 
-pub(super) fn sliders(p: &Painter, center: Pos2, color: Color32) {
-    for (i, x) in [4., -4., 2.].into_iter().enumerate() {
-        let c = center + vec2(0., (i as f32 - 1.) * 5.5);
-        p.line_segment([c - vec2(8., 0.), c + vec2(x - 2., 0.)], (1.5, color));
-        p.line_segment([c + vec2(x + 2., 0.), c + vec2(8., 0.)], (1.5, color));
-        p.circle_stroke(c + vec2(x, 0.), 1.8, (1.4, color));
+pub(super) fn navigation(p: &Painter, center: Pos2, color: Color32, back: bool) {
+    if back {
+        let tip = center - vec2(7., 0.);
+        p.line_segment([tip, center + vec2(7., 0.)], (2., color));
+        p.add(Shape::line(
+            vec![tip + vec2(6., -6.), tip, tip + vec2(6., 6.)],
+            (2., color),
+        ));
+    } else {
+        for x in [-6., 0., 6.] {
+            p.circle_filled(center + vec2(x, 0.), 1.9, color);
+        }
     }
 }
 

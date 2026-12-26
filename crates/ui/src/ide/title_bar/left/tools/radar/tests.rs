@@ -145,7 +145,7 @@ fn options_clear_and_restore_pins_and_hidden_windows_dismiss_the_popup() {
     h.click("Restore defaults");
     assert_eq!(h.preferences, RadarPreferences::default());
     h.draw(press(Key::Escape));
-    assert!(h.radar.is_open() && !h.radar.options);
+    assert!(h.radar.is_open() && h.radar.page == Page::Metrics);
     h.window.set_occluded(true);
     h.draw(vec![]);
     assert!(!h.radar.is_open());
@@ -234,7 +234,7 @@ fn popup_grows_when_the_first_full_sample_arrives_and_after_leaving_options() {
     };
     check(h.draw(vec![]));
     h.click("Radar settings");
-    check(h.click("Radar settings"));
+    check(h.click("Back"));
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {
         h.window.resize(size, 1., 1.);
         h.draw(vec![]);
@@ -278,5 +278,62 @@ fn dividers_separate_rows_without_underlining_the_last_metric() {
             })
             .count();
         assert_eq!(separators, Metric::ALL.len() - 1);
+    }
+}
+
+#[test]
+fn interval_selection_back_and_reset_in_all_languages() {
+    for language in Language::ALL {
+        for (size, scale, theme) in [
+            (crate::MIN_SIZE, 1.5, Theme::Light),
+            (crate::INITIAL_SIZE, 1., Theme::Dark),
+        ] {
+            let mut h = Harness::new(language);
+            h.window.resize(size * scale, scale, 1.);
+            h.window.set_theme(theme);
+            h.click(language.text(Text::Radar));
+            h.click(language.text(Text::RadarOptions));
+            h.click(language.text(Text::RadarInterval));
+            for seconds in ["1", "2", "5"] {
+                let name = language.text_with(Text::RadarSeconds, &[("seconds", seconds)]);
+                let out = h.click(&name);
+                assert!(h.window.screen().contains_rect(find(&out.widgets, &name).rect));
+                assert_eq!(h.preferences.interval.seconds().to_string(), seconds);
+                assert_eq!(h.radar.page, Page::Interval);
+            }
+            h.click(language.text(Text::Back));
+            assert_eq!(h.radar.page, Page::Options);
+            h.click(language.text(Text::RadarReset));
+            assert_eq!(h.preferences, RadarPreferences::default());
+            h.click(language.text(Text::RadarInterval));
+            h.draw(press(Key::Escape));
+            assert_eq!(h.radar.page, Page::Options);
+            h.click(language.text(Text::Back));
+            assert_eq!(h.radar.page, Page::Metrics);
+        }
+    }
+}
+
+#[test]
+fn keyboard_can_choose_an_interval_and_return_one_level_at_a_time() {
+    let mut h = Harness::new(Language::English);
+    h.click("Radar");
+    h.draw(press(Key::Escape));
+    h.draw(press(Key::Enter));
+    h.draw(vec![]);
+    h.draw(press(Key::Enter));
+    assert_eq!(h.radar.page, Page::Options);
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert_eq!(h.radar.page, Page::Interval);
+    h.draw(vec![]);
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert_eq!(h.preferences.interval.seconds(), 1);
+    for page in [Page::Options, Page::Metrics] {
+        h.draw(press(Key::Escape));
+        assert_eq!(h.radar.page, page);
+        assert!(h.radar.is_open());
     }
 }
