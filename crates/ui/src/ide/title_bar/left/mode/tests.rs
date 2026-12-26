@@ -73,7 +73,7 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
 }
 
 #[test]
-fn only_the_selected_mode_has_a_tinted_gradient_and_outline() {
+fn only_the_selected_mode_has_matching_opposite_accent_corners() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         window.set_theme(theme);
@@ -81,36 +81,21 @@ fn only_the_selected_mode_has_a_tinted_gradient_and_outline() {
             let output = window.run(vec![], |ui| {
                 mode.show(ui, pos2(104., 16.), Language::English, MotionPreference::Reduced);
             });
-            for (label, target) in [("CODE", Mode::Code), ("ZEN", Mode::Zen)] {
-                let corner = find(&output.widgets, label).rect.left_top() + vec2(SLANT / 2., 0.);
-                let mesh = output
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Mesh(mesh) if mesh.vertices.first()?.pos == corner => Some(mesh),
-                        _ => None,
-                    })
-                    .unwrap();
-                let edge = output
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Path(path) if path.closed && path.points.first() == Some(&corner) => {
-                            Some(&path.stroke.color)
-                        }
-                        _ => None,
-                    })
-                    .unwrap();
-                let egui::epaint::ColorMode::Solid(edge) = edge else {
-                    panic!("expected a solid outline")
-                };
-                let top = mesh.vertices[0].color;
-                let bottom = mesh.vertices[2].color;
-                assert_ne!(top, bottom);
-                for color in [top, bottom, *edge] {
-                    assert_eq!(color.b() > color.r(), mode == target);
-                }
-            }
+            let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
+            let corners: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if !path.closed && path.points.len() == 3 => {
+                        let points = &path.points;
+                        assert!((points[1].distance(points[0]) - points[1].distance(points[2])).abs() < 0.01);
+                        Some(points[1])
+                    }
+                    _ => None,
+                })
+                .collect();
+            let skew = vec2(SLANT / 2., 0.);
+            assert_eq!(corners, [selected.left_top() + skew, selected.right_bottom() - skew]);
         }
     }
 }
