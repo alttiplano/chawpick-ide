@@ -1,0 +1,422 @@
+use app_i18n::Text;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub key: char,
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+impl Shortcut {
+    fn alt(key: char) -> Self {
+        Self {
+            key,
+            alt: true,
+            ctrl: false,
+            shift: false,
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
+        match self.key {
+            '`' => self.ctrl || self.alt,
+            'A'..='Z' | '0'..='9' => self.alt != self.ctrl,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.ctrl {
+            f.write_str("Ctrl+")?;
+        }
+        if self.alt {
+            f.write_str("Alt+")?;
+        }
+        if self.shift {
+            f.write_str("Shift+")?;
+        }
+        write!(f, "{}", self.key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Panel {
+    Left,
+    Bottom,
+    Right,
+}
+
+impl Panel {
+    pub const ALL: [Self; 3] = [Self::Left, Self::Bottom, Self::Right];
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsCategory {
+    #[default]
+    #[serde(rename = "keyboard_shortcuts")]
+    Keys,
+    #[serde(rename = "action_wheel")]
+    Wheel,
+    Pet,
+    Appearance,
+    #[serde(rename = "audio_and_voice")]
+    Audio,
+    Chat,
+    General,
+    Account,
+}
+
+impl SettingsCategory {
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Appearance,
+        Self::Wheel,
+        Self::Audio,
+        Self::Chat,
+        Self::Pet,
+        Self::General,
+        Self::Account,
+    ];
+
+    pub fn title(self) -> Text {
+        match self {
+            Self::Keys => Text::Shortcuts,
+            Self::Wheel => Text::Wheel,
+            Self::Pet => Text::Companion,
+            Self::Appearance => Text::Appearance,
+            Self::Audio => Text::Audio,
+            Self::Chat => Text::Chat,
+            Self::General => Text::General,
+            Self::Account => Text::Account,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WheelAction {
+    Panel(Panel),
+    Settings,
+    OpenSettings(SettingsCategory),
+    CargoRun,
+    BunDev,
+    GitCommit,
+    GitPull,
+    GitPush,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wheel {
+    pub name: String,
+    pub shortcut: Option<Shortcut>,
+    pub slots: [Option<WheelAction>; 8],
+}
+
+impl Wheel {
+    pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
+        Some(WheelAction::Settings),
+        None,
+        Some(WheelAction::Panel(Panel::Right)),
+        None,
+        Some(WheelAction::Panel(Panel::Bottom)),
+        None,
+        Some(WheelAction::Panel(Panel::Left)),
+        None,
+    ];
+
+    pub fn empty(name: String) -> Self {
+        Self {
+            name,
+            shortcut: None,
+            slots: [None; 8],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Controls {
+    #[serde(default)]
+    pub modes: [Option<Shortcut>; 2],
+    pub panels: [Option<Shortcut>; 3],
+    #[serde(default)]
+    pub start_menu: Option<Shortcut>,
+    pub wheels: Vec<Wheel>,
+}
+
+impl Default for Wheel {
+    fn default() -> Self {
+        Self {
+            slots: Self::DEFAULT_SLOTS,
+            name: "Default".into(),
+            shortcut: Some(Shortcut::alt('R')),
+        }
+    }
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            modes: Self::default_modes(),
+            panels: Self::default_panels(),
+            start_menu: Some(Self::DEFAULT_START_MENU),
+            wheels: vec![Wheel::default()],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    #[default]
+    Code,
+    Zen,
+}
+
+impl Mode {
+    pub const ALL: [Self; 2] = [Self::Code, Self::Zen];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binding {
+    Mode(Mode),
+    Panel(Panel),
+    StartMenu,
+    Wheel(usize),
+}
+
+impl Controls {
+    pub const MAX_WHEELS: usize = 12;
+    pub const DEFAULT_START_MENU: Shortcut = Shortcut {
+        key: '`',
+        ctrl: true,
+        alt: true,
+        shift: false,
+    };
+
+    // Older profiles could already have twelve custom wheels.
+    pub(crate) fn migrate_wheels(&mut self) {
+        let mut default = Wheel::default();
+        if self.wheels.len() == 2
+            && self
+                .wheels
+                .iter()
+                .zip(["Web", "Mobile"])
+                .all(|(wheel, name)| wheel.name == name && wheel.shortcut.is_none() && wheel.slots == default.slots)
+        {
+            self.wheels.clear();
+        }
+        if let Some(index) = self
+            .wheels
+            .iter()
+            .position(|wheel| wheel.name.eq_ignore_ascii_case("Default"))
+        {
+            default = self.wheels.remove(index);
+            default.name = "Default".into();
+        } else if default.shortcut.is_some_and(|key| self.lookup(key).is_some()) {
+            default.shortcut = None;
+        }
+        self.wheels.insert(0, default);
+    }
+
+    pub fn reset_default_wheel(&mut self) {
+        self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
+    }
+
+    pub fn delete_wheel(&mut self, index: usize) {
+        if index > 0 && index < self.wheels.len() {
+            self.wheels.remove(index);
+        }
+    }
+
+    pub fn can_rename_wheel(&self, index: usize, name: &str) -> bool {
+        index > 0
+            && index < self.wheels.len()
+            && Self::unique_name(
+                self.wheels
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, w)| (i != index).then_some(w)),
+                name,
+            )
+    }
+
+    pub fn rename_wheel(&mut self, index: usize, name: &str) {
+        if self.can_rename_wheel(index, name) {
+            self.wheels[index].name = name.to_owned();
+        }
+    }
+
+    pub fn default_modes() -> [Option<Shortcut>; 2] {
+        ['1', '2'].map(|key| Some(Shortcut::alt(key)))
+    }
+
+    pub fn default_panels() -> [Option<Shortcut>; 3] {
+        ['Q', 'W', 'E'].map(|key| Some(Shortcut::alt(key)))
+    }
+
+    pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
+        if self.start_menu == Some(key) {
+            return Some(Binding::StartMenu);
+        }
+        if let Some(mode) = Mode::ALL
+            .into_iter()
+            .find(|&mode| self.modes[mode as usize] == Some(key))
+        {
+            return Some(Binding::Mode(mode));
+        }
+        Panel::ALL
+            .into_iter()
+            .find(|&panel| self.panels[panel as usize] == Some(key))
+            .map(Binding::Panel)
+            .or_else(|| {
+                self.wheels
+                    .iter()
+                    .position(|w| w.shortcut == Some(key))
+                    .map(Binding::Wheel)
+            })
+    }
+
+    /// Assigning an occupied shortcut clears its previous binding.
+    pub fn set_shortcut(&mut self, target: Binding, key: Option<Shortcut>) {
+        if let Some(previous) = key.and_then(|key| self.lookup(key)) {
+            *self.shortcut_mut(previous) = None;
+        }
+        *self.shortcut_mut(target) = key;
+    }
+
+    fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
+        match binding {
+            Binding::Mode(mode) => &mut self.modes[mode as usize],
+            Binding::Panel(panel) => &mut self.panels[panel as usize],
+            Binding::StartMenu => &mut self.start_menu,
+            Binding::Wheel(index) => &mut self.wheels[index].shortcut,
+        }
+    }
+
+    pub fn can_add_wheel(&self, name: &str) -> bool {
+        self.wheels.len() < Self::MAX_WHEELS && Self::unique_name(self.wheels.iter(), name)
+    }
+
+    fn unique_name<'a>(mut others: impl Iterator<Item = &'a Wheel>, name: &str) -> bool {
+        !name.is_empty()
+            && name == name.trim()
+            && name.chars().count() <= 24
+            && !name.chars().any(char::is_control)
+            && !others.any(|wheel| wheel.name.eq_ignore_ascii_case(name))
+    }
+
+    pub fn valid(&self) -> bool {
+        self.wheels.first().is_some_and(|w| w.name == "Default")
+            && self.wheels.len() <= Self::MAX_WHEELS + 1
+            && self.start_menu.is_none_or(Shortcut::valid)
+            && Mode::ALL.into_iter().all(|mode| {
+                self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
+            })
+            && Panel::ALL.into_iter().all(|panel| {
+                self.panels[panel as usize]
+                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
+            })
+            && self.wheels.iter().enumerate().all(|(index, w)| {
+                Self::unique_name(self.wheels[..index].iter(), &w.name)
+                    && w.shortcut
+                        .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Wheel(index)))
+            })
+    }
+}
+
+impl WheelAction {
+    pub const COMMANDS: [Self; 9] = [
+        Self::Panel(Panel::Left),
+        Self::Panel(Panel::Bottom),
+        Self::Panel(Panel::Right),
+        Self::Settings,
+        Self::CargoRun,
+        Self::BunDev,
+        Self::GitCommit,
+        Self::GitPull,
+        Self::GitPush,
+    ];
+
+    pub fn needs_project(self) -> bool {
+        !matches!(self, Self::Panel(_) | Self::Settings | Self::OpenSettings(_))
+    }
+
+    /// Short display names for sectors. Keep full names in lists and accessible labels.
+    pub fn sector_label(self, language: app_i18n::Language) -> &'static str {
+        match self {
+            Self::OpenSettings(SettingsCategory::Keys) => language.text(Text::WheelShortcutsLabel),
+            Self::OpenSettings(SettingsCategory::Wheel) => language.text(Text::WheelEditorLabel),
+            Self::OpenSettings(SettingsCategory::Audio) => language.text(Text::WheelAudioLabel),
+            _ => self.label(language),
+        }
+    }
+
+    pub fn label(self, language: app_i18n::Language) -> &'static str {
+        match self {
+            Self::Panel(Panel::Left) => language.text(Text::LeftPanel),
+            Self::Panel(Panel::Bottom) => language.text(Text::BottomPanel),
+            Self::Panel(Panel::Right) => language.text(Text::RightPanel),
+            Self::Settings => language.text(Text::Settings),
+            Self::OpenSettings(category) => language.text(category.title()),
+            Self::CargoRun => "cargo run",
+            Self::BunDev => "bun run dev",
+            Self::GitCommit => "git commit",
+            Self::GitPull => "git pull",
+            Self::GitPush => "git push",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_pair_is_replaced_only_if_untouched() {
+        let mut controls = Controls {
+            wheels: ["Web", "Mobile"]
+                .map(|name| Wheel {
+                    slots: Wheel::DEFAULT_SLOTS,
+                    ..Wheel::empty(name.into())
+                })
+                .into(),
+            ..Controls::default()
+        };
+        let mut edited = controls.clone();
+        controls.migrate_wheels();
+        assert_eq!(controls, Controls::default());
+
+        edited.wheels[0].slots[1] = Some(WheelAction::BunDev);
+        edited.wheels[1].shortcut = Wheel::default().shortcut;
+        let saved = edited.wheels.clone();
+        edited.migrate_wheels();
+        assert!(edited.valid());
+        assert_eq!(edited.wheels[0].shortcut, None);
+        assert_eq!(edited.wheels[1..], saved);
+    }
+
+    #[test]
+    fn default_is_protected_and_deleting_a_custom_wheel_frees_its_key() {
+        let mut controls = Controls::default();
+        controls.rename_wheel(0, "Other");
+        controls.delete_wheel(0);
+        assert_eq!(controls, Controls::default());
+        controls.wheels.push(Wheel::empty("Custom".into()));
+        assert!(!controls.can_rename_wheel(1, "DEFAULT"));
+        let key = Shortcut {
+            key: 'B',
+            alt: true,
+            ctrl: false,
+            shift: false,
+        };
+        controls.set_shortcut(Binding::Wheel(1), Some(key));
+        controls.delete_wheel(1);
+        assert_eq!(controls.lookup(key), None);
+    }
+}

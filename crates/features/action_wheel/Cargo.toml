@@ -1,0 +1,19 @@
+[package]
+name = "app-action-wheel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+app-design.workspace = true
+app-i18n.workspace = true
+app-preferences.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+app-window = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

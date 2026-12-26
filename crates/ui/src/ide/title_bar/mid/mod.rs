@@ -14,7 +14,7 @@ const WORDMARK: &str = title_icon!("chawpick-txt.svg");
 pub(super) struct Wordmark {
     texture: Option<TextureHandle>,
     scale: f32,
-    trigger: Option<Rect>,
+    trigger: Option<surface::BrandFace>,
     state: notch::State,
 }
 
@@ -33,21 +33,26 @@ impl Wordmark {
         if !free.contains_rect(rect.expand2(vec2(theme::BUTTON_GAP, 0.0))) {
             return;
         }
-        surface::brand(ui, rect);
-        let response = ui
-            .interact(rect, ui.scope_id().with("wordmark"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        if response.clicked() {
+        let face = surface::BrandFace::new(ui, rect);
+        let response = ui.interact(face.bounds, ui.scope_id().with("wordmark"), Sense::click());
+        let hovered = response.hover_pos().is_some_and(|pos| face.contains(pos));
+        if hovered {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked() && response.interact_pointer_pos().is_none_or(|pos| face.contains(pos)) {
             self.state.toggle_pin();
         }
         let pinned = self.state == notch::State::Pinned;
+        face.paint(ui);
         response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), pinned, app_brand::DISPLAY_NAME));
-        self.trigger = Some(rect);
+        self.trigger = Some(face);
         let palette = Palette::of(ui.ctx());
-        let tint = if pinned || response.hovered() || response.has_focus() {
+        let tint = if pinned {
             palette.foreground
+        } else if hovered || response.has_focus() {
+            palette.muted.lerp_to_gamma(palette.foreground, 0.65)
         } else {
-            palette.muted.lerp_to_gamma(palette.foreground, 0.55)
+            palette.muted.lerp_to_gamma(palette.foreground, 0.21)
         };
         ui.painter()
             .image(texture.id(), rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);
@@ -75,7 +80,7 @@ fn wordmark_renders_both_symbol_and_letters_at_display_scale() {
 
 #[cfg(test)]
 #[test]
-fn pinned_wordmark_keeps_the_hover_tint_after_pointer_exit() {
+fn wordmark_distinguishes_rest_hover_and_pinned_in_both_themes() {
     use eframe::egui::{Event, Shape, Theme};
 
     for theme in [Theme::Dark, Theme::Light] {
@@ -97,9 +102,14 @@ fn pinned_wordmark_keeps_the_hover_tint_after_pointer_exit() {
         };
         let resting = tint(&mut wordmark, Event::PointerGone);
         let hover = tint(&mut wordmark, Event::PointerMoved(center));
-        assert_ne!(resting, hover);
         wordmark.state.toggle_pin();
-        assert_eq!(tint(&mut wordmark, Event::PointerGone), hover);
+        let pinned = tint(&mut wordmark, Event::PointerMoved(center));
+        assert_eq!(pinned, Palette::for_theme(theme).foreground);
+        assert_eq!(tint(&mut wordmark, Event::PointerGone), pinned);
+        match theme {
+            Theme::Dark => assert_eq!([resting.r(), hover.r(), pinned.r()], [181, 222, 255]),
+            Theme::Light => assert!(resting.r() > hover.r() && hover.r() > pinned.r()),
+        }
         wordmark.state.toggle_pin();
         assert_eq!(tint(&mut wordmark, Event::PointerGone), resting);
     }

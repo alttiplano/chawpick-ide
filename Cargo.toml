@@ -5,6 +5,9 @@ members = [
     "crates/account",
     "crates/audio",
     "crates/brand",
+    "crates/features/action_wheel",
+    "crates/ui/src/ide/title_bar/left/tools/radar/engine",
+    "crates/ui/src/ide/title_bar/left/tools/settings",
     "crates/i18n",
     "crates/preferences",
     "crates/shared/assets",
@@ -33,6 +36,9 @@ app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
+app-action-wheel = { path = "crates/features/action_wheel" }
+app-radar = { path = "crates/ui/src/ide/title_bar/left/tools/radar/engine" }
+app-settings = { path = "crates/ui/src/ide/title_bar/left/tools/settings" }
 app-ui = { path = "crates/ui" }
 app-update = { path = "crates/update" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips", "alloc"] } # Ed25519, already used by rustls
@@ -40,8 +46,16 @@ app-voice = { path = "crates/voice" }
 app-window = { path = "crates/shared/window" }
 eframe = { version = "0.38.1", features = ["persistence"] }
 egui = { version = "0.38.1", default-features = false } # Shared controls only need egui.
+egui_system_font_provider = "0.38.1" # Share eframe's native fallback cache with background font lookups.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 xml-rs = "0.8.29"
+# Mini app logos use SVG gradients, clip paths and reusable symbols.
+resvg = { version = "0.47", default-features = false }
+
+# Radar reads hardware counters without launching external programs.
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "network", "component", "gpu"] }
+starship-battery = { version = "0.12", default-features = false }
+
 # Shared PCM queue and Ogg/Vorbis decoder. Windows uses WASAPI without C bindings.
 rtrb = "0.3.6"
 cpal = { version = "0.18.2", default-features = false }

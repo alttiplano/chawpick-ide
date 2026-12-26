@@ -1,8 +1,12 @@
 mod menu;
+mod radar;
 
-use app_design::theme;
-use app_i18n::Language;
-use eframe::egui::{Pos2, Ui, vec2};
+use super::Tool;
+use app_design::theme::{self, Accent, Palette};
+use app_i18n::{Language, Text};
+use eframe::egui::{
+    CursorIcon, FocusDirection, PointerButton, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2,
+};
 
 use crate::ide::title_bar::icon_row::{IconRow, SIDE};
 
@@ -13,20 +17,83 @@ const LEFT_ICONS: [&str; 3] = [
 ];
 const TOOL_GAP: f32 = 18.0;
 
+fn tool_button(ui: &Ui, center: Pos2, id: &'static str) -> Response {
+    let rect = Rect::from_center_size(center, vec2(30., 26.));
+    ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag())
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn highlight(ui: &Ui, response: &Response) {
+    paint_highlight(
+        ui,
+        response,
+        crate::ide::title_bar::surface::menu_focus_visible(response),
+    );
+}
+
+fn paint_highlight(ui: &Ui, response: &Response, show_focus: bool) {
+    if response.hovered() || show_focus {
+        ui.painter()
+            .rect_filled(response.rect, 5., Accent::of(ui.ctx()).gamma_multiply(0.12));
+    }
+    if show_focus {
+        ui.painter()
+            .rect_stroke(response.rect, 5., (1., Accent::of(ui.ctx())), StrokeKind::Inside);
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Tools {
     icons: IconRow,
+    pub(in crate::ide::title_bar) radar: radar::Radar,
+    settings_opened_by_pointer: bool,
     pub(in crate::ide::title_bar) menu: menu::Menu,
 }
 
 impl Tools {
-    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, bool) {
+    pub(super) fn show(&mut self, ui: &Ui, language: Language) -> (Pos2, Option<Tool>) {
         let first = ui.available_rect_before_wrap().left_center() + vec2(theme::FRAME_MARGIN, 0.);
-        let center = first + vec2(2. * (SIDE + TOOL_GAP), 0.);
+        let step = vec2(SIDE + TOOL_GAP, 0.);
+        let radar = self.radar.button(ui, first, language);
+        let gear = tool_button(ui, first + step, "settings");
+        gear.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), language.text(Text::Settings)));
+        if gear.clicked() {
+            self.settings_opened_by_pointer = gear.clicked_by(PointerButton::Primary);
+            if self.settings_opened_by_pointer {
+                // Only keyboard activation should transfer the gear's focus to the close button.
+                gear.surrender_focus();
+            }
+        }
+        // Restoring focus keeps Enter working without leaving a ring after a pointer click.
+        let show_focus =
+            gear.has_focus() && (!self.settings_opened_by_pointer || gear.focused_via() != Some(FocusDirection::None));
+        paint_highlight(ui, &gear, show_focus);
+        let center = first + 2. * step;
         let trigger = self.menu.button(ui, center, language);
-        let highlight = (self.menu.is_open() || trigger.hovered()).then_some(2);
-        let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], highlight, first, TOOL_GAP);
-        (end, trigger.clicked())
+        if gear.clicked() || trigger.clicked() {
+            self.radar.dismiss();
+        }
+        let highlight = if self.radar.is_open() || radar.hovered() {
+            Some(0)
+        } else if gear.hovered() || show_focus {
+            Some(1)
+        } else {
+            (self.menu.is_open() || trigger.hovered()).then_some(2)
+        };
+        let palette = Palette::of(ui.ctx());
+        let mut colors = [palette.muted.lerp_to_gamma(palette.foreground, 0.48); 3];
+        if let Some(i) = highlight {
+            colors[i] = palette.foreground;
+        }
+        let end = self.icons.paint(ui, LEFT_ICONS, [0, 1, 2], colors, first, TOOL_GAP);
+        let clicked = if radar.clicked() {
+            Some(Tool::Radar)
+        } else if gear.clicked() {
+            Some(Tool::Settings(gear.id))
+        } else {
+            trigger.clicked().then_some(Tool::Menu)
+        };
+        (end, clicked)
     }
 }
 
@@ -87,5 +154,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn gear_opens_settings_and_keyboard_focus_returns_after_dismissal() {
+        use crate::ide::Ide;
+        use crate::test_support::{Window, find, press};
+        use app_window::test_support::pointer;
+        use egui::{Event, Key};
+
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let folder = tempfile::tempdir().unwrap();
+        let mut store = app_preferences::PreferenceStore::load_from(folder.path().join("settings.json"));
+        let mut ide = Ide::default();
+        let mut tools = Tools::default();
+        let mut draw = |events: Vec<Event>| {
+            window.run(events, |ui| {
+                let action = egui::Panel::top("bar")
+                    .exact_size(theme::WINDOW_BAR_HEIGHT)
+                    .show(ui, |ui| tools.show(ui, Language::English).1)
+                    .inner;
+                let opener = match action {
+                    Some(Tool::Settings(id)) => Some(id),
+                    Some(Tool::Menu | Tool::Radar) => panic!("unexpected tool"),
+                    None => None,
+                };
+                ide.show_settings(
+                    ui.ctx(),
+                    opener,
+                    app_settings::View {
+                        language: Language::English,
+                        store: &mut store,
+                        profile: None,
+                        motion: app_design::motion::MotionPreference::Reduced,
+                        updates: false,
+                    },
+                );
+            })
+        };
+        let gear = find(&draw(vec![]).widgets, "Settings").rect;
+        let outlined = |output: &crate::test_support::Output, button: Rect| {
+            output.shapes.iter().any(|item| {
+                matches!(&item.shape, egui::Shape::Rect(r) if button.contains_rect(r.rect) && !r.stroke.is_empty())
+            })
+        };
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            draw(pointer(gear.center(), Some(true)));
+            draw(pointer(gear.center(), Some(false)));
+            let opened = draw(vec![]);
+            let close = find(&opened.widgets, "Close").rect;
+            assert!(!outlined(&opened, close));
+            draw(pointer(close.center(), Some(true)));
+            draw(pointer(close.center(), Some(false)));
+            assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
+            assert!(!outlined(&draw(vec![]), gear));
+        }
+        draw(press(Key::Enter));
+        let opened = draw(vec![]);
+        assert!(outlined(&opened, find(&opened.widgets, "Close").rect));
+        draw(press(Key::Escape));
+        assert!(!draw(vec![]).widgets.iter().any(|item| item.text == "Close"));
+        assert!(outlined(&draw(vec![]), gear));
+        draw(press(Key::Enter));
+        find(&draw(vec![]).widgets, "Close");
     }
 }

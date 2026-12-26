@@ -1,0 +1,131 @@
+mod header;
+
+use crate::sections::{account, appearance, audio, chat, general};
+use crate::{
+    Action, View,
+    sections::{Category, keybindings::Keys},
+    sidebar::Sidebar,
+};
+use app_design::theme::{Accent, Palette};
+use app_i18n::Text;
+use app_preferences::{Controls, SaveState};
+use egui::{Align, RichText, ScrollArea, Ui, UiBuilder};
+
+pub(crate) const HEADER_CONTROL_Y: f32 = 28.;
+
+#[derive(Default)]
+pub(crate) struct Content {
+    pub keys: Keys,
+    pub chat: chat::Chat,
+    wheel: crate::sections::action_wheel::Editor,
+    audio: audio::Audio,
+    appearance: appearance::Appearance,
+    sound: Option<app_audio::Sound>,
+    confirm: bool,
+    glow: crate::components::BottomGlow,
+    last_scroll: Option<f32>,
+    pub action: Option<Action>,
+}
+
+impl Content {
+    pub fn show(&mut self, ui: &mut Ui, nav: &mut Sidebar, jump: Option<Text>, view: &mut View<'_>) {
+        if jump.is_some() {
+            if nav.category != Category::Audio {
+                self.audio = audio::Audio::default();
+            }
+            self.keys.clear_search();
+            self.sound = None;
+            self.confirm = false;
+        }
+        let rect = ui.max_rect();
+        let compact = rect.width() < 540.;
+        let padding = if compact { 14 } else { 32 };
+        let top = rect.top() + if compact { 56. } else { 72. };
+        let mut bar = ui.new_child(UiBuilder::new().id_salt("header").max_rect(rect.with_max_y(top)));
+        let controls = &view.store.preferences().controls;
+        let can_reset = controls.modes != Controls::default_modes()
+            || controls.panels != Controls::default_panels()
+            || controls.start_menu != Some(Controls::DEFAULT_START_MENU);
+        if header::show(&mut bar, view.language, nav.category, can_reset) {
+            self.keys.recorder.reset(view.store);
+        }
+        let area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
+        let mut body = ui.new_child(UiBuilder::new().id_salt("body").max_rect(area));
+        let groups = crate::sections::groups(nav.category);
+        let mut active = groups[0];
+        let mut scroll = ScrollArea::vertical()
+            .id_salt(nav.category)
+            .auto_shrink([false, false])
+            .animated(false);
+        if jump == Some(active) || self.last_scroll.is_none() {
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        let output = scroll.show(&mut body, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(padding, 4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if view.store.save_state() == SaveState::Failed {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(view.language.text(Text::SaveError));
+                            if ui.button(view.language.text(Text::TryAgain)).clicked() {
+                                view.store.retry_failed_save();
+                            }
+                        });
+                    }
+                    for (index, &group) in groups.iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(29.);
+                        }
+                        let y = ui.next_widget_position().y;
+                        if y <= area.top() + 12. {
+                            active = group;
+                        }
+                        if jump == Some(group) {
+                            ui.scroll_to_cursor(Some(Align::TOP));
+                        }
+                        let heading = RichText::new(view.language.text(group))
+                            .size(if compact { 16. } else { 18. })
+                            .strong();
+                        if group == nav.group {
+                            let title = ui.label(heading.color(Palette::of(ui.ctx()).foreground));
+                            let center = title.rect.right_center() + egui::vec2(10.5, 0.);
+                            ui.painter().circle_filled(center, 2.5, Accent::of(ui.ctx()));
+                        } else {
+                            ui.label(heading);
+                        }
+                        if group == Text::GlobalKeys {
+                            self.keys.search(ui, y, view.language);
+                        }
+                        ui.add_space(8.);
+                        ui.push_id(group as u32, |ui| match nav.category {
+                            Category::Keys => self.keys.show(ui, group, view),
+                            Category::Wheel => self.wheel.show(ui, group, view, &mut self.keys.recorder),
+                            Category::Appearance => self.appearance.show(ui, group, view),
+                            Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
+                            Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
+                            Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
+                            Category::Chat => self.chat.show(ui, view.language),
+                            Category::Pet => crate::sections::pet::show(ui, group, view),
+                        });
+                    }
+                    ui.add_space(22.);
+                });
+        });
+        self.glow.show(ui, rect, &output, view.motion);
+        if jump.is_none() && crate::components::at_bottom(&output) {
+            active = *groups.last().unwrap();
+        }
+        // A short section may already be visible and unable to align with the top.
+        // Keep an explicit selection until the user actually scrolls the pane.
+        let offset = output.state.clamped_offset().y;
+        let moved = self
+            .last_scroll
+            .replace(offset)
+            .is_some_and(|old| (offset - old).abs() > 0.01);
+        if jump.is_none() && moved && nav.group != active {
+            nav.group = active;
+            ui.ctx().request_repaint();
+        }
+    }
+}

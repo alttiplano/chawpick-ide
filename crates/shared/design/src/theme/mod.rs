@@ -1,4 +1,5 @@
 mod accent;
+pub mod fonts;
 
 pub use accent::Accent;
 use egui::{Color32, Theme, Vec2, vec2};
@@ -9,6 +10,8 @@ pub struct Palette {
     /// Keep at least 4.5:1 contrast against the background in both themes.
     pub muted: Color32,
     pub success: Color32,
+    pub danger: Color32,
+    pub danger_pressed: Color32,
     pub control_hover: Color32,
     pub control_pressed: Color32,
     pub(crate) close: Color32,
@@ -22,6 +25,8 @@ const DARK: Palette = Palette {
     foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
+    danger:               Color32::from_rgb(0xff, 0x85, 0x85),
+    danger_pressed:       Color32::from_rgb(0xff, 0x6b, 0x6b),
     control_hover:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
     control_pressed:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 36),
     close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
@@ -35,6 +40,8 @@ const LIGHT: Palette = Palette {
     foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
+    danger:               Color32::from_rgb(0xb2, 0x30, 0x30),
+    danger_pressed:       Color32::from_rgb(0x9a, 0x20, 0x20),
     control_hover:        Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 20),
     control_pressed:      Color32::from_rgba_unmultiplied_const(0x3c, 0x3c, 0x40, 36),
     close:                Color32::from_rgb(0xc4, 0x2b, 0x1c),
@@ -43,6 +50,11 @@ const LIGHT: Palette = Palette {
 };
 
 impl Palette {
+    pub fn danger_colors(&self, pressed: bool) -> (Color32, Color32) {
+        let ink = if pressed { self.danger_pressed } else { self.danger };
+        (ink, ink.gamma_multiply(if pressed { 0.14 } else { 0.08 }))
+    }
+
     pub fn of(ctx: &egui::Context) -> &'static Self {
         Self::for_theme(ctx.theme())
     }

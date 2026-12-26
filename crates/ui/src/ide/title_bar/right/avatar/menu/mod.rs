@@ -4,7 +4,7 @@ use app_i18n::{Language, Text};
 use eframe::egui::{self, Key, Response, Sense, Stroke, Ui, pos2, vec2};
 
 use super::Avatar;
-use crate::ide::Clicked;
+use crate::ide::{Clicked, title_bar::surface};
 use app_design::theme::Accent;
 
 const WIDTH: f32 = 224.0;
@@ -54,7 +54,7 @@ impl Avatar {
         }
         if self.open && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.open = false;
-            trigger.request_focus();
+            surface::restore_menu_focus(trigger);
         }
         let duration = if motion == MotionPreference::Normal { 0.12 } else { 0. };
         let opacity = ctx.animate_bool_with_time(id, self.open, duration);
@@ -128,7 +128,7 @@ impl Avatar {
         if view || sign_out {
             ctx.request_repaint();
             self.open = false;
-            trigger.request_focus();
+            surface::restore_menu_focus(trigger);
             if sign_out {
                 return Some(Clicked::SignOut);
             }

@@ -54,3 +54,15 @@ impl Panels {
         selected
     }
 }
+
+impl Visibility {
+    pub(super) fn toggle(&mut self, panel: app_preferences::Panel) {
+        use app_preferences::Panel;
+        let visible = match panel {
+            Panel::Left => &mut self.left,
+            Panel::Bottom => &mut self.bottom,
+            Panel::Right => &mut self.right,
+        };
+        *visible = !*visible;
+    }
+}

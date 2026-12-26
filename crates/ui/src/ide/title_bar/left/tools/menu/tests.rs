@@ -3,6 +3,12 @@ use crate::test_support::{Output, Window, find, press};
 use app_window::test_support::pointer;
 use egui::{Event, Theme};
 
+fn outlined(out: &Output, rect: egui::Rect) -> bool {
+    out.shapes
+        .iter()
+        .any(|item| matches!(&item.shape, egui::Shape::Rect(r) if rect.contains_rect(r.rect) && !r.stroke.is_empty()))
+}
+
 struct Harness {
     window: Window,
     menu: Menu,
@@ -61,7 +67,7 @@ fn menu_fits_and_only_exposes_available_updates() {
                 h.window.resize(size * scale, scale, 1.);
                 h.window.set_theme(theme);
                 let out = h.open();
-                for text in [Text::AccentColor, Text::LanguageName, Text::CheckForUpdates] {
+                for text in [Text::AccentColor, Text::SetupLanguage, Text::CheckForUpdates] {
                     assert!(
                         h.window
                             .screen()
@@ -73,10 +79,19 @@ fn menu_fits_and_only_exposes_available_updates() {
                 } else {
                     Text::LightTheme
                 };
-                for text in [theme_key, Text::LanguageName] {
-                    h.click(find(&out.widgets, language.text(text)).rect.center());
-                    assert!(h.menu.open && h.action.is_none());
-                }
+                let button = find(&out.widgets, language.text(theme_key)).rect;
+                let hover = h.draw(pointer(button.center(), None));
+                assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Rect(r) if r.rect == button && r.corner_radius.nw > 0)));
+                h.click(button.center());
+                assert!(matches!(
+                    (theme, h.action.take()),
+                    (Theme::Dark, Some(Clicked::SetTheme(ThemeChoice::Light)))
+                        | (Theme::Light, Some(Clicked::SetTheme(ThemeChoice::Dark)))
+                ));
+                assert!(h.menu.open);
+                h.click(find(&out.widgets, language.text(Text::SetupLanguage)).rect.center());
+                assert!(h.menu.open && h.action.is_none());
                 h.updates = false;
                 assert!(
                     !h.draw(vec![])
@@ -93,16 +108,19 @@ fn menu_fits_and_only_exposes_available_updates() {
 fn accent_keeps_menu_open_update_closes_it_and_escape_restores_focus() {
     let mut h = Harness::new(Language::English);
     let out = h.open();
+    let trigger = find(&out.widgets, h.language.text(Text::QuickMenu)).rect;
     h.click(find(&out.widgets, "Green").rect.center());
     assert!(matches!(h.action.take(), Some(Clicked::SetAccent(AccentChoice::Green))));
     assert!(h.menu.open);
     h.click(find(&out.widgets, "Check for updates").rect.center());
     assert!(matches!(h.action.take(), Some(Clicked::CheckForUpdates)));
     assert!(!h.menu.open);
+    assert!(!outlined(&h.draw(vec![]), trigger));
     h.draw(press(Key::Enter));
     assert!(h.menu.open);
     h.draw(press(Key::Escape));
     assert!(!h.menu.open);
+    assert!(outlined(&h.draw(vec![]), trigger));
     h.draw(press(Key::Enter));
     assert!(h.menu.open);
     h.click(pos2(450., 310.));
@@ -115,19 +133,20 @@ fn voice_submenu_selects_by_stable_id_and_escape_only_closes_one_level() {
     let out = h.open();
     let row = find(&out.widgets, "Voice").rect;
     let voices = app_voice::voices(Language::English);
-    h.menu.voices = voice::Picker::fixture(Ok(voices.iter().collect()));
+    h.menu.picker = picker::Picker::fixture(Ok(voices.iter().collect()));
     h.draw(vec![]);
     let out = h.draw(vec![]);
     let target = find(&out.widgets, "Kai").rect;
     assert!(target.left() > row.right());
     h.draw(pointer(row.right_center() + vec2(5., 0.), None));
     h.click(target.center());
+    assert!(!outlined(&h.draw(vec![]), row));
     assert!(matches!(h.action.take(), Some(Clicked::SetVoice("en-4"))));
-    assert!(h.menu.open && !h.menu.voices.is_open());
-    h.menu.voices = voice::Picker::fixture(Ok(vec![&voices[1]]));
+    assert!(h.menu.open && !h.menu.picker.is_open());
+    h.menu.picker = picker::Picker::fixture(Ok(vec![&voices[1]]));
     h.draw(vec![]);
     h.draw(press(Key::Escape));
-    assert!(h.menu.open && !h.menu.voices.is_open());
+    assert!(h.menu.open && !h.menu.picker.is_open());
     h.draw(press(Key::Escape));
     assert!(!h.menu.open);
 }
@@ -136,15 +155,47 @@ fn voice_submenu_selects_by_stable_id_and_escape_only_closes_one_level() {
 fn voice_picker_reports_empty_or_failed_lookup_and_accepts_the_only_choice() {
     let mut h = Harness::new(Language::Spanish);
     h.open();
-    h.menu.voices = voice::Picker::fixture(Ok(vec![]));
+    h.menu.picker = picker::Picker::fixture(Ok(vec![]));
     h.draw(vec![]);
     find(&h.draw(vec![]).widgets, "Sin voces instaladas");
-    h.menu.voices = voice::Picker::fixture(Err(app_voice::InstallError::WorkerStopped));
+    h.menu.picker = picker::Picker::fixture(Err(app_voice::InstallError::WorkerStopped));
     find(&h.draw(vec![]).widgets, Language::Spanish.text(Text::TryAgain));
-    h.menu.voices = voice::Picker::fixture(Ok(vec![app_voice::find("es-1").unwrap()]));
+    h.menu.picker = picker::Picker::fixture(Ok(vec![app_voice::find("es-1").unwrap()]));
     h.draw(vec![]);
     h.draw(press(Key::Enter));
     assert!(matches!(h.action.take(), Some(Clicked::SetVoice("es-1"))));
+}
+
+#[test]
+fn about_ok_changes_fill_on_hover_without_a_border() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new(Language::English);
+        h.window.set_theme(theme);
+        let out = h.open();
+        h.click(find(&out.widgets, &about::title(h.language)).rect.center());
+        // Let the embedded dialog finish fading in before comparing colors.
+        for _ in 0..15 {
+            h.draw(vec![]);
+        }
+        let out = h.draw(vec![]);
+        let ok = find(&out.widgets, "OK").rect;
+        let fill = |out: &Output| {
+            out.shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if r.rect.center().distance(ok.center()) < 1. => {
+                        assert!(r.stroke.is_empty());
+                        Some(r.fill)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let idle = fill(&out);
+        assert_eq!(idle, Accent::of(h.window.context()));
+        assert_ne!(idle, fill(&h.draw(pointer(ok.center(), None))));
+        assert_eq!(idle, fill(&h.draw(pointer(ok.center(), Some(true)))));
+    }
 }
 
 #[test]
@@ -154,6 +205,7 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
         for theme in [Theme::Dark, Theme::Light] {
             h.window.set_theme(theme);
             let out = h.open();
+            let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
             let about = find(&out.widgets, &about::title(language)).rect;
             assert!(about.top() > find(&out.widgets, language.text(Text::CheckForUpdates)).rect.bottom());
             h.click(about.center());
@@ -192,6 +244,7 @@ fn about_survives_the_dropdown_and_reopens_after_close() {
                 ok.center()
             });
             assert!(h.menu.about.is_none());
+            assert!(!outlined(&h.draw(vec![]), trigger));
         }
     }
 }
@@ -222,9 +275,52 @@ fn keyboard_switches_accent_and_trigger_toggles_the_menu() {
     h.draw(press(Key::Enter));
     h.draw(vec![]);
     assert!(h.menu.is_open());
+    h.draw(press(Key::Enter));
+    assert!(matches!(h.action.take(), Some(Clicked::SetTheme(_))));
+    h.draw(press(Key::ArrowRight));
     h.draw(press(Key::ArrowRight));
     h.draw(press(Key::Enter));
     assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Orange))));
     h.click(pos2(92., 16.));
     assert!(!h.menu.is_open());
+}
+
+#[test]
+fn language_hover_replaces_voices_and_selection_keeps_the_menu_open() {
+    let mut h = Harness::new(Language::Spanish);
+    let out = h.open();
+    let row = find(&out.widgets, "Idioma").rect;
+    h.menu.picker = picker::Picker::fixture(Ok(vec![app_voice::find("es-1").unwrap()]));
+    h.draw(pointer(row.center(), None));
+    for _ in 0..15 {
+        h.draw(vec![]);
+    }
+    let out = h.draw(vec![]);
+    for language in Language::ALL {
+        let option = find(&out.widgets, language.text(Text::LanguageName)).rect;
+        assert!(option.left() > row.right() && h.window.screen().contains_rect(option));
+    }
+    h.draw(pointer(row.right_center() + vec2(6., 0.), None));
+    h.click(find(&out.widgets, "English").rect.center());
+    assert!(matches!(h.action.take(), Some(Clicked::SetLanguage(Language::English))));
+    assert!(h.menu.open && !h.menu.picker.is_open());
+    h.language = Language::English;
+    find(&h.draw(vec![]).widgets, "Language");
+}
+
+#[test]
+fn language_click_keyboard_and_escape_work_one_level_at_a_time() {
+    let mut h = Harness::new(Language::English);
+    let out = h.open();
+    h.click(find(&out.widgets, "Language").rect.center());
+    h.draw(vec![]);
+    assert!(h.menu.picker.is_open());
+    h.draw(press(Key::Escape));
+    assert!(h.menu.open && !h.menu.picker.is_open());
+    h.draw(press(Key::ArrowRight));
+    h.draw(vec![]);
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert!(matches!(h.action.take(), Some(Clicked::SetLanguage(Language::Spanish))));
+    assert!(h.menu.open && !h.menu.picker.is_open());
 }

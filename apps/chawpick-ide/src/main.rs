@@ -44,6 +44,8 @@ fn main() -> eframe::Result {
         app_brand::DISPLAY_NAME,
         eframe::NativeOptions {
             viewport,
+            // App registers the same provider so Settings can warm its cache off-thread.
+            system_font_fallback: false,
             ..Default::default()
         },
         Box::new(|cc| {

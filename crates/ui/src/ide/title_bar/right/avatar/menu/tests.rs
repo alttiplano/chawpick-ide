@@ -130,5 +130,11 @@ fn view_profile_opens_the_account_url_without_signing_out() {
     let profile = find(&frame(vec![]).0.widgets, "View profile").rect.center();
     let (_, signed_out, opened) = frame(click(profile));
     assert!(opened && !signed_out);
+    let out = frame(vec![]).0;
+    assert!(
+        !out.shapes.iter().any(|item| {
+            matches!(&item.shape, egui::Shape::Circle(c) if c.center == trigger && !c.stroke.is_empty())
+        })
+    );
     assert!(!avatar.is_open());
 }

@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use eframe::egui::epaint::{BandPoint, BandShape, Mesh, PathStroke};
 use eframe::egui::{self, Color32, Id, PointerState, Rect, Sense, Ui, pos2, vec2};
 
-use super::{Wordmark, style};
+use super::{Wordmark, style, surface::BrandFace};
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_window::frame;
@@ -27,7 +27,7 @@ impl State {
         };
     }
 
-    fn update(&mut self, logo: Rect, panel: Rect, pointer: &PointerState) {
+    fn update(&mut self, logo: BrandFace, panel: Rect, pointer: &PointerState) {
         if *self == Self::Pinned {
             if pointer.primary_clicked()
                 && pointer
@@ -43,10 +43,10 @@ impl State {
             *self = Self::Closed;
             return;
         };
-        let bridge = logo.with_max_y(panel.top());
+        let bridge = logo.bounds.with_min_y(logo.bounds.bottom()).with_max_y(panel.top());
         *self = match *self {
             Self::Dismissed if logo.contains(pos) => Self::Dismissed,
-            Self::Hover if bridge.contains(pos) || contains(panel, pos) => Self::Hover,
+            Self::Hover if logo.contains(pos) || bridge.contains(pos) || contains(panel, pos) => Self::Hover,
             _ if logo.contains(pos) && !pointer.any_down() => Self::Hover,
             _ => Self::Closed,
         };
@@ -66,7 +66,7 @@ impl Wordmark {
             ctx.animate_bool_with_time(id, false, 0.0);
             return;
         };
-        let panel = Rect::from_min_size(pos2(logo.center().x - style::SIZE.x / 2.0, top), style::SIZE);
+        let panel = Rect::from_min_size(pos2(logo.bounds.center().x - style::SIZE.x / 2.0, top), style::SIZE);
         ui.input(|input| self.state.update(logo, panel, &input.pointer));
         let open = matches!(self.state, State::Hover | State::Pinned);
         let duration = if motion == MotionPreference::Normal {
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_logo_opens_the_notch_and_the_pointer_can_cross_into_it() {
+    fn the_sloped_background_opens_the_notch_and_the_pointer_can_cross_into_it() {
         let mut window = Window::new(crate::MIN_SIZE, 1.0, 1.0);
         let mut wordmark = Wordmark::default();
         for (theme, scale) in [(Theme::Light, 1.0), (Theme::Dark, 1.5), (Theme::Dark, 2.0)] {
@@ -220,6 +220,11 @@ mod tests {
                 frame(&window, &mut wordmark, 1.0, event, MotionPreference::Reduced, blocked)
             };
             assert!(draw(0., 55., false).is_none());
+            // The same horizontal position is inside the top and outside the narrower base.
+            assert!(draw(65., 28., false).is_none());
+            draw(65., 4., false);
+            assert!(draw(65., 4., false).is_some());
+            assert!(draw(65., 28., false).is_none());
             draw(0., 16., false);
             let band = draw(0., 30., false).unwrap();
             let first = band.points.first().unwrap();
@@ -279,11 +284,12 @@ mod tests {
         assert!(draw(Event::PointerMoved(symbol)));
         assert!(!draw(Event::PointerMoved(outside)));
 
-        // Two rapid clicks belong to the logo, not the window's maximize gesture.
-        draw(Event::PointerMoved(symbol));
+        // Two rapid clicks on the background must not maximize the window.
+        let background = pos2(center - 59., 16.);
+        draw(Event::PointerMoved(background));
         for open in [true, false] {
-            draw(button(symbol, true));
-            assert_eq!(draw(button(symbol, false)), open);
+            draw(button(background, true));
+            assert_eq!(draw(button(background, false)), open);
         }
     }
 

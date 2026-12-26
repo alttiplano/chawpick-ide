@@ -101,11 +101,19 @@ impl About {
                 let size = vec2(80., 28.);
                 ui.add_space(14.);
                 let ok = ui
-                    .add_sized(
-                        size,
-                        Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background)).fill(accent),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    .scope(|ui| {
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        widgets.inactive.weak_bg_fill = accent;
+                        widgets.hovered.weak_bg_fill = accent.lerp_to_gamma(palette.foreground, 0.10);
+                        widgets.active.weak_bg_fill = accent;
+                        ui.add_sized(
+                            size,
+                            Button::new(RichText::new(language.text(Text::AboutOk)).color(palette.background))
+                                .stroke(egui::Stroke::NONE),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    })
+                    .inner;
                 let key = if self.copied {
                     Text::DetailsCopied
                 } else {

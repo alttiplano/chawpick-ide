@@ -1,10 +1,12 @@
 use super::*;
 use crate::test_support::Window;
+#[cfg(not(target_os = "macos"))]
+use app_design::motion::MotionPreference;
 use eframe::egui::{Align, Layout};
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
+fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
     use crate::ide::title_bar::{left::Left, right::panels::Panels, separator};
     use app_i18n::Language;
     use app_window::test_support::pointer;
@@ -21,8 +23,14 @@ fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
                     separator(ui, app_design::theme::BUTTON_GAP);
                     avatar.draw(ui, "demo", None, "Demo", "demo");
                     separator(ui, ui.spacing().item_spacing.x);
-                    panels.show(ui, Language::English, &mut Default::default());
-                    left.show(ui, Language::English);
+                    panels.show(
+                        ui,
+                        Language::English,
+                        &mut Default::default(),
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    );
+                    left.show(ui, Language::English, MotionPreference::Reduced, [None; 2]);
                 });
             });
             let mut faces = Vec::new();
@@ -39,19 +47,19 @@ fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
                 }
             }
             faces.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
-            (faces, out.cursor, avatar.open)
+            let edge = crate::test_support::find(&out.widgets, "Demo").rect.center() - egui::vec2(19., 0.);
+            (faces, out.cursor, avatar.open, edge)
         };
         for theme in [Theme::Dark, Theme::Light] {
             window.set_theme(theme);
-            let (idle, _, _) = draw(pointer(window.screen().center(), None));
-            assert_eq!(idle.len(), 6);
+            let (idle, _, _, edge) = draw(pointer(window.screen().center(), None));
+            assert_eq!(idle.len(), 5);
+            assert_ne!(idle[0].1, idle[1].1);
             let hover = draw(pointer(idle[1].0, None)).0[1].1;
             assert_ne!(hover, idle[1].1);
-            // The outer part of the avatar face is outside the original 28-point button.
-            let edge = idle[5].0 - egui::vec2(19., 0.);
-            for index in 2..6 {
-                let pos = if index == 5 { edge } else { idle[index].0 };
-                let (faces, cursor, open) = draw(pointer(pos, None));
+            for index in 2..5 {
+                let pos = idle[index].0;
+                let (faces, cursor, open, _) = draw(pointer(pos, None));
                 assert_eq!(cursor, CursorIcon::PointingHand);
                 assert!(!open);
                 let mut expected = idle.clone();
@@ -59,6 +67,8 @@ fn avatar_and_panel_faces_share_the_inactive_mode_hover() {
                 assert_eq!(faces, expected);
             }
             assert_eq!(draw(pointer(window.screen().center(), None)).0, idle);
+            // Keep the original wide hit area even without the bevel.
+            assert_eq!(draw(pointer(edge, None)).1, CursorIcon::PointingHand);
             for open in [true, false] {
                 draw(pointer(edge, Some(true)));
                 assert_eq!(draw(pointer(edge, Some(false))).2, open);
@@ -87,8 +97,14 @@ fn avatar_fits_between_wordmark_and_window_controls() {
                     separator(ui, app_design::theme::BUTTON_GAP);
                     avatar.draw(ui, "demo", None, "Demo", "demo");
                     separator(ui, ui.spacing().item_spacing.x);
-                    panels.show(ui, language, &mut Default::default());
-                    left.show(ui, language);
+                    panels.show(
+                        ui,
+                        language,
+                        &mut Default::default(),
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    );
+                    left.show(ui, language, MotionPreference::Reduced, [None; 2]);
                     mark.show(ui, size.x / 2.);
                 });
             });

@@ -1,4 +1,6 @@
 mod panels;
+mod radar;
+mod shortcuts;
 mod status_bar;
 mod svg;
 mod title_bar;
@@ -8,13 +10,23 @@ use app_account::Session;
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
+use app_preferences::{Binding, Controls, PreferenceStore, Wheel, WheelAction};
 use eframe::egui;
 
 pub(super) use title_bar::Updates;
 
+pub(super) struct Services<'a> {
+    pub updates: Option<&'a mut Updates>,
+    pub radar: &'a mut app_radar::Monitor,
+}
+
 pub(super) enum Clicked {
+    SetRadar(app_preferences::RadarPreferences),
+    RetryRadar,
     CheckForUpdates,
+    SetLanguage(Language),
     SetVoice(&'static str),
+    SetTheme(app_preferences::ThemeChoice),
     SetAccent(app_preferences::AccentChoice),
     SignOut,
 }
@@ -24,6 +36,10 @@ pub(super) struct Ide {
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    settings: Option<app_settings::Settings>,
+    mini_app: Option<status_bar::MiniAppDialog>,
+    started: bool,
+    wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
@@ -31,25 +47,67 @@ impl Ide {
         &mut self,
         ui: &mut egui::Ui,
         session: Option<&Session>,
-        mut updates: Option<&mut Updates>,
+        services: Services<'_>,
         language: Language,
         motion: MotionPreference,
-        voice: Option<&str>,
+        store: &mut PreferenceStore,
     ) -> Option<Clicked> {
+        let Services { mut updates, radar } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
-        let trigger = self.title_bar.show(
+        let preferences = store.preferences();
+        let mut menu = status_bar::MenuShortcut::default();
+        if session.is_some() {
+            menu.key = preferences.controls.start_menu;
+            if !self.started {
+                self.started = true;
+                self.panels.visibility.bottom = preferences.start_bottom;
+            }
+            if !updates.as_ref().is_some_and(|u| u.is_open()) {
+                self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
+            }
+        }
+        let triggers = self.title_bar.show(
             ui,
             session,
             updates.as_deref_mut(),
             language,
             motion,
-            &mut self.panels.visibility,
+            title_bar::PanelControls {
+                visibility: &mut self.panels.visibility,
+                shortcuts: &preferences.controls,
+            },
         );
-        self.status_bar
-            .show(ui, session.is_some_and(Session::is_offline), language);
-        let clicked = self
-            .title_bar
-            .overlays(ui, session.zip(trigger), language, motion, updates.as_deref(), voice);
+        if session.is_some() && app_window::frame::is_visible(ui) {
+            let ctx = ui.ctx().clone();
+            radar.watch(self.title_bar.radar_open(), &preferences.radar, move || {
+                ctx.request_repaint()
+            });
+        } else {
+            radar.stop();
+        }
+        let view = radar::RadarView {
+            preferences: &preferences.radar,
+            history: radar.history(),
+            failed: radar.failed(),
+        };
+        let status_action = self.status_bar.show(
+            ui,
+            session.is_some_and(Session::is_offline),
+            language,
+            session.map(|_| view),
+            menu,
+        );
+        let clicked = self.title_bar.overlays(
+            ui,
+            session.zip(triggers.avatar),
+            updates.as_deref(),
+            title_bar::OverlayView {
+                language,
+                motion,
+                voice: preferences.voice.as_deref(),
+                radar: view,
+            },
+        );
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
@@ -58,15 +116,111 @@ impl Ide {
                     ui.label(language.text(Text::SessionNotSaved));
                 });
             }
-            self.show_workspace(ui, language);
+            app_design::theme::fonts::apply_sizes(ui, preferences.typography);
+            let bounds = self.show_workspace(ui, language);
+            workspace::companion(ui, bounds, &preferences.pet, motion);
+            self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
+            self.show_mini_apps(ui, language);
+            let view = app_settings::View {
+                language,
+                motion,
+                store,
+                profile: Some(app_settings::Profile {
+                    name: session.display_name(),
+                    offline: session.is_offline(),
+                    saved: session.is_saved(),
+                }),
+                updates: updates.is_some(),
+            };
+            match self.show_settings(ui.ctx(), triggers.settings, view) {
+                Some(app_settings::Action::CheckForUpdates) => return Some(Clicked::CheckForUpdates),
+                Some(app_settings::Action::ViewProfile) => {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(session.profile_url()))
+                }
+                Some(app_settings::Action::SignOut) => return Some(Clicked::SignOut),
+                None => {}
+            }
         }
-        clicked
+        clicked.or(status_action)
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) {
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        if self.settings.is_none()
+            && self.mini_app.is_none()
+            && self.wheel.is_none()
+            && !self.title_bar.menu_open()
+            && !self.status_bar.notifications_open()
+            && let Some(triggered) = shortcuts::pressed(ctx, controls, self.status_bar.start_menu_open())
+        {
+            match triggered.binding {
+                Binding::Mode(mode) => self.title_bar.set_mode(mode),
+                Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::StartMenu => menu.pressed = true,
+                Binding::Wheel(index) => {
+                    self.wheel = Some(app_action_wheel::Session::hold(
+                        index,
+                        triggered.key,
+                        triggered.shortcut,
+                        triggered.pointer,
+                    ));
+                }
+            }
+        }
+    }
+
+    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language) {
+        if let Some((app, opener)) = self.status_bar.show_start_menu(ui, language) {
+            self.mini_app = Some(status_bar::MiniAppDialog::open(app, opener));
+        }
+        if let Some(dialog) = &mut self.mini_app
+            && dialog.show(ui.ctx(), language)
+        {
+            self.mini_app = None;
+        }
+    }
+
+    fn show_wheel(&mut self, ctx: &egui::Context, language: Language, motion: MotionPreference, wheels: &[Wheel]) {
+        let Some(session) = &mut self.wheel else { return };
+        let opener = egui::Id::unique("wheel_key");
+        let outcome = app_action_wheel::show(ctx, language, motion, wheels, session);
+        match outcome {
+            app_action_wheel::Outcome::Open => return,
+            app_action_wheel::Outcome::Run(WheelAction::Panel(panel)) => self.panels.visibility.toggle(panel),
+            app_action_wheel::Outcome::Run(WheelAction::Settings) => {
+                self.settings = Some(app_settings::Settings::open(ctx, opener));
+            }
+            app_action_wheel::Outcome::Run(WheelAction::OpenSettings(category)) => {
+                self.settings = Some(app_settings::Settings::open_at(ctx, opener, category));
+            }
+            _ => {}
+        }
+        self.wheel = None;
+        ctx.request_repaint();
+    }
+
+    fn show_settings(
+        &mut self,
+        ctx: &egui::Context,
+        opener: Option<egui::Id>,
+        view: app_settings::View<'_>,
+    ) -> Option<app_settings::Action> {
+        if let Some(id) = opener {
+            self.settings = Some(app_settings::Settings::open(ctx, id));
+        }
+        let settings = self.settings.as_mut()?;
+        let closed = settings.show(ctx, view);
+        let action = settings.take_action();
+        if closed || matches!(action, Some(app_settings::Action::CheckForUpdates)) {
+            self.settings = None;
+            ctx.request_repaint();
+        }
+        action
+    }
+
+    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {
         // Edge panels reserve space before the workspace takes the remaining area.
         let selected = self.panels.show(ui, language);
-        workspace::show(ui, selected);
+        workspace::show(ui, selected)
     }
 }
 

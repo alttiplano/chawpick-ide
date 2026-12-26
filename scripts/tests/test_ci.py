@@ -23,6 +23,10 @@ class Policy(unittest.TestCase):
         for path, expected in [
             ("README.md", {"docs"}),
             ("crates/ui/src/theme/mod.rs", ci.UI),
+            ("crates/ui/src/ide/title_bar/left/tools/mod.rs", ci.UI),
+            ("crates/ui/src/ide/title_bar/left/tools/radar/mod.rs", ci.UI),
+            ("crates/ui/src/ide/title_bar/left/tools/radar/engine/src/lib.rs", ci.FULL),
+            ("crates/ui/src/ide/title_bar/left/tools/settings/src/lib.rs", ci.FULL),
             ("packaging/windows/installer.iss", ci.WINDOWS),
             ("scripts/windows/build.py", ci.WINDOWS),
             ("scripts/tests/integration/test-windows-installer.ps1", ci.WINDOWS),
