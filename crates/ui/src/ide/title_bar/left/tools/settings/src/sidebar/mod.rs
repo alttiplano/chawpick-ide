@@ -8,6 +8,7 @@ use egui::{RichText, ScrollArea, Ui};
 pub(crate) struct Sidebar {
     pub category: Category,
     pub group: Text,
+    glow: crate::components::BottomGlow,
     query: String,
     expanded: bool,
     reveal: bool,
@@ -18,13 +19,20 @@ impl Sidebar {
         Self {
             category,
             group: groups(category)[0],
+            glow: Default::default(),
             query: String::new(),
             expanded: true,
             reveal: true,
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language) -> Option<Text> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        panel: egui::Rect,
+        lang: Language,
+        motion: app_design::motion::MotionPreference,
+    ) -> Option<Text> {
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
         ui.label(
@@ -81,9 +89,7 @@ impl Sidebar {
                     ui.weak(lang.text(Text::NoSettings));
                 }
             });
-        if crate::components::at_bottom(&output) {
-            crate::components::bottom_glow(ui, panel);
-        }
+        self.glow.show(ui, panel, &output, motion);
         let (category, group) = clicked.or(if enter { first } else { None })?;
         self.category = category;
         self.group = group;

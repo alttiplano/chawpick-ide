@@ -4,7 +4,7 @@ mod scroll;
 use app_design::theme::{Accent, Palette};
 use egui::{Color32, Frame, Mesh, Painter, Pos2, Rect, TextEdit, Ui, vec2};
 pub(crate) use icon::icon;
-pub(crate) use scroll::{at_bottom, bottom_glow};
+pub(crate) use scroll::{BottomGlow, at_bottom};
 
 pub(crate) fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
     for offset in [vec2(6., 6.), vec2(6., -6.)] {

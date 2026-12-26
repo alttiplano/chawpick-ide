@@ -82,7 +82,7 @@ impl Settings {
                         .id_salt("sidebar")
                         .max_rect(sidebar.shrink2(egui::vec2(padding, 7.))),
                 );
-                let jump = self.nav.show(&mut left, sidebar, language);
+                let jump = self.nav.show(&mut left, sidebar, language, view.motion);
                 if jump.is_some() {
                     self.content.keys.recorder.cancel();
                     self.content.chat.cancel();

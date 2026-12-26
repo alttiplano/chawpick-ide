@@ -22,6 +22,7 @@ pub(crate) struct Content {
     appearance: appearance::Appearance,
     sound: Option<app_audio::Sound>,
     confirm: bool,
+    glow: crate::components::BottomGlow,
     last_scroll: Option<f32>,
     pub action: Option<Action>,
 }
@@ -110,11 +111,9 @@ impl Content {
                     ui.add_space(22.);
                 });
         });
-        if crate::components::at_bottom(&output) {
-            crate::components::bottom_glow(ui, rect);
-            if jump.is_none() {
-                active = *groups.last().unwrap();
-            }
+        self.glow.show(ui, rect, &output, view.motion);
+        if jump.is_none() && crate::components::at_bottom(&output) {
+            active = *groups.last().unwrap();
         }
         // A short section may already be visible and unable to align with the top.
         // Keep an explicit selection until the user actually scrolls the pane.
