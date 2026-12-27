@@ -3,7 +3,7 @@ use app_preferences::{Binding, Controls, Shortcut};
 use eframe::egui::{Context, Event, Key, Pos2, Ui};
 
 pub(super) fn tooltip(ui: &mut Ui, language: Language, action: &str, key: Option<Shortcut>) {
-    if let Some(key) = key {
+    if let Some(key) = key.filter(|key| key.issue().is_none()) {
         let shortcut = key.to_string();
         ui.label(language.text_with(Text::PanelTooltip, &[("action", action), ("shortcut", &shortcut)]));
     } else {

@@ -35,7 +35,19 @@ fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Bindin
     let Some(key) = shortcut else {
         return lang.text(Text::Unassigned).to_lowercase().contains(query);
     };
-    key.to_string().to_ascii_lowercase().contains(&query.replace(' ', ""))
+    let query = normalize_shortcut(query);
+    !query.is_empty() && normalize_shortcut(&key.to_string().to_ascii_lowercase()).contains(&query)
+}
+
+// Accept the native symbols as well as names typed on a different keyboard.
+fn normalize_shortcut(value: &str) -> String {
+    value
+        .replace([' ', '+'], "")
+        .replace("cmd", "ctrl")
+        .replace('⌘', "ctrl")
+        .replace("option", "alt")
+        .replace('⌥', "alt")
+        .replace('⇧', "shift")
 }
 
 pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) -> bool {
@@ -103,4 +115,12 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
     if first {
         ui.weak(view.language.text(Text::NoSettings));
     }
+}
+
+#[test]
+fn shortcut_search_accepts_symbol_and_named_modifiers() {
+    for query in ["⌘+⌥+`", "⌘⌥`", "cmd + option + `", "ctrl+alt+`"] {
+        assert_eq!(normalize_shortcut(query), "ctrlalt`");
+    }
+    assert_eq!(normalize_shortcut("⌘⇧t"), normalize_shortcut("ctrl+shift+t"));
 }

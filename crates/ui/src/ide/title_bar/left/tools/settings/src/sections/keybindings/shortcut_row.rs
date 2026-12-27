@@ -1,8 +1,23 @@
+use super::recorder::Rejection;
 use crate::components::icon;
+use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::Shortcut;
+use app_preferences::{Shortcut, ShortcutIssue};
 use egui::{Align2, FontId, Rect, Role, Sense, Shape, StrokeKind, Ui, WidgetInfo, epaint, vec2};
+
+pub(super) struct Capture<'a> {
+    pub rejected: Option<&'a Rejection>,
+    pub motion: MotionPreference,
+}
+
+fn message(issue: ShortcutIssue) -> (Text, Text) {
+    match issue {
+        ShortcutIssue::System => (Text::ShortcutReservedSystem, Text::ShortcutReservedSystemShort),
+        ShortcutIssue::Ide => (Text::ShortcutReservedIde, Text::ShortcutReservedIdeShort),
+        ShortcutIssue::Unsupported => (Text::ShortcutUnsupported, Text::ShortcutUnsupportedShort),
+    }
+}
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -10,9 +25,12 @@ pub(super) fn show(
     label: Text,
     title: &str,
     value: Option<Shortcut>,
-    recording: bool,
     customized: bool,
+    capture: Option<Capture<'_>>,
 ) -> (egui::Response, bool, bool) {
+    let recording = capture.is_some();
+    let rejected = capture.as_ref().and_then(|c| c.rejected);
+    let issue = rejected.map(|r| r.issue).or_else(|| value.and_then(Shortcut::issue));
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
@@ -27,6 +45,11 @@ pub(super) fn show(
     );
     let painter = ui.painter();
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
+    let warning_color = if let Some(reason) = issue {
+        warning(ui, &button, lang.text(message(reason).0), capture.as_ref())
+    } else {
+        p.danger
+    };
     if recording || button.hovered() {
         painter.rect_filled(rect, 6, p.control_hover);
     }
@@ -34,26 +57,29 @@ pub(super) fn show(
         let mut outline = Vec::new();
         epaint::tessellator::path::rounded_rectangle(&mut outline, epaint::RoundedRect::new(rect.shrink(0.5), 5.5));
         outline.push(outline[0]);
-        painter.extend(Shape::dashed_line(&outline, (1., accent), 3., 3.));
+        let border = if rejected.is_some() {
+            p.background.lerp_to_gamma(warning_color, 0.48)
+        } else {
+            accent
+        };
+        painter.extend(Shape::dashed_line(&outline, (1., border), 3., 3.));
     } else if button.has_focus() {
         painter.rect_stroke(rect, 6, (1., accent), StrokeKind::Inside);
     }
     let start = rect.left_center() + vec2(16., if narrow { -15. } else { 0. });
-    if matches!(label, Text::ToggleLeft | Text::ToggleBottom | Text::ToggleRight) {
+    if issue.is_some() {
+        painter.text(
+            start,
+            Align2::CENTER_CENTER,
+            "⚠",
+            FontId::proportional(16.),
+            warning_color,
+        );
+    } else if matches!(label, Text::ToggleLeft | Text::ToggleBottom | Text::ToggleRight) {
         icon(painter, start, label, p.muted.lerp_to_gamma(p.foreground, 0.48), 16.);
     } else {
         icon(painter, start, label, p.muted, 18.);
     }
-    let title_end = rect.right() - if narrow { 8. } else { shortcut_width };
-    painter
-        .with_clip_rect(Rect::from_min_max(rect.min, egui::pos2(title_end, rect.bottom())))
-        .text(
-            start + vec2(20., 0.),
-            Align2::LEFT_CENTER,
-            title,
-            FontId::proportional(14.5),
-            p.foreground,
-        );
     let pen = rect.right_center() + vec2(-19., if narrow { 14. } else { 0. });
     let mut clear = false;
     let mut reset = false;
@@ -91,7 +117,19 @@ pub(super) fn show(
         reset = restore.clicked();
         end.x = hit.left() - 10.;
     }
-    if recording || value.is_none() {
+    if let Some(r) = rejected {
+        let font = FontId::monospace(13.5);
+        let text = painter.layout_no_wrap(r.label.clone(), font, warning_color);
+        let width = (text.size().x + 14.).min((end.x - rect.left() - 8.).max(0.));
+        let cap = Rect::from_center_size(end - vec2(width / 2., 0.), vec2(width, 26.));
+        painter.rect_filled(cap, 5, p.danger_colors(false).1);
+        painter.with_clip_rect(cap).galley(
+            Align2::CENTER_CENTER.anchor_size(cap.center(), text.size()).min,
+            text,
+            warning_color,
+        );
+        end.x -= width;
+    } else if recording || value.is_none() {
         painter.text(
             end,
             Align2::RIGHT_CENTER,
@@ -100,43 +138,89 @@ pub(super) fn show(
             p.muted,
         );
     } else if let Some(key) = value {
-        let mut buf = [0; 4];
-        let letter = key.key.encode_utf8(&mut buf);
-        for (i, part) in [
-            Some(&*letter),
-            key.shift.then_some("Shift"),
-            key.alt.then_some("Alt"),
-            key.ctrl.then_some(Shortcut::PRIMARY),
-        ]
-        .into_iter()
-        .flatten()
-        .enumerate()
-        {
-            if i > 0 {
-                painter.text(
-                    end - vec2(10., 0.),
-                    Align2::CENTER_CENTER,
-                    "+",
-                    FontId::proportional(14.),
-                    p.muted,
-                );
-                end.x -= 20.;
-            }
-            let width = if i == 0 { 30. } else { 48. };
-            let cap = Rect::from_center_size(end - vec2(width / 2., 0.), vec2(width, 26.));
-            painter.rect_filled(cap, 5, p.control_hover);
-            painter.rect_stroke(cap, 5, (1., p.muted.gamma_multiply(0.42)), StrokeKind::Inside);
-            painter.text(
-                cap.center(),
-                Align2::CENTER_CENTER,
-                part,
-                FontId::monospace(13.5),
-                p.foreground,
-            );
-            end.x -= width;
-        }
+        paint_keycaps(ui, key, end);
     }
+    // Keep the original row geometry even if the rejected chord has more modifiers.
+    let title_start = start + vec2(20., 0.);
+    let title_end = if narrow {
+        rect.right() - 8.
+    } else if rejected.is_some() {
+        end.x - 8.
+    } else {
+        rect.right() - shortcut_width
+    };
+    let available = (title_end - title_start.x).max(0.);
+    let font = FontId::proportional(14.5);
+    let (text, color) = if let Some(r) = rejected {
+        let (long, short) = message(r.issue);
+        let full = lang.text(long);
+        let fits = painter
+            .layout_no_wrap(full.into(), font.clone(), warning_color)
+            .size()
+            .x
+            <= available;
+        (if fits { full } else { lang.text(short) }, warning_color)
+    } else {
+        (title, p.foreground)
+    };
+    painter
+        .with_clip_rect(rect.with_max_x(title_end))
+        .text(title_start, Align2::LEFT_CENTER, text, font, color);
     (button.on_hover_cursor(egui::CursorIcon::PointingHand), clear, reset)
+}
+
+fn warning(ui: &Ui, button: &egui::Response, description: &str, capture: Option<&Capture<'_>>) -> egui::Color32 {
+    let p = Palette::of(ui.ctx());
+    let Some(Capture {
+        rejected: Some(rejected),
+        motion,
+    }) = capture
+    else {
+        button.clone().on_hover_text(description);
+        return p.danger;
+    };
+    ui.ctx().accesskit_node_builder(button.id, |node| {
+        node.set_description(format!("{} · {description}", rejected.label));
+    });
+    if *motion != MotionPreference::Normal {
+        return p.danger;
+    }
+    let t = ui.input(|i| ((i.time - rejected.since) / 0.12).clamp(0., 1.) as f32);
+    if t < 1. {
+        ui.ctx().request_repaint();
+    }
+    p.foreground.lerp_to_gamma(p.danger, t)
+}
+
+fn paint_keycaps(ui: &Ui, key: Shortcut, mut end: egui::Pos2) {
+    let painter = ui.painter();
+    let p = Palette::of(ui.ctx());
+    let mut buf = [0; 4];
+    let letter = key.key.encode_utf8(&mut buf);
+    for (i, part) in std::iter::once(&*letter).chain(key.modifiers().rev()).enumerate() {
+        if i > 0 {
+            painter.text(
+                end - vec2(10., 0.),
+                Align2::CENTER_CENTER,
+                "+",
+                FontId::proportional(14.),
+                p.muted,
+            );
+            end.x -= 20.;
+        }
+        let width = if i == 0 { 30. } else { 48. };
+        let cap = Rect::from_center_size(end - vec2(width / 2., 0.), vec2(width, 26.));
+        painter.rect_filled(cap, 5, p.control_hover);
+        painter.rect_stroke(cap, 5, (1., p.muted.gamma_multiply(0.42)), StrokeKind::Inside);
+        painter.text(
+            cap.center(),
+            Align2::CENTER_CENTER,
+            part,
+            FontId::monospace(13.5),
+            p.foreground,
+        );
+        end.x -= width;
+    }
 }
 
 #[cfg(test)]
@@ -159,8 +243,11 @@ mod tests {
                         Text::ToggleLeft,
                         Language::English.text(Text::ToggleLeft),
                         None,
-                        recording,
                         false,
+                        recording.then_some(Capture {
+                            rejected: None,
+                            motion: MotionPreference::Reduced,
+                        }),
                     );
                     cursor = row.rect.right_center() - vec2(19., 0.);
                 });
@@ -207,8 +294,11 @@ mod tests {
                         Text::ToggleLeft,
                         Language::English.text(Text::ToggleLeft),
                         None,
-                        recording,
                         false,
+                        recording.then_some(Capture {
+                            rejected: None,
+                            motion: MotionPreference::Reduced,
+                        }),
                     );
                 });
                 let dashes = output
@@ -224,5 +314,108 @@ mod tests {
                 assert_eq!(dashes > 10, recording);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod warning_tests {
+    use super::*;
+    use app_window::test_support::{Window, find};
+
+    #[test]
+    fn warning_replaces_the_title_and_keeps_the_reset_and_clear_controls_still() {
+        let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            let p = Palette::for_theme(theme);
+            for lang in Language::ALL {
+                for width in [300., 460., 780.] {
+                    let title = lang.text(Text::ToggleLeft);
+                    let draw = |rejected: Option<&Rejection>| {
+                        window.run(vec![], |ui| {
+                            ui.set_width(width);
+                            show(
+                                ui,
+                                lang,
+                                Text::ToggleLeft,
+                                title,
+                                None,
+                                true,
+                                Some(Capture {
+                                    rejected,
+                                    motion: MotionPreference::Reduced,
+                                }),
+                            );
+                            show(
+                                ui,
+                                lang,
+                                Text::ToggleBottom,
+                                lang.text(Text::ToggleBottom),
+                                None,
+                                false,
+                                None,
+                            );
+                        })
+                    };
+                    let normal = draw(None);
+                    for issue in [ShortcutIssue::Ide, ShortcutIssue::System, ShortcutIssue::Unsupported] {
+                        let rejected = Rejection {
+                            issue,
+                            label: "Ctrl+Shift+Q".into(),
+                            since: 0.,
+                        };
+                        let warning = draw(Some(&rejected));
+                        for key in [
+                            Text::ToggleLeft,
+                            Text::ToggleBottom,
+                            Text::ResetShortcut,
+                            Text::ClearSlot,
+                        ] {
+                            let name = lang.text(key);
+                            assert_eq!(find(&normal.widgets, name).rect, find(&warning.widgets, name).rect);
+                        }
+                        let (long, short) = message(issue);
+                        let row = find(&warning.widgets, title);
+                        assert!(row.description.as_ref().unwrap().contains(lang.text(long)));
+                        let mut message_visible = false;
+                        let mut keys_visible = false;
+                        for item in &warning.shapes {
+                            if let Shape::Text(t) = &item.shape {
+                                let text = t.galley.text();
+                                assert_ne!(text, title);
+                                if text == lang.text(long) || text == lang.text(short) || text == rejected.label {
+                                    assert!(
+                                        item.clip_rect
+                                            .expand(1.)
+                                            .contains_rect(Rect::from_min_size(t.pos, t.galley.size())),
+                                        "{lang:?} {width} {text}"
+                                    );
+                                    assert_eq!(t.fallback_color, p.danger);
+                                    message_visible |= text != rejected.label;
+                                    keys_visible |= text == rejected.label;
+                                }
+                            }
+                        }
+                        assert!(message_visible && keys_visible);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mac_symbols_render_with_the_default_ui_and_code_fonts() {
+        let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        window.context().set_os(egui::os::OperatingSystem::Mac);
+        window.run(vec![], |ui| {
+            app_design::theme::fonts::install(ui.ctx(), Default::default())
+        });
+        window.run(vec![], |ui| {
+            ui.ctx().fonts_mut(|fonts| {
+                for font in [FontId::monospace(13.5), FontId::proportional(14.)] {
+                    assert!(fonts.has_glyphs(&font, "⌘⌥⇧⚠"));
+                }
+            })
+        });
     }
 }

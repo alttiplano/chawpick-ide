@@ -128,7 +128,18 @@ pub fn same_faces(a: Typography, b: Typography) -> bool {
 /// Install the named previews and route fixed-size labels through the chosen faces.
 /// Only changing a face requires a new font atlas. Slider and hover events reuse it.
 pub fn install(ctx: &Context, choices: Typography) {
-    ctx.set_fonts(definitions(choices));
+    let mut defs = definitions(choices);
+    if ctx.os() == egui::os::OperatingSystem::Mac {
+        // Some UI and code faces lack the Option glyph. Reuse the bundled Inter preview.
+        let symbols = defs.families[&name(Typeface::Inter, FontWeight::Regular)][0].clone();
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let faces = defs.families.get_mut(&family).unwrap();
+            if !faces.contains(&symbols) {
+                faces.push(symbols.clone());
+            }
+        }
+    }
+    ctx.set_fonts(defs);
     ctx.request_repaint();
 }
 

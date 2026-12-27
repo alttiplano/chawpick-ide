@@ -211,9 +211,12 @@ IDE/
 - [Controls](crates/preferences/src/controls.rs) validates mode, panel, wheel and start menu
   shortcuts together. Older profiles receive the defaults for CODE (Alt+1), ZEN (Alt+2)
   and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
-  the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
-  menus block global shortcuts, except that the start menu accepts its own toggle while open.
+  the physical Backquote key left of 1 across layouts. The start menu toggle can close Radar,
+  Settings or the quick menu. Shortcut recording takes priority over the launcher.
   The stored primary modifier (`ctrl`) maps to Ctrl on Linux and Windows and Cmd on macOS.
+  [Shortcut rules](crates/preferences/src/controls/shortcut.rs) separate storage validity from
+  activation. Reserved bindings in older profiles survive edits but remain inactive. Settings
+  flags them in the affected row and explains rejected key presses during capture.
 - The [controls format](crates/preferences/src/file/shortcuts.rs) reads legacy arrays and writes
   version 2 on a controls edit. Missing bindings inherit Rust defaults and null clears a binding.
   The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
