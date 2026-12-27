@@ -435,6 +435,11 @@ fn toolbar_at_minimum_size() {
             let rect = find(&widgets, lang.text(key)).rect;
             assert!(window.screen().contains_rect(rect), "{rect:?}");
         }
+        let save = find(&widgets, lang.text(Text::NoteSave)).rect;
+        assert!(
+            window.screen().contains_rect(save) && save.left() > window.screen().center().x,
+            "{save:?}"
+        );
     }
 }
 

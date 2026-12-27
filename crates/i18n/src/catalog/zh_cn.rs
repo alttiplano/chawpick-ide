@@ -137,6 +137,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteConflict => "其他窗口已修改笔记。关闭前请导出副本。",
         Text::NoteFileError => "无法读写 Markdown 文件。",
         Text::NoteSaved => "已导出 Markdown",
+        Text::NoteSave => "保存",
         Text::NoteSaveError => "更改未保存。请重试或导出。",
         Text::NoteLoading => "正在打开笔记…",
         Text::NoteDeleteError => "无法删除笔记。",

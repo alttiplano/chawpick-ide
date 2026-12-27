@@ -201,6 +201,7 @@ texts! {
     NoteConflict,
     NoteFileError,
     NoteSaved,
+    NoteSave,
     NoteSaveError,
     NoteLoading,
     NoteDeleteError,

@@ -166,7 +166,7 @@ impl Notes {
                 });
                 self.transfer = Some(Transfer::start(ctx.clone(), export));
             }
-            Action::Retry => self.save(),
+            Action::Save | Action::Retry => self.save(),
             Action::Dismiss => self.notice = None,
             _ => {}
         }

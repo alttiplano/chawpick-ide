@@ -142,6 +142,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteConflict => "Changed in another window. Export your copy before closing.",
         Text::NoteFileError => "Could not read or write the Markdown file.",
         Text::NoteSaved => "Markdown exported",
+        Text::NoteSave => "Save",
         Text::NoteSaveError => "Changes not saved. Retry or export before leaving.",
         Text::NoteLoading => "Opening notes…",
         Text::NoteDeleteError => "Could not delete the note.",
