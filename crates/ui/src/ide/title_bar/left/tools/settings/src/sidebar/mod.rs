@@ -60,29 +60,31 @@ impl Sidebar {
         if self.in_content || ui.ctx().text_edit_focused() || !self.query.trim().is_empty() {
             return None;
         }
-        let key = crate::components::take_arrow(ui)?;
-        ui.memory_mut(|m| {
-            if let Some(id) = m.focused() {
-                m.surrender_focus(id);
+        let mut jump = None;
+        while let Some(key) = crate::components::take_arrow(ui) {
+            ui.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+            self.expanded = key != Key::ArrowLeft;
+            self.reveal = true;
+            if key == Key::ArrowRight {
+                self.in_content = true;
+                self.enter_content = true;
+                // Leave the rest of this frame's arrows for the destination pane.
+                break;
             }
-        });
-        if key == Key::ArrowLeft {
-            self.expanded = false;
-            return None;
+            if matches!(key, Key::ArrowDown | Key::ArrowUp) {
+                let index = SIDEBAR_ORDER.iter().position(|&c| c == self.category)?;
+                let count = SIDEBAR_ORDER.len();
+                let step = if key == Key::ArrowDown { 1 } else { count - 1 };
+                self.category = SIDEBAR_ORDER[(index + step) % count];
+                self.group = groups(self.category)[0];
+                jump = Some(self.group);
+            }
         }
-        self.expanded = true;
-        self.reveal = true;
-        if key == Key::ArrowRight {
-            self.in_content = true;
-            self.enter_content = true;
-            return None;
-        }
-        let index = SIDEBAR_ORDER.iter().position(|&c| c == self.category)?;
-        let count = SIDEBAR_ORDER.len();
-        let step = if key == Key::ArrowDown { 1 } else { count - 1 };
-        self.category = SIDEBAR_ORDER[(index + step) % count];
-        self.group = groups(self.category)[0];
-        Some(self.group)
+        jump
     }
 
     pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language, motion: MotionPreference) -> Option<Text> {

@@ -93,18 +93,19 @@ impl Editor {
             .is_some_and(|target| !matches!(target, Target::Slot(i) if wheel.protected_slot(i)));
         if let Some(slot) = self.slot
             && enabled
-            && self.edit.is_none()
+            && !matches!(self.edit, Some(Edit::Confirm))
             && !recorder.is_recording()
         {
             if enter || (pick.is_some() && ui.input(|i| i.pointer.primary_clicked())) {
                 actions.focus(ui, panel_rect, current);
-            } else if navigation != Navigation::Inactive && ui.is_rect_visible(wheel_rect.union(panel_rect)) {
+            }
+            if enter || (navigation != Navigation::Inactive && ui.is_rect_visible(wheel_rect.union(panel_rect))) {
                 actions.navigate(
                     ui,
                     panel_rect,
                     current,
                     slot.button_id(ui.scope_id()),
-                    navigation == Navigation::Active,
+                    navigation == Navigation::Active && self.edit.is_none(),
                 );
             }
         }

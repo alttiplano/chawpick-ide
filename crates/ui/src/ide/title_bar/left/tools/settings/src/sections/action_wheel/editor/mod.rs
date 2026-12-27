@@ -82,17 +82,34 @@ impl Actions {
     ) {
         let scope = ui.scope_id();
         let focused = ui.memory(|m| m.focused());
-        let row = self.category.actions().position(|a| Some(row_id(scope, a)) == focused);
-        let tab = Category::TABS
+        let mut row = self.category.actions().position(|a| Some(row_id(scope, a)) == focused);
+        let mut tab = Category::TABS
             .iter()
             .position(|(group, _)| Some(scope.with("wheel_categories").with(*group)) == focused);
         // Leave unrelated controls (especially text fields) in charge of their own arrows.
         if focused.map_or(!allow_unfocused, |id| id != slot && row.is_none() && tab.is_none()) {
             return;
         }
-        let Some(key) = crate::components::take_arrow(ui) else {
-            return;
-        };
+        let mut target = None;
+        while let Some(key) = crate::components::take_arrow(ui) {
+            let Some(index) = self.next_row(key, current, row, tab.take()) else {
+                return;
+            };
+            row = Some(index);
+            target = self.category.actions().nth(index);
+        }
+        if let Some(action) = target {
+            self.focus_row(ui, panel, action);
+        }
+    }
+
+    fn next_row(
+        &mut self,
+        key: Key,
+        current: Option<WheelAction>,
+        row: Option<usize>,
+        tab: Option<usize>,
+    ) -> Option<usize> {
         let forward = matches!(key, Key::ArrowRight | Key::ArrowDown);
         let step = |index: usize, len: usize| (index + if forward { 1 } else { len - 1 }) % len;
         let horizontal = matches!(key, Key::ArrowLeft | Key::ArrowRight);
@@ -108,18 +125,16 @@ impl Actions {
         let mut actions = self.category.actions();
         let count = actions.clone().count();
         if count == 0 {
-            return;
+            return None;
         }
-        let assigned = actions.clone().position(|a| Some(a) == current);
+        let assigned = actions.position(|a| Some(a) == current);
         let index = if horizontal {
             assigned.unwrap_or(0)
         } else {
             row.or(assigned)
                 .map_or(if forward { 0 } else { count - 1 }, |i| step(i, count))
         };
-        if let Some(action) = actions.nth(index) {
-            self.focus_row(ui, panel, action);
-        }
+        Some(index)
     }
 
     pub(super) fn show(

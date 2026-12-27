@@ -169,14 +169,20 @@ impl Harness {
     }
 
     fn press(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
-        let event = |pressed| Event::Key {
-            key,
-            pressed,
-            repeat: false,
-            physical_key: None,
-            modifiers,
-        };
-        self.draw(vec![event(true), event(false)]);
+        self.press_in_frame(&[key], modifiers);
+    }
+
+    fn press_in_frame(&mut self, keys: &[egui::Key], modifiers: egui::Modifiers) {
+        let events = keys.iter().flat_map(|&key| {
+            [true, false].map(|pressed| Event::Key {
+                key,
+                pressed,
+                repeat: false,
+                physical_key: None,
+                modifiers,
+            })
+        });
+        self.draw(events.collect());
     }
 }
 
@@ -1783,6 +1789,71 @@ fn arrows_browse_categories_and_rows_without_assigning_until_enter() {
         h.store.preferences().controls.wheels[0].slots[0],
         Some(WheelAction::OpenSettings(SettingsCategory::Account))
     );
+}
+
+#[test]
+fn sidebar_and_wheel_process_all_arrows_in_one_frame_in_order() {
+    use crate::sections::Category;
+    use app_preferences::{Panel, WheelAction};
+    use egui::{Key::*, Modifiers};
+
+    for size in [app_window::INITIAL_SIZE, app_window::MIN_SIZE] {
+        let mut h = Harness::new();
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        let initial = h.store.preferences().controls.clone();
+        h.press_in_frame(&[ArrowDown, ArrowDown], Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Appearance);
+        h.press_in_frame(&[ArrowUp, ArrowRight, ArrowDown, ArrowDown], Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Wheel);
+        assert!(h.dialog.nav.in_content);
+        h.draw(vec![]);
+        assert_eq!(h.store.preferences().controls, initial);
+        h.press(Enter, Modifiers::NONE);
+        assert_eq!(
+            h.store.preferences().controls.wheels[0].slots[0],
+            Some(WheelAction::Panel(Panel::Bottom))
+        );
+
+        h.press_in_frame(&[ArrowRight, ArrowRight, ArrowUp], Modifiers::NONE);
+        h.press(Enter, Modifiers::NONE);
+        assert_eq!(
+            h.store.preferences().controls.wheels[0].slots[0],
+            Some(WheelAction::GitPush)
+        );
+    }
+}
+
+#[test]
+fn returning_to_wheel_actions_keeps_the_unfinished_name_editable() {
+    use egui::{Key, Modifiers};
+
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    h.click("Add wheel");
+    h.draw(vec![Event::Text("Draft".into())]);
+    h.click("Appearance");
+    h.press(Key::ArrowUp, Modifiers::NONE);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    find(&h.draw(vec![]), "cargo run");
+    h.press(Key::Enter, Modifiers::NONE);
+    let wheels = &h.store.preferences().controls.wheels;
+    assert_eq!(wheels.len(), 1);
+    assert_eq!(wheels[0].slots[0], Some(app_preferences::WheelAction::CargoRun));
+
+    let field = h
+        .draw(vec![])
+        .into_iter()
+        .filter(|w| w.role == egui::accesskit::Role::TextInput)
+        .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+        .unwrap()
+        .rect
+        .center();
+    h.draw(pointer(field, Some(true)));
+    h.draw(pointer(field, Some(false)));
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(h.store.preferences().controls.wheels[1].name, "Draft");
 }
 
 #[test]
