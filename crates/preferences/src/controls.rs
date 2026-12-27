@@ -81,6 +81,9 @@ pub struct Wheel {
     pub(crate) id: String,
     #[cfg_attr(test, serde(skip))]
     pub(crate) unknown: std::collections::BTreeMap<usize, serde_json::Value>,
+    // A customized layout can match a later default without opting back into updates.
+    #[cfg_attr(test, serde(skip))]
+    pub(crate) pinned_slots: bool,
     pub name: String,
     pub shortcut: Option<Shortcut>,
     pub slots: [Option<WheelAction>; 8],
@@ -103,8 +106,39 @@ impl Wheel {
         &self.id
     }
 
-    pub fn has_unavailable(&self) -> bool {
-        !self.unknown.is_empty()
+    pub fn custom_layout(&self) -> bool {
+        self.id != "default" || self.pinned_slots || self.slots != Self::DEFAULT_SLOTS
+    }
+
+    // Unknown command IDs can be replaced deliberately. Structured data may
+    // belong to a newer format and must survive edits from this client.
+    pub fn protected_slot(&self, index: usize) -> bool {
+        self.unknown.get(&index).is_some_and(|raw| !raw.is_string())
+    }
+
+    pub fn has_protected_slots(&self) -> bool {
+        self.unknown.values().any(|raw| !raw.is_string())
+    }
+
+    pub fn edit_slots(&mut self, slots: [Option<WheelAction>; 8]) {
+        if self
+            .unknown
+            .iter()
+            .any(|(&i, raw)| !raw.is_string() && slots[i] != self.slots[i])
+        {
+            return;
+        }
+        self.unknown.retain(|&i, _| slots[i] == Some(WheelAction::Unavailable));
+        self.slots = slots;
+        self.pinned_slots = self.id == "default" && slots == Self::DEFAULT_SLOTS;
+    }
+
+    pub(crate) fn reset_layout(&mut self) {
+        if self.id == "default" && !self.has_protected_slots() {
+            self.slots = Self::DEFAULT_SLOTS;
+            self.pinned_slots = false;
+            self.unknown.clear();
+        }
     }
 
     pub fn empty(name: String) -> Self {
@@ -114,6 +148,7 @@ impl Wheel {
         Self {
             id: format!("{bytes:032x}"),
             unknown: Default::default(),
+            pinned_slots: false,
             name,
             shortcut: None,
             slots: [None; 8],
@@ -144,6 +179,7 @@ impl Default for Wheel {
         Self {
             id: "default".into(),
             unknown: Default::default(),
+            pinned_slots: false,
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
             shortcut: Self::DEFAULT_SHORTCUT,
@@ -205,7 +241,9 @@ impl Binding {
 }
 
 impl Controls {
-    pub const MAX_WHEELS: usize = 12;
+    pub const MAX_WHEELS: usize = 3;
+    // Previously a profile could have twelve custom wheels in addition to Default.
+    const MAX_STORED_WHEELS: usize = 13;
     pub const DEFAULT_START_MENU: Shortcut = Shortcut {
         key: '`',
         ctrl: true,
@@ -240,13 +278,11 @@ impl Controls {
     }
 
     pub fn reset_default_wheel(&mut self) {
-        if !self.wheels[0].has_unavailable() {
-            self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
-        }
+        self.wheels[0].reset_layout();
     }
 
     pub fn delete_wheel(&mut self, index: usize) {
-        if index > 0 && index < self.wheels.len() && !self.wheels[index].has_unavailable() {
+        if index > 0 && index < self.wheels.len() && !self.wheels[index].has_protected_slots() {
             self.wheels.remove(index);
             self.restore_deferred();
         }
@@ -373,6 +409,27 @@ impl Controls {
         }
     }
 
+    pub(crate) fn can_replace(&self, previous: &Self) -> bool {
+        // Larger profiles may retain or remove existing wheels, but never add new IDs.
+        if self.wheels.len() > Self::MAX_WHEELS
+            && self
+                .wheels
+                .iter()
+                .any(|w| !previous.wheels.iter().any(|old| w.id == old.id))
+        {
+            return false;
+        }
+        previous.wheels.iter().all(|old| {
+            old.unknown.iter().all(|(slot, raw)| {
+                raw.is_string()
+                    || self
+                        .wheels
+                        .iter()
+                        .any(|w| w.id == old.id && w.unknown.get(slot) == Some(raw))
+            })
+        })
+    }
+
     pub fn can_add_wheel(&self, name: &str) -> bool {
         self.wheels.len() < Self::MAX_WHEELS && Self::unique_name(self.wheels.iter(), name)
     }
@@ -389,7 +446,7 @@ impl Controls {
         self.wheels
             .first()
             .is_some_and(|w| w.name == "Default" && w.id == "default")
-            && self.wheels.len() <= Self::MAX_WHEELS + 1
+            && self.wheels.len() <= Self::MAX_STORED_WHEELS
             && self.wheels.iter().enumerate().all(|(index, wheel)| {
                 !wheel.id.is_empty()
                     && !self.wheels[..index].iter().any(|w| w.id == wheel.id)

@@ -52,6 +52,15 @@ pub(super) fn encode(c: &Controls) -> Value {
                 json!(wheel.slots[i].map(action_id))
             });
             let mut item = json!({"id":wheel.id,"name":wheel.name,"slots":slots});
+            if index == 0 {
+                // Older clients still read and edit slots. If they change them
+                // without updating this baseline, the edited layout wins.
+                item["default_slots"] = if wheel.custom_layout() {
+                    Value::Null
+                } else {
+                    json!(slots)
+                };
+            }
             if c.is_customized(Binding::Wheel(index)) {
                 item["shortcut"] = json!(wheel.shortcut);
             }
@@ -89,7 +98,7 @@ pub(super) fn preserve_extensions(raw: &Value, next: &mut Value) -> std::io::Res
                 .as_array()
                 .and_then(|items| items.iter().find(|w| w["id"] == wheel["id"]))
             {
-                carry_fields(old, wheel, &["id", "name", "slots", "shortcut"]);
+                carry_fields(old, wheel, &["id", "name", "slots", "shortcut", "default_slots"]);
                 if let Some(shortcut) = wheel.get_mut("shortcut") {
                     carry_fields(&old["shortcut"], shortcut, &["ctrl", "alt", "shift", "key"]);
                 }
@@ -153,6 +162,7 @@ fn read_wheel(raw: &Value, index: usize, legacy: bool) -> Option<Wheel> {
         shortcut,
         slots: [None; 8],
         unknown: Default::default(),
+        pinned_slots: false,
     };
     for (i, value) in slots.iter().enumerate() {
         if !value.is_null() {
@@ -161,6 +171,41 @@ fn read_wheel(raw: &Value, index: usize, legacy: bool) -> Option<Wheel> {
                 WheelAction::Unavailable
             }));
         }
+    }
+    if wheel.id == "default" {
+        let inherited = match raw.get("default_slots") {
+            // Freeze the original wire IDs independently of future Rust defaults.
+            None => {
+                let original = json!([
+                    "settings",
+                    null,
+                    "panel.right",
+                    null,
+                    "panel.bottom",
+                    null,
+                    "panel.left",
+                    null
+                ]);
+                if legacy {
+                    wheel.unknown.is_empty() && json!(wheel.slots.map(|a| a.map(action_id))) == original
+                } else {
+                    raw["slots"] == original
+                }
+            }
+            Some(Value::Null) => false,
+            Some(Value::Array(base)) if base.len() == 8 && base.iter().all(|v| v.is_null() || v.is_string()) => {
+                base == slots
+            }
+            _ => return None,
+        };
+        if inherited {
+            wheel.slots = Wheel::DEFAULT_SLOTS;
+            wheel.unknown.clear();
+        } else {
+            wheel.pinned_slots = wheel.slots == Wheel::DEFAULT_SLOTS;
+        }
+    } else if raw.get("default_slots").is_some() {
+        return None;
     }
     Some(wheel)
 }
@@ -353,6 +398,61 @@ mod tests {
     }
 
     #[test]
+    fn older_layouts_inherit_only_if_unchanged_and_personal_layouts_stay_pinned() {
+        let mut raw = encode(&Controls::default());
+        let wheel = &mut raw["wheels"][0];
+        wheel.as_object_mut().unwrap().remove("default_slots");
+        wheel["slots"] = json!([
+            "settings",
+            null,
+            "panel.right",
+            null,
+            "panel.bottom",
+            null,
+            "panel.left",
+            null
+        ]);
+        assert_eq!(decode(&raw), Some(Controls::default()));
+        raw["wheels"][0]["slots"][0] = json!("git_commit");
+        let custom = decode(&raw).unwrap();
+        assert_eq!(custom.wheels[0].slots[0], Some(WheelAction::GitCommit));
+        assert!(custom.wheels[0].custom_layout());
+
+        // An older client edited slots but preserved a newer client's baseline.
+        let mut newer = encode(&Controls::default());
+        newer["wheels"][0]["slots"] = raw["wheels"][0]["slots"].clone();
+        assert_eq!(decode(&newer), Some(custom));
+        let mut pinned = encode(&Controls::default());
+        pinned["wheels"][0]["default_slots"] = Value::Null;
+        let mut restored = decode(&pinned).unwrap();
+        assert!(restored.wheels[0].custom_layout());
+        assert_eq!(encode(&restored), pinned);
+        restored.reset_default_wheel();
+        assert_eq!(restored, Controls::default());
+    }
+
+    #[test]
+    fn retired_commands_survive_unrelated_edits_and_allow_deliberate_reset_or_removal() {
+        let mut c = Controls::default();
+        c.wheels.push(Wheel::empty("Personal".into()));
+        let mut raw = encode(&c);
+        for wheel in raw["wheels"].as_array_mut().unwrap() {
+            wheel["slots"][2] = json!("retired.action");
+        }
+        let mut loaded = decode(&raw).unwrap();
+        loaded.set_shortcut(Binding::Wheel(0), None);
+        for w in encode(&loaded)["wheels"].as_array().unwrap() {
+            assert_eq!(w["slots"][2], "retired.action");
+        }
+        loaded.reset_default_wheel();
+        loaded.delete_wheel(1);
+        assert_eq!(loaded.wheels.len(), 1);
+        assert_eq!(loaded.wheels[0].slots, Wheel::DEFAULT_SLOTS);
+        assert_eq!(loaded.wheels[0].shortcut, None);
+        assert_eq!(decode(&encode(&loaded)), Some(loaded));
+    }
+
+    #[test]
     fn unknown_actions_survive_legacy_migration_rename_reorder_and_restart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("preferences.json");
@@ -369,7 +469,6 @@ mod tests {
         assert_eq!(c.wheels[1].slots[3], Some(WheelAction::Unavailable));
         assert!(!c.wheels[1].slots[3].unwrap().runnable());
         assert_eq!(c.wheels[1].id(), decode(&raw).unwrap().wheels[1].id());
-        c.reset_default_wheel();
         c.delete_wheel(1);
         assert_eq!(c.wheels.len(), 3);
         assert_eq!(c.wheels[0].slots[1], Some(WheelAction::Unavailable));

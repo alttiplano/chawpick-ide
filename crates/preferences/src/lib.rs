@@ -138,16 +138,7 @@ impl PreferenceStore {
     }
 
     pub fn set_controls(&mut self, value: Controls) {
-        if value == self.preferences.controls
-            || !value.valid()
-            || self.preferences.controls.wheels.iter().any(|old| {
-                old.has_unavailable()
-                    && !value
-                        .wheels
-                        .iter()
-                        .any(|w| w.id() == old.id() && w.unknown == old.unknown)
-            })
-        {
+        if value == self.preferences.controls || !value.valid() || !value.can_replace(&self.preferences.controls) {
             return;
         }
         self.controls_generation = self.controls_generation.wrapping_add(1);

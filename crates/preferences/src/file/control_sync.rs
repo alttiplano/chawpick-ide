@@ -180,12 +180,13 @@ mod tests {
         let (_dir, file) = profile();
         let mut raw = shortcuts::encode(&Controls::default());
         raw["wheels"][0]["slots"][3] = json!({"future":1});
+        raw["wheels"][0]["default_slots"] = Value::Null;
         raw["panel.left"] = json!({"ctrl":true,"alt":false,"shift":false,"key":"Q"});
         raw["extra"] = json!(true);
         raw["wheels"][0]["future_icon"] = json!("sample");
         raw["panel.left"]["future_flag"] = json!(true);
         let mut received = file.read().unwrap().downloaded(4, raw.clone()).unwrap().unwrap();
-        assert!(received.wheels[0].has_unavailable());
+        assert!(received.wheels[0].has_protected_slots());
         assert!(received.lookup(received.panels[0].unwrap()).is_none());
         assert!(file.read().unwrap().upload().is_none());
         assert_eq!(file.fields().unwrap()["controls"], raw);
@@ -197,6 +198,64 @@ mod tests {
         assert_eq!(value["extra"], true);
         assert_eq!(value["panel.left"], raw["panel.left"]);
         assert_eq!(value["wheels"], raw["wheels"]);
+    }
+
+    #[test]
+    fn inherited_layout_updates_on_download_and_reset_without_changing_other_choices() {
+        let (_dir, file) = profile();
+        let mut c = Controls::default();
+        c.wheels.push(Wheel::empty("Work".into()));
+        c.wheels[1].slots[0] = Some(crate::WheelAction::GitPull);
+        c.set_shortcut(Binding::Wheel(0), None);
+        let mut remote = shortcuts::encode(&c);
+        let previous = json!(["old.action", null, null, null, null, null, null, null]);
+        remote["wheels"][0]["slots"] = previous.clone();
+        remote["wheels"][0]["default_slots"] = previous;
+        let mut received = file.read().unwrap().downloaded(1, remote).unwrap().unwrap();
+        assert_eq!(received, c);
+        assert!(file.read().unwrap().upload().is_none());
+
+        let mut mine = Wheel::DEFAULT_SLOTS;
+        mine[0] = Some(crate::WheelAction::GitCommit);
+        received.wheels[0].edit_slots(mine);
+        edit(&file, &received);
+        let pending = file.read().unwrap();
+        let data = pending.upload().unwrap().1;
+        assert_eq!(data["wheels"][0].get("default_slots"), Some(&Value::Null));
+        let mut saved = pending.uploaded(2).unwrap().unwrap();
+        assert_eq!(saved, received);
+        saved.reset_default_wheel();
+        assert_eq!(saved, c);
+        edit(&file, &saved);
+        let pending = file.read().unwrap();
+        let wheel = &pending.upload().unwrap().1["wheels"][0];
+        assert_eq!(wheel["slots"], wheel["default_slots"]);
+        assert_eq!(wheel.get("shortcut"), Some(&Value::Null));
+        assert_eq!(pending.uploaded(3).unwrap(), Some(c));
+    }
+
+    #[test]
+    fn larger_existing_profiles_can_edit_and_shrink_but_never_add_another_wheel() {
+        let (_dir, file) = profile();
+        let mut c = Controls::default();
+        c.wheels.extend((1..13).map(|i| Wheel::empty(format!("Work {i}"))));
+        let raw = shortcuts::encode(&c);
+        assert_eq!(file.read().unwrap().downloaded(1, raw).unwrap(), Some(c.clone()));
+        assert!(!c.can_add_wheel("More"));
+        c.rename_wheel(1, "Project");
+        edit(&file, &c);
+        assert_eq!(file.read().unwrap().uploaded(2).unwrap(), Some(c.clone()));
+        while c.wheels.len() > 3 {
+            c.delete_wheel(3);
+        }
+        edit(&file, &c);
+        assert_eq!(file.read().unwrap().uploaded(3).unwrap(), Some(c.clone()));
+        let mut fourth = c.clone();
+        fourth.wheels.push(Wheel::empty("Fourth".into()));
+        edit(&file, &fourth);
+        assert!(file.read().unwrap().upload().is_none());
+        c.delete_wheel(1);
+        assert!(c.can_add_wheel("More"));
     }
 
     #[test]

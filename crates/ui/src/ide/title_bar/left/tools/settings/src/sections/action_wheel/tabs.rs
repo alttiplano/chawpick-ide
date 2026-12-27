@@ -61,8 +61,8 @@ impl Editor {
         recorder: &mut Recorder,
     ) -> Option<Controls> {
         let default = self.index == 0;
-        let enabled = !controls.wheels[self.index].has_unavailable()
-            && (!default || controls.wheels[0].slots != Wheel::DEFAULT_SLOTS);
+        let wheel = &controls.wheels[self.index];
+        let enabled = !wheel.has_protected_slots() && wheel.custom_layout();
         let action = if default { Text::ResetWheel } else { Text::RemoveWheel };
         if matches!(self.edit, Some(Edit::Confirm)) && (!enabled || text_button(ui, lang, Text::Cancel, true).clicked())
         {
@@ -149,16 +149,17 @@ impl Editor {
             }
         }
         self.reveal_tab = false;
-        let available = controls.wheels.len() < Controls::MAX_WHEELS;
+        if controls.wheels.len() >= Controls::MAX_WHEELS {
+            return focus;
+        }
         let label = lang.text(Text::AddWheel);
         ui.spacing_mut().button_padding.x = 6.;
-        let add = ui.add_enabled(
-            available,
+        let add = ui.add(
             Button::new(RichText::new("+").size(23.).color(Accent::of(ui.ctx())))
                 .frame(false)
                 .min_size(vec2(HEIGHT, HEIGHT)),
         );
-        add.widget_info(|| WidgetInfo::labeled(egui::Role::Button, available, label));
+        add.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label));
         if add
             .on_hover_text(label)
             .on_hover_cursor(CursorIcon::PointingHand)

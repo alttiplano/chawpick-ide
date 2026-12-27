@@ -26,7 +26,7 @@ impl Target {
     ) -> Option<Self> {
         match self {
             Self::Slot(i) => {
-                if slots[i] == Some(WheelAction::Unavailable) || slots[i] == value {
+                if slots[i] == value {
                     return None;
                 }
                 slots[i] = value;
@@ -264,10 +264,11 @@ fn insertion_never_moves_an_unknown_action() {
     let mut slots = [None; 8];
     slots[0] = Some(WheelAction::Settings);
     slots[1] = Some(WheelAction::Unavailable);
-    assert_eq!(Target::Slot(1).apply(&mut slots, None), None);
     assert_eq!(insert_after(&mut slots, 0, WheelAction::GitPull), Some(0));
     assert_eq!(slots[1], Some(WheelAction::Unavailable));
     assert_eq!(slots[7], Some(WheelAction::Settings));
     slots[0] = Some(WheelAction::Unavailable);
     assert_eq!(insert_after(&mut slots, 0, WheelAction::GitPull), None);
+    assert_eq!(Target::Slot(1).apply(&mut slots, None), Some(Target::Slot(1)));
+    assert_eq!(slots[1], None);
 }

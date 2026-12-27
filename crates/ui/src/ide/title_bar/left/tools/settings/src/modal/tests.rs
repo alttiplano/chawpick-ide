@@ -1161,19 +1161,76 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
             h.store.preferences().controls.wheels[0].slots,
             app_preferences::Wheel::DEFAULT_SLOTS
         );
+        check(&mut h, true, Accent::Orange.color(theme), true);
+        h.click("Reset");
+        h.click("Reset");
         check(&mut h, true, palette.muted, false);
     }
 }
 
 #[test]
-fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
-    use app_preferences::{Controls, Wheel};
-    let mut h = Harness::new();
-    let mut controls = Controls::default();
-    for i in 1..Controls::MAX_WHEELS {
-        controls.wheels.push(Wheel::empty(format!("Workspace {i}")));
+fn add_wheel_disappears_at_three_and_returns_after_removal() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        h.click("Action wheel");
+        for name in ["Work", "Home"] {
+            h.click("Add wheel");
+            h.draw(vec![Event::Text(name.into())]);
+            h.press(egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        assert_eq!(h.store.preferences().controls.wheels.len(), 3);
+        assert!(!h.store.preferences().controls.can_add_wheel("More"));
+        assert!(!h.draw(vec![]).iter().any(|w| w.text == "Add wheel"));
+        let remove = Language::English.text(Text::RemoveWheel);
+        h.click(remove);
+        h.click(remove);
+        assert_eq!(h.store.preferences().controls.wheels.len(), 2);
+        find(&h.draw(vec![]), "Add wheel");
     }
-    h.store.set_controls(controls);
+}
+
+#[test]
+fn unavailable_ids_can_be_replaced_or_cleared_by_the_user() {
+    use app_preferences::{Panel, WheelAction};
+    for (button, action) in [("Clear", None), ("Left panel", Some(WheelAction::Panel(Panel::Left)))] {
+        let mut h = Harness::new();
+        let path = h._folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"format":1,"controls":{"version":2,"wheels":[{"id":"default","name":"Default","slots":["retired.action",null,null,null,null,null,null,null]}]}}"#).unwrap();
+        h.store = PreferenceStore::load_from(path.clone());
+        h.click("Action wheel");
+        assert_eq!(
+            h.store.preferences().controls.wheels[0].slots[0],
+            Some(WheelAction::Unavailable)
+        );
+        h.click(button);
+        assert_eq!(h.store.preferences().controls.wheels[0].slots[0], action);
+        drop(h.store);
+        assert_eq!(
+            PreferenceStore::load_from(path).preferences().controls.wheels[0].slots[0],
+            action
+        );
+    }
+}
+
+#[test]
+fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
+    let mut h = Harness::new();
+    // Profiles created before the creation limit can have more than three tabs.
+    let mut wheels =
+        String::from(r#"{"id":"default","name":"Default","slots":[null,null,null,null,null,null,null,null]}"#);
+    for i in 1..12 {
+        wheels.push_str(&format!(
+            r#",{{"id":"w{i}","name":"Workspace {i}","slots":[null,null,null,null,null,null,null,null]}}"#
+        ));
+    }
+    let path = h._folder.path().join("settings.json");
+    std::fs::write(
+        &path,
+        format!(r#"{{"format":1,"controls":{{"version":2,"wheels":[{wheels}]}}}}"#),
+    )
+    .unwrap();
+    h.store = PreferenceStore::load_from(path);
     h.click("Action wheel");
     h.window.resize(app_window::MIN_SIZE, 1., 1.);
     h.draw(vec![]);

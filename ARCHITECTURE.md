@@ -226,8 +226,15 @@ IDE/
   Retired or unknown global IDs round-trip without taking a key. Never reuse an ID for a different
   command. Only an explicit reset returns a stored choice to inheritance.
   The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
-  slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
-  retain their original JSON and slot, with execution and destructive edits disabled.
+  slots. Window merges use persistent IDs, including across rename and reorder.
+- The IDE allows Default and two custom wheels. Profiles with up to thirteen existing wheels
+  remain editable. The Default wheel stores its eight resolved `slots` for older readers.
+  When `default_slots` matches those slots the installed IDE supplies the layout. A different
+  array means an older editor changed the slots. A null baseline keeps the entire layout
+  customized until Reset. Profiles without a baseline inherit only the original shipped layout.
+  Reset leaves the activation key and all other wheels alone. Unknown command IDs remain
+  inactive and in place until explicitly cleared, replaced or removed. Unrecognized structured
+  data stays protected from destructive edits.
 - [Control sync](crates/ui/src/control_sync.rs) belongs to App. It checks the active profile on
   entry and reconnection, and sends one snapshot after five quiet seconds or when Settings closes.
   The [session client](crates/account/src/session/controls.rs) uses the current desktop access token
@@ -247,7 +254,8 @@ IDE/
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
 - The [wheel editor](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/action_wheel/mod.rs) assigns
-  slots without executing commands. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
+  slots without executing commands. Each category scrolls within the action list and reveals
+  the selected action. The [workspace wheel](crates/features/action_wheel/src/lib.rs)
   opens while its shortcut is held (running the hovered action on release, or cancelling
   when the pointer stays unmoved or returns to the center) and returns selections to the
   IDE. Both share the equal-proportion [radial control](crates/shared/design/src/components/radial.rs).

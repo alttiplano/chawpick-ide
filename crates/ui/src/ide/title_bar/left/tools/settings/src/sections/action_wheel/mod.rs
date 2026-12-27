@@ -68,7 +68,8 @@ impl Editor {
             ui,
             panel_rect,
             current,
-            self.slot.is_some(),
+            self.slot
+                .is_some_and(|target| !matches!(target, Target::Slot(i) if wheel.protected_slot(i))),
             lang,
             view.store.preferences().typography.interface,
         );
@@ -79,7 +80,9 @@ impl Editor {
                 self.edit = None;
             }
             let mut changed = view.store.preferences().controls.clone();
-            if let Some(next_target) = target.apply(&mut changed.wheels[self.index].slots, value) {
+            let mut slots = wheel.slots;
+            if let Some(next_target) = target.apply(&mut slots, value) {
+                changed.wheels[self.index].edit_slots(slots);
                 self.slot = Some(next_target);
                 view.store.set_controls(changed);
                 ui.ctx().request_repaint();
