@@ -462,40 +462,62 @@ fn copy_notice_expires_or_disappears_on_sign_in_even_with_reduced_motion() {
 }
 
 #[test]
-fn failed_voice_stays_blocked_and_retry_is_localized_and_clickable() {
-    for language in Language::ALL {
-        for theme in [egui::Theme::Dark, egui::Theme::Light] {
-            let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
-            window.set_theme(theme);
-            let (mut waiting, saved) = setup(language, true);
-            waiting.preparation = Preparation::Failed(app_voice::InstallError::Network);
-            let mut frame = |time, events| {
-                window.run_at(time, events, |ui| {
-                    assert_eq!(
-                        waiting.show(
+fn voice_failure_waits_for_an_explicit_retry_or_skip() {
+    for skip_voice in [false, true] {
+        for language in Language::ALL {
+            for theme in [egui::Theme::Dark, egui::Theme::Light] {
+                let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
+                window.set_theme(theme);
+                let (mut waiting, saved) = setup(language, true);
+                waiting.preparation = Preparation::Failed(app_voice::InstallError::Network);
+                let mut result = Outcome::Stay;
+                let mut frame = |time, events| {
+                    window.run_at(time, events, |ui| {
+                        result = waiting.show(
                             ui,
                             &saved,
                             MotionPreference::Reduced,
-                            Progress::Failed(Text::VoiceNetwork)
-                        ),
-                        Outcome::Stay
-                    );
-                })
-            };
-            let out = frame(0.0, vec![]);
-            find(&out.widgets, language.text(Text::VoiceNetwork));
-            let rect = find(&out.widgets, language.text(Text::TryAgain)).rect;
-            assert!(window.screen().contains_rect(rect));
-            let pos = rect.center();
-            let click = |pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            frame(601.0, vec![egui::Event::PointerMoved(pos), click(true)]);
-            frame(601.1, vec![click(false)]);
-            assert!(matches!(waiting.preparation, Preparation::Idle));
+                            Progress::Failed(app_voice::InstallError::Network),
+                        );
+                    })
+                };
+                let out = frame(0.0, vec![]);
+                find(&out.widgets, language.text(Text::VoiceNetwork));
+                let skip = find(&out.widgets, language.text(Text::WithoutVoice)).rect;
+                assert!(window.screen().contains_rect(skip));
+                let rect = find(&out.widgets, language.text(Text::TryAgain)).rect;
+                assert!(!rect.intersects(skip));
+                assert!(window.screen().contains_rect(rect));
+                let pos = if skip_voice { skip } else { rect }.center();
+                let click = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(601.0, vec![egui::Event::PointerMoved(pos), click(true)]);
+                frame(601.1, vec![click(false)]);
+                if skip_voice {
+                    assert!(matches!(
+                        result,
+                        Outcome::WithoutVoice(_, app_voice::InstallError::Network)
+                    ));
+                    assert!(matches!(waiting.preparation, Preparation::Failed(_)));
+                } else {
+                    assert_eq!(result, Outcome::Stay);
+                    assert!(matches!(waiting.preparation, Preparation::Idle));
+                }
+            }
         }
     }
+}
+
+#[test]
+fn account_voice_replaces_a_different_completed_draft() {
+    let (mut waiting, saved) = setup(Language::Spanish, true);
+    waiting.preparation = Preparation::Ready;
+    waiting.use_profile_voice(Language::Spanish, saved.voice.as_deref());
+    assert!(matches!(waiting.preparation, Preparation::Ready));
+    waiting.use_profile_voice(Language::English, Some(app_voice::voices(Language::English)[0].id));
+    assert!(matches!(waiting.preparation, Preparation::Idle));
 }

@@ -18,6 +18,7 @@ enum Edit {
 
 pub(crate) struct Editor {
     index: usize,
+    reveal_tab: bool,
     slot: Option<Target>,
     edit: Option<Edit>,
     actions: Option<editor::Actions>,
@@ -27,6 +28,7 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             index: 0,
+            reveal_tab: false,
             slot: Some(Target::Slot(0)),
             edit: None,
             actions: None,
@@ -39,6 +41,9 @@ impl Editor {
         if group == Text::WheelKey {
             activation::show(ui, view, recorder);
             return;
+        }
+        if self.index >= view.store.preferences().controls.wheels.len() {
+            *self = Self::default();
         }
         self.tabs(ui, view, recorder);
         let lang = view.language;

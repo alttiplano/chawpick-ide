@@ -21,7 +21,7 @@ enum Category {
 impl Category {
     fn of(action: WheelAction) -> Self {
         match action {
-            WheelAction::Panel(_) | WheelAction::Settings => Self::Ide,
+            WheelAction::Unavailable | WheelAction::Panel(_) | WheelAction::Settings => Self::Ide,
             WheelAction::OpenSettings(_) => Self::Settings,
             WheelAction::CargoRun | WheelAction::BunDev => Self::Terminal,
             WheelAction::GitCommit | WheelAction::GitPull | WheelAction::GitPush => Self::Git,
@@ -68,7 +68,8 @@ impl Actions {
             FontId::new(18., bold.family.clone()),
             p.foreground,
         );
-        let mut changed = clear_button(ui, rect, lang, current.is_some()).then_some(None);
+        let enabled = enabled && current != Some(WheelAction::Unavailable);
+        let mut changed = clear_button(ui, rect, lang, enabled && current.is_some()).then_some(None);
         let strip = Rect::from_min_size(rect.min + vec2(16., 54.), vec2(rect.width() - 32., 40.));
         let list = Rect::from_min_max(strip.left_bottom() + vec2(0., 8.), rect.max - vec2(16., 18.));
         self.tabs(ui, strip, list, lang, &bold);
@@ -345,6 +346,7 @@ fn description(action: WheelAction) -> Text {
         WheelAction::Panel(Panel::Left) => Text::WheelLeftHint,
         WheelAction::Panel(Panel::Right) => Text::WheelRightHint,
         WheelAction::Panel(Panel::Bottom) => Text::WheelBottomHint,
+        WheelAction::Unavailable => Text::ActionUnavailable,
         WheelAction::Settings => Text::WheelSettingsHint,
         WheelAction::OpenSettings(category) => match category {
             SettingsCategory::Keys => Text::WheelKeysHint,

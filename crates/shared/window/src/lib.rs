@@ -1,3 +1,4 @@
+mod connectivity;
 mod dialog;
 pub mod frame;
 #[cfg(target_os = "linux")]
@@ -9,10 +10,11 @@ mod state;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+pub use connectivity::{OsConnectivity, SystemConnectivity};
 pub use dialog::show_dialog;
 pub use frame::NATIVE_TITLE_BAR;
 #[cfg(target_os = "linux")]
 pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
 pub use reduced_motion::SystemAppearance;
-pub use state::{INITIAL_SIZE, MIN_SIZE, WindowState};
+pub use state::{INITIAL_SIZE, MIN_SIZE, SetupWindow, WindowState};

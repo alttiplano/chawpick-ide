@@ -8,7 +8,7 @@ use crate::{
 };
 use app_design::theme::{Accent, Palette};
 use app_i18n::Text;
-use app_preferences::{Controls, SaveState};
+use app_preferences::SaveState;
 use egui::{Align, RichText, ScrollArea, Ui, UiBuilder};
 
 pub(crate) const HEADER_CONTROL_Y: f32 = 28.;
@@ -24,10 +24,20 @@ pub(crate) struct Content {
     confirm: bool,
     glow: crate::components::BottomGlow,
     last_scroll: Option<f32>,
+    pending_since: Option<f64>,
     pub action: Option<Action>,
 }
 
 impl Content {
+    // The app already repaints while the writer is pending. Avoid flashing on fast writes.
+    fn show_saving(&mut self, save: SaveState, now: f64) -> bool {
+        if save != SaveState::Pending {
+            self.pending_since = None;
+            return false;
+        }
+        now - *self.pending_since.get_or_insert(now) >= 0.5
+    }
+
     pub fn show(&mut self, ui: &mut Ui, nav: &mut Sidebar, jump: Option<Text>, view: &mut View<'_>) {
         if jump.is_some() {
             if nav.category != Category::Audio {
@@ -42,14 +52,36 @@ impl Content {
         let padding = if compact { 14 } else { 32 };
         let top = rect.top() + if compact { 56. } else { 72. };
         let mut bar = ui.new_child(UiBuilder::new().id_salt("header").max_rect(rect.with_max_y(top)));
-        let controls = &view.store.preferences().controls;
-        let can_reset = controls.modes != Controls::default_modes()
-            || controls.panels != Controls::default_panels()
-            || controls.start_menu != Some(Controls::DEFAULT_START_MENU);
+        let can_reset = nav.category == Category::Keys && view.store.preferences().controls.has_custom_shortcuts();
         if header::show(&mut bar, view.language, nav.category, can_reset) {
             self.keys.recorder.reset(view.store);
         }
-        let area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
+        let mut area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
+        let save = view.store.save_state();
+        if self.show_saving(save, ui.input(|i| i.time)) {
+            // Keep controls stationary while the writer finishes between pointer events.
+            let line = area
+                .with_min_y(top - 12.)
+                .with_max_y(top + 6.)
+                .shrink2(egui::vec2(padding as f32, 0.));
+            bar.put(
+                line,
+                egui::Label::new(RichText::new(view.language.text(Text::SavingLocal)).size(11.).weak()).truncate(),
+            );
+        } else if save == SaveState::Failed {
+            let mut notice = ui.new_child(
+                UiBuilder::new()
+                    .id_salt("save_state")
+                    .max_rect(area.shrink2(egui::vec2(padding as f32, 0.))),
+            );
+            notice.horizontal_wrapped(|ui| {
+                ui.label(view.language.text(Text::SaveError));
+                if ui.button(view.language.text(Text::TryAgain)).clicked() {
+                    view.store.retry_failed_save();
+                }
+            });
+            area.min.y = notice.min_rect().bottom() + 4.;
+        }
         let mut body = ui.new_child(UiBuilder::new().id_salt("body").max_rect(area));
         let groups = crate::sections::groups(nav.category);
         let mut active = groups[0];
@@ -65,14 +97,6 @@ impl Content {
                 .inner_margin(egui::Margin::symmetric(padding, 4))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    if view.store.save_state() == SaveState::Failed {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(view.language.text(Text::SaveError));
-                            if ui.button(view.language.text(Text::TryAgain)).clicked() {
-                                view.store.retry_failed_save();
-                            }
-                        });
-                    }
                     for (index, &group) in groups.iter().enumerate() {
                         if index > 0 {
                             ui.add_space(29.);
@@ -104,7 +128,7 @@ impl Content {
                             Category::Appearance => self.appearance.show(ui, group, view),
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
-                            Category::Audio => self.audio.show(ui, group, view, &mut self.sound),
+                            Category::Audio => self.audio.show(ui, group, view, &mut self.sound, &mut self.action),
                             Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });
@@ -128,4 +152,18 @@ impl Content {
             ui.ctx().request_repaint();
         }
     }
+}
+
+#[test]
+fn saving_label_waits_for_a_slow_write_and_resets_after_completion_or_failure() {
+    let mut content = Content::default();
+    assert!(!content.show_saving(SaveState::Pending, 0.0));
+    assert!(!content.show_saving(SaveState::Saved, 0.1));
+    assert!(!content.show_saving(SaveState::Pending, 1.0));
+    assert!(!content.show_saving(SaveState::Pending, 1.49));
+    assert!(content.show_saving(SaveState::Pending, 1.5));
+    assert!(!content.show_saving(SaveState::Failed, 1.51));
+    assert!(!content.show_saving(SaveState::Pending, 2.0));
+    assert!(content.show_saving(SaveState::Pending, 2.6));
+    assert!(!content.show_saving(SaveState::Saved, 2.7));
 }

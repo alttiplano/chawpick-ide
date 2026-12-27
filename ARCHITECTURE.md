@@ -10,7 +10,7 @@ IDE/
 ├── crates/
 │   ├── brand/                         # Product identity, version and service origins.
 │   ├── i18n/                          # Language detection and translated messages.
-│   ├── preferences/                   # Read and save user choices in settings.json.
+│   ├── preferences/                   # Device preferences and per-account local profiles.
 │   ├── account/                       # Sign-in, credentials, session renewal and cached avatars.
 │   ├── audio/                         # Music, sound effects and voice preview playback.
 │   ├── voice/                         # Voice catalog, local availability, downloads and installation.
@@ -22,9 +22,9 @@ IDE/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
 │   │   │   │   ├── accent.rs          # Accent colors for both themes and link styling.
 │   │   │   │   └── fonts.rs           # Bundled faces, preview families and IDE text styles.
-│   │   │   ├── components/            # Reusable visual controls.
+│   │   │   ├── components/            # Reusable visual controls, monochrome SVG renderer and notice cards.
 │   │   │   └── motion/                # Motion preferences and easing.
-│   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
+│   │   └── window/src/                # Native controls, resizing, saved layout, OS appearance and connectivity.
 │   │
 │   ├── features/                      # IDE capabilities.
 │   │   ├── terminal/
@@ -32,7 +32,8 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   ├── mini_apps/                 # Reserved for independent application features.
+│   │   ├── mini_apps/                 # Independent Mini Apps.
+│   │   │   ├── notes/                 # Local Markdown editor and storage (app-notes).
 │   │   │   ├── photopick/             # Image editing.
 │   │   │   ├── compare_code/          # Source code comparison.
 │   │   │   ├── cordpick/              # Communication and screen sharing.
@@ -42,6 +43,8 @@ IDE/
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
 │       ├── account.rs                 # Sign-in prompts and pending session states.
+│       ├── connectivity.rs            # Debounced connectivity tracking and recovery events per account.
+│       ├── voice.rs                   # Voice errors and background recovery for the active account.
 │       ├── onboarding/                # First-run flow, screens, scenes and widgets.
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.
@@ -90,8 +93,8 @@ IDE/
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
-│           ├── status_bar/            # Accent logo, offline indicator and status controls.
-│           │   ├── notifications/     # Bell and empty notification popup.
+│           ├── status_bar/            # Accent logo, pinned readings and notification controls.
+│           │   ├── notifications/     # Bell badge, adaptive notification center, read state and floating notices.
 │           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           │   └── start_menu/        # Mini Apps button, pins and recent applications.
 │           │       ├── catalog.rs     # Application identities, labels and artwork.
@@ -124,15 +127,32 @@ IDE/
 - The [Mini Apps launcher](crates/ui/src/ide/status_bar/start_menu/mod.rs) keeps pins and recent
   selections for the current IDE session. Selecting an app closes the launcher and passes its
   identity and the opener to `Ide`, which owns a single [modal](crates/ui/src/ide/status_bar/start_menu/modal/mod.rs).
-  The modal currently contains only a close button. The feature folders reserve future content.
+  Only Notes can be opened and pinned. The remaining catalog entries are disabled.
+  The modal owns the frame, app icon, dismissal and focus restoration.
   The [catalog](crates/ui/src/ide/status_bar/start_menu/catalog.rs) embeds the [logos](assets/icons/mini-apps-logos/)
   through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
+- [`app-notes`](crates/features/mini_apps/notes/src/lib.rs) owns the editor, preview, note list
+  and storage. `Ide` creates it on first launch with the current profile's Notes path.
+  Closing the modal flushes pending changes. Signing out drops the instance and drains
+  the writer. Temporary profiles keep notes in memory and offer explicit export.
+  Markdown is the source of truth. `pulldown-cmark` supplies text and task byte offsets.
+  Preview never fetches linked resources. `rfd` opens native Markdown import and export
+  dialogs on demand. Import creates a local copy and never writes back to the original.
+  Each entry under `notes/<id>/` contains versioned `metadata.json` and UTF-8 `content.md`.
+  The optional metadata name is independent of Markdown. Imported notes take their initial
+  name from the Markdown filename when available; legacy notes and unnamed imports derive
+  an initial name from the first nonempty line, stripping task syntax. The empty state
+  and header share one naming popup anchored to the header's create button.
+  One worker per open profile holds the last saved name and text
+  for comparison under a file lock. It stages new directories, atomically replaces content
+  and forks a copy on a concurrent edit. Edits queue after 500 ms idle or on navigation.
+  Notes stay on this device in plain text. There is no network client in this feature.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
   with it closed. It stops when there are no consumers. Samples stay in memory. Only the
-  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `settings.json`.
+  [pin selection, chart visibility and refresh interval](crates/preferences/src/radar.rs) go to `device.json`.
   The engine uses `sysinfo` for hardware and process counters and `starship-battery` for charge.
   Free space refers to the system volume. Unix uses the existing `rustix` filesystem API.
 - [`app-settings`](crates/ui/src/ide/title_bar/left/tools/settings/Cargo.toml) is a separate workspace
@@ -141,7 +161,37 @@ IDE/
 - The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
-  The account service retains the session and credentials.
+- [WindowState](crates/shared/window/src/state.rs) keeps the editor layout separate from onboarding.
+  When returning from the editor on Wayland, the [launcher](apps/chawpick-ide/src/main.rs) opens
+  a fresh window in the same process so the compositor can place it as it does at startup.
+  The application keeps its account state, preference writers and background services. Other
+  backends center the existing window and restore its position where supported.
+- [Account](crates/account/src/session.rs) owns credentials and session renewal. Each saved login
+  has a random local ID that survives token rotation. A [per-origin record](crates/account/src/session/local.rs)
+  in the OS state directory contains only this ID and the active or signed-out state. Existing
+  credentials without an ID remain readable on upgrade. The renewal worker checks this record
+  every two seconds while idle so other windows can end their session offline, without waking egui.
+  [Sign-out](crates/account/src/session/sign_out.rs) confirms local invalidation independently of
+  the web request. Restoration retries pending keychain cleanup only for the closed login.
+- [Local profiles](crates/preferences/src/profiles.rs) separate the signed-out onboarding draft
+  and device choices in `device.json` from `profiles/<key>/preferences.json` under the
+  [OS configuration directory](crates/preferences/src/location.rs). The key is a SHA-256 digest of
+  the length-prefixed web origin and the authenticated user ID. The key names a directory and
+  provides no encryption. Only the active file-backed profile exposes its sibling `notes/` path.
+  A fresh account starts with the language, voice and theme chosen during onboarding. Edits after
+  sign-in never update this draft. Motion, playback, Radar and startup layout stay on the device.
+  Pending voice installation belongs to the local account. Credentials stay in `app-account`.
+- [Profile loading](crates/ui/src/profile.rs) runs off the UI thread after sign-in or session
+  restoration. Sign-out drops the receiver, restores the draft and detaches pending writes with
+  their original destination. [Profile creation](crates/preferences/src/file/profile.rs) uses
+  the onboarding draft and built-in defaults, ignoring the old shared `settings.json`. Concurrent
+  first logins for the same account open the first complete file without overwriting it.
+  Storage failures offer retry, temporary use or sign-out.
+- The [preference writer](crates/preferences/src/file.rs) locks each destination and
+  [merges](crates/preferences/src/file/merge.rs) edits against the latest on-disk values before
+  replacing the file atomically. A shortcut transfer includes both bindings. Concurrent assignments
+  of the same key leave the last writer as its owner. Open windows refresh their snapshots on
+  profile load. A conflicting edit to a missing wheel fails instead of targeting a different wheel.
 - [Typography](crates/preferences/src/typography.rs) stores interface and code choices independently.
   The [font catalog](crates/shared/design/src/theme/fonts.rs) uses the preference value types
   and embedded [font files](assets/fonts/). `App` installs faces when entering the IDE and
@@ -154,6 +204,12 @@ IDE/
   and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
   the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
   menus block global shortcuts, except that the start menu accepts its own toggle while open.
+  The stored primary modifier (`ctrl`) maps to Ctrl on Linux and Windows and Cmd on macOS.
+- The [controls format](crates/preferences/src/file/shortcuts.rs) reads legacy arrays and writes
+  version 2 on a controls edit. Missing bindings inherit Rust defaults and null clears a binding.
+  The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
+  slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
+  retain their original JSON and slot, with execution and destructive edits disabled.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
@@ -166,6 +222,17 @@ IDE/
   IDE routes a destination to the first group in that category. The sidebar, editor and
   workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
+- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) adapts its layout to
+  zero, one or multiple visible notifications using shared [notice cards](crates/shared/design/src/components/notice.rs)
+  and semantic colors independent of the user's accent. The bell badge reflects active undismissed
+  notifications in the selected accent until each item is dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
+  off the UI thread so confirmed general disconnections stay separate from individual service retries
+  and local write failures. Temporary floating confirmations coordinate with [Updates](crates/ui/src/ide/title_bar/right/update/mod.rs)
+  and postpone while the notification center is open. Settings and the editor keep their local-write retries.
+- A signed-in user can continue after a voice failure. This clears the blocking profile flag.
+  [Voice recovery](crates/ui/src/voice.rs) belongs to the active IDE and survives closing Settings.
+  Transient failures have bounded retries. Sign-out drops the job. Settings can request a missing
+  selected voice again after restart.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.
   Settings starts audio only on an explicit preview or language change with effects enabled.

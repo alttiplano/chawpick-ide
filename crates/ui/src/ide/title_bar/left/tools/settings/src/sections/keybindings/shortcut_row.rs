@@ -11,7 +11,8 @@ pub(super) fn show(
     title: &str,
     value: Option<Shortcut>,
     recording: bool,
-) -> (egui::Response, bool) {
+    customized: bool,
+) -> (egui::Response, bool, bool) {
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
@@ -55,6 +56,7 @@ pub(super) fn show(
         );
     let pen = rect.right_center() + vec2(-19., if narrow { 14. } else { 0. });
     let mut clear = false;
+    let mut reset = false;
     if recording {
         let hit = Rect::from_center_size(pen, vec2(30., 30.));
         let remove = ui
@@ -92,6 +94,22 @@ pub(super) fn show(
         ));
     }
     let mut end = pen - vec2(23., 0.);
+    if recording && customized {
+        let label = lang.text(Text::ResetShortcut);
+        let font = FontId::proportional(13.);
+        let text = painter.layout_no_wrap(label.into(), font, p.foreground);
+        let hit = Rect::from_center_size(end - vec2(text.size().x / 2. + 6., 0.), vec2(text.size().x + 12., 30.));
+        let restore = ui
+            .interact(hit, button.id.with("restore"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        restore.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        if restore.hovered() || restore.has_focus() {
+            painter.rect_stroke(hit, 5, (1., accent), StrokeKind::Inside);
+        }
+        painter.galley(hit.center() - text.size() / 2., text, p.foreground);
+        reset = restore.clicked();
+        end.x = hit.left() - 10.;
+    }
     if recording || value.is_none() {
         painter.text(
             end,
@@ -107,7 +125,7 @@ pub(super) fn show(
             Some(&*letter),
             key.shift.then_some("Shift"),
             key.alt.then_some("Alt"),
-            key.ctrl.then_some("Ctrl"),
+            key.ctrl.then_some(Shortcut::PRIMARY),
         ]
         .into_iter()
         .flatten()
@@ -137,7 +155,7 @@ pub(super) fn show(
             end.x -= width;
         }
     }
-    (button.on_hover_cursor(egui::CursorIcon::PointingHand), clear)
+    (button.on_hover_cursor(egui::CursorIcon::PointingHand), clear, reset)
 }
 
 #[cfg(test)]
@@ -154,13 +172,14 @@ mod tests {
             for (hover, recording) in [(false, false), (true, false), (true, true)] {
                 let output = window.run(vec![egui::Event::PointerMoved(cursor)], |ui| {
                     Accent::Orange.apply(ui.ctx());
-                    let (row, _) = show(
+                    let (row, _, _) = show(
                         ui,
                         Language::English,
                         Text::ToggleLeft,
                         Language::English.text(Text::ToggleLeft),
                         None,
                         recording,
+                        false,
                     );
                     cursor = row.rect.right_center() - vec2(19., 0.);
                 });
@@ -208,6 +227,7 @@ mod tests {
                         Language::English.text(Text::ToggleLeft),
                         None,
                         recording,
+                        false,
                     );
                 });
                 let dashes = output

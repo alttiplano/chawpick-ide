@@ -33,7 +33,7 @@ impl Editor {
                                 .animated(false)
                                 .min_scrolled_width(0.)
                                 .auto_shrink([false, false]);
-                            if pending.is_some() {
+                            if pending.is_some() && !self.reveal_tab {
                                 scroll = scroll.horizontal_scroll_offset(0.);
                             }
                             scroll.show(ui, |ui| {
@@ -61,13 +61,34 @@ impl Editor {
         recorder: &mut Recorder,
     ) -> Option<Controls> {
         let default = self.index == 0;
-        let enabled = !default || controls.wheels[0].slots != Wheel::DEFAULT_SLOTS;
+        let enabled = !controls.wheels[self.index].has_unavailable()
+            && (!default || controls.wheels[0].slots != Wheel::DEFAULT_SLOTS);
         let action = if default { Text::ResetWheel } else { Text::RemoveWheel };
         if matches!(self.edit, Some(Edit::Confirm)) && (!enabled || text_button(ui, lang, Text::Cancel, true).clicked())
         {
             self.edit = None;
         }
-        if !text_button(ui, lang, action, enabled).clicked() || !enabled {
+        let clicked = text_button(ui, lang, action, enabled).clicked();
+        if !default && self.edit.is_none() && controls.wheels.len() > 2 {
+            for (symbol, label, to) in [
+                ("→", Text::MoveWheelRight, self.index + 1),
+                ("←", Text::MoveWheelLeft, self.index - 1),
+            ] {
+                let available = (1..controls.wheels.len()).contains(&to);
+                let button = ui.add_enabled(available, Button::new(symbol).min_size(vec2(28., 28.)));
+                button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, available, lang.text(label)));
+                if button.on_hover_text(lang.text(label)).clicked() {
+                    let mut changed = controls.clone();
+                    if changed.move_wheel(self.index, to) {
+                        recorder.cancel();
+                        self.index = to;
+                        self.reveal_tab = true;
+                        return Some(changed);
+                    }
+                }
+            }
+        }
+        if !clicked || !enabled {
             return None;
         }
         recorder.cancel();
@@ -112,7 +133,7 @@ impl Editor {
                 ui.painter()
                     .hline(center.x - 10. ..=center.x + 10., center.y, (2., Accent::of(ui.ctx())));
             }
-            if tab.gained_focus() {
+            if tab.gained_focus() || (selected && self.reveal_tab) {
                 tab.scroll_to_me(None);
             }
             if (!selected && tab.clicked()) || (i != 0 && tab.double_clicked()) {
@@ -127,6 +148,7 @@ impl Editor {
                 }
             }
         }
+        self.reveal_tab = false;
         let available = controls.wheels.len() < Controls::MAX_WHEELS;
         let label = lang.text(Text::AddWheel);
         ui.spacing_mut().button_padding.x = 6.;

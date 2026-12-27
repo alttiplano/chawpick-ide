@@ -1,10 +1,13 @@
 pub mod companion;
+pub mod notice;
 mod pin_icon;
 pub mod radial;
 mod settings_icon;
+mod svg;
 use egui::{Color32, Id, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
 pub use pin_icon::paint_pin_icon;
 pub use settings_icon::paint_settings_icon;
+pub use svg::render as render_svg;
 
 use crate::theme::{self, Palette};
 

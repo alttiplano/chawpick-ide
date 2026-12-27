@@ -1,20 +1,6 @@
 use super::Progress;
-use app_i18n::Text;
+use crate::voice::Transfer;
 use app_voice::{InstallError, VoiceInstall};
-
-pub(super) trait Transfer {
-    fn percent(&self) -> u8;
-    fn poll(&mut self) -> Option<Result<(), InstallError>>;
-}
-
-impl Transfer for VoiceInstall {
-    fn percent(&self) -> u8 {
-        self.percent()
-    }
-    fn poll(&mut self) -> Option<Result<(), InstallError>> {
-        self.poll().map(|result| result.map(|_| ()))
-    }
-}
 
 // Each worker owns a dedicated receiver. Dropping it also discards any late result.
 #[derive(Default)]
@@ -67,15 +53,7 @@ impl<J: Transfer> Preparation<J> {
                 voice_percent: Some(job.percent()),
             },
             Self::Ready => Progress::SignedIn { voice_percent: None },
-            Self::Failed(error) => Progress::Failed(match error {
-                InstallError::UnsupportedPlatform => Text::VoiceUnsupported,
-                InstallError::Storage(_) => Text::VoiceStorage,
-                InstallError::Integrity | InstallError::InvalidManifest | InstallError::InvalidResponse => {
-                    Text::VoiceInvalid
-                }
-                InstallError::Network | InstallError::Http(_) => Text::VoiceNetwork,
-                _ => Text::VoiceFailed,
-            }),
+            Self::Failed(error) => Progress::Failed(*error),
             Self::Idle => unreachable!(),
         }
     }
@@ -127,11 +105,11 @@ mod tests {
         tx.send(Err(InstallError::Network)).unwrap();
         assert_eq!(
             state.update(true, false, duplicate),
-            Progress::Failed(Text::VoiceNetwork)
+            Progress::Failed(InstallError::Network)
         );
         assert_eq!(
             state.update(true, false, duplicate),
-            Progress::Failed(Text::VoiceNetwork)
+            Progress::Failed(InstallError::Network)
         );
         state.retry();
         let (tx, rx) = mpsc::channel();
@@ -153,7 +131,7 @@ mod tests {
         assert!(tx.send(Ok(())).is_err());
         assert_eq!(
             state.update(true, false, duplicate),
-            Progress::Failed(Text::VoiceUnsupported)
+            Progress::Failed(InstallError::UnsupportedPlatform)
         );
     }
 }

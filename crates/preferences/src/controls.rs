@@ -10,7 +10,9 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    fn alt(key: char) -> Self {
+    pub const PRIMARY: &'static str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+
+    const fn alt(key: char) -> Self {
         Self {
             key,
             alt: true,
@@ -32,7 +34,7 @@ impl Shortcut {
 impl std::fmt::Display for Shortcut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.ctrl {
-            f.write_str("Ctrl+")?;
+            write!(f, "{}+", Self::PRIMARY)?;
         }
         if self.alt {
             f.write_str("Alt+")?;
@@ -102,6 +104,8 @@ impl SettingsCategory {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WheelAction {
+    #[serde(skip)]
+    Unavailable,
     Panel(Panel),
     Settings,
     OpenSettings(SettingsCategory),
@@ -112,14 +116,20 @@ pub enum WheelAction {
     GitPush,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct Wheel {
+    #[cfg_attr(test, serde(skip))]
+    pub(crate) id: String,
+    #[cfg_attr(test, serde(skip))]
+    pub(crate) unknown: std::collections::BTreeMap<usize, serde_json::Value>,
     pub name: String,
     pub shortcut: Option<Shortcut>,
     pub slots: [Option<WheelAction>; 8],
 }
 
 impl Wheel {
+    const DEFAULT_SHORTCUT: Shortcut = Shortcut::alt('R');
     pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
         Some(WheelAction::Settings),
         None,
@@ -131,8 +141,21 @@ impl Wheel {
         None,
     ];
 
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn has_unavailable(&self) -> bool {
+        !self.unknown.is_empty()
+    }
+
     pub fn empty(name: String) -> Self {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).expect("OS random source for wheel ID");
+        let bytes = u128::from_be_bytes(bytes);
         Self {
+            id: format!("{bytes:032x}"),
+            unknown: Default::default(),
             name,
             shortcut: None,
             slots: [None; 8],
@@ -140,12 +163,11 @@ impl Wheel {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct Controls {
-    #[serde(default)]
     pub modes: [Option<Shortcut>; 2],
     pub panels: [Option<Shortcut>; 3],
-    #[serde(default)]
     pub start_menu: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
 }
@@ -153,9 +175,11 @@ pub struct Controls {
 impl Default for Wheel {
     fn default() -> Self {
         Self {
+            id: "default".into(),
+            unknown: Default::default(),
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
-            shortcut: Some(Shortcut::alt('R')),
+            shortcut: Some(Self::DEFAULT_SHORTCUT),
         }
     }
 }
@@ -190,6 +214,28 @@ pub enum Binding {
     Wheel(usize),
 }
 
+impl Binding {
+    /// Settings and reset share the same set of editable shortcuts.
+    pub fn all(wheels: usize) -> impl Iterator<Item = Self> {
+        Mode::ALL
+            .into_iter()
+            .map(Self::Mode)
+            .chain(Panel::ALL.into_iter().map(Self::Panel))
+            .chain((0..wheels).map(Self::Wheel))
+            .chain([Self::StartMenu])
+    }
+
+    pub fn default_shortcut(self) -> Option<Shortcut> {
+        match self {
+            Self::Mode(mode) => Controls::default_modes()[mode as usize],
+            Self::Panel(panel) => Controls::default_panels()[panel as usize],
+            Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
+            Self::Wheel(0) => Some(Wheel::DEFAULT_SHORTCUT),
+            Self::Wheel(_) => None,
+        }
+    }
+}
+
 impl Controls {
     pub const MAX_WHEELS: usize = 12;
     pub const DEFAULT_START_MENU: Shortcut = Shortcut {
@@ -217,6 +263,7 @@ impl Controls {
             .position(|wheel| wheel.name.eq_ignore_ascii_case("Default"))
         {
             default = self.wheels.remove(index);
+            default.id = "default".into();
             default.name = "Default".into();
         } else if default.shortcut.is_some_and(|key| self.lookup(key).is_some()) {
             default.shortcut = None;
@@ -225,13 +272,25 @@ impl Controls {
     }
 
     pub fn reset_default_wheel(&mut self) {
-        self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
+        if !self.wheels[0].has_unavailable() {
+            self.wheels[0].slots = Wheel::DEFAULT_SLOTS;
+        }
     }
 
     pub fn delete_wheel(&mut self, index: usize) {
-        if index > 0 && index < self.wheels.len() {
+        if index > 0 && index < self.wheels.len() && !self.wheels[index].has_unavailable() {
             self.wheels.remove(index);
         }
+    }
+
+    pub fn move_wheel(&mut self, from: usize, to: usize) -> bool {
+        let custom = 1..self.wheels.len();
+        if from == to || !custom.contains(&from) || !custom.contains(&to) {
+            return false;
+        }
+        let wheel = self.wheels.remove(from);
+        self.wheels.insert(to, wheel);
+        true
     }
 
     pub fn can_rename_wheel(&self, index: usize, name: &str) -> bool {
@@ -260,26 +319,27 @@ impl Controls {
         ['Q', 'W', 'E'].map(|key| Some(Shortcut::alt(key)))
     }
 
+    pub fn shortcut(&self, binding: Binding) -> Option<Shortcut> {
+        match binding {
+            Binding::Mode(mode) => self.modes[mode as usize],
+            Binding::Panel(panel) => self.panels[panel as usize],
+            Binding::StartMenu => self.start_menu,
+            Binding::Wheel(index) => self.wheels[index].shortcut,
+        }
+    }
+
+    pub fn has_custom_shortcuts(&self) -> bool {
+        Binding::all(self.wheels.len()).any(|binding| self.shortcut(binding) != binding.default_shortcut())
+    }
+
+    pub fn reset_shortcuts(&mut self) {
+        for binding in Binding::all(self.wheels.len()) {
+            *self.shortcut_mut(binding) = binding.default_shortcut();
+        }
+    }
+
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
-        if self.start_menu == Some(key) {
-            return Some(Binding::StartMenu);
-        }
-        if let Some(mode) = Mode::ALL
-            .into_iter()
-            .find(|&mode| self.modes[mode as usize] == Some(key))
-        {
-            return Some(Binding::Mode(mode));
-        }
-        Panel::ALL
-            .into_iter()
-            .find(|&panel| self.panels[panel as usize] == Some(key))
-            .map(Binding::Panel)
-            .or_else(|| {
-                self.wheels
-                    .iter()
-                    .position(|w| w.shortcut == Some(key))
-                    .map(Binding::Wheel)
-            })
+        Binding::all(self.wheels.len()).find(|&binding| self.shortcut(binding) == Some(key))
     }
 
     /// Assigning an occupied shortcut clears its previous binding.
@@ -290,7 +350,7 @@ impl Controls {
         *self.shortcut_mut(target) = key;
     }
 
-    fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
+    pub(crate) fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
         match binding {
             Binding::Mode(mode) => &mut self.modes[mode as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
@@ -312,20 +372,23 @@ impl Controls {
     }
 
     pub fn valid(&self) -> bool {
-        self.wheels.first().is_some_and(|w| w.name == "Default")
+        self.wheels
+            .first()
+            .is_some_and(|w| w.name == "Default" && w.id == "default")
             && self.wheels.len() <= Self::MAX_WHEELS + 1
-            && self.start_menu.is_none_or(Shortcut::valid)
-            && Mode::ALL.into_iter().all(|mode| {
-                self.modes[mode as usize].is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Mode(mode)))
+            && self.wheels.iter().enumerate().all(|(index, wheel)| {
+                !wheel.id.is_empty()
+                    && !self.wheels[..index].iter().any(|w| w.id == wheel.id)
+                    && wheel
+                        .slots
+                        .iter()
+                        .enumerate()
+                        .all(|(i, a)| (*a == Some(WheelAction::Unavailable)) == wheel.unknown.contains_key(&i))
+                    && Self::unique_name(self.wheels[..index].iter(), &wheel.name)
             })
-            && Panel::ALL.into_iter().all(|panel| {
-                self.panels[panel as usize]
-                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Panel(panel)))
-            })
-            && self.wheels.iter().enumerate().all(|(index, w)| {
-                Self::unique_name(self.wheels[..index].iter(), &w.name)
-                    && w.shortcut
-                        .is_none_or(|key| key.valid() && self.lookup(key) == Some(Binding::Wheel(index)))
+            && Binding::all(self.wheels.len()).all(|binding| {
+                self.shortcut(binding)
+                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(binding))
             })
     }
 }
@@ -343,8 +406,8 @@ impl WheelAction {
         Self::GitPush,
     ];
 
-    pub fn needs_project(self) -> bool {
-        !matches!(self, Self::Panel(_) | Self::Settings | Self::OpenSettings(_))
+    pub fn runnable(self) -> bool {
+        matches!(self, Self::Panel(_) | Self::Settings | Self::OpenSettings(_))
     }
 
     /// Short display names for sectors. Keep full names in lists and accessible labels.
@@ -364,6 +427,7 @@ impl WheelAction {
             Self::Panel(Panel::Right) => language.text(Text::RightPanel),
             Self::Settings => language.text(Text::Settings),
             Self::OpenSettings(category) => language.text(category.title()),
+            Self::Unavailable => language.text(Text::ActionUnavailable),
             Self::CargoRun => "cargo run",
             Self::BunDev => "bun run dev",
             Self::GitCommit => "git commit",
@@ -376,6 +440,24 @@ impl WheelAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_editable_shortcut_can_enable_reset_on_its_own() {
+        let mut defaults = Controls::default();
+        defaults.wheels[0].slots[1] = Some(WheelAction::GitPull);
+        defaults.wheels.push(Wheel::empty("Desktop".into()));
+        assert!(!defaults.has_custom_shortcuts());
+
+        for binding in Binding::all(defaults.wheels.len()) {
+            let mut controls = defaults.clone();
+            let replacement = controls.shortcut(binding).is_none().then(|| Shortcut::alt('J'));
+            controls.set_shortcut(binding, replacement);
+            assert!(controls.has_custom_shortcuts(), "{binding:?}");
+            controls.reset_shortcuts();
+            assert_eq!(controls, defaults, "{binding:?}");
+            assert!(!controls.has_custom_shortcuts());
+        }
+    }
 
     #[test]
     fn legacy_pair_is_replaced_only_if_untouched() {

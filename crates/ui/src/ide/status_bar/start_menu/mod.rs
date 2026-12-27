@@ -30,6 +30,9 @@ struct Lists {
 
 impl Lists {
     fn toggle_pin(&mut self, app: MiniApp) {
+        if !app.available() {
+            return;
+        }
         if let Some(index) = self.pinned.iter().position(|&item| item == app) {
             self.pinned.remove(index);
         } else if self.pinned.len() < SLOTS {
@@ -38,6 +41,9 @@ impl Lists {
     }
 
     fn opened(&mut self, app: MiniApp) {
+        if !app.available() {
+            return;
+        }
         self.recent.retain(|&item| item != app);
         self.recent.insert(0, app);
         self.recent.truncate(SLOTS);

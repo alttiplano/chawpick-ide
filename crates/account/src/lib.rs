@@ -11,7 +11,7 @@ mod test_support;
 use std::sync::Arc;
 
 pub use avatar::PHOTO_SIDE;
-pub use session::{RenewalGuard, Restore, Session};
+pub use session::{RenewalGuard, Restore, RestoreError, Session, SignOut};
 pub use sign_in::SignIn;
 
 type Notify = Arc<dyn Fn() + Send + Sync>;

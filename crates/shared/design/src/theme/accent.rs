@@ -20,6 +20,14 @@ impl Accent {
         }
     }
 
+    /// Readable foreground ink for badges and filled controls painted with this accent.
+    pub const fn on_color(self, theme: Theme) -> Color32 {
+        match theme {
+            Theme::Dark => super::Palette::for_theme(Theme::Dark).background,
+            Theme::Light => Color32::WHITE,
+        }
+    }
+
     pub fn apply(self, ctx: &Context) {
         ctx.data_mut(|d| d.insert_temp(Id::unique("ide_accent"), self));
         for theme in [Theme::Dark, Theme::Light] {

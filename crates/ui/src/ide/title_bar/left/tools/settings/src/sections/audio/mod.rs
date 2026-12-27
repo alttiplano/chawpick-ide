@@ -9,7 +9,14 @@ pub(crate) struct Audio {
 }
 
 impl Audio {
-    pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>, sound: &mut Option<app_audio::Sound>) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        group: Text,
+        view: &mut View<'_>,
+        sound: &mut Option<app_audio::Sound>,
+        action: &mut Option<crate::Action>,
+    ) {
         let lang = view.language;
         match group {
             Text::Music => {
@@ -29,7 +36,7 @@ impl Audio {
                     }
                 }
             }
-            Text::Voice => voice::show(ui, view, &mut self.list, sound),
+            Text::Voice => voice::show(ui, view, &mut self.list, sound, action),
             _ => unreachable!(),
         }
     }

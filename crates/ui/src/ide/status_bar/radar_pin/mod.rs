@@ -7,9 +7,13 @@ use eframe::egui::{self, Align2, Color32, FontId, Key, Rect, Sense, Ui, WidgetIn
 #[derive(Default)]
 pub(super) struct Pins {
     menu: Option<Metric>,
+    keyboard_open: bool,
 }
 
 impl Pins {
+    pub(super) fn is_open(&self) -> bool {
+        self.menu.is_some()
+    }
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, view: RadarView<'_>) -> Option<Metric> {
         let palette = Palette::of(ui.ctx());
         let font = FontId::proportional(13.);
@@ -55,6 +59,10 @@ impl Pins {
                 || keyboard
                 || (response.clicked() && !response.clicked_by(egui::PointerButton::Primary));
             if open {
+                self.keyboard_open = !response.secondary_clicked();
+                if !self.keyboard_open {
+                    response.surrender_focus();
+                }
                 self.menu = Some(metric);
             }
             if self.menu == Some(metric) {
@@ -97,12 +105,14 @@ impl Pins {
         let metric = self.menu?;
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             self.menu = None;
-            ui.memory_mut(|m| m.request_focus(id));
+            if self.keyboard_open {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
             ui.ctx().request_repaint();
             return None;
         }
         let name = language.text_with(Text::RadarUnpin, &[("metric", radar::label(language, metric))]);
-        let popup = unpin_menu(ui, rect, id, &name, opened);
+        let popup = unpin_menu(ui, rect, id, &name, opened && self.keyboard_open);
         if popup.inner || (!opened && popup.response.clicked_elsewhere()) {
             self.menu = None;
             ui.ctx().request_repaint();

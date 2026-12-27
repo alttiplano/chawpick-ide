@@ -7,11 +7,20 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 ## Work with the owner
 
 - “Te leo”, “I read you”, requests for an opinion or review, and similar discussion prompts
-  mean analysis only. Present findings and wait for an explicit go-ahead before editing.
-- Work one agreed step at a time. A plan describes future work. Implement only the authorized
-  scope. Preserve accepted behavior, text, visuals, timing and unrelated working-tree changes.
-- When working from a local plan, read the relevant step. Keep future steps pending until
-  requested. Report the files touched, checks actually run, remaining risks and next decision.
+  mean analysis only. Present findings and wait for an explicit go-ahead before editing; when
+  ready to execute, end with one brief line inviting a “go” (e.g., “Si te cuadra, dime «go»
+  y lo aplico, o dime qué ajustamos.”).
+- Implement only the authorized scope. When using a local plan, read the relevant steps.
+  A plan alone does not authorize work. Preserve accepted behavior, text, visuals, timing
+  and unrelated working-tree changes.
+- When the owner approves a full phase, complete its steps in order. Validate each step
+  before continuing without asking for a new “go” between steps. Pause only when the owner
+  must act or make a significant decision. For manual steps such as running SQL in Supabase,
+  provide the exact code and wait for the result before proceeding with dependent work.
+- At the end of each phase, briefly explain how things worked before, what changed and how
+  it helps. Report the files touched, checks actually run and remaining risks. If another
+  phase follows, end with “¿Go para continuar con la fase [número]?” using the next phase
+  number. Wait for explicit approval before starting it.
 - `NOTES.md` is the owner's personal notebook. Leave it out of routine project reviews.
   Its ideas and checkboxes never authorize work. Edit it only when the owner explicitly
   asks you to change that file. Keep technical checklists in the relevant plan.
@@ -91,6 +100,10 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   translations, Chinese glyphs and reduced motion when relevant.
 - For egui 0.38.1 implement `eframe::App::ui`. Place edge panels before the central panel.
   Prefer the pinned source in Cargo's registry for version-specific APIs. Reuse the window.
+- For popups, menus and modals, separate pointer clicks (`clicked_by(PointerButton::Primary)`)
+  from keyboard activation. Opening or dismissing with the pointer must not leave a focus ring
+  on the trigger or move focus to an inner close button; transfer and restore focus only for
+  keyboard navigation.
 - Keep secrets, callback URLs with codes, raw tokens and user content out of logs, errors,
   screenshots, fixtures and plans. Keep credential handling inside account. Test with fakes.
 
@@ -138,8 +151,9 @@ remove it with `scripts/linux/install-desktop.sh --remove`. For icon changes on 
 regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/assets/app-icon.sh`.
 
 Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
-sizes, resize, keyboard navigation and repeated interactions. For stateful flows check restart,
-offline behavior, cancellation and retry. Distinguish automated checks from manual or live tests.
+sizes, resize, keyboard navigation, pointer dismissal without lingering focus rings and repeated
+interactions. For stateful flows check restart, offline behavior, cancellation and retry.
+Distinguish automated checks from manual or live tests.
 
 For performance comparisons, use the same machine and workload. Report cold and warm
 starts separately when measuring startup. Report native package upgrades separately from

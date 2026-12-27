@@ -26,7 +26,7 @@ impl Target {
     ) -> Option<Self> {
         match self {
             Self::Slot(i) => {
-                if slots[i] == value {
+                if slots[i] == Some(WheelAction::Unavailable) || slots[i] == value {
                     return None;
                 }
                 slots[i] = value;
@@ -52,7 +52,13 @@ fn insert_after(slots: &mut [Option<WheelAction>; 8], after: usize, action: Whee
     let ccw = (1..8).find(|&step| slots[(after + 8 - step) % 8].is_none())?;
     let cw_moves = cw - 1;
     let cw_moves_zero = (1..cw).any(|step| (after + step).is_multiple_of(8));
-    if cw_moves < ccw || (cw_moves == ccw && !cw_moves_zero) {
+    let locked = |i: usize| slots[i % 8] == Some(WheelAction::Unavailable);
+    let cw_blocked = (1..cw).any(|step| locked(after + step));
+    let ccw_blocked = (0..ccw).any(|step| locked(after + 8 - step));
+    if cw_blocked && ccw_blocked {
+        return None;
+    }
+    if ccw_blocked || (!cw_blocked && (cw_moves < ccw || (cw_moves == ccw && !cw_moves_zero))) {
         for step in (1..cw).rev() {
             slots[(after + step + 1) % 8] = slots[(after + step) % 8];
         }
@@ -251,4 +257,17 @@ fn choose_plus_boundaries(filled: &[usize], gaps: &[usize], plus_count: usize, s
         have += 1;
     }
     chosen
+}
+
+#[test]
+fn insertion_never_moves_an_unknown_action() {
+    let mut slots = [None; 8];
+    slots[0] = Some(WheelAction::Settings);
+    slots[1] = Some(WheelAction::Unavailable);
+    assert_eq!(Target::Slot(1).apply(&mut slots, None), None);
+    assert_eq!(insert_after(&mut slots, 0, WheelAction::GitPull), Some(0));
+    assert_eq!(slots[1], Some(WheelAction::Unavailable));
+    assert_eq!(slots[7], Some(WheelAction::Settings));
+    slots[0] = Some(WheelAction::Unavailable);
+    assert_eq!(insert_after(&mut slots, 0, WheelAction::GitPull), None);
 }

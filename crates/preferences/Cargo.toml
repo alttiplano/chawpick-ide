@@ -8,6 +8,8 @@ repository.workspace = true
 
 [dependencies]
 app-i18n.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

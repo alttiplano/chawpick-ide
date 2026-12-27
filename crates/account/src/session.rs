@@ -1,3 +1,9 @@
+mod local;
+mod sign_out;
+
+pub use local::RestoreError;
+pub use sign_out::SignOut;
+
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -17,8 +23,8 @@ const MIN_GAP: u64 = 30;
 const FIRST_RETRY: u64 = 10;
 const MAX_RETRY: u64 = 5 * 60;
 
-// Recheck wall time periodically because the sleep timer can pause during suspend.
-const NAP: Duration = Duration::from_secs(5 * 60);
+// Check for a local sign-out in other processes without polling the keychain or repainting.
+const NAP: Duration = Duration::from_secs(2);
 
 // ----------------------------- MARK: Session handle
 
@@ -29,6 +35,8 @@ pub struct Session {
     photo: Photo,
     profile: String,
     saved: bool,
+    login: Option<local::Login>,
+    notify: Notify,
     offline: bool,
     news: Receiver<News>,
     orders: Sender<Order>,
@@ -45,6 +53,7 @@ enum News {
 
 enum Order {
     SignOut,
+    RetryNow,
 }
 
 /// A short reservation shared by the renewal worker and the desktop restart.
@@ -75,14 +84,15 @@ impl Session {
 
     /// Call off the UI thread because the initial keychain write may block.
     pub(crate) fn begin(origin: &str, grant: Grant, notify: Notify) -> Self {
-        let saved = Saved {
+        let mut saved = Saved {
+            login: [0; 16],
             user_id: grant.user.id.clone(),
             username: grant.user.username.clone(),
             refresh_token: grant.refresh_token.clone(),
         };
-        let saved = store::save(origin, &saved).is_ok();
+        let login = local::begin(origin, &mut saved);
         let access = Some((grant.access_token, grant.expires_at));
-        Self::start(origin, grant.user, grant.refresh_token, access, saved, notify)
+        Self::start(origin, grant.user, grant.refresh_token, access, login, notify)
     }
 
     fn resume(origin: &str, saved: Saved, notify: Notify) -> Self {
@@ -93,7 +103,7 @@ impl Session {
             avatar_url: None,
             login_provider: None,
         };
-        Self::start(origin, user, saved.refresh_token, None, true, notify)
+        Self::start(origin, user, saved.refresh_token, None, Some(saved.login), notify)
     }
 
     fn start(
@@ -101,9 +111,10 @@ impl Session {
         user: User,
         refresh_token: String,
         access: Option<(String, u64)>,
-        saved: bool,
+        login: Option<local::Login>,
         notify: Notify,
     ) -> Self {
+        let saved = login.is_some();
         let (access_token, expires_at) = access.unwrap_or_default();
         let (orders, inbox) = mpsc::channel();
         let (outbox, news) = mpsc::channel();
@@ -123,11 +134,11 @@ impl Session {
             refresh_token,
             access_token,
             expires_at,
-            saved,
+            login,
             offline: false,
             signed_out: Arc::clone(&signed_out),
             news: outbox,
-            notify,
+            notify: notify.clone(),
         };
         // A failed spawn disconnects the channel and ends the session.
         let _ = thread::Builder::new()
@@ -139,6 +150,8 @@ impl Session {
             user: Box::new(user),
             photo,
             saved,
+            login,
+            notify,
             offline: false,
             news,
             orders,
@@ -189,6 +202,13 @@ impl Session {
         self.offline
     }
 
+    /// Wakes the renewal worker promptly when general connectivity returns.
+    pub fn retry_now(&self) {
+        if self.offline {
+            let _ = self.orders.send(Order::RetryNow);
+        }
+    }
+
     /// Drains pending account changes and reports whether sign-in is required again.
     pub fn has_ended(&mut self) -> bool {
         loop {
@@ -207,22 +227,11 @@ impl Session {
     }
 
     /// Starts local and remote sign-out independently so an outage cannot block local cleanup.
-    pub fn sign_out(self) {
+    pub fn sign_out(self) -> SignOut {
         // Queue logout first so an in-flight renewal can distinguish sign-out from rejection.
         let _ = self.orders.send(Order::SignOut);
-        let (origin, user_id, signed_out) = (self.origin, self.user.id, self.signed_out);
-        let _ = thread::Builder::new()
-            .name("sign-out".to_owned())
-            .spawn(move || forget(&origin, &user_id, &signed_out));
+        SignOut::start(self)
     }
-}
-
-// Serialize deletion with this window's token writes and preserve a different account.
-fn forget(origin: &str, user_id: &str, signed_out: &Mutex<bool>) {
-    let mut signed_out = lock(signed_out);
-    *signed_out = true;
-    let _ = store::delete_if(origin, |saved| saved.user_id == user_id);
-    Photo::forget(origin, user_id);
 }
 
 impl fmt::Debug for Session {
@@ -238,7 +247,7 @@ impl fmt::Debug for Session {
 
 /// Asynchronous lookup because the keychain may prompt for an unlock.
 pub struct Restore {
-    found: Receiver<Option<Session>>,
+    found: Receiver<Result<Option<Session>, RestoreError>>,
 }
 
 impl Restore {
@@ -248,21 +257,25 @@ impl Restore {
         let origin = origin.to_owned();
         let (send, found) = mpsc::channel();
         let _ = thread::Builder::new().name("restore".to_owned()).spawn(move || {
-            let saved = store::load(&origin).ok().flatten();
-            let session = saved.map(|saved| Session::resume(&origin, saved, Arc::clone(&notify)));
+            let result = local::restore(&origin);
+            let cleanup = matches!(result, Ok(None));
+            let session = result.map(|saved| saved.map(|saved| Session::resume(&origin, saved, Arc::clone(&notify))));
             if send.send(session).is_ok() {
                 notify();
+            }
+            if cleanup {
+                local::retry_cleanup(&origin);
             }
         });
         Self { found }
     }
 
-    /// `None` while pending, `Some(None)` when sign-in is required. Consume the result once.
-    pub fn poll(&self) -> Option<Option<Session>> {
+    /// None while pending. Only a successful empty lookup means sign-in is required.
+    pub fn poll(&self) -> Option<Result<Option<Session>, RestoreError>> {
         match self.found.try_recv() {
             Ok(session) => Some(session),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(None),
+            Err(TryRecvError::Disconnected) => Some(Err(RestoreError::Storage)),
         }
     }
 }
@@ -279,7 +292,7 @@ struct Keeper {
     access_token: String,
     // Unix seconds, or zero until the first access token arrives.
     expires_at: u64,
-    saved: bool,
+    login: Option<local::Login>,
     offline: bool,
     renewal: Arc<AtomicBool>,
     signed_out: Arc<Mutex<bool>>,
@@ -302,9 +315,21 @@ impl Keeper {
                     let _ = self.logout();
                     return;
                 }
+                Ok(Order::RetryNow) => {
+                    if self.offline {
+                        due = now();
+                        retry = FIRST_RETRY;
+                    }
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
-                Err(RecvTimeoutError::Timeout) if now() < due => continue,
                 Err(RecvTimeoutError::Timeout) => {}
+            }
+            if self.login.is_some_and(|id| !local::current(&self.origin, id)) {
+                self.end(orders);
+                return;
+            }
+            if now() < due {
+                continue;
             }
             let Some(_guard) = RenewalGuard::acquire(&self.renewal) else {
                 due = now() + 1;
@@ -317,12 +342,7 @@ impl Keeper {
                     renew_at(self.expires_at)
                 }
                 Err(Error::Rejected) => {
-                    // Local sign-out can remove the keychain entry while renewal is in progress.
-                    if let Ok(Order::SignOut) = orders.try_recv() {
-                        let _ = self.logout();
-                    } else {
-                        self.tell(News::Ended);
-                    }
+                    self.end(orders);
                     return;
                 }
                 Err(_) => {
@@ -335,12 +355,21 @@ impl Keeper {
         }
     }
 
+    // Local sign-out may have overtaken the worker during a renewal or a state check.
+    fn end(&mut self, orders: &Receiver<Order>) {
+        if let Ok(Order::SignOut) = orders.try_recv() {
+            let _ = self.logout();
+        } else {
+            self.tell(News::Ended);
+        }
+    }
+
     // A rejection ends the session. Other errors keep it alive for retry.
     fn renew(&mut self) -> Result<(), Error> {
-        if self.saved {
+        if let Some(login) = self.login {
             // Another window may have rotated the token or signed out.
             match store::load(&self.origin) {
-                Ok(Some(saved)) if saved.user_id == self.user.id => {
+                Ok(Some(saved)) if saved.user_id == self.user.id && saved.login == login => {
                     if self.pending_from.as_ref() != Some(&saved.refresh_token) {
                         self.refresh_token = saved.refresh_token;
                         self.set_pending(None);
@@ -355,9 +384,9 @@ impl Keeper {
         match api::refresh(&self.origin, &from) {
             Ok(grant) => self.apply_renewal(grant, from),
             Err(Error::Rejected) => {
-                // Preserve any replacement token saved while the request was in flight.
-                let expected = self.pending_from.as_ref().unwrap_or(&from);
-                let _ = store::delete_if(&self.origin, |saved| &saved.refresh_token == expected);
+                if let Some(login) = self.login {
+                    local::reject(&self.origin, login, self.pending_from.as_ref().unwrap_or(&from));
+                }
                 Err(Error::Rejected)
             }
             Err(error) => Err(error),
@@ -422,13 +451,21 @@ impl Keeper {
     // Check the original token again to avoid overwriting another window's renewal.
     fn save(&self, from: &str) -> Result<bool, Error> {
         let signed_out = lock(&self.signed_out);
-        if !self.saved || *signed_out {
+        let Some(login) = self.login else { return Ok(true) };
+        if *signed_out {
             return Ok(true);
         }
+        let Ok(_lock) = local::credentials(&self.origin) else {
+            return Ok(false);
+        };
+        if !local::current(&self.origin, login) {
+            return Err(Error::Rejected);
+        }
         match store::load(&self.origin) {
-            Ok(Some(saved)) if saved.user_id == self.user.id => {
+            Ok(Some(saved)) if saved.user_id == self.user.id && saved.login == login => {
                 if saved.refresh_token == from {
                     let renewed = Saved {
+                        login,
                         user_id: self.user.id.clone(),
                         username: self.user.username.clone(),
                         refresh_token: self.refresh_token.clone(),
@@ -476,10 +513,9 @@ fn lock(signed_out: &Mutex<bool>) -> MutexGuard<'_, bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
     use std::sync::mpsc::Receiver;
 
-    use super::{MIN_GAP, Restore, Session, forget, now, renew_at};
+    use super::{MIN_GAP, Restore, Session, local, now, renew_at};
     use crate::api::{Grant, User};
     use crate::store::{self, Saved, keychain};
     use crate::test_support::{
@@ -497,10 +533,16 @@ mod tests {
 
     fn saved(refresh_token: &str) -> Saved {
         Saved {
+            login: [0; 16],
             user_id: "u".to_owned(),
             username: "zorin".to_owned(),
             refresh_token: refresh_token.to_owned(),
         }
+    }
+
+    fn restored(origin: &str) -> Option<Session> {
+        let (notify, news) = notifier();
+        found(&Restore::start(origin, move || notify()), &news)
     }
 
     fn grant(expires_at: u64) -> Grant {
@@ -529,7 +571,7 @@ mod tests {
         loop {
             news.recv_timeout(PATIENCE).unwrap();
             if let Some(found) = restore.poll() {
-                return found;
+                return found.unwrap();
             }
         }
     }
@@ -551,6 +593,7 @@ mod tests {
 
     fn other_account() -> Saved {
         Saved {
+            login: [0; 16],
             user_id: "v".to_owned(),
             username: "other".to_owned(),
             refresh_token: "r9".to_owned(),
@@ -575,7 +618,7 @@ mod tests {
             refresh_token: "r1".into(),
             access_token: String::new(),
             expires_at: 0,
-            saved: false,
+            login: None,
             offline: false,
             pending_from: None,
             renewal: Default::default(),
@@ -628,7 +671,7 @@ mod tests {
                 user,
                 String::new(),
                 Some(("a".into(), LATER)),
-                false,
+                None,
                 notify,
             );
             assert_eq!(session.display_name(), expected);
@@ -641,8 +684,15 @@ mod tests {
     fn a_new_session_goes_to_the_keychain_when_there_is_one() {
         let origin = closed_origin();
         let (notify, _news) = notifier();
-        assert!(Session::begin(&origin, grant(LATER), notify).is_saved());
-        assert_eq!(store::load(&origin).unwrap(), Some(saved("r1")));
+        let session = Session::begin(&origin, grant(LATER), notify);
+        assert!(session.is_saved());
+        assert_eq!(
+            store::load(&origin).unwrap(),
+            Some(Saved {
+                login: session.login.unwrap(),
+                ..saved("r1")
+            })
+        );
 
         keychain::remove_for(&origin);
         let (notify, _news) = notifier();
@@ -669,6 +719,7 @@ mod tests {
             r#"{"grant_type":"refresh_token","refresh_token":"r1-newer"}"#
         );
         let renewed = Saved {
+            login: [0; 16],
             user_id: "u".to_owned(),
             username: "renamed".to_owned(),
             refresh_token: "r2".to_owned(),
@@ -687,6 +738,35 @@ mod tests {
         assert!(session.has_ended());
         assert_eq!(store::load(&origin).unwrap(), None);
         web.join().unwrap();
+    }
+
+    #[test]
+    fn rejection_protects_rotated_tokens_and_blocks_restore_if_the_keychain_locks() {
+        let origin = closed_origin();
+        store::save(&origin, &saved("newer")).unwrap();
+        local::reject(&origin, [0; 16], "old");
+        assert_eq!(local::restore(&origin).unwrap(), Some(saved("newer")));
+        keychain::remove_for(&origin);
+        local::reject(&origin, [0; 16], "newer");
+        keychain::unlock(&origin);
+        assert!(restored(&origin).is_none());
+    }
+
+    #[test]
+    fn restored_account_recovers_after_a_temporary_web_failure() {
+        let (origin, web) = fake_web(&[("503 Service Unavailable", ""), ("200 OK", RENEWED)]);
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut session = restored(&origin).unwrap();
+        assert!(eventually(|| !session.has_ended() && session.is_offline()));
+        assert_eq!(session.username(), "zorin");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(super::FIRST_RETRY) + PATIENCE;
+        while session.is_offline() {
+            assert!(!session.has_ended());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(web.join().unwrap().len(), 2);
     }
 
     #[test]
@@ -716,7 +796,7 @@ mod tests {
             refresh_token: "r1".into(),
             access_token: String::new(),
             expires_at: 0,
-            saved: true,
+            login: Some([0; 16]),
             offline: false,
             pending_from: None,
             renewal: Default::default(),
@@ -783,11 +863,11 @@ mod tests {
     fn signing_out_leaves_another_accounts_session_alone() {
         let origin = closed_origin();
         store::save(&origin, &other_account()).unwrap();
-        forget(&origin, "u", &Mutex::new(false));
+        assert!(local::delete(&origin, "u", [0; 16]));
         assert_eq!(store::load(&origin).unwrap(), Some(other_account()));
 
         store::save(&origin, &saved("r1")).unwrap();
-        forget(&origin, "u", &Mutex::new(false));
+        assert!(local::delete(&origin, "u", [0; 16]));
         assert_eq!(store::load(&origin).unwrap(), None);
     }
 
@@ -826,10 +906,99 @@ mod tests {
         let origin = closed_origin();
         let (notify, _news) = notifier();
         let session = Session::begin(&origin, grant(LATER), notify);
-        assert_eq!(store::load(&origin).unwrap(), Some(saved("r1")));
+        assert!(store::load(&origin).unwrap().is_some());
 
         session.sign_out();
         assert!(eventually(|| store::load(&origin).unwrap().is_none()));
+    }
+
+    #[test]
+    fn closing_the_window_normally_keeps_the_login_for_offline_use() {
+        let origin = closed_origin();
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut recovered = restored(&origin).unwrap();
+        assert!(eventually(|| !recovered.has_ended() && recovered.is_offline()));
+        assert_eq!(recovered.username(), "zorin");
+    }
+
+    #[test]
+    fn immediate_exit_with_a_locked_keychain_blocks_restore_and_retries_cleanup() {
+        let origin = closed_origin();
+        let session = Session::begin(&origin, grant(LATER), notifier().0);
+        keychain::remove_for(&origin);
+        drop(session.sign_out());
+        assert!(restored(&origin).is_none());
+        keychain::unlock(&origin);
+        assert!(restored(&origin).is_none());
+        assert!(eventually(|| store::load(&origin).unwrap().is_none()));
+    }
+
+    #[test]
+    fn marker_is_durable_before_keychain_cleanup_or_the_web_response() {
+        let (web, origin) = hand_web();
+        let session = Session::begin(&origin, grant(LATER), notifier().0);
+        let guard = local::credentials(&origin).unwrap();
+        let mut task = session.sign_out();
+        let (request, _) = web.accept().unwrap();
+        read_request(&request);
+        assert!(eventually(|| task.poll() == Some(true)));
+        assert!(store::load(&origin).unwrap().is_some());
+        assert!(restored(&origin).is_none());
+        drop(guard);
+        answer(&request, "200 OK", r#"{"ok":true}"#);
+        assert!(eventually(|| store::load(&origin).unwrap().is_none()));
+    }
+
+    #[test]
+    fn offline_windows_notice_a_local_sign_out_even_when_the_keychain_is_locked() {
+        let origin = closed_origin();
+        let first = Session::begin(&origin, grant(LATER), notifier().0);
+        let mut second = restored(&origin).unwrap();
+        assert!(eventually(|| !second.has_ended() && second.is_offline()));
+        keychain::remove_for(&origin);
+        drop(first.sign_out());
+        assert!(eventually(|| second.has_ended()));
+        keychain::unlock(&origin);
+        assert!(restored(&origin).is_none());
+    }
+
+    #[test]
+    fn old_window_and_cleanup_cannot_remove_a_new_login_for_the_same_user() {
+        let origin = closed_origin();
+        let old = Session::begin(&origin, grant(LATER), notifier().0);
+        let mut grant = grant(LATER);
+        grant.refresh_token = "new-login".into();
+        let new = Session::begin(&origin, grant, notifier().0);
+        assert_ne!(old.login, new.login);
+        let mut task = old.sign_out();
+        assert!(eventually(|| task.poll() == Some(true)));
+        local::retry_cleanup(&origin);
+        assert_eq!(restored(&origin).unwrap().login, new.login);
+        assert_eq!(store::load(&origin).unwrap().unwrap().refresh_token, "new-login");
+    }
+
+    #[test]
+    fn a_late_renewal_cannot_undo_a_sign_out_when_deletion_failed() {
+        let (mut session, origin) = renew_while(|origin| {
+            keychain::remove_for(origin);
+            local::close(origin, [0; 16]).unwrap();
+        });
+        assert!(session.has_ended());
+        keychain::unlock(&origin);
+        assert_eq!(store::load(&origin).unwrap(), Some(saved("r1")));
+        assert!(restored(&origin).is_none());
+    }
+
+    #[test]
+    fn explicit_login_after_sign_out_works_and_ignores_delayed_cleanup() {
+        let origin = closed_origin();
+        let first = Session::begin(&origin, grant(LATER), notifier().0);
+        keychain::remove_for(&origin);
+        drop(first.sign_out());
+        keychain::unlock(&origin);
+        let second = Session::begin(&origin, grant(LATER), notifier().0);
+        local::retry_cleanup(&origin);
+        assert_eq!(restored(&origin).unwrap().login, second.login);
     }
 
     #[test]
@@ -846,13 +1015,44 @@ mod tests {
     }
 
     #[test]
-    fn restore_without_a_saved_session_or_a_keychain_asks_to_sign_in() {
+    fn restore_distinguishes_a_missing_entry_from_a_locked_keychain() {
         keychain::remove_for("https://restore-no-keychain.test");
         for origin in ["https://restore-empty.test", "https://restore-no-keychain.test"] {
             let (notify, news) = notifier();
             let restore = Restore::start(origin, move || notify());
-            assert!(found(&restore, &news).is_none(), "{origin}");
+            news.recv_timeout(PATIENCE).unwrap();
+            let result = restore.poll().unwrap();
+            if origin == "https://restore-empty.test" {
+                assert!(matches!(result, Ok(None)));
+            } else {
+                assert!(matches!(result, Err(super::RestoreError::Keychain)));
+            }
         }
+    }
+
+    #[test]
+    fn retry_now_wakes_an_offline_session_without_waiting_for_backoff() {
+        let (origin, web) = fake_web(&[
+            ("503 Service Unavailable", ""),
+            ("503 Service Unavailable", ""),
+            ("200 OK", RENEWED),
+        ]);
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut session = restored(&origin).unwrap();
+        assert!(eventually(|| !session.has_ended() && session.is_offline()));
+
+        // A second 503 keeps the session in reconnecting state.
+        session.retry_now();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        assert!(!session.has_ended() && session.is_offline());
+
+        // Once the server recovers, retry_now completes promptly without waiting 10+ seconds.
+        let started = std::time::Instant::now();
+        session.retry_now();
+        assert!(eventually(|| !session.has_ended() && !session.is_offline()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(super::FIRST_RETRY));
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(web.join().unwrap().len(), 3);
     }
 }
 
