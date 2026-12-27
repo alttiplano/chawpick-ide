@@ -65,3 +65,59 @@ fn modal_tracks_the_viewport_blocks_input_without_focusing_the_opener_on_pointer
     assert!(closed);
     assert!(!window.context().memory(|memory| memory.has_focus(opener)));
 }
+
+#[test]
+fn empty_note_icon_and_label_open_the_same_header_popup() {
+    use app_window::test_support::press;
+    use egui::{Event, Key};
+
+    for (language, scale, theme) in [
+        (Language::English, 1., Theme::Dark),
+        (Language::Spanish, 1.5, Theme::Light),
+        (Language::SimplifiedChinese, 2., Theme::Dark),
+    ] {
+        let window = Window::new(crate::MIN_SIZE * scale, scale, 1.);
+        window.set_theme(theme);
+        let ctx = window.context();
+        let mut dialog = Dialog::open(MiniApp::Notes, Id::unique("launcher"));
+        let mut notes = app_notes::Notes::open(ctx, None);
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                assert!(!dialog.show(ui.ctx(), language, &mut notes));
+            })
+        };
+        draw(vec![]);
+        let empty = draw(vec![]);
+        let top = find(&empty, language.text(Text::NoteNew)).rect;
+        let center = find(&empty, language.text(Text::NoteFirst)).rect;
+        let icon = center.center_top() + vec2(0., 33.);
+        let label = center.center_bottom() - vec2(0., 20.);
+        let mut reference = None;
+        for target in [top.center(), icon, label] {
+            draw(pointer(target, Some(true)));
+            draw(pointer(target, Some(false)));
+            draw(vec![]);
+            let panel = draw(vec![]);
+            let cancel = find(&panel, language.text(Text::Cancel)).rect;
+            let id = ctx.layer_id_at(cancel.center()).unwrap().id;
+            let bounds = ctx.memory(|m| m.area_rect(id).unwrap());
+            assert_eq!(*reference.get_or_insert(id), id);
+            assert!(
+                bounds.top() >= top.bottom() && bounds.top() < top.bottom() + 12.,
+                "{bounds:?} {top:?}"
+            );
+            assert!(window.screen().contains_rect(bounds));
+            if target != label {
+                draw(press(Key::Escape));
+                draw(vec![]);
+                assert!(!egui::Popup::is_any_open(ctx));
+            }
+        }
+        draw(vec![Event::Text("Agenda".into())]);
+        draw(press(Key::Enter));
+        let created = draw(vec![]);
+        find(&created, "Agenda  ▾");
+        assert!(!created.iter().any(|w| w.text == language.text(Text::NoteFirst)));
+        assert!(!egui::Popup::is_any_open(ctx));
+    }
+}

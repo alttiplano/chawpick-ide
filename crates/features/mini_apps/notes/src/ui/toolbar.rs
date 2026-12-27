@@ -9,11 +9,21 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
     let label = lang.text(key);
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, label));
     let p = Palette::of(ui.ctx());
-    let active = selected || response.hovered() || response.has_focus();
+    let popup_open = matches!(key, Text::NoteFiles | Text::NoteNew)
+        && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let active = popup_open || selected || response.hovered() || response.has_focus();
     let ink = if active { Accent::of(ui.ctx()) } else { p.muted };
     let painter = ui.painter();
     if active {
-        painter.rect_filled(rect, 5, p.control_hover);
+        painter.rect_filled(
+            rect,
+            5,
+            if popup_open || selected {
+                ink.gamma_multiply(0.13)
+            } else {
+                p.control_hover
+            },
+        );
     }
     if response.has_focus() {
         painter.rect_stroke(rect, 5, (1., ink), StrokeKind::Inside);

@@ -57,12 +57,16 @@ impl Notes {
         self.editor.select();
     }
 
-    fn add(&mut self, body: String) {
+    fn add(&mut self, body: String, name: Option<String>) {
         self.flush();
         if self.notes.len() == 1 && self.notes[0].placeholder {
             self.notes.clear();
         }
-        self.notes.insert(0, Note::new(body));
+        let mut note = Note::new(body);
+        if let Some(name) = name {
+            note.name = name;
+        }
+        self.notes.insert(0, note);
         self.active = 0;
         self.editor.select();
         self.save();
@@ -77,7 +81,7 @@ impl Notes {
         self.due = None;
         if let Some(store) = &self.store {
             let note = &self.notes[self.active];
-            store.send(Command::Save(note.id.clone(), note.body.clone()));
+            store.send(Command::Save(note.id.clone(), note.body.clone(), note.name.clone()));
         }
     }
 
@@ -99,7 +103,11 @@ impl Notes {
 
     fn act(&mut self, action: Action, ctx: &Context) {
         match action {
-            Action::New => self.add(String::new()),
+            Action::New(name) => self.add(String::new(), Some(name)),
+            Action::Rename(name) => {
+                self.notes[self.active].name = name;
+                self.save();
+            }
             Action::Select(index) => {
                 self.flush();
                 self.active = index;
@@ -162,7 +170,7 @@ impl Notes {
             self.transfer = None;
             match result {
                 Ok(Some(text)) => {
-                    self.add(text);
+                    self.add(text, None);
                     self.notice = Some(Text::NoteLocal);
                 }
                 Ok(None) => self.notice = Some(Text::NoteSaved),

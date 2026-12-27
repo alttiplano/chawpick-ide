@@ -9,6 +9,8 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 struct Metadata {
+    #[serde(default)]
+    name: Option<String>,
     version: u32,
     id: String,
 }
@@ -16,7 +18,7 @@ struct Metadata {
 pub(super) struct Files {
     root: PathBuf,
     // Compare under the profile lock so two IDE windows cannot overwrite divergent edits.
-    originals: HashMap<String, String>,
+    originals: HashMap<String, (String, Option<String>)>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -72,14 +74,14 @@ impl Files {
         Err(ErrorKind::WouldBlock.into())
     }
 
-    fn body(&self, id: &str) -> io::Result<String> {
+    fn body(&self, id: &str) -> io::Result<(String, Option<String>)> {
         let dir = self.root.join(id);
         directory(&dir)?;
         let meta: Metadata = serde_json::from_str(&read(&dir.join("metadata.json"))?)?;
         if meta.version != 1 || meta.id != id {
             return Err(ErrorKind::InvalidData.into());
         }
-        read(&dir.join("content.md"))
+        Ok((read(&dir.join("content.md"))?, meta.name))
     }
 
     pub(super) fn load(&mut self) -> io::Result<(Vec<Note>, bool)> {
@@ -107,7 +109,11 @@ impl Files {
                 .into_iter()
                 .map(|(_, id, body)| {
                     self.originals.insert(id.clone(), body.clone());
-                    Note::load(id, body)
+                    let mut note = Note::load(id, body.0);
+                    if let Some(name) = body.1 {
+                        note.name = name;
+                    }
+                    note
                 })
                 .collect(),
             partial,
@@ -131,38 +137,47 @@ impl Files {
         Err(ErrorKind::AlreadyExists.into())
     }
 
-    pub(super) fn save_or_copy(&mut self, id: &str, body: String) -> io::Result<Option<String>> {
+    pub(super) fn save_or_copy(&mut self, id: &str, body: String, name: String) -> io::Result<Option<String>> {
         let _lock = self.lock()?;
         match self.check(id) {
             Ok(exists) => {
-                self.persist(id, body, exists)?;
+                self.persist(id, body, name, exists)?;
                 Ok(None)
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists && self.originals.contains_key(id) => {
                 let new_id = Note::new(String::new()).id;
-                self.persist(&new_id, body, false)?;
+                self.persist(&new_id, body, name, false)?;
                 Ok(Some(new_id))
             }
             Err(e) => Err(e),
         }
     }
 
-    fn persist(&mut self, id: &str, body: String, exists: bool) -> io::Result<()> {
+    fn persist(&mut self, id: &str, body: String, name: String, exists: bool) -> io::Result<()> {
         let dir = self.root.join(id);
+        let meta = Metadata {
+            version: 1,
+            id: id.to_owned(),
+            name: Some(name),
+        };
         if exists {
-            write(&dir.join("content.md"), &body)?;
+            let original = self.originals.get_mut(id).ok_or(ErrorKind::InvalidData)?;
+            if original.0 != body {
+                write(&dir.join("content.md"), &body)?;
+                original.0 = body;
+            }
+            if original.1 != meta.name {
+                write(&dir.join("metadata.json"), &serde_json::to_string(&meta)?)?;
+                original.1 = meta.name;
+            }
         } else {
             // Publish both files together. A crash can only leave a hidden staging directory.
             let tmp = tempfile::tempdir_in(&self.root)?;
-            let meta = Metadata {
-                version: 1,
-                id: id.to_owned(),
-            };
             write(&tmp.path().join("metadata.json"), &serde_json::to_string(&meta)?)?;
             write(&tmp.path().join("content.md"), &body)?;
             fs::rename(tmp.path(), dir)?;
+            self.originals.insert(id.to_owned(), (body, meta.name));
         }
-        self.originals.insert(id.to_owned(), body);
         Ok(())
     }
 
@@ -191,16 +206,22 @@ mod tests {
         let mut first = Files::new(tmp.path().into());
         let mut second = Files::new(tmp.path().into());
         let id = Note::new(String::new()).id;
-        first.save_or_copy(&id, "one".into()).unwrap();
+        first.save_or_copy(&id, "one".into(), "Test".into()).unwrap();
         second.load().unwrap();
-        first.save_or_copy(&id, "two".into()).unwrap();
-        let copy = second.save_or_copy(&id, "three".into()).unwrap().unwrap();
+        first.save_or_copy(&id, "two".into(), "Test".into()).unwrap();
+        let copy = second
+            .save_or_copy(&id, "three".into(), "Test".into())
+            .unwrap()
+            .unwrap();
         assert_ne!(copy, id);
-        assert_eq!(second.body(&copy).unwrap(), "three");
+        assert_eq!(second.body(&copy).unwrap().0, "three");
         assert!(second.delete(&id).is_err());
-        assert_eq!(first.body(&id).unwrap(), "two");
+        assert_eq!(first.body(&id).unwrap().0, "two");
         first.delete(&id).unwrap();
-        let recovered = second.save_or_copy(&id, "stale".into()).unwrap().unwrap();
+        let recovered = second
+            .save_or_copy(&id, "stale".into(), "Test".into())
+            .unwrap()
+            .unwrap();
         assert_ne!(recovered, id);
         assert!(!tmp.path().join(&id).exists());
         assert_eq!(first.load().unwrap().0.len(), 2);
@@ -212,17 +233,17 @@ mod tests {
         let mut files = Files::new(tmp.path().into());
         let id = Note::new(String::new()).id;
         let damaged = Note::new(String::new()).id;
-        files.save_or_copy(&id, "healthy".into()).unwrap();
-        files.save_or_copy(&damaged, "other".into()).unwrap();
+        files.save_or_copy(&id, "healthy".into(), "Test".into()).unwrap();
+        files.save_or_copy(&damaged, "other".into(), "Test".into()).unwrap();
         let meta = tmp.path().join(&damaged).join("metadata.json");
         fs::write(&meta, "{}").unwrap();
         let (loaded, partial) = files.load().unwrap();
         assert!(partial);
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].id, id);
-        assert!(files.save_or_copy(&damaged, "new".into()).is_err());
+        assert!(files.save_or_copy(&damaged, "new".into(), "Test".into()).is_err());
         assert!(files.delete(&damaged).is_err());
         assert_eq!(fs::read_to_string(&meta).unwrap(), "{}");
-        assert!(files.save_or_copy("../other", "new".into()).is_err());
+        assert!(files.save_or_copy("../other", "new".into(), "Test".into()).is_err());
     }
 }

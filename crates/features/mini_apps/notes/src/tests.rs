@@ -28,15 +28,16 @@ fn offline_typing_autosaves_flushes_on_close_and_isolates_profiles() {
     let b = tmp.path().join("b/notes");
     let window = Window::new(vec2(920., 480.), 1., 1.);
     let mut app = open(&window, &a);
+    app.act(Action::New("Agenda".into()), window.context());
     let id = app.notes[0].id.clone();
     let content = a.join(&id).join("content.md");
     let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
     draw(vec![]);
     draw(vec![Event::Text("# Café".into())]);
-    assert!(!content.exists());
+    assert_ne!(fs::read_to_string(&content).unwrap_or_default(), "# Café");
     wait_until(|| {
         draw(vec![]);
-        content.exists()
+        fs::read_to_string(&content).unwrap_or_default() == "# Café"
     });
     assert_eq!(fs::read_to_string(&content).unwrap(), "# Café");
     draw(vec![Event::Text(" 中文".into())]);
@@ -48,14 +49,14 @@ fn offline_typing_autosaves_flushes_on_close_and_isolates_profiles() {
     drop(other);
     let mut again = open(&window, &a);
     assert_eq!(again.notes[0].id, id);
-    assert_eq!(again.notes[0].title(""), "Café 中文");
+    assert_eq!(again.notes[0].title(""), "Agenda");
     again.act(Action::Delete, window.context());
     wait_until(|| {
         again.poll();
         !again.deleting
     });
     assert!(!content.exists());
-    assert!(again.notes[0].body.is_empty());
+    assert!(again.notes[0].placeholder);
 }
 
 #[test]
@@ -63,8 +64,8 @@ fn switching_and_exiting_drain_pending_writes() {
     let tmp = tempfile::tempdir().unwrap();
     let window = Window::new(vec2(920., 480.), 1., 1.);
     let mut app = open(&window, tmp.path());
-    app.add("first".into());
-    app.add("second".into());
+    app.add("first".into(), None);
+    app.add("second".into(), None);
     for (i, expected) in [(0, "second"), (1, "first")] {
         app.act(Action::Select(i), window.context());
         assert_eq!(app.notes[i].body, expected);
@@ -81,25 +82,136 @@ fn switching_and_exiting_drain_pending_writes() {
 fn temporary_profile_supports_creation_read_mode_and_delete_confirmation() {
     let window = Window::new(vec2(920., 480.), 1., 1.);
     let mut app = Notes::open(window.context(), None);
+    app.act(Action::New("First".into()), window.context());
     let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
     draw(vec![]);
     draw(vec![Event::Text("# First".into())]);
     for name in [
         "New note",
+        "Create",
         "Reading",
         "Write",
         "File actions",
-        "Delete note",
+        "Delete",
         "Cancel",
         "File actions",
-        "Delete note",
-        "Delete note",
+        "Delete",
+        "Delete",
     ] {
         draw(vec![]);
+        if name == "Create" {
+            draw(vec![Event::Text("Second".into())]);
+        }
         let pos = find(&draw(vec![]), name).rect.center();
         draw(pointer(pos, Some(true)));
         draw(pointer(pos, Some(false)));
     }
     assert_eq!(app.notes.len(), 1);
     assert_eq!(app.notes[0].body, "# First");
+}
+
+#[test]
+fn legacy_rename_survives_restart_without_tracking_visits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(740., 400.), 1., 1.);
+    let path = tmp.path();
+    let app = open(&window, path);
+    let id = app.notes[0].id.clone();
+    drop(app);
+    assert!(!path.join(".intro-seen").exists());
+    let dir = path.join(&id);
+    fs::create_dir(&dir).unwrap();
+    let metadata = serde_json::json!({"version":1,"id":id});
+    fs::write(dir.join("metadata.json"), metadata.to_string()).unwrap();
+    let body = "- [X] Primera tarea";
+    fs::write(dir.join("content.md"), body).unwrap();
+    let mut app = open(&window, path);
+    assert_eq!(app.notes[0].name, "Primera tarea");
+    app.act(Action::Rename("Plan del IDE".into()), window.context());
+    drop(app);
+    let restored = open(&window, path);
+    assert_eq!(restored.notes[0].name, "Plan del IDE");
+    assert_eq!(restored.notes[0].body, body);
+    assert_eq!(restored.notes[0].id, id);
+}
+
+#[test]
+fn name_prompt_cancels_and_rename_opens_from_list() {
+    let window = Window::new(vec2(610., 400.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
+    let click = |draw: &mut dyn FnMut(Vec<Event>) -> Vec<app_window::test_support::Widget>, name: &str| {
+        let pos = find(&draw(vec![]), name).rect.center();
+        draw(pointer(pos, Some(true)));
+        draw(pointer(pos, Some(false)));
+        draw(vec![]);
+    };
+    click(&mut draw, "New note");
+    draw(app_window::test_support::press(egui::Key::Escape));
+    assert!(!egui::Popup::is_any_open(window.context()));
+    click(&mut draw, "New note");
+    draw(vec![Event::Text("Plan".into())]);
+    click(&mut draw, "Create");
+    click(&mut draw, "Plan  ▾");
+    click(&mut draw, "Rename");
+    assert!(egui::Popup::is_any_open(window.context()));
+    let initial = find(&draw(vec![]), "Cancel").rect;
+    for _ in 0..60 {
+        assert_eq!(find(&draw(vec![]), "Cancel").rect, initial);
+    }
+    draw(vec![Event::Text(" IDE".into())]);
+    draw(app_window::test_support::press(egui::Key::Enter));
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.notes[0].name, "Plan IDE");
+}
+
+#[test]
+fn naming_popup_keeps_its_height_across_frames() {
+    let window = Window::new(vec2(920., 640.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
+    let plus = find(&draw(vec![]), "New note").rect.center();
+    draw(pointer(plus, Some(true)));
+    draw(pointer(plus, Some(false)));
+    draw(vec![]);
+    let cancel = find(&draw(vec![]), "Cancel").rect;
+    let ctx = window.context();
+    let id = ctx.layer_id_at(cancel.center()).unwrap().id;
+    let bounds = || ctx.memory(|m| m.area_rect(id).unwrap());
+    let start = bounds();
+    assert!(
+        start.height() < 175. && window.screen().contains_rect(start),
+        "{start:?}"
+    );
+    for _ in 0..120 {
+        let widgets = draw(vec![]);
+        assert_eq!(bounds(), start);
+        assert!(start.contains_rect(find(&widgets, "Create").rect));
+    }
+}
+
+#[test]
+fn empty_notes_settle_without_a_repaint_timer_and_keep_the_draft_on_repeated_clicks() {
+    let window = Window::new(vec2(900., 540.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    let mut draw = |events| window.run(events, |ui| app.show(ui, Language::English));
+    for _ in 0..6 {
+        draw(vec![]);
+    }
+    let empty = draw(vec![]);
+    assert!(
+        empty.repaint_delay > Duration::from_secs(1),
+        "{:?}",
+        empty.repaint_delay
+    );
+    let center = find(&empty.widgets, "Create a note").rect.center();
+    for part in ["Plan", " del IDE"] {
+        draw(pointer(center, Some(true)));
+        draw(pointer(center, Some(false)));
+        draw(vec![]);
+        draw(vec![Event::Text(part.into())]);
+    }
+    draw(app_window::test_support::press(egui::Key::Enter));
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.notes[0].name, "Plan del IDE");
 }

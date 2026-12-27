@@ -15,7 +15,7 @@ pub(super) use transfer::Transfer;
 
 pub(super) enum Command {
     Load,
-    Save(String, String),
+    Save(String, String, String),
     Delete(String),
 }
 
@@ -50,9 +50,9 @@ impl Store {
             for job in queue {
                 let reply = match job {
                     Command::Load => Reply::Loaded(files.load()),
-                    Command::Save(id, body) => {
+                    Command::Save(id, body, name) => {
                         let target = copies.get(&id).unwrap_or(&id);
-                        let result = files.save_or_copy(target, body).map(|copy| {
+                        let result = files.save_or_copy(target, body, name).map(|copy| {
                             if let Some(new_id) = copy {
                                 copies.insert(id.clone(), new_id);
                                 true

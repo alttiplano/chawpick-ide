@@ -3,6 +3,7 @@ use crate::markdown::Parsed;
 pub(crate) struct Note {
     pub id: String,
     pub body: String,
+    pub name: String,
     pub revision: u64,
     pub placeholder: bool,
     pub failure: Option<app_i18n::Text>,
@@ -19,6 +20,7 @@ impl Note {
     pub fn load(id: String, body: String) -> Self {
         Self {
             id,
+            name: legacy_name(&body),
             parsed: Parsed::new(&body),
             body,
             revision: 0,
@@ -34,11 +36,25 @@ impl Note {
     }
 
     pub fn title<'a>(&'a self, fallback: &'a str) -> &'a str {
-        self.body
-            .lines()
-            .next()
-            .map(|s| s.trim().trim_start_matches('#').trim())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(fallback)
+        if self.name.is_empty() { fallback } else { &self.name }
     }
+}
+
+// Older notes and imports have no explicit name. Derive one only when opening them.
+fn legacy_name(body: &str) -> String {
+    body.lines()
+        .find_map(|line| {
+            let text = line.trim().trim_start_matches('#').trim();
+            let text = ["- ", "* ", "+ "]
+                .iter()
+                .find_map(|p| text.strip_prefix(p))
+                .unwrap_or(text);
+            let text = ["[x]", "[X]", "[ ]"]
+                .iter()
+                .find_map(|p| text.strip_prefix(p))
+                .unwrap_or(text)
+                .trim();
+            (!text.is_empty()).then(|| text.chars().take(80).collect())
+        })
+        .unwrap_or_default()
 }

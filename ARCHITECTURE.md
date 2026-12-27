@@ -140,7 +140,10 @@ IDE/
   Preview never fetches linked resources. `rfd` opens native Markdown import and export
   dialogs on demand. Import creates a local copy and never writes back to the original.
   Each entry under `notes/<id>/` contains versioned `metadata.json` and UTF-8 `content.md`.
-  The title comes from the first line. One worker per open profile holds the last saved text
+  The optional metadata name is independent of Markdown. Legacy notes and imports derive
+  an initial name from the first nonempty line, stripping task syntax. The empty state
+  and header share one naming popup anchored to the header's create button.
+  One worker per open profile holds the last saved name and text
   for comparison under a file lock. It stages new directories, atomically replaces content
   and forks a copy on a concurrent edit. Edits queue after 500 ms idle or on navigation.
   Notes stay on this device in plain text. There is no network client in this feature.

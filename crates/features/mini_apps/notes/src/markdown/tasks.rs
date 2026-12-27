@@ -42,6 +42,22 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
             if a != b || a < start {
                 return None;
             }
+            if let Some((digits, tail)) = line.split_once(". ")
+                && digits.len() <= 9
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && let Ok(number) = digits.parse::<u32>()
+                && a >= start + digits.len() + 2
+            {
+                if tail.trim().is_empty() {
+                    body.replace_range(begin..end, "");
+                    let pos = body[..begin].chars().count();
+                    return Some(pos..pos);
+                }
+                let prefix = format!("\n{}{}. ", &body[begin..start], number + 1);
+                body.insert_str(a, &prefix);
+                let pos = selection.start + prefix.chars().count();
+                return Some(pos..pos);
+            }
             let marker = if task {
                 "- [ ] "
             } else if line.starts_with("- ") {
@@ -100,4 +116,13 @@ fn unicode_task_shortcuts_and_empty_line_exit() {
     assert_eq!(text, "é\n- [x] 中文\n");
     assert_eq!(apply(&mut text, 8..10, Edit::Bold), Some(10..12));
     assert!(text.contains("**中文**"));
+}
+
+#[test]
+fn numbered_list_increments_and_exits() {
+    let mut body = "9. Guardar".to_string();
+    let cursor = apply(&mut body, 10..10, Edit::Continue).unwrap();
+    assert_eq!(body, "9. Guardar\n10. ");
+    apply(&mut body, cursor, Edit::Continue).unwrap();
+    assert_eq!(body, "9. Guardar\n");
 }

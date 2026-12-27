@@ -287,10 +287,16 @@ fn notes_accepts_typing_switches_notes_and_dismisses_inner_menus_first() {
     let lang = Language::English;
     let initial = h.draw(&window, lang, vec![]);
     let opened = h.click(&window, find(&initial.widgets, "Mini Apps").rect.center());
-    h.click(&window, find(&opened.widgets, "Notes").rect.center());
+    let empty = h.click(&window, find(&opened.widgets, "Notes").rect.center());
+    h.click(&window, find(&empty.widgets, "New note").rect.center());
+    h.draw(&window, lang, vec![Event::Text("First".into())]);
+    h.draw(&window, lang, press(Key::Enter));
+    h.draw(&window, lang, vec![]);
     let written = h.draw(&window, lang, vec![Event::Text("# First".into())]);
     find(&written.widgets, "First");
-    let second = h.click(&window, find(&written.widgets, "New note").rect.center());
+    h.click(&window, find(&written.widgets, "New note").rect.center());
+    let form = h.draw(&window, lang, vec![Event::Text("Second".into())]);
+    let second = h.click(&window, find(&form.widgets, "Create").rect.center());
     let title = second
         .widgets
         .iter()
@@ -300,11 +306,11 @@ fn notes_accepts_typing_switches_notes_and_dismisses_inner_menus_first() {
     let original = h.click(&window, find(&list.widgets, "First").rect.center());
     find(&original.widgets, "# First");
     let actions = h.click(&window, find(&original.widgets, "File actions").rect.center());
-    find(&actions.widgets, "Delete note");
+    find(&actions.widgets, "Delete");
     h.draw(&window, lang, press(Key::Escape));
     let closed = h.draw(&window, lang, vec![]);
     assert!(h.ide.mini_app.is_some());
-    assert!(!closed.widgets.iter().any(|w| w.text == "Delete note"));
+    assert!(!closed.widgets.iter().any(|w| w.text == "Delete"));
     h.draw(&window, lang, press(Key::Escape));
     h.draw(&window, lang, vec![]);
     assert!(h.ide.mini_app.is_none());

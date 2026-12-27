@@ -59,7 +59,7 @@ impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
         let id = ui.make_persistent_id(("markdown", &note.id));
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-        let range = state
+        let mut range = state
             .cursor
             .char_range()
             .map(|s| {
@@ -70,6 +70,10 @@ impl Editor {
                 let n = note.body.chars().count();
                 n..n
             });
+        if let Some(at) = self.insert_at.take() {
+            range = at..at;
+            edit = Some(Edit::Task);
+        }
         if ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
                 if i.consume_key(Modifiers::COMMAND, Key::Enter) || i.consume_key(Modifiers::CTRL, Key::Enter) {
@@ -109,7 +113,8 @@ impl Editor {
                 let mut toggle = None;
                 ui.add_space(12.);
                 ui.horizontal_top(|ui| {
-                    ui.add_space(37.);
+                    let gutter = 58. + (note.parsed.lines.ilog10() as f32 - 2.).max(0.) * 8.;
+                    ui.add_space(gutter);
                     let width = (ui.available_width() - 12.).max(36.);
                     let out = TextEdit::multiline(&mut note.body)
                         .id(id)
@@ -128,58 +133,64 @@ impl Editor {
                         note.changed();
                     }
                     let cursor = out.state.cursor.char_range().map_or(0, |r| r.primary.index.0);
-                    let (mut number, mut offset, mut logical_start) = (1, 0, 0);
-                    let mut first = true;
-                    let mut tasks = note.parsed.tasks.iter().peekable();
-                    let mut bytes = 0;
-                    for row in &out.galley.rows {
-                        let y = out.galley_pos.y + row.rect().center().y;
-                        let count = row.char_count_excluding_newline().0;
-                        if (offset..=offset + count).contains(&cursor) {
-                            self.position = (number, cursor - logical_start + 1);
+                    let rows = self.gutter.rows(&out.galley, note);
+                    let current = rows.partition_point(|line| line.start <= cursor).saturating_sub(1);
+                    if let Some(row) = rows.get(current) {
+                        self.position = (current + 1, cursor.saturating_sub(row.start) + 1);
+                    }
+                    let clip = ui.clip_rect();
+                    let first = rows.partition_point(|line| out.galley_pos.y + line.y < clip.top());
+                    for (index, row) in rows.iter().enumerate().skip(first) {
+                        let y = out.galley_pos.y + row.y;
+                        if y > clip.bottom() {
+                            break;
                         }
-                        if first {
-                            let next = bytes + note.body[bytes..].find('\n').map_or(note.body.len() - bytes, |n| n + 1);
-                            let task = tasks.next_if(|(at, _)| *at < next);
-                            let at = egui::pos2(left + 21., y);
-                            if ui.clip_rect().y_range().contains(y) {
-                                if let Some(&(byte, done)) = task {
-                                    let rect = Rect::from_center_size(at, vec2(18., 18.));
-                                    let mut checked = done;
-                                    let check = ui.put(rect, egui::Checkbox::without_text(&mut checked));
-                                    check.widget_info(|| {
-                                        egui::WidgetInfo::selected(
-                                            egui::Role::CheckBox,
-                                            true,
-                                            done,
-                                            lang.text(Text::NoteToggle),
-                                        )
-                                    });
-                                    if check.clicked() {
-                                        toggle = Some((byte, done));
-                                    }
-                                } else {
-                                    ui.painter().text(
-                                        at,
-                                        Align2::CENTER_CENTER,
-                                        number,
-                                        FontId::monospace(11.5),
-                                        if number == self.position.0 {
-                                            Accent::of(ui.ctx())
-                                        } else {
-                                            p.muted
-                                        },
-                                    );
-                                }
+                        let number = index + 1;
+                        let at = egui::pos2(left + gutter - 14., y);
+                        if let Some((byte, done)) = row.task {
+                            let rect = Rect::from_center_size(at, vec2(18., 18.));
+                            let mut checked = done;
+                            let check = ui.put(rect, egui::Checkbox::without_text(&mut checked));
+                            check.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::CheckBox,
+                                    true,
+                                    done,
+                                    lang.text(Text::NoteToggle),
+                                )
+                            });
+                            if check.clicked() {
+                                toggle = Some((byte, done));
                             }
-                            bytes = next;
+                        } else if index == current {
+                            let rect = Rect::from_center_size(at, vec2(18., 18.));
+                            let plus = ui
+                                .interact(rect, id.with("line_task"), egui::Sense::click())
+                                .on_hover_text(lang.text(Text::NoteTask));
+                            let ink = if plus.hovered() || plus.has_focus() {
+                                Accent::of(ui.ctx())
+                            } else {
+                                p.muted
+                            };
+                            ui.painter().rect_filled(rect, 4, p.control_hover);
+                            ui.painter().hline(at.x - 4. ..=at.x + 4., at.y, (1., ink));
+                            ui.painter().vline(at.x, at.y - 4. ..=at.y + 4., (1., ink));
+                            if plus.clicked() {
+                                self.insert_at = Some(row.start);
+                                ui.ctx().request_repaint();
+                            }
                         }
-                        first = row.ends_with_newline;
-                        offset += count + usize::from(first);
-                        if first {
-                            number += 1;
-                            logical_start = offset;
-                        }
+                        ui.painter().text(
+                            at - vec2(15., 0.),
+                            Align2::RIGHT_CENTER,
+                            number,
+                            FontId::monospace(11.5),
+                            if number == self.position.0 {
+                                Accent::of(ui.ctx())
+                            } else {
+                                p.muted
+                            },
+                        );
                     }
                 });
                 if let Some((at, done)) = toggle {
@@ -193,5 +204,44 @@ impl Editor {
             self.follow = Some((y / max).clamp(0., 1.));
         }
         self.scroll = y;
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Gutter {
+    layout: std::sync::Weak<egui::Galley>,
+    rows: Vec<Line>,
+}
+
+struct Line {
+    start: usize,
+    y: f32,
+    task: Option<(usize, bool)>,
+}
+
+impl Gutter {
+    // Wrapped rows share one logical line. Reuse the index until egui replaces the layout.
+    fn rows(&mut self, layout: &std::sync::Arc<egui::Galley>, note: &Note) -> &[Line] {
+        if std::ptr::eq(self.layout.as_ptr(), std::sync::Arc::as_ptr(layout)) {
+            return &self.rows;
+        }
+        self.layout = std::sync::Arc::downgrade(layout);
+        self.rows.clear();
+        let mut tasks = note.parsed.tasks.iter().peekable();
+        let (mut bytes, mut offset, mut first) = (0, 0, true);
+        for row in &layout.rows {
+            if first {
+                let next = bytes + note.body[bytes..].find('\n').map_or(note.body.len() - bytes, |n| n + 1);
+                self.rows.push(Line {
+                    start: offset,
+                    y: row.rect().center().y,
+                    task: tasks.next_if(|(at, _)| *at < next).copied(),
+                });
+                bytes = next;
+            }
+            first = row.ends_with_newline;
+            offset += row.char_count_excluding_newline().0 + usize::from(first);
+        }
+        &self.rows
     }
 }

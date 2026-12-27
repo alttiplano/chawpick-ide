@@ -8,6 +8,7 @@ pub(crate) struct Parsed {
     pub rows: Vec<Row>,
     pub tasks: Vec<(usize, bool)>,
     pub words: usize,
+    pub lines: u32,
 }
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ pub(crate) struct Part {
 impl Parsed {
     pub fn new(body: &str) -> Self {
         let mut result = Self {
+            lines: body.lines().count() as u32 + 1,
             words: body.split_whitespace().count(),
             ..Self::default()
         };
