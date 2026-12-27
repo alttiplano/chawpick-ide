@@ -42,18 +42,23 @@ fn main() -> eframe::Result {
 
     let mut app: Option<app_ui::App> = None;
     let mut onboarding_size = None;
+    let startup_size = std::rc::Rc::new(std::cell::Cell::new(None));
     loop {
+        let restored_size = startup_size.clone();
         let options = eframe::NativeOptions {
             viewport: viewport.clone(),
-            // The previous window's persisted geometry belongs to the editor.
-            window_builder: onboarding_size.map(|size: egui::Vec2| -> eframe::WindowBuilderHook {
-                Box::new(move |builder| {
+            window_builder: Some(Box::new(move |builder| {
+                if let Some(size) = onboarding_size {
                     builder
                         .with_maximized(false)
                         .with_fullscreen(false)
                         .with_inner_size(size)
-                })
-            }),
+                } else {
+                    // eframe has applied the normal geometry even when starting maximized.
+                    restored_size.set(builder.inner_size);
+                    builder
+                }
+            })),
             // App registers the same provider so Settings can warm its cache off-thread.
             system_font_fallback: false,
             ..Default::default()
@@ -70,6 +75,7 @@ fn main() -> eframe::Result {
                     slot @ None => slot.insert(app_ui::App::new(
                         app_brand::web_origin(),
                         cc,
+                        startup_size.get(),
                         package::for_updates(format, std::env::consts::ARCH),
                         relaunch,
                     )),

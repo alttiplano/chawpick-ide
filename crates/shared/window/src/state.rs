@@ -18,6 +18,7 @@ pub enum SetupWindow {
 pub struct WindowState {
     // eframe persists the visible window. Keep the main layout while a temporary view is active.
     saved_main: Option<(Vec2, bool)>,
+    startup_size: Option<Vec2>,
     normal_size: Option<Vec2>,
     normal_position: Option<Pos2>,
     temporary_active: bool,
@@ -28,7 +29,7 @@ pub struct WindowState {
 }
 
 impl WindowState {
-    pub fn load(storage: Option<&dyn eframe::Storage>) -> Self {
+    pub fn load(storage: Option<&dyn eframe::Storage>, startup_size: Option<Vec2>) -> Self {
         let saved_main = storage
             .and_then(|storage| eframe::get_value::<(Vec2, bool)>(storage, MAIN_LAYOUT_KEY))
             .filter(|(size, _)| size.is_finite() && size.x >= MIN_SIZE.x && size.y >= MIN_SIZE.y);
@@ -38,6 +39,9 @@ impl WindowState {
             .filter(|position| position.is_finite());
         Self {
             saved_main,
+            startup_size: startup_size
+                .filter(|size| size.is_finite())
+                .map(|size| size.max(MIN_SIZE)),
             normal_size: saved_main.map(|(size, _)| size),
             normal_position,
             ..Self::default()
@@ -90,7 +94,7 @@ impl WindowState {
             let restore_maximized = maximized || self.maximize_after_frame.is_some();
             self.maximize_after_frame = None;
             let normal = if restore_maximized {
-                self.normal_size.unwrap_or(INITIAL_SIZE)
+                self.normal_size.or(self.startup_size).unwrap_or(INITIAL_SIZE)
             } else {
                 size.max(MIN_SIZE)
             };
@@ -98,25 +102,25 @@ impl WindowState {
             self.temporary_active = true;
         }
 
-        // Only a fresh Wayland surface gets the compositor's initial placement.
-        // If launched maximized, first let the compositor reveal the normal editor size.
-        let replace = wayland && self.editor_visible && !ctx.input(|i| i.viewport().close_requested());
-        if entering && !replace {
+        // Restoring the old Wayland surface would briefly expose it at its previous position.
+        if wayland && self.editor_visible && !ctx.input(|i| i.viewport().close_requested()) {
+            self.editor_visible = false;
+            self.temporary_active = false;
+            self.awaiting_unmaximize = false;
+            return SetupWindow::Reopen(temporary_size(monitor));
+        }
+        if entering {
             buttons(ctx, false);
         }
 
         // Some compositors ignore size requests until the unmaximize has taken effect.
-        if maximized && (!replace || self.normal_size.is_none()) {
+        if maximized {
             if !self.awaiting_unmaximize {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
                 ctx.request_repaint();
                 self.awaiting_unmaximize = true;
             }
-            return if replace {
-                SetupWindow::AwaitRestore
-            } else {
-                SetupWindow::Current
-            };
+            return SetupWindow::Current;
         }
 
         // When the IDE launched maximized, this is our first chance to see its normal geometry.
@@ -130,12 +134,6 @@ impl WindowState {
         }
 
         self.editor_visible = false;
-        if replace {
-            self.temporary_active = false;
-            self.awaiting_unmaximize = false;
-            return SetupWindow::Reopen(temporary_size(monitor));
-        }
-
         let initial_placement = entering || self.awaiting_unmaximize;
         if initial_placement {
             self.retry_minimum_until = now + RESTORE_GRACE_SECONDS;
@@ -361,17 +359,19 @@ mod tests {
     }
 
     #[test]
-    fn wayland_waits_for_normal_geometry_when_started_maximized() {
-        let mut state = WindowState::default();
-        let mut window = Window::new(vec2(1920., 1048.), 1., 1.);
-        window.set_maximized(true);
-        draw(&window, &mut state, true);
-        assert_eq!(wayland_setup(&window, &mut state), SetupWindow::AwaitRestore);
-        let normal = vec2(950., 610.);
-        window.resize(normal, 1., 1.);
-        window.set_maximized(false);
-        assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Reopen(INITIAL_SIZE));
-        assert_eq!(state.saved_main, Some((normal, true)));
+    fn wayland_reopens_directly_when_started_maximized() {
+        for startup in [Some(vec2(950., 610.)), None] {
+            let mut state = WindowState::load(None, startup);
+            let window = Window::new(vec2(1920., 1048.), 1., 1.);
+            window.set_maximized(true);
+            draw(&window, &mut state, true);
+            let output = window.run(vec![], |ui| {
+                let placement = state.temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest(), true);
+                assert_eq!(placement, SetupWindow::Reopen(INITIAL_SIZE));
+            });
+            assert!(output.commands.is_empty());
+            assert_eq!(state.saved_main, Some((startup.unwrap_or(INITIAL_SIZE), true)));
+        }
     }
 
     #[test]
@@ -401,7 +401,7 @@ mod tests {
         let size = vec2(980., 680.);
         eframe::set_value(&mut storage, "editor_before_onboarding", &(size, true));
 
-        let mut state = WindowState::load(Some(&storage));
+        let mut state = WindowState::load(Some(&storage), None);
         let mut window = Window::new(INITIAL_SIZE, 1., 1.);
         let commands = draw(&window, &mut state, true);
         assert!(commands.contains(&InnerSize(size)));
@@ -487,7 +487,7 @@ mod tests {
         assert!(place(&window, &mut state, pos2(-1210., 25.), false).is_empty());
         let mut storage = Memory::default();
         state.save(&mut storage);
-        let mut resumed = WindowState::load(Some(&storage));
+        let mut resumed = WindowState::load(Some(&storage), None);
         assert_eq!(resumed.normal_position, Some(normal));
         assert_eq!(resumed.saved_main, Some((vec2(1000., 600.), true)));
         draw(&window, &mut resumed, true);
@@ -612,7 +612,7 @@ mod tests {
         assert!(draw(&window, &mut state, false).is_empty());
         let mut storage = Memory::default();
         state.save(&mut storage);
-        let mut resumed = WindowState::load(Some(&storage));
+        let mut resumed = WindowState::load(Some(&storage), None);
         window.resize(MIN_SIZE * 1.5, 1.5, 1.0);
         assert!(draw(&window, &mut resumed, false).contains(&InnerSize(INITIAL_SIZE)));
         assert_eq!(draw(&window, &mut resumed, false), [InnerSize(INITIAL_SIZE)]);

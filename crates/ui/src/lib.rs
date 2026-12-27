@@ -42,6 +42,7 @@ impl App {
     pub fn new(
         web: String,
         cc: &eframe::CreationContext<'_>,
+        startup_size: Option<egui::Vec2>,
         format: Option<app_update::Format>,
         launch: app_update::Launcher,
     ) -> Self {
@@ -74,7 +75,7 @@ impl App {
             preference_store,
             installed_fonts: None,
             system,
-            window: WindowState::load(cc.storage),
+            window: WindowState::load(cc.storage, startup_size),
             next_window: None,
             repaint,
         }
