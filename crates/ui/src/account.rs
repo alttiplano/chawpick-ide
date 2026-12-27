@@ -105,6 +105,11 @@ impl Account {
         matches!(self.step, Step::SignedOut | Step::Expired)
     }
 
+    pub(super) fn can_confirm_startup(&self) -> bool {
+        // Recovery offers retry and cancel even on desktops without a keychain.
+        self.needs_onboarding() || matches!(self.step, Step::SignedIn(_) | Step::Failed(Failure::Restore(_)))
+    }
+
     pub(super) fn session_ended(&self) -> bool {
         matches!(self.step, Step::Expired)
     }
@@ -267,6 +272,8 @@ mod tests {
                     assert!(window.screen().contains_rect(find(&widgets, language.text(text)).rect));
                 }
                 assert!(!account.waiting());
+                assert!(!account.needs_onboarding());
+                assert!(account.can_confirm_startup());
             }
         }
     }
@@ -293,6 +300,7 @@ mod tests {
             out.drop_without_applying_deltas();
             assert_eq!(requests, 1);
             assert!(matches!(account.step, Step::Waiting(_)));
+            assert!(!account.can_confirm_startup());
         };
         launch(&mut account);
         // Reopening while waiting reuses the active URL without starting a new attempt.

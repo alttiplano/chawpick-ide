@@ -59,9 +59,12 @@ impl Files {
     fn lock(&self) -> io::Result<File> {
         fs::create_dir_all(&self.root)?;
         directory(&self.root)?;
+        // Windows cannot lock an append-only handle.
         let file = File::options()
+            .read(true)
+            .write(true)
             .create(true)
-            .append(true)
+            .truncate(false)
             .open(self.root.join(".lock"))?;
         // Brief overlapping autosaves are common when the user has two windows.
         for _ in 0..20 {

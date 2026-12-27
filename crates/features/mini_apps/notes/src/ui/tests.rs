@@ -617,7 +617,15 @@ fn preview_links_use_sky_blue_merge_formatted_parts_and_ignore_unsafe_schemes() 
 
 #[test]
 fn switching_notes_preserves_scroll_and_caret() {
+    use egui::os::OperatingSystem;
+    for os in [OperatingSystem::Nix, OperatingSystem::Windows, OperatingSystem::Mac] {
+        check_note_switch(os);
+    }
+}
+
+fn check_note_switch(os: egui::os::OperatingSystem) {
     let window = Window::new(vec2(720., 400.), 1., 1.);
+    window.context().set_os(os);
     let mut editor = Editor::default();
     let mut notes = [Note::new("abc\n".repeat(80)), Note::new("xyz\n".repeat(60))];
     let mut draw = |i: usize, switch: bool, events| {
@@ -640,11 +648,16 @@ fn switching_notes_preserves_scroll_and_caret() {
     // Move caret to top of note 1 and scroll editor independently via mouse wheel.
     draw(1, true, vec![]);
     draw(1, false, vec![]);
-    let mut ctrl_home = press(Key::Home);
-    if let Event::Key { modifiers, .. } = &mut ctrl_home[0] {
-        *modifiers = egui::Modifiers::CTRL;
+    let (key, shortcut) = if os == egui::os::OperatingSystem::Mac {
+        (Key::ArrowUp, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND)
+    } else {
+        (Key::Home, egui::Modifiers::CTRL | egui::Modifiers::COMMAND)
+    };
+    let mut start = press(key);
+    if let Event::Key { modifiers, .. } = &mut start[0] {
+        *modifiers = shortcut;
     }
-    draw(1, false, ctrl_home);
+    assert_eq!(draw(1, false, start).0, (1, 1));
     let left_pane = egui::pos2(180., 220.);
     draw(
         1,
