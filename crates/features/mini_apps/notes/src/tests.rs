@@ -455,11 +455,17 @@ fn duplicate_names_are_blocked_in_create_and_rename_and_suffixed_on_import_and_u
     let count_before = app.notes.len();
     for lang in Language::ALL {
         let out = draw(&mut app, lang, vec![]);
-        assert!(out.widgets.iter().any(|w| w.text == lang.text(Text::NoteNameExists)));
-        let create = find(&out.widgets, lang.text(Text::NoteCreate));
-        assert!(window.screen().contains_rect(create.rect));
+        let warning = find(&out.widgets, lang.text(Text::NoteNameExists)).rect;
+        let cancel = find(&out.widgets, lang.text(Text::Cancel)).rect;
+        let create = find(&out.widgets, lang.text(Text::NoteCreate)).rect;
+        assert!(window.screen().contains_rect(create));
+        assert!(
+            (warning.center().y - create.center().y).abs() <= 2.,
+            "{warning:?} {create:?}"
+        );
+        assert!(warning.right() <= cancel.left(), "{warning:?} {cancel:?}");
         assert_ne!(
-            draw(&mut app, lang, pointer(create.rect.center(), None)).cursor,
+            draw(&mut app, lang, pointer(create.center(), None)).cursor,
             egui::CursorIcon::PointingHand
         );
     }

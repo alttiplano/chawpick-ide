@@ -181,17 +181,6 @@ impl Editor {
         if enter && !valid {
             field.request_focus();
         }
-        if duplicate {
-            ui.add_space(4.);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(lang.text(Text::NoteNameExists))
-                        .small()
-                        .color(palette.danger),
-                )
-                .wrap(),
-            );
-        }
         ui.add_space(8.);
         // The popup remembers its previous height. Reserve only the action row on each pass.
         ui.allocate_ui_with_layout(
@@ -240,6 +229,18 @@ impl Editor {
                     .clicked()
                 {
                     ui.close();
+                }
+                if duplicate {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(lang.text(Text::NoteNameExists))
+                                    .small()
+                                    .color(palette.danger),
+                            )
+                            .truncate(),
+                        );
+                    });
                 }
             },
         );

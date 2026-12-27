@@ -141,7 +141,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteDeleteError => "无法删除笔记。",
         Text::NoteCopied => "其他窗口已修改笔记。你的更改已另存为副本。",
         Text::NoteName => "笔记名称",
-        Text::NoteNameExists => "已存在同名笔记。",
+        Text::NoteNameExists => "已存在",
         Text::NoteRename => "重命名",
         Text::NoteCreate => "创建",
         Text::NoteFind => "在笔记中查找",

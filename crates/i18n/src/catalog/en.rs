@@ -146,7 +146,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteDeleteError => "Could not delete the note.",
         Text::NoteCopied => "Another window changed the note. Your edits were saved in a separate copy.",
         Text::NoteName => "Note name",
-        Text::NoteNameExists => "A note with this name already exists.",
+        Text::NoteNameExists => "Already exists",
         Text::NoteRename => "Rename",
         Text::NoteCreate => "Create",
         Text::NoteFind => "Find in note",
