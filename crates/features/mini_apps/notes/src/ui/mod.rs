@@ -224,27 +224,43 @@ impl Editor {
             let mut preview = child(ui, right.with_min_y(y + 1.), "preview", Layout::top_down(Align::Min));
             self.preview(&mut preview, note, lang);
         }
+        let footer_font = FontId::proportional(11.5);
         let words = lang.text_with(Text::NoteWords, &[("count", &note.parsed.words.to_string())]);
-        ui.painter().text(
-            footer.left_center() + vec2(14., 0.),
+        let mut x = footer.left() + 14.;
+        let cy = footer.center().y;
+        let rect = ui.painter().text(
+            egui::pos2(x, cy),
             Align2::LEFT_CENTER,
             words,
-            FontId::proportional(11.5),
+            footer_font.clone(),
             palette.muted,
         );
+        x = rect.right();
         if self.mode != Mode::Read {
             let (line, col) = self.position;
-            let cursor = lang.text_with(
-                Text::NoteCursor,
-                &[("line", &line.to_string()), ("column", &col.to_string())],
-            );
-            ui.painter().text(
-                footer.right_center() - vec2(14., 0.),
-                Align2::RIGHT_CENTER,
-                cursor,
-                FontId::proportional(11.5),
-                palette.muted,
-            );
+            let sep_color = palette.muted.gamma_multiply(0.45);
+            for item in [
+                lang.text_with(Text::NoteLine, &[("line", &line.to_string())]),
+                lang.text_with(Text::NoteColumn, &[("column", &col.to_string())]),
+            ] {
+                x += 12.;
+                let sep = ui.painter().text(
+                    egui::pos2(x, cy),
+                    Align2::LEFT_CENTER,
+                    "|",
+                    footer_font.clone(),
+                    sep_color,
+                );
+                x = sep.right() + 12.;
+                let rect = ui.painter().text(
+                    egui::pos2(x, cy),
+                    Align2::LEFT_CENTER,
+                    item,
+                    footer_font.clone(),
+                    palette.muted,
+                );
+                x = rect.right();
+            }
         }
         if undo && undo_notice(ui, body_bounds, lang) {
             action = action.or(Some(Action::Undo));

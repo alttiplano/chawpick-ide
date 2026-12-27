@@ -235,7 +235,7 @@ impl Editor {
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(lang.text(Text::NoteNameExists))
-                                    .small()
+                                    .size(12.5)
                                     .color(palette.danger),
                             )
                             .truncate(),
