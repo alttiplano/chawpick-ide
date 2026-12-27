@@ -1,50 +1,8 @@
+mod shortcut;
+
 use app_i18n::Text;
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Shortcut {
-    pub key: char,
-    pub alt: bool,
-    pub ctrl: bool,
-    pub shift: bool,
-}
-
-impl Shortcut {
-    pub const PRIMARY: &'static str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
-
-    const fn alt(key: char) -> Self {
-        Self {
-            key,
-            alt: true,
-            ctrl: false,
-            shift: false,
-        }
-    }
-
-    pub fn valid(self) -> bool {
-        // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
-        match self.key {
-            '`' => self.ctrl || self.alt,
-            'A'..='Z' | '0'..='9' => self.alt != self.ctrl,
-            _ => false,
-        }
-    }
-}
-
-impl std::fmt::Display for Shortcut {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.ctrl {
-            write!(f, "{}+", Self::PRIMARY)?;
-        }
-        if self.alt {
-            f.write_str("Alt+")?;
-        }
-        if self.shift {
-            f.write_str("Shift+")?;
-        }
-        write!(f, "{}", self.key)
-    }
-}
+pub use shortcut::{Shortcut, ShortcutIssue};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -339,12 +297,19 @@ impl Controls {
     }
 
     pub fn lookup(&self, key: Shortcut) -> Option<Binding> {
+        if key.issue().is_some() {
+            return None;
+        }
+        self.assigned_to(key)
+    }
+
+    fn assigned_to(&self, key: Shortcut) -> Option<Binding> {
         Binding::all(self.wheels.len()).find(|&binding| self.shortcut(binding) == Some(key))
     }
 
     /// Assigning an occupied shortcut clears its previous binding.
     pub fn set_shortcut(&mut self, target: Binding, key: Option<Shortcut>) {
-        if let Some(previous) = key.and_then(|key| self.lookup(key)) {
+        if let Some(previous) = key.and_then(|key| self.assigned_to(key)) {
             *self.shortcut_mut(previous) = None;
         }
         *self.shortcut_mut(target) = key;
@@ -388,7 +353,7 @@ impl Controls {
             })
             && Binding::all(self.wheels.len()).all(|binding| {
                 self.shortcut(binding)
-                    .is_none_or(|key| key.valid() && self.lookup(key) == Some(binding))
+                    .is_none_or(|key| key.valid() && self.assigned_to(key) == Some(binding))
             })
     }
 }

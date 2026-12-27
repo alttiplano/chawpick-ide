@@ -245,9 +245,21 @@ fn tooltips_follow_the_current_panel_bindings() {
             "missing {expected}"
         );
     };
-    hover("Hide left panel", keys, "Hide left panel (Alt+Q)");
-    hover("Show bottom panel", keys, "Show bottom panel (Alt+W)");
-    hover("Hide right panel", keys, "Hide right panel (Alt+E)");
+    hover(
+        "Hide left panel",
+        keys,
+        &format!("Hide left panel ({}+Q)", app_preferences::Shortcut::ALT),
+    );
+    hover(
+        "Show bottom panel",
+        keys,
+        &format!("Show bottom panel ({}+W)", app_preferences::Shortcut::ALT),
+    );
+    hover(
+        "Hide right panel",
+        keys,
+        &format!("Hide right panel ({}+E)", app_preferences::Shortcut::ALT),
+    );
     keys[2] = app_settings::shortcut(
         Key::B,
         None,
@@ -256,8 +268,19 @@ fn tooltips_follow_the_current_panel_bindings() {
     hover(
         "Hide right panel",
         keys,
-        &format!("Hide right panel ({}+Shift+B)", app_preferences::Shortcut::PRIMARY),
+        &format!(
+            "Hide right panel ({}+{}+B)",
+            app_preferences::Shortcut::PRIMARY,
+            app_preferences::Shortcut::SHIFT
+        ),
     );
+    keys[2] = Some(app_preferences::Shortcut {
+        key: 'Q',
+        alt: false,
+        ctrl: true,
+        shift: false,
+    });
+    hover("Hide right panel", keys, "Hide right panel");
     keys[2] = None;
     hover("Hide right panel", keys, "Hide right panel");
 }
