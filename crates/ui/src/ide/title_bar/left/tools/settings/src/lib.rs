@@ -12,6 +12,7 @@ pub struct Profile<'a> {
     pub name: &'a str,
     pub offline: bool,
     pub saved: bool,
+    pub voice_download: Option<Result<u8, app_i18n::Text>>,
 }
 
 pub struct View<'a> {
@@ -24,6 +25,7 @@ pub struct View<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    InstallVoice(&'static str),
     CheckForUpdates,
     ViewProfile,
     SignOut,

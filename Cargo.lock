@@ -284,6 +284,7 @@ dependencies = [
  "app-preferences",
  "egui",
  "vello_cpu",
+ "xml-rs",
 ]
 
 [[package]]
@@ -354,7 +355,6 @@ dependencies = [
  "resvg",
  "tempfile",
  "vello_cpu",
- "xml-rs",
 ]
 
 [[package]]

@@ -22,9 +22,9 @@ IDE/
 │   │   │   ├── theme/                 # Shared colors, typography and dimensions.
 │   │   │   │   ├── accent.rs          # Accent colors for both themes and link styling.
 │   │   │   │   └── fonts.rs           # Bundled faces, preview families and IDE text styles.
-│   │   │   ├── components/            # Reusable visual controls.
+│   │   │   ├── components/            # Reusable visual controls, monochrome SVG renderer and notice cards.
 │   │   │   └── motion/                # Motion preferences and easing.
-│   │   └── window/src/                # Native controls, resizing, saved layout and OS appearance.
+│   │   └── window/src/                # Native controls, resizing, saved layout, OS appearance and connectivity.
 │   │
 │   ├── features/                      # IDE capabilities.
 │   │   ├── terminal/
@@ -42,6 +42,8 @@ IDE/
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
 │       ├── account.rs                 # Sign-in prompts and pending session states.
+│       ├── connectivity.rs            # Debounced connectivity tracking and recovery events per account.
+│       ├── voice.rs                   # Voice errors and background recovery for the active account.
 │       ├── onboarding/                # First-run flow, screens, scenes and widgets.
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.
@@ -90,8 +92,8 @@ IDE/
 │           │       ├── panels/        # Left, bottom and right panel toggles.
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
-│           ├── status_bar/            # Accent logo, offline indicator and status controls.
-│           │   ├── notifications/     # Bell and empty notification popup.
+│           ├── status_bar/            # Accent logo, pinned readings and notification controls.
+│           │   ├── notifications/     # Bell badge, adaptive notification center, read state and floating notices.
 │           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           │   └── start_menu/        # Mini Apps button, pins and recent applications.
 │           │       ├── catalog.rs     # Application identities, labels and artwork.
@@ -141,6 +143,11 @@ IDE/
 - The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
+- [WindowState](crates/shared/window/src/state.rs) keeps the editor layout separate from onboarding.
+  When returning from the editor on Wayland, the [launcher](apps/chawpick-ide/src/main.rs) opens
+  a fresh window in the same process so the compositor can place it as it does at startup.
+  The application keeps its account state, preference writers and background services. Other
+  backends center the existing window and restore its position where supported.
 - [Account](crates/account/src/session.rs) owns credentials and session renewal. Each saved login
   has a random local ID that survives token rotation. A [per-origin record](crates/account/src/session/local.rs)
   in the OS state directory contains only this ID and the active or signed-out state. Existing
@@ -191,6 +198,17 @@ IDE/
   IDE routes a destination to the first group in that category. The sidebar, editor and
   workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
+- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) adapts its layout to
+  zero, one or multiple visible notifications using shared [notice cards](crates/shared/design/src/components/notice.rs)
+  and semantic colors independent of the user's accent. The bell badge reflects active undismissed
+  notifications in the selected accent until each item is dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
+  off the UI thread so confirmed general disconnections stay separate from individual service retries
+  and local write failures. Temporary floating confirmations coordinate with [Updates](crates/ui/src/ide/title_bar/right/update/mod.rs)
+  and postpone while the notification center is open. Settings and the editor keep their local-write retries.
+- A signed-in user can continue after a voice failure. This clears the blocking profile flag.
+  [Voice recovery](crates/ui/src/voice.rs) belongs to the active IDE and survives closing Settings.
+  Transient failures have bounded retries. Sign-out drops the job. Settings can request a missing
+  selected voice again after restart.
 - Settings and the quick menu request installed voices through the same asynchronous
   [voice list](crates/voice/src/list.rs). The requesting view owns the receiver.
   Settings starts audio only on an explicit preview or language change with effects enabled.

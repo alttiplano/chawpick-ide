@@ -10,6 +10,7 @@ const BUTTON_WIDTH: f32 = 120.0;
 enum Step {
     Restoring(Restore),
     SigningOut { task: SignOut, close_after: bool },
+    Closing,
     SignedOut,
     Expired,
     Waiting(SignIn),
@@ -76,8 +77,10 @@ impl Account {
                 if closed == Some(true) {
                     if *close_after {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        Some(Step::Closing)
+                    } else {
+                        Some(Step::SignedOut)
                     }
-                    Some(Step::SignedOut)
                 } else {
                     if ctx.input(|i| i.viewport().close_requested()) {
                         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -91,7 +94,7 @@ impl Account {
                 Err(error) => Step::Failed(Failure::SignIn(error)),
             }),
             Step::SignedIn(session) => session.has_ended().then_some(Step::Expired),
-            Step::SignedOut | Step::Expired | Step::Failed(_) => None,
+            Step::Closing | Step::SignedOut | Step::Expired | Step::Failed(_) => None,
         };
         if let Some(step) = next {
             self.step = step;
@@ -188,7 +191,7 @@ impl Account {
                         None => {}
                     }
                 }
-                Step::SignedOut | Step::Expired | Step::SignedIn(_) | Step::Waiting(_) => {}
+                Step::Closing | Step::SignedOut | Step::Expired | Step::SignedIn(_) | Step::Waiting(_) => {}
             }
         });
         if cancel {

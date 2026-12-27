@@ -18,11 +18,13 @@ pub(super) use title_bar::Updates;
 pub(super) struct Services<'a> {
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
+    pub connectivity: app_window::OsConnectivity,
 }
 
 pub(super) enum Clicked {
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
+    RetrySave,
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
@@ -38,11 +40,17 @@ pub(super) struct Ide {
     panels: panels::Panels,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
+    pub(super) voice: crate::voice::Recovery,
+    connectivity: crate::connectivity::ConnectivityTracker,
     started: bool,
     wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
+    pub(super) fn notifications_open(&self) -> bool {
+        self.status_bar.notifications_open()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -52,7 +60,11 @@ impl Ide {
         motion: MotionPreference,
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
-        let Services { mut updates, radar } = services;
+        let Services {
+            mut updates,
+            radar,
+            connectivity,
+        } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
@@ -90,13 +102,25 @@ impl Ide {
             history: radar.history(),
             failed: radar.failed(),
         };
-        let status_action = self.status_bar.show(
+        if session.is_some() {
+            self.voice.retain_selection(preferences.voice.as_deref());
+            self.voice.update(ui.ctx(), None);
+        }
+        let save = store.save_state();
+        if self.update_connectivity_and_alerts(
             ui,
+            session.map(Session::user_id),
             session.is_some_and(Session::is_offline),
-            language,
-            session.map(|_| view),
-            menu,
-        );
+            connectivity,
+            save == app_preferences::SaveState::Failed,
+        ) && let Some(session) = session
+        {
+            session.retry_now();
+        }
+        self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
+        let status_action =
+            self.status_bar
+                .show(ui, session.map(Session::user_id), language, session.map(|_| view), menu);
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
@@ -111,6 +135,16 @@ impl Ide {
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
+            if self.status_bar.alerts.save_failed && self.settings.is_none() {
+                egui::Panel::top("local_save_error").show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(language.text(Text::SaveError));
+                        if ui.button(language.text(Text::TryAgain)).clicked() {
+                            store.retry_failed_save();
+                        }
+                    });
+                });
+            }
             if !session.is_saved() {
                 egui::Panel::top("temporary_session").show(ui, |ui| {
                     ui.label(language.text(Text::SessionNotSaved));
@@ -129,11 +163,13 @@ impl Ide {
                     name: session.display_name(),
                     offline: session.is_offline(),
                     saved: session.is_saved(),
+                    voice_download: self.voice.status(),
                 }),
                 updates: updates.is_some(),
             };
             match self.show_settings(ui.ctx(), triggers.settings, view) {
                 Some(app_settings::Action::CheckForUpdates) => return Some(Clicked::CheckForUpdates),
+                Some(app_settings::Action::InstallVoice(id)) => self.voice.update(ui.ctx(), Some(id)),
                 Some(app_settings::Action::ViewProfile) => {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(session.profile_url()))
                 }
@@ -215,6 +251,44 @@ impl Ide {
             ctx.request_repaint();
         }
         action
+    }
+
+    fn update_connectivity_and_alerts(
+        &mut self,
+        ui: &egui::Ui,
+        owner: Option<&str>,
+        session_offline: bool,
+        connectivity: app_window::OsConnectivity,
+        save_failed: bool,
+    ) -> bool {
+        let mut retry_services = false;
+        let no_internet = if owner.is_some() {
+            self.connectivity.sync_owner(owner);
+            let net = self.connectivity.update(connectivity, ui.input(|i| i.time));
+            if let Some(delay) = net.next_check_in {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(delay));
+            }
+            retry_services = net.retry_services;
+            if net.back_online {
+                self.status_bar.push_floating(status_bar::FloatingNotice::back_online());
+            }
+            if self.voice.take_completed() {
+                self.status_bar
+                    .push_floating(status_bar::FloatingNotice::voice_installed());
+            }
+            net.no_internet
+        } else {
+            self.connectivity.sync_owner(None);
+            false
+        };
+        self.status_bar.alerts = status_bar::Alerts {
+            no_internet,
+            account_reconnecting: session_offline,
+            save_failed,
+            voice: self.voice.alert(),
+        };
+        retry_services
     }
 
     fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {

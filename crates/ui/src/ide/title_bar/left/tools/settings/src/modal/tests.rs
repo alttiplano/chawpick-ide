@@ -124,6 +124,7 @@ impl Harness {
                 name: "Test",
                 offline: true,
                 saved: false,
+                voice_download: None,
             });
             assert!(!self.dialog.show(ui.ctx(), v));
         })

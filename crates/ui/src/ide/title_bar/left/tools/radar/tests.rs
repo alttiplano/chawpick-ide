@@ -69,7 +69,9 @@ impl Harness {
                 history: &self.history,
                 failed: false,
             };
-            let status = self.bar.show(ui, true, self.language, Some(view), Default::default());
+            let status = self
+                .bar
+                .show(ui, Some("test"), self.language, Some(view), Default::default());
             if let Some(Clicked::SetRadar(value)) = self.radar.overlay(ui, self.language, view, false).or(status) {
                 change = Some(value);
             }
@@ -149,7 +151,7 @@ fn pinning_reorders_rows_and_shares_readings_with_the_status_bar() {
     let cpu = find(&out.widgets, "CPU 18,4 %").rect;
     let ram = find(&out.widgets, "RAM 65,5 %").rect;
     assert!(cpu.right() <= ram.left());
-    assert!(ram.right() <= find(&out.widgets, h.language.text(Text::Offline)).rect.left());
+    assert!(ram.right() <= find(&out.widgets, h.language.text(Text::Notifications)).rect.left());
     let out = h.click("Fijar Gráficos");
     let graphics = find(&out.widgets, "Desfijar Gráficos");
     assert!(graphics.rect.top() < find(&out.widgets, "Fijar Chawpick IDE").rect.top());
@@ -162,7 +164,7 @@ fn pinning_reorders_rows_and_shares_readings_with_the_status_bar() {
 }
 
 #[test]
-fn compact_layout_fits_all_locales_and_the_offline_indicator_survives_overflow() {
+fn compact_layout_fits_all_locales_and_the_bell_survives_overflow() {
     for language in Language::ALL {
         let mut h = Harness::new(language);
         for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
@@ -173,15 +175,18 @@ fn compact_layout_fits_all_locales_and_the_offline_indicator_survives_overflow()
                 let out = h.click(language.text(Text::Radar));
                 let name = language.text_with(Text::RadarPin, &[("metric", language.text(Text::RadarBattery))]);
                 let battery = find(&out.widgets, &name).rect;
-                let offline = find(&out.widgets, language.text(Text::Offline)).rect;
+                let bell = find(&out.widgets, language.text(Text::Notifications)).rect;
                 assert!(h.window.screen().contains_rect(battery));
-                assert!(battery.bottom() < offline.top());
+                assert!(battery.bottom() < bell.top());
                 h.preferences.pinned = Metric::ALL.into_iter().collect();
                 let output = h.draw(vec![]);
                 for widget in &output.widgets {
-                    if widget.rect.top() >= offline.top() - 5. && widget.text != language.text(Text::Offline) {
+                    if widget.rect.top() >= bell.top() - 5.
+                        && widget.text != language.text(Text::Notifications)
+                        && widget.text != language.text(Text::MiniApps)
+                    {
                         assert!(
-                            widget.rect.left() >= 26. && widget.rect.right() <= offline.left(),
+                            widget.rect.left() >= 26. && widget.rect.right() <= bell.left(),
                             "{widget:?}"
                         );
                     }

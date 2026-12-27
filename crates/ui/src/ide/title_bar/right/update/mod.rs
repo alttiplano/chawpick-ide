@@ -9,6 +9,7 @@ use eframe::egui::{
     self, Align, Align2, Button, ColorImage, Context, Frame, Id, Layout, RichText, TextureHandle, Ui, vec2,
 };
 
+use app_design::components::notice::{NOTICE_OFFSET, NoticeCard, NoticeIcon, NoticeTone, NoticeWidth};
 use app_design::motion::MotionPreference;
 use app_design::theme::{self, Accent, Palette};
 use app_window::frame;
@@ -31,8 +32,9 @@ pub(crate) struct Updates {
     first_frame: bool,
     restart: live::Restart,
     icon: Option<TextureHandle>,
-    notice_fade: Option<TextureHandle>,
     notes: bool,
+    notice_blocked: bool,
+    notice_paused: Option<f64>,
     trigger: Option<egui::Rect>,
     pointer_open: bool,
     suppress_hover: bool,
@@ -53,8 +55,9 @@ impl Updates {
             first_frame: true,
             restart: live::Restart::default(),
             icon: None,
-            notice_fade: None,
             notes: false,
+            notice_blocked: false,
+            notice_paused: None,
             trigger: None,
             pointer_open: false,
             suppress_hover: false,
@@ -70,6 +73,29 @@ impl Updates {
 
     pub(crate) fn is_open(&self) -> bool {
         self.preview.open
+    }
+
+    pub(crate) fn has_visible_notice(&self) -> bool {
+        !self.is_open() && !self.notice_blocked && self.preview.notice_until.is_some()
+    }
+
+    /// Defers the floating update confirmation while the notification center is open so they never overlap.
+    pub(crate) fn set_notice_blocked(&mut self, blocked: bool, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        if blocked {
+            if let Some(end) = self.preview.notice_until.take() {
+                let left = (end - now).max(0.0);
+                if left > 0.0 {
+                    self.notice_paused = Some(left);
+                }
+            }
+        } else if self.notice_blocked
+            && let Some(left) = self.notice_paused.take()
+        {
+            self.preview.notice_until = Some(now + left);
+            ctx.request_repaint();
+        }
+        self.notice_blocked = blocked;
     }
 
     fn dispatch(&mut self, ctx: &Context, action: Action) {
@@ -195,7 +221,11 @@ impl Updates {
                 self.dispatch(ctx, Action::Hide);
             }
         } else if self.client.is_none() && self.preview.notice_until.is_some() {
-            self.notice(ctx, language);
+            if self.notice_blocked {
+                self.set_notice_blocked(true, ctx);
+            } else {
+                self.notice(ctx, language);
+            }
         }
         frame::resize_edges(ui);
     }
@@ -237,68 +267,30 @@ impl Updates {
     }
 
     fn notice(&mut self, ctx: &Context, language: Language) {
-        let palette = Palette::of(ctx);
-        let fade = self
-            .notice_fade
-            .get_or_insert_with(|| {
-                let pixels = vec![egui::Color32::WHITE, egui::Color32::TRANSPARENT];
-                ctx.load_texture(
-                    "update_notice_fade",
-                    ColorImage::new([2, 1], pixels),
-                    egui::TextureOptions::LINEAR,
-                )
-            })
-            .id();
+        let message = if self.client.is_some() {
+            language.text_with(Text::UpdateConfirmed, &[("version", app_brand::VERSION)])
+        } else {
+            language.text_with(Text::UpdateSuccess, &[("version", preview_target())])
+        };
+        let max_width = (ctx.content_rect().width() - 32.0).max(180.0);
+        let mut sizing_pass = false;
         let notice = egui::Area::new(Id::unique("update_notice"))
             .order(egui::Order::Foreground)
-            .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -42.0))
+            .anchor(Align2::RIGHT_BOTTOM, NOTICE_OFFSET)
             .show(ctx, |ui| {
-                let background = ui.painter().add(egui::Shape::Noop);
-                let row = Frame::NONE.inner_margin(style::NOTICE_INSET).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let size = style::NOTICE_ICON_SIZE;
-                        let (icon, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
-                        let center = icon.center();
-                        let stroke = egui::Stroke::new(1.5, palette.success);
-                        ui.painter().circle_stroke(center, size * 0.45, stroke);
-                        ui.painter().add(egui::Shape::line(
-                            vec![
-                                center + vec2(-3.5, 0.0),
-                                center + vec2(-1.0, 2.5),
-                                center + vec2(3.5, -2.5),
-                            ],
-                            stroke,
-                        ));
-                        ui.label(
-                            RichText::new(if self.client.is_some() {
-                                language.text_with(Text::UpdateConfirmed, &[("version", app_brand::VERSION)])
-                            } else {
-                                language.text_with(Text::UpdateSuccess, &[("version", preview_target())])
-                            })
-                            .color(palette.foreground),
-                        );
-                        if !ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.hovered()) {
-                            ui.visuals_mut().hyperlink_color = palette.muted;
-                        }
-                        ui.link(language.text(Text::WhatsNew)).clicked()
+                sizing_pass = ui.is_sizing_pass();
+                NoticeCard::new(NoticeTone::Success, NoticeIcon::CheckCircle, &message)
+                    .action(Some(language.text(Text::WhatsNew)))
+                    .width(NoticeWidth::Content {
+                        min: 0.0,
+                        max: max_width,
                     })
-                    .inner
-                });
-                let rect = row.response.rect;
-                let radius = style::NOTICE_RADIUS;
-                let uv = egui::Rect::from_min_max(egui::pos2(0.25, 0.), egui::pos2(0.75, 1.));
-                let tint =
-                    egui::epaint::RectShape::filled(rect, radius, palette.success.gamma_multiply(style::NOTICE_TINT))
-                        .with_texture(fade, uv);
-                ui.painter().set(
-                    background,
-                    egui::Shape::Vec(vec![
-                        egui::Shape::rect_filled(rect, radius, palette.background),
-                        tint.into(),
-                    ]),
-                );
-                row.inner
+                    .show(ui)
+                    .action_clicked
             });
+        if sizing_pass {
+            ctx.request_discard("update notice sizing");
+        }
         if notice.inner {
             self.preview.notice_until = None;
             if self.client.is_some() {

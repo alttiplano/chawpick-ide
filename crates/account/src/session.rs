@@ -53,6 +53,7 @@ enum News {
 
 enum Order {
     SignOut,
+    RetryNow,
 }
 
 /// A short reservation shared by the renewal worker and the desktop restart.
@@ -201,6 +202,13 @@ impl Session {
         self.offline
     }
 
+    /// Wakes the renewal worker promptly when general connectivity returns.
+    pub fn retry_now(&self) {
+        if self.offline {
+            let _ = self.orders.send(Order::RetryNow);
+        }
+    }
+
     /// Drains pending account changes and reports whether sign-in is required again.
     pub fn has_ended(&mut self) -> bool {
         loop {
@@ -306,6 +314,12 @@ impl Keeper {
                 Ok(Order::SignOut) => {
                     let _ = self.logout();
                     return;
+                }
+                Ok(Order::RetryNow) => {
+                    if self.offline {
+                        due = now();
+                        retry = FIRST_RETRY;
+                    }
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {}
@@ -739,6 +753,23 @@ mod tests {
     }
 
     #[test]
+    fn restored_account_recovers_after_a_temporary_web_failure() {
+        let (origin, web) = fake_web(&[("503 Service Unavailable", ""), ("200 OK", RENEWED)]);
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut session = restored(&origin).unwrap();
+        assert!(eventually(|| !session.has_ended() && session.is_offline()));
+        assert_eq!(session.username(), "zorin");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(super::FIRST_RETRY) + PATIENCE;
+        while session.is_offline() {
+            assert!(!session.has_ended());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(web.join().unwrap().len(), 2);
+    }
+
+    #[test]
     fn offline_keeps_the_session_and_its_keychain_entry() {
         let origin = closed_origin();
         store::save(&origin, &saved("r1")).unwrap();
@@ -997,6 +1028,31 @@ mod tests {
                 assert!(matches!(result, Err(super::RestoreError::Keychain)));
             }
         }
+    }
+
+    #[test]
+    fn retry_now_wakes_an_offline_session_without_waiting_for_backoff() {
+        let (origin, web) = fake_web(&[
+            ("503 Service Unavailable", ""),
+            ("503 Service Unavailable", ""),
+            ("200 OK", RENEWED),
+        ]);
+        drop(Session::begin(&origin, grant(LATER), notifier().0));
+        let mut session = restored(&origin).unwrap();
+        assert!(eventually(|| !session.has_ended() && session.is_offline()));
+
+        // A second 503 keeps the session in reconnecting state.
+        session.retry_now();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        assert!(!session.has_ended() && session.is_offline());
+
+        // Once the server recovers, retry_now completes promptly without waiting 10+ seconds.
+        let started = std::time::Instant::now();
+        session.retry_now();
+        assert!(eventually(|| !session.has_ended() && !session.is_offline()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(super::FIRST_RETRY));
+        assert_eq!(session.username(), "renamed");
+        assert_eq!(web.join().unwrap().len(), 3);
     }
 }
 

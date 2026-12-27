@@ -40,23 +40,54 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(icon);
     }
 
-    eframe::run_native(
-        app_brand::DISPLAY_NAME,
-        eframe::NativeOptions {
-            viewport,
+    let mut app: Option<app_ui::App> = None;
+    let mut onboarding_size = None;
+    let startup_size = std::rc::Rc::new(std::cell::Cell::new(None));
+    loop {
+        let restored_size = startup_size.clone();
+        let options = eframe::NativeOptions {
+            viewport: viewport.clone(),
+            window_builder: Some(Box::new(move |builder| {
+                if let Some(size) = onboarding_size {
+                    builder
+                        .with_maximized(false)
+                        .with_fullscreen(false)
+                        .with_inner_size(size)
+                } else {
+                    // eframe has applied the normal geometry even when starting maximized.
+                    restored_size.set(builder.inner_size);
+                    builder
+                }
+            })),
             // App registers the same provider so Settings can warm its cache off-thread.
             system_font_fallback: false,
             ..Default::default()
-        },
-        Box::new(|cc| {
-            Ok(Box::new(app_ui::App::new(
-                app_brand::web_origin(),
-                cc,
-                package::for_updates(format, std::env::consts::ARCH),
-                relaunch,
-            )))
-        }),
-    )
+        };
+        eframe::run_native(
+            app_brand::DISPLAY_NAME,
+            options,
+            Box::new(|cc| {
+                let current = match &mut app {
+                    Some(current) => {
+                        current.attach_onboarding(&cc.egui_ctx);
+                        current
+                    }
+                    slot @ None => slot.insert(app_ui::App::new(
+                        app_brand::web_origin(),
+                        cc,
+                        startup_size.get(),
+                        package::for_updates(format, std::env::consts::ARCH),
+                        relaunch,
+                    )),
+                };
+                Ok(Box::new(current))
+            }),
+        )?;
+        onboarding_size = app.as_mut().and_then(app_ui::App::take_onboarding_size);
+        if onboarding_size.is_none() {
+            return Ok(());
+        }
+    }
 }
 
 // A fresh launcher must resolve its own AppImage mount. Never re-enter pkexec.

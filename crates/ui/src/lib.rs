@@ -1,7 +1,9 @@
 mod account;
+mod connectivity;
 mod ide;
 mod onboarding;
 mod profile;
+mod voice;
 
 #[cfg(test)]
 mod test_support;
@@ -10,8 +12,9 @@ use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, fonts};
 use app_i18n::Language;
 use app_preferences::{AccentChoice, PreferenceStore, ThemeChoice};
-use app_window::{SystemAppearance, WindowState, frame};
+use app_window::{OsConnectivity, SetupWindow, SystemAppearance, SystemConnectivity, WindowState, frame};
 use eframe::egui;
+use std::sync::{Arc, Mutex};
 
 use account::Account;
 use ide::{Clicked, Ide, Updates};
@@ -30,7 +33,10 @@ pub struct App {
     language: Language,
     onboarding: Option<Stage>,
     system: SystemAppearance,
+    connectivity: SystemConnectivity,
     window: WindowState,
+    next_window: Option<egui::Vec2>,
+    repaint: Arc<Mutex<egui::Context>>,
 }
 
 impl App {
@@ -38,33 +44,60 @@ impl App {
     pub fn new(
         web: String,
         cc: &eframe::CreationContext<'_>,
+        startup_size: Option<egui::Vec2>,
         format: Option<app_update::Format>,
         launch: app_update::Launcher,
     ) -> Self {
         let ctx = &cc.egui_ctx;
-        fonts::install_system(
-            ctx,
-            std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()),
-        );
+        install_system_fonts(ctx);
+        // The appearance and update workers live longer than a Wayland window.
+        let repaint = Arc::new(Mutex::new(ctx.clone()));
+        let wake = || {
+            let target = repaint.clone();
+            move || {
+                let ctx = target.lock().expect("window context").clone();
+                ctx.request_repaint();
+            }
+        };
         let account = Account::new(web, ctx);
         let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
         let preferences = preference_store.preferences();
         ctx.set_theme(theme_preference(preferences.theme));
         accent(preferences.accent).apply(ctx);
-        let system = SystemAppearance::follow(ctx);
+        let system = SystemAppearance::follow(ctx, wake());
+        let connectivity = SystemConnectivity::follow(wake());
         Self {
             launch,
             ide: Ide::default(),
             radar: app_radar::Monitor::default(),
-            updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, ctx)),
+            updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             preference_store,
             installed_fonts: None,
             system,
-            window: WindowState::load(cc.storage),
+            connectivity,
+            window: WindowState::load(cc.storage, startup_size),
+            next_window: None,
+            repaint,
+        }
+    }
+
+    pub fn take_onboarding_size(&mut self) -> Option<egui::Vec2> {
+        self.next_window.take()
+    }
+
+    /// Rebind window resources without restoring credentials or dropping unsaved profiles.
+    pub fn attach_onboarding(&mut self, ctx: &egui::Context) {
+        let previous = std::mem::replace(&mut *self.repaint.lock().expect("window context"), ctx.clone());
+        let fallback = previous.options(|o| o.fallback_theme);
+        ctx.options_mut(|o| o.fallback_theme = fallback);
+        install_system_fonts(ctx);
+        self.apply_profile(ctx);
+        if let Some(updates) = &mut self.updates {
+            updates.window_changed();
         }
     }
 
@@ -87,7 +120,13 @@ impl App {
         self.language = self.preference_store.preferences().language.unwrap_or(self.language);
     }
 
-    fn show_main(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, motion: MotionPreference) {
+    fn show_main(
+        &mut self,
+        ui: &mut egui::Ui,
+        frame: &eframe::Frame,
+        motion: MotionPreference,
+        connectivity: OsConnectivity,
+    ) {
         let typography = self.preference_store.preferences().typography;
         if self
             .installed_fonts
@@ -101,6 +140,7 @@ impl App {
             self.updates.get_or_insert_with(Updates::new).tick(ui, motion);
         }
 
+        let before_save = self.preference_store.save_state();
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
         match self.ide.show(
@@ -109,6 +149,7 @@ impl App {
             ide::Services {
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
+                connectivity,
             },
             self.language,
             motion,
@@ -135,6 +176,10 @@ impl App {
                 self.radar.stop();
                 ui.ctx().request_repaint();
             }
+            Some(Clicked::RetrySave) => {
+                self.preference_store.retry_failed_save();
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::SetTheme(choice)) => {
                 self.preference_store.set_theme(choice);
             }
@@ -149,6 +194,14 @@ impl App {
             None => {}
         }
 
+        // A writer can finish after the last input event, including after Settings closes.
+        let save = self.preference_store.save_state();
+        if save != before_save {
+            ui.ctx().request_repaint();
+        }
+        if save == app_preferences::SaveState::Pending {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
         let saved = self.preference_store.preferences();
         if saved.theme != theme {
             ui.ctx().set_theme(theme_preference(saved.theme));
@@ -163,6 +216,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         if let Some(updates) = &mut self.updates {
+            updates.set_notice_blocked(self.ide.notifications_open(), ui.ctx());
             let temporary = self.account.session().is_some_and(|s| !s.is_saved());
             updates.overlay(ui, self.language, motion, temporary);
         } else {
@@ -171,7 +225,7 @@ impl App {
     }
 }
 
-impl eframe::App for App {
+impl eframe::App for &mut App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.window.save(storage);
     }
@@ -181,7 +235,11 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.next_window.is_some() {
+            return;
+        }
         self.system.update(ui.ctx());
+        let os_connectivity = self.connectivity.update();
         let had_session = self.account.session().is_some();
         self.account.update(ui.ctx());
         if had_session && self.account.session().is_none() {
@@ -223,7 +281,15 @@ impl eframe::App for App {
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
         if self.account.needs_onboarding() || matches!(self.onboarding, Some(Stage::Waiting(_))) {
-            self.window.apply_temporary_layout(ui.ctx(), frame);
+            match self.window.apply_temporary_layout(ui.ctx(), frame) {
+                SetupWindow::Current => {}
+                SetupWindow::AwaitRestore => return,
+                SetupWindow::Reopen(size) => {
+                    self.next_window = Some(size);
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            }
         }
         if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.interrupt();
@@ -233,21 +299,29 @@ impl eframe::App for App {
         {
             let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
             match waiting.show(ui, self.preference_store.preferences(), motion, progress) {
-                onboarding::WaitingOutcome::Done => {
+                onboarding::WaitingOutcome::WithoutVoice(id, reason) if signed_in => {
+                    self.ide.voice = voice::Recovery::failed(id, reason, 0, std::time::Instant::now());
                     self.preference_store.set_voice_pending(false);
                     self.onboarding = None;
-                    self.show_main(ui, frame, motion);
+                    ui.ctx().request_repaint();
+                }
+                onboarding::WaitingOutcome::Done if signed_in => {
+                    self.preference_store.set_voice_pending(false);
+                    self.onboarding = None;
+                    self.show_main(ui, frame, motion, os_connectivity);
                 }
                 onboarding::WaitingOutcome::ReopenBrowser => {
                     self.account.reopen_browser(ui.ctx());
                     frame::resize_edges(ui);
                 }
-                onboarding::WaitingOutcome::Stay => {
+                onboarding::WaitingOutcome::Stay
+                | onboarding::WaitingOutcome::Done
+                | onboarding::WaitingOutcome::WithoutVoice(..) => {
                     frame::resize_edges(ui);
                 }
             }
         } else if signed_in {
-            self.show_main(ui, frame, motion);
+            self.show_main(ui, frame, motion, os_connectivity);
         } else if self.account.needs_onboarding() {
             if cfg!(debug_assertions) {
                 self.updates = None;
@@ -263,9 +337,17 @@ impl eframe::App for App {
         if (signed_in || self.account.needs_onboarding())
             && let Some(updates) = &mut self.updates
         {
+            updates.set_notice_blocked(signed_in && self.ide.notifications_open(), ui.ctx());
             updates.usable_frame(ui.ctx(), self.language);
         }
     }
+}
+
+fn install_system_fonts(ctx: &egui::Context) {
+    fonts::install_system(
+        ctx,
+        std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()),
+    );
 }
 
 fn accent(choice: AccentChoice) -> Accent {

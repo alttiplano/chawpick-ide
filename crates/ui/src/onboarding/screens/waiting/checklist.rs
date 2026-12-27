@@ -54,6 +54,7 @@ pub(super) struct Reopen {
 pub(super) enum Action {
     None,
     RetryVoice,
+    WithoutVoice,
     ReopenBrowser,
 }
 
@@ -80,8 +81,10 @@ impl Status {
         let mut action = Action::None;
         let text = |key| self.language.text(key);
         let (title, subtitle, voice_percent) = match self.progress {
-            Progress::Failed(Text::VoiceFailed) => (Text::PreparingWorkspace, Text::VoiceFailed, None),
-            Progress::Failed(reason) => (Text::VoiceFailed, reason, None),
+            Progress::Failed(error) => match crate::voice::message(error) {
+                Text::VoiceFailed => (Text::PreparingWorkspace, Text::VoiceFailed, None),
+                reason => (Text::VoiceFailed, reason, None),
+            },
             Progress::Browser { .. } => (Text::WaitingForBrowser, Text::FinishInBrowser, None),
             Progress::SignedIn {
                 voice_percent: Some(percent),
@@ -191,23 +194,29 @@ impl Status {
             let radius = style::WAITING_ICON * scale / 2.0;
             let failed = i == 3 && matches!(self.progress, Progress::Failed(_));
             if failed {
-                row.text(
-                    pos2(left + radius, y),
-                    Align2::CENTER_CENTER,
-                    "!",
-                    font.clone(),
-                    palette.base.foreground,
-                );
                 if progress >= 1.0 {
-                    let button =
-                        Rect::from_center_size(pos2(rect.right() - 68.0 * scale, y), vec2(136.0 * scale, 32.0 * scale));
-                    if ui
-                        .put(button, egui::Button::new(egui::RichText::new(value).font(font.clone())))
-                        .clicked()
-                    {
-                        action = Action::RetryVoice;
+                    for (x, width, caption, next) in [
+                        (left, 136., value, Action::RetryVoice),
+                        (
+                            left + 148. * scale,
+                            252.,
+                            text(Text::WithoutVoice),
+                            Action::WithoutVoice,
+                        ),
+                    ] {
+                        let button = Rect::from_min_size(pos2(x, y - 16. * scale), vec2(width * scale, 32. * scale));
+                        if ui
+                            .put(
+                                button,
+                                egui::Button::new(egui::RichText::new(caption).font(font.clone())),
+                            )
+                            .clicked()
+                        {
+                            action = next;
+                        }
                     }
                 }
+                continue;
             } else {
                 icon.paint(&row, pos2(left + radius, y), radius, palette);
             }
@@ -215,9 +224,6 @@ impl Status {
                 (label, Align2::LEFT_CENTER, left + 50.0 * scale),
                 (value, Align2::RIGHT_CENTER, rect.right()),
             ] {
-                if failed && anchor == Align2::RIGHT_CENTER {
-                    continue;
-                }
                 let galley = row.layout_no_wrap(text.to_owned(), font.clone(), palette.base.foreground);
                 let origin = anchor.anchor_size(pos2(x, y), galley.size()).min;
                 let shape = TextShape::new(origin, galley, palette.base.foreground);

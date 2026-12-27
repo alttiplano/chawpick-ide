@@ -18,7 +18,7 @@ fn logo_stays_white_and_centered_on_the_selected_accent() {
             window.set_theme(theme);
             let output = window.run(vec![], |ui| {
                 Accent::Green.apply(ui.ctx());
-                bar.show(ui, false, Language::English, None, Default::default());
+                bar.show(ui, None, Language::English, None, Default::default());
             });
             assert!(
                 !output
@@ -72,7 +72,7 @@ impl Harness {
                 pressed: false,
             };
             self.ide.handle_shortcuts(ui.ctx(), &self.controls, &mut menu);
-            self.ide.status_bar.show(ui, true, language, None, menu);
+            self.ide.status_bar.show(ui, None, language, None, menu);
             self.ide.show_mini_apps(ui, language);
         })
     }

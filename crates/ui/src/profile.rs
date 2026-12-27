@@ -5,7 +5,7 @@ use app_window::frame;
 use eframe::egui;
 
 impl App {
-    fn apply_profile(&mut self, ctx: &egui::Context) {
+    pub(super) fn apply_profile(&mut self, ctx: &egui::Context) {
         let saved = self.preference_store.preferences();
         self.language = saved.language.unwrap_or_else(Language::detect);
         ctx.set_theme(theme_preference(saved.theme));
@@ -64,7 +64,7 @@ impl App {
         }
         self.apply_profile(ui.ctx());
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
-            waiting.use_profile_voice(self.preference_store.preferences().voice.as_deref());
+            waiting.use_profile_voice(self.language, self.preference_store.preferences().voice.as_deref());
             self.preference_store.set_voice_pending(true);
         }
         state == ProfileState::Ready

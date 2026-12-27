@@ -4,7 +4,7 @@ use checklist::{Action, Metrics, Reopen, Status};
 use std::time::Duration;
 
 use crate::onboarding::preparation::Preparation;
-use app_i18n::{Language, Text};
+use app_i18n::Language;
 use app_preferences::Preferences;
 use eframe::egui::{self, Rect, Ui, pos2};
 
@@ -21,7 +21,7 @@ use app_window::frame;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Progress {
     Browser { copied: bool },
-    Failed(Text),
+    Failed(app_voice::InstallError),
     SignedIn { voice_percent: Option<u8> },
 }
 
@@ -36,6 +36,7 @@ pub(crate) enum Outcome {
     Stay,
     ReopenBrowser,
     Done,
+    WithoutVoice(&'static str, app_voice::InstallError),
 }
 
 struct Timing {
@@ -73,8 +74,15 @@ impl Waiting {
         }
     }
 
-    pub(crate) fn use_profile_voice(&mut self, voice: Option<&str>) {
-        self.resume.voices = super::voice::Carousel::new(voice).into_choices();
+    pub(crate) fn use_profile_voice(&mut self, language: Language, voice: Option<&str>) {
+        let previous = self.resume.picker.selected.unwrap_or(language);
+        let choices = super::voice::Carousel::new(voice).into_choices();
+        // A transfer started before authentication belongs to the onboarding draft.
+        if self.resume.voices.voice(previous).id != choices.voice(language).id {
+            self.preparation = Preparation::Idle;
+        }
+        self.resume.picker.selected = Some(language);
+        self.resume.voices = choices;
     }
 
     pub(crate) fn interrupt(&mut self) {
@@ -190,6 +198,10 @@ impl Waiting {
             });
         match action {
             Action::None => Outcome::Stay,
+            Action::WithoutVoice => match progress {
+                Progress::Failed(reason) => Outcome::WithoutVoice(self.resume.voices.voice(language).id, reason),
+                _ => Outcome::Stay,
+            },
             Action::RetryVoice => {
                 self.preparation.retry();
                 ui.ctx().request_repaint();

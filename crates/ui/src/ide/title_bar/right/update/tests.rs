@@ -399,7 +399,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
 #[test]
 fn live_panel_never_simulates_an_update_for_an_unsupported_installation() {
     let ctx = egui::Context::default();
-    let mut updates = Updates::live(None, &ctx);
+    let mut updates = Updates::live(None, || {});
     updates.poll_live(&ctx);
     updates.poll_live(&ctx);
     assert!(!updates.is_open());
@@ -419,7 +419,7 @@ fn manual_appimage_offer_shows_the_reason_and_download_in_both_themes() {
         for theme in [Theme::Dark, Theme::Light] {
             let window = Window::new(vec2(640., 400.), 1., 1.);
             window.set_theme(theme);
-            let mut updates = Updates::live(Some(app_update::Format::AppImage), &egui::Context::default());
+            let mut updates = Updates::live(Some(app_update::Format::AppImage), || {});
             updates.preview.step = Step::ManualDownload(Text::AppImageMount);
             updates.preview.open = true;
             assert_eq!(updates.preview.title_action(), Some(Text::Update));
@@ -453,7 +453,7 @@ fn live_offer_uses_the_same_primary_action_for_every_native_package() {
     use app_update::Format;
     for format in [Format::Deb, Format::AppImage, Format::Exe, Format::Dmg] {
         let window = Window::new(vec2(640., 400.), 1., 1.);
-        let mut updates = Updates::live(Some(format), &egui::Context::default());
+        let mut updates = Updates::live(Some(format), || {});
         updates.preview.step = Step::Available;
         updates.preview.open = true;
         let mut render = || {
@@ -540,4 +540,28 @@ fn dismissing_the_popup_for_the_quick_menu_keeps_the_download_running() {
     assert_eq!(updates.preview.progress(17.), 0.5);
     window.run_at(32., vec![], |ui| updates.tick(ui, MotionPreference::Reduced));
     assert_eq!(updates.preview.step, Step::Verifying);
+}
+
+#[test]
+fn update_notice_defers_while_notification_center_is_open_and_resumes_afterward() {
+    let window = Window::new(vec2(640., 400.), 1., 1.);
+    let mut updates = Updates::new();
+    updates.preview.step = Step::Current;
+    updates.preview.notice_until = Some(6.0);
+    let message = Language::English.text_with(Text::UpdateSuccess, &[("version", preview_target())]);
+
+    let out = window.run_at(2.0, vec![], |ui| {
+        updates.set_notice_blocked(true, ui.ctx());
+        updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+    });
+    assert!(!out.widgets.iter().any(|w| w.text == message));
+    assert!(!updates.has_visible_notice());
+
+    // Even after the original wall-clock time has passed, unblocking resumes the remaining duration.
+    let out = window.run_at(20.0, vec![], |ui| {
+        updates.set_notice_blocked(false, ui.ctx());
+        updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+    });
+    find(&out.widgets, &message);
+    assert!(updates.has_visible_notice());
 }
