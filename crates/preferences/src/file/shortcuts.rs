@@ -188,6 +188,31 @@ mod tests {
     use crate::PreferenceStore;
 
     #[test]
+    fn reserved_bindings_round_trip_without_becoming_active_or_invalidating_other_keys() {
+        let mut controls = Controls::default();
+        let key = crate::Shortcut {
+            key: 'Q',
+            alt: false,
+            ctrl: true,
+            shift: false,
+        };
+        controls.panels[0] = Some(key);
+        controls.wheels[0].shortcut = Some(crate::Shortcut { key: 'F', ..key });
+        let legacy = json!({"panels":controls.panels, "wheels":controls.wheels, "has_default_wheel":true});
+        for raw in [legacy, encode(&controls)] {
+            let loaded = decode(&raw).unwrap();
+            assert_eq!(loaded, controls);
+            assert_eq!(loaded.lookup(key), None);
+            assert_eq!(loaded.lookup(loaded.wheels[0].shortcut.unwrap()), None);
+            assert_eq!(
+                loaded.lookup(loaded.panels[1].unwrap()),
+                Some(Binding::Panel(Panel::Bottom))
+            );
+            assert_eq!(decode(&encode(&loaded)), Some(controls.clone()));
+        }
+    }
+
+    #[test]
     fn sparse_bindings_distinguish_inherited_cleared_and_custom_values() {
         let defaults = Controls::default();
         let raw = encode(&defaults);

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
-pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, Wheel, WheelAction};
+pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction};
 use file::Change;
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
 pub use profiles::ProfileState;

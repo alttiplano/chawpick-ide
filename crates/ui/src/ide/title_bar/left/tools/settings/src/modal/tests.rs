@@ -331,10 +331,10 @@ fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
     find(&results, left);
     assert!(!results.iter().any(|w| w.text == code));
     h.click(left);
-    h.press(Key::F, app_window::test_support::PRIMARY_MODIFIER);
+    h.press(Key::T, app_window::test_support::PRIMARY_MODIFIER);
     let results = h.draw(vec![]);
     find(&results, "No matches");
-    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'F');
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'T');
     h.press(Key::Escape, Modifiers::NONE);
     let results = h.draw(vec![]);
     find(&results, code);
@@ -407,7 +407,11 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     ));
     assert_eq!(
         h.store.preferences().controls.modes[0].unwrap().to_string(),
-        format!("{}+Shift+`", app_preferences::Shortcut::PRIMARY)
+        format!(
+            "{}+{}+`",
+            app_preferences::Shortcut::PRIMARY,
+            app_preferences::Shortcut::SHIFT
+        )
     );
 
     h.press(Key::F, app_window::test_support::PRIMARY_MODIFIER);
@@ -770,7 +774,7 @@ fn reset_shortcuts_responds_to_a_wheel_edit_in_the_action_wheel_section() {
     h.press(egui::Key::D, egui::Modifiers::ALT);
     assert_eq!(
         h.store.preferences().controls.wheels[0].shortcut.unwrap().to_string(),
-        "Alt+D"
+        format!("{}+D", app_preferences::Shortcut::ALT)
     );
 
     h.click(label(Text::Shortcuts));
@@ -1651,4 +1655,63 @@ fn moving_custom_tabs_keeps_the_shortcut_and_selection_after_reload() {
     drop(h.store);
     let restored = PreferenceStore::load_from(h._folder.path().join("settings.json"));
     assert_eq!(restored.preferences().controls.wheels[2], saved);
+}
+
+#[test]
+fn shortcut_warning_keeps_the_row_and_its_neighbor_in_place_until_the_next_attempt() {
+    use app_preferences::Shortcut;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers, ViewportCommand};
+
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    let next = Language::English.text(Text::ToggleBottom);
+    let original = h.store.preferences().controls.clone();
+    let chord = |key| {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: PRIMARY_MODIFIER | Modifiers::COMMAND,
+            })
+            .to_vec()
+    };
+    h.click("Global");
+    h.click(left);
+    let mut frame = |time, events| {
+        h.window.run_at(time, events, |ui| {
+            assert!(!h.dialog.show(ui.ctx(), view(&mut h.store, Language::English)));
+        })
+    };
+    let before = frame(1., vec![]);
+    let warning = frame(1.1, chord(Key::Q));
+    let waiting = frame(3.5, vec![]);
+    let after = frame(3.7, vec![]);
+    let description = find(&warning.widgets, left).description.as_deref().unwrap();
+    assert!(description.contains(&format!("{}+Q", Shortcut::PRIMARY)));
+    assert_eq!(find(&waiting.widgets, left).description.as_deref(), Some(description));
+    assert!(find(&after.widgets, left).description.is_none());
+    assert!(!warning.commands.contains(&ViewportCommand::Close));
+    for out in [&warning, &waiting, &after] {
+        for name in [left, next] {
+            assert_eq!(find(&before.widgets, name).rect, find(&out.widgets, name).rect);
+        }
+    }
+    assert_eq!(h.store.preferences().controls, original);
+    assert!(!h.dialog.allows_start_menu(h.window.context()));
+    h.press(Key::F, PRIMARY_MODIFIER);
+    assert_eq!(h.store.preferences().controls, original);
+    h.press(Key::J, PRIMARY_MODIFIER);
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'J');
+    assert!(find(&h.draw(vec![]), left).description.is_none());
+
+    h.click(left);
+    for input in [Event::Copy, Event::Cut, Event::Paste("test".into())] {
+        assert!(find(&h.draw(vec![input]), left).description.is_some());
+    }
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(find(&h.draw(vec![]), left).description.is_none());
+    assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'J');
 }

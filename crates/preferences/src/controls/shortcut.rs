@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub key: char,
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+impl Shortcut {
+    pub(super) const fn alt(key: char) -> Self {
+        Self {
+            key,
+            alt: true,
+            ctrl: false,
+            shift: false,
+        }
+    }
+
+    /// Storage validity is independent of later reservations, so older profiles stay readable.
+    pub fn valid(self) -> bool {
+        // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
+        match self.key {
+            '`' => self.ctrl || self.alt,
+            'A'..='Z' | '0'..='9' => self.alt != self.ctrl,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutIssue {
+    System,
+    Ide,
+    Unsupported,
+}
+
+impl Shortcut {
+    pub const PRIMARY: &'static str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    pub const ALT: &'static str = if cfg!(target_os = "macos") { "⌥" } else { "Alt" };
+    pub const SHIFT: &'static str = if cfg!(target_os = "macos") { "⇧" } else { "Shift" };
+
+    pub fn modifiers(&self) -> impl DoubleEndedIterator<Item = &str> {
+        [
+            self.ctrl.then_some(Self::PRIMARY),
+            self.alt.then_some(Self::ALT),
+            self.shift.then_some(Self::SHIFT),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// The reserved set is portable. Only the explanation depends on the platform.
+    pub fn issue(self) -> Option<ShortcutIssue> {
+        if !self.valid() {
+            return Some(ShortcutIssue::Unsupported);
+        }
+        if !self.ctrl || self.alt {
+            return None;
+        }
+        match (self.shift, self.key) {
+            (false, 'Q' | 'H' | 'M' | 'W') | (true, 'Q') => Some(if cfg!(target_os = "macos") {
+                ShortcutIssue::System
+            } else {
+                ShortcutIssue::Ide
+            }),
+            (false, 'C' | 'V' | 'X' | 'Z' | 'A' | 'S' | 'F' | '0') | (true, 'Z') => Some(ShortcutIssue::Ide),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for modifier in self.modifiers() {
+            write!(f, "{modifier}+")?;
+        }
+        write!(f, "{}", self.key)
+    }
+}
+
+#[test]
+fn reservations_apply_to_whole_chords_only() {
+    let primary = Shortcut {
+        key: 'Q',
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
+    for key in "QHMWCVXZASF0".chars() {
+        assert!(Shortcut { key, ..primary }.issue().is_some());
+        assert_eq!(Shortcut::alt(key).issue(), None);
+    }
+    for key in "QZ".chars() {
+        assert!(
+            Shortcut {
+                key,
+                shift: true,
+                ..primary
+            }
+            .issue()
+            .is_some()
+        );
+    }
+    for key in "JT".chars() {
+        assert_eq!(Shortcut { key, ..primary }.issue(), None);
+    }
+    assert_eq!(
+        Shortcut {
+            key: 'S',
+            shift: true,
+            ..primary
+        }
+        .issue(),
+        None
+    );
+    assert_eq!(
+        Shortcut { alt: true, ..primary }.issue(),
+        Some(ShortcutIssue::Unsupported)
+    );
+    assert_eq!(super::Controls::DEFAULT_START_MENU.issue(), None);
+}
