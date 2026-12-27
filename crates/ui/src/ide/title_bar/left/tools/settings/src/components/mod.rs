@@ -82,33 +82,93 @@ pub(crate) fn glowing_label(
 
 pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
     let p = Palette::of(ui.ctx());
-    Frame::new()
+    let mut frame = Frame::new()
         .fill(p.control_hover)
         .stroke((1., p.control_pressed))
         .corner_radius(7)
         .inner_margin(7)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(16., 18.), egui::Sense::hover());
-                icon(
-                    ui.painter(),
-                    rect.center(),
-                    app_i18n::Text::SearchSettings,
-                    p.muted,
-                    15.,
-                );
-                ui.add(
-                    TextEdit::singleline(query)
-                        .align(egui::Align2::LEFT_CENTER)
-                        .desired_width(ui.available_width())
-                        .frame(Frame::NONE)
-                        .hint_text(hint)
-                        .char_limit(80),
-                )
-            })
-            .inner
+        .begin(ui);
+    let search = frame
+        .content_ui
+        .horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(16., 18.), egui::Sense::hover());
+            let input = ui.add(
+                TextEdit::singleline(query)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .desired_width(ui.available_width())
+                    .frame(Frame::NONE)
+                    .hint_text(hint)
+                    .char_limit(80),
+            );
+            let ink = if input.has_focus() {
+                p.muted.lerp_to_gamma(p.foreground, 0.25)
+            } else {
+                p.muted
+            };
+            icon(ui.painter(), rect.center(), app_i18n::Text::SearchSettings, ink, 15.);
+            input
         })
-        .inner
+        .inner;
+    let field = frame.allocate_space(ui);
+    if search.has_focus() {
+        frame.frame.stroke.color = p.muted.gamma_multiply(0.85);
+    } else if field.contains_pointer() {
+        frame.frame.stroke.color = p.muted.gamma_multiply(0.45);
+    }
+    frame.paint(ui);
+    search
+}
+
+#[cfg(test)]
+#[test]
+fn search_uses_a_stable_neutral_border_and_emphasizes_the_focused_icon() {
+    use app_window::test_support::{Window, pointer};
+    use egui::{Shape, Theme};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let window = Window::new(vec2(340., 100.), 1., 1.);
+        window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let mut query = String::new();
+        let mut draw = |events| {
+            let output = window.run(events, |ui| {
+                ui.spacing_mut().interact_size.y = 24.;
+                search(ui, &mut query, "Search");
+            });
+            let field = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Rect(r) if r.corner_radius.nw == 7 => Some((r.rect, r.stroke)),
+                    _ => None,
+                })
+                .unwrap();
+            let icon = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Circle(c) => Some(c.stroke.color),
+                    _ => None,
+                })
+                .unwrap();
+            (field, icon)
+        };
+        let ((rect, stroke), icon) = draw(vec![]);
+        assert_eq!(stroke, egui::Stroke::new(1., palette.control_pressed));
+        assert_eq!(icon, palette.muted);
+        let pos = rect.center();
+        let ((hover, stroke), ink) = draw(pointer(pos, None));
+        assert_eq!(hover, rect);
+        assert_eq!(stroke, egui::Stroke::new(1., palette.muted.gamma_multiply(0.45)));
+        assert_eq!(ink, icon);
+        draw(pointer(pos, Some(true)));
+        draw(pointer(pos, Some(false)));
+        let ((focused, stroke), ink) = draw(vec![egui::Event::Text("code".into())]);
+        assert_eq!(focused, rect);
+        assert_eq!(stroke, egui::Stroke::new(1., palette.muted.gamma_multiply(0.85)));
+        assert_ne!(ink, icon);
+        assert_eq!(query, "code");
+    }
 }
 
 #[cfg(test)]

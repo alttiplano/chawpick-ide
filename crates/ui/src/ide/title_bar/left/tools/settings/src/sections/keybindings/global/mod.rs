@@ -1,6 +1,6 @@
 use super::{Recorder, recorder::details};
 use crate::{View, components::card};
-use app_design::theme::{Accent, Palette};
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Mode, Panel};
 use egui::{Align, Key, Modifiers, Rect, RichText, Ui, UiBuilder, pos2, vec2};
@@ -73,14 +73,6 @@ pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) 
             changed = true;
             ui.ctx().request_repaint();
         }
-    }
-    if search.has_focus() {
-        ui.painter().rect_stroke(
-            child.min_rect(),
-            7,
-            (1., Accent::of(ui.ctx())),
-            egui::StrokeKind::Inside,
-        );
     }
     changed
 }
