@@ -529,8 +529,8 @@ fn collapsed_sidebar_spaces_categories_evenly_in_navigation_order() {
     let widgets = h.draw(vec![]);
     let rows = [
         Text::Shortcuts,
-        Text::Appearance,
         Text::Wheel,
+        Text::Appearance,
         Text::Audio,
         Text::Chat,
         Text::Companion,
@@ -1728,9 +1728,9 @@ fn wheel_action_focus_marks_the_row_without_covering_the_assigned_color() {
         h.click("Action wheel");
         let palette = Palette::for_theme(theme);
         let accent = Accent::Blue.color(theme);
-        for (key, fill) in [
-            (Key::ArrowDown, palette.control_pressed),
-            (Key::ArrowUp, palette.background.lerp_to_gamma(accent, 0.16)),
+        for (key, label, fill) in [
+            (Key::ArrowDown, "Left panel", palette.control_pressed),
+            (Key::ArrowUp, "Settings", palette.background.lerp_to_gamma(accent, 0.16)),
         ] {
             h.press(key, Modifiers::NONE);
             let output = h.window.run(vec![], |ui| {
@@ -1740,11 +1740,17 @@ fn wheel_action_focus_marks_the_row_without_covering_the_assigned_color() {
                 Shape::Rect(r) => Some(r),
                 _ => None,
             });
-            let marker = rects
-                .clone()
-                .find(|r| r.rect.size() == vec2(3., 18.) && r.fill == accent)
+            let action = output
+                .widgets
+                .iter()
+                .find(|w| w.text == label && w.rect.height() == 40.)
                 .unwrap();
-            let mut row = rects.filter(|r| r.rect.height() == 40. && r.rect.contains_rect(marker.rect));
+            assert!(
+                rects
+                    .clone()
+                    .any(|r| r.rect.size() == vec2(3., 18.) && r.fill == accent && action.rect.contains_rect(r.rect))
+            );
+            let mut row = rects.filter(|r| r.rect == action.rect);
             assert_eq!(row.next().unwrap().fill, fill);
             assert!(row.next().is_none());
         }

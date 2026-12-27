@@ -3,23 +3,12 @@ mod scroll;
 
 pub(crate) use app_design::components::paint_close_icon;
 use app_design::theme::{Accent, Palette};
-use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, vec2};
+use egui::{Color32, Frame, TextEdit, Ui, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
 
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
-}
-
-pub(crate) fn wash(ui: &Ui, rect: Rect, color: Color32) {
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), color);
-    mesh.colored_vertex(rect.left_bottom(), color);
-    mesh.colored_vertex(rect.right_top(), Color32::TRANSPARENT);
-    mesh.colored_vertex(rect.right_bottom(), Color32::TRANSPARENT);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 2, 3);
-    ui.painter().add(mesh);
 }
 
 pub(crate) fn card(ui: &Ui) -> Frame {

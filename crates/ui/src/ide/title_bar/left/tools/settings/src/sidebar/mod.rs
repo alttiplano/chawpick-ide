@@ -9,6 +9,17 @@ use app_design::{
 use app_i18n::{Language, Text};
 use egui::{RichText, ScrollArea, Ui};
 
+const SIDEBAR_ORDER: [Category; Category::ALL.len()] = [
+    Category::Keys,
+    Category::Wheel,
+    Category::Appearance,
+    Category::Audio,
+    Category::Chat,
+    Category::Pet,
+    Category::General,
+    Category::Account,
+];
+
 pub(crate) struct Sidebar {
     pub category: Category,
     pub group: Text,
@@ -53,7 +64,7 @@ impl Sidebar {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
-                for category in Category::ALL {
+                for category in SIDEBAR_ORDER {
                     let title = category.title();
                     let label = lang.text(title);
                     let all = !searching || label.to_lowercase().contains(&query);
