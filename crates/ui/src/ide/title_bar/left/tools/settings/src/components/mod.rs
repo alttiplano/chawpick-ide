@@ -7,6 +7,34 @@ use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, epaint, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
 
+/// Only bare arrow presses belong to local navigation. egui's consume_key
+/// also accepts extra modifiers and leaves its directional focus move queued.
+pub(crate) fn take_arrow(ui: &Ui) -> Option<egui::Key> {
+    use egui::{Event, FocusDirection, Key};
+    if egui::Popup::is_any_open(ui.ctx()) || ui.memory(|m| m.top_modal_layer().is_some_and(|l| l != ui.layer_id())) {
+        return None;
+    }
+    let key = ui.input_mut(|input| {
+        let (index, key) = input.events.iter().enumerate().find_map(|(index, event)| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if !modifiers.any()
+                && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) =>
+            {
+                Some((index, *key))
+            }
+            _ => None,
+        })?;
+        input.events.remove(index);
+        Some(key)
+    })?;
+    ui.memory_mut(|m| m.move_focus(FocusDirection::None));
+    Some(key)
+}
+
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
 }

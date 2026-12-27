@@ -3,8 +3,7 @@ use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, FontWeight, Panel, SettingsCategory, Typeface, WheelAction};
 use egui::{
-    Align2, CursorIcon, Event, FocusDirection, FontId, Id, Key, Rect, Role, ScrollArea, Sense, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, vec2,
+    Align2, CursorIcon, FontId, Id, Key, Rect, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 pub(super) const HEIGHT: f32 = 292.;
@@ -59,23 +58,28 @@ impl Actions {
         }
     }
 
-    pub(super) fn navigate(&mut self, ui: &Ui, panel: Rect, current: Option<WheelAction>, slot: Id) {
-        let arrow = ui.input(|input| {
-            input.events.iter().enumerate().find_map(|(index, event)| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } if !modifiers.any()
-                    && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) =>
-                {
-                    Some((index, *key))
-                }
-                _ => None,
-            })
-        });
-        let Some((event, key)) = arrow else { return };
+    pub(super) fn focus(&mut self, ui: &Ui, panel: Rect, current: Option<WheelAction>) {
+        let mut actions = self.category.actions();
+        if let Some(action) = actions.clone().find(|&a| Some(a) == current).or_else(|| actions.next()) {
+            self.focus_row(ui, panel, action);
+        }
+    }
+
+    fn focus_row(&mut self, ui: &Ui, panel: Rect, action: WheelAction) {
+        let id = row_id(ui.scope_id(), action);
+        ui.memory_mut(|m| m.request_focus(id));
+        ui.scroll_to_rect(panel, None);
+        self.reveal = true;
+    }
+
+    pub(super) fn navigate(
+        &mut self,
+        ui: &Ui,
+        panel: Rect,
+        current: Option<WheelAction>,
+        slot: Id,
+        allow_unfocused: bool,
+    ) {
         let scope = ui.scope_id();
         let focused = ui.memory(|m| m.focused());
         let row = self.category.actions().position(|a| Some(row_id(scope, a)) == focused);
@@ -83,10 +87,12 @@ impl Actions {
             .iter()
             .position(|(group, _)| Some(scope.with("wheel_categories").with(*group)) == focused);
         // Leave unrelated controls (especially text fields) in charge of their own arrows.
-        if focused.is_some() && focused != Some(slot) && row.is_none() && tab.is_none() {
+        if focused.map_or(!allow_unfocused, |id| id != slot && row.is_none() && tab.is_none()) {
             return;
         }
-        ui.input_mut(|input| input.events.remove(event));
+        let Some(key) = crate::components::take_arrow(ui) else {
+            return;
+        };
         let forward = matches!(key, Key::ArrowRight | Key::ArrowDown);
         let step = |index: usize, len: usize| (index + if forward { 1 } else { len - 1 }) % len;
         let horizontal = matches!(key, Key::ArrowLeft | Key::ArrowRight);
@@ -112,12 +118,7 @@ impl Actions {
                 .map_or(if forward { 0 } else { count - 1 }, |i| step(i, count))
         };
         if let Some(action) = actions.nth(index) {
-            ui.memory_mut(|m| {
-                m.move_focus(FocusDirection::None);
-                m.request_focus(row_id(scope, action));
-            });
-            ui.scroll_to_rect(panel, None);
-            self.reveal = true;
+            self.focus_row(ui, panel, action);
         }
     }
 
@@ -329,6 +330,9 @@ fn action_row(
     }
     if !ui.is_rect_visible(row) {
         return false;
+    }
+    if enabled && response.clicked_by(egui::PointerButton::Primary) {
+        response.request_focus();
     }
     let focused = enabled && response.has_focus();
     if active {

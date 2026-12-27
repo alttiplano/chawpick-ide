@@ -16,6 +16,14 @@ enum Edit {
     Confirm,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Navigation {
+    Inactive,
+    FocusedOnly,
+    Active,
+    Enter,
+}
+
 pub(crate) struct Editor {
     index: usize,
     slot: Option<Target>,
@@ -35,7 +43,14 @@ impl Default for Editor {
 }
 
 impl Editor {
-    pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>, recorder: &mut Recorder) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        group: Text,
+        view: &mut View<'_>,
+        recorder: &mut Recorder,
+        navigation: Navigation,
+    ) {
         if group == Text::WheelKey {
             activation::show(ui, view, recorder);
             return;
@@ -49,7 +64,18 @@ impl Editor {
         self.index = self.index.min(count.saturating_sub(1));
         let wheel = &view.store.preferences().controls.wheels[self.index];
         let (wheel_rect, panel_rect) = layout(ui);
-        if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion) {
+        let enter = navigation == Navigation::Enter;
+        if enter {
+            if matches!(self.edit, Some(Edit::Confirm)) {
+                self.edit = None;
+            }
+            if self.slot.is_none() {
+                self.slot = Some(Target::Slot(0));
+                self.actions = None;
+            }
+        }
+        let pick = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion);
+        if let Some(pick) = pick {
             recorder.cancel();
             if matches!(self.edit, Some(Edit::Confirm)) {
                 self.edit = None;
@@ -69,9 +95,18 @@ impl Editor {
             && enabled
             && self.edit.is_none()
             && !recorder.is_recording()
-            && ui.is_rect_visible(wheel_rect.union(panel_rect))
         {
-            actions.navigate(ui, panel_rect, current, slot.button_id(ui.scope_id()));
+            if enter || (pick.is_some() && ui.input(|i| i.pointer.primary_clicked())) {
+                actions.focus(ui, panel_rect, current);
+            } else if navigation != Navigation::Inactive && ui.is_rect_visible(wheel_rect.union(panel_rect)) {
+                actions.navigate(
+                    ui,
+                    panel_rect,
+                    current,
+                    slot.button_id(ui.scope_id()),
+                    navigation == Navigation::Active,
+                );
+            }
         }
         let selected = actions.show(
             ui,

@@ -122,9 +122,24 @@ impl Content {
                             self.keys.search(ui, y, view.language);
                         }
                         ui.add_space(8.);
+                        let enter_group = nav.enter_content && group == nav.group && group != Text::Wheels;
+                        if enter_group {
+                            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
+                        }
                         ui.push_id(group as u32, |ui| match nav.category {
                             Category::Keys => self.keys.show(ui, group, view),
-                            Category::Wheel => self.wheel.show(ui, group, view, &mut self.keys.recorder),
+                            Category::Wheel => {
+                                let wheel_nav = if nav.enter_content && nav.group == Text::Wheels {
+                                    crate::sections::action_wheel::Navigation::Enter
+                                } else if nav.in_content && nav.group == Text::Wheels {
+                                    crate::sections::action_wheel::Navigation::Active
+                                } else if nav.in_content {
+                                    crate::sections::action_wheel::Navigation::FocusedOnly
+                                } else {
+                                    crate::sections::action_wheel::Navigation::Inactive
+                                };
+                                self.wheel.show(ui, group, view, &mut self.keys.recorder, wheel_nav);
+                            }
                             Category::Appearance => self.appearance.show(ui, group, view),
                             Category::General => general::show(ui, group, view, &mut self.action, &mut self.sound),
                             Category::Account => account::show(ui, group, view, &mut self.confirm, &mut self.action),
@@ -132,6 +147,9 @@ impl Content {
                             Category::Chat => self.chat.show(ui, view.language),
                             Category::Pet => crate::sections::pet::show(ui, group, view),
                         });
+                        if enter_group {
+                            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                        }
                     }
                     ui.add_space(22.);
                 });

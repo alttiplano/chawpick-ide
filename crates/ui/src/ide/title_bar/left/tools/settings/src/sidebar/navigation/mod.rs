@@ -3,7 +3,14 @@ use app_design::components::paint_settings_icon;
 use app_design::theme::{Accent, Palette};
 use egui::{Align2, FontId, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, vec2};
 
-pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Category>, active: bool, expanded: bool) -> bool {
+pub(super) fn row(
+    ui: &mut Ui,
+    label: &str,
+    category: Option<Category>,
+    active: bool,
+    expanded: bool,
+    in_content: bool,
+) -> bool {
     let width = ui.available_width();
     let compact = width < 220.;
     let (rect, response) =
@@ -28,7 +35,7 @@ pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Category>, active: 
             crate::components::accent_gradient(ui, rect, 6.);
             let accent = Accent::of(ui.ctx());
             let marker = Rect::from_center_size(center + vec2(2.5, 0.), vec2(3., 18.));
-            painter.rect_filled(marker, 2, accent);
+            painter.rect_filled(marker, 2, if in_content { accent.gamma_multiply(0.4) } else { accent });
             accent
         } else {
             p.muted
@@ -81,43 +88,50 @@ fn sidebar_selection_uses_an_accent_marker_and_a_neutral_subgroup() {
         window.set_theme(theme);
         let palette = Palette::for_theme(theme);
         for accent in [Accent::Blue, Accent::Green, Accent::Orange] {
-            let output = window.run(vec![], |ui| {
-                accent.apply(ui.ctx());
-                row(ui, "Action wheel", Some(Category::Wheel), true, true);
-                row(ui, "My wheels", None, true, false);
-                row(ui, "Appearance", Some(Category::Appearance), false, false);
-            });
-            let markers: Vec<_> = output
-                .shapes
-                .iter()
-                .filter_map(|item| match &item.shape {
-                    Shape::Rect(r) if r.rect.size() == vec2(3., 18.) => Some(r.fill),
+            for in_content in [false, true] {
+                let output = window.run(vec![], |ui| {
+                    accent.apply(ui.ctx());
+                    row(ui, "Action wheel", Some(Category::Wheel), true, true, in_content);
+                    row(ui, "My wheels", None, true, false, in_content);
+                    row(ui, "Appearance", Some(Category::Appearance), false, false, in_content);
+                });
+                let expected_marker = if in_content {
+                    accent.color(theme).gamma_multiply(0.4)
+                } else {
+                    accent.color(theme)
+                };
+                let markers: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        Shape::Rect(r) if r.rect.size() == vec2(3., 18.) => Some(r.fill),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(markers, [expected_marker, palette.muted]);
+                let labels: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        Shape::Text(t) => Some(t.galley.job.sections[0].format.color),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(labels.len(), 3);
+                assert_eq!(labels[..2], [palette.foreground; 2]);
+                assert_ne!(labels[2], palette.foreground);
+                let mut gradients = output.shapes.iter().filter_map(|item| match &item.shape {
+                    Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => Some(mesh),
                     _ => None,
-                })
-                .collect();
-            assert_eq!(markers, [accent.color(theme), palette.muted]);
-            let labels: Vec<_> = output
-                .shapes
-                .iter()
-                .filter_map(|item| match &item.shape {
-                    Shape::Text(t) => Some(t.galley.job.sections[0].format.color),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(labels.len(), 3);
-            assert_eq!(labels[..2], [palette.foreground; 2]);
-            assert_ne!(labels[2], palette.foreground);
-            let mut gradients = output.shapes.iter().filter_map(|item| match &item.shape {
-                Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => Some(mesh),
-                _ => None,
-            });
-            let gradient = gradients.next().unwrap();
-            assert!(gradients.next().is_none());
-            let title = app_window::test_support::find(&output.widgets, "Action wheel").rect;
-            assert_eq!(gradient.calc_bounds(), title);
-            for vertex in &gradient.vertices {
-                let fade = (title.right() - vertex.pos.x) / title.width();
-                assert_eq!(vertex.color, accent.color(theme).gamma_multiply(0.15 * fade));
+                });
+                let gradient = gradients.next().unwrap();
+                assert!(gradients.next().is_none());
+                let title = app_window::test_support::find(&output.widgets, "Action wheel").rect;
+                assert_eq!(gradient.calc_bounds(), title);
+                for vertex in &gradient.vertices {
+                    let fade = (title.right() - vertex.pos.x) / title.width();
+                    assert_eq!(vertex.color, accent.color(theme).gamma_multiply(0.15 * fade));
+                }
             }
         }
     }

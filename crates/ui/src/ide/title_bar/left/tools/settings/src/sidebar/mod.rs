@@ -7,7 +7,7 @@ use app_design::{
     theme::{Accent, Palette},
 };
 use app_i18n::{Language, Text};
-use egui::{RichText, ScrollArea, Ui};
+use egui::{Key, RichText, ScrollArea, Ui};
 
 const SIDEBAR_ORDER: [Category; Category::ALL.len()] = [
     Category::Keys,
@@ -23,6 +23,8 @@ const SIDEBAR_ORDER: [Category; Category::ALL.len()] = [
 pub(crate) struct Sidebar {
     pub category: Category,
     pub group: Text,
+    pub in_content: bool,
+    pub enter_content: bool,
     glow: crate::components::BottomGlow,
     query: String,
     expanded: bool,
@@ -34,6 +36,8 @@ impl Sidebar {
         Self {
             category,
             group: groups(category)[0],
+            in_content: false,
+            enter_content: false,
             glow: Default::default(),
             query: String::new(),
             expanded: true,
@@ -41,7 +45,48 @@ impl Sidebar {
         }
     }
 
+    pub fn return_to_sidebar(&mut self, ctx: &egui::Context) {
+        self.in_content = false;
+        self.reveal = true;
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
+    fn navigate(&mut self, ui: &Ui) -> Option<Text> {
+        self.enter_content = false;
+        if self.in_content || ui.ctx().text_edit_focused() || !self.query.trim().is_empty() {
+            return None;
+        }
+        let key = crate::components::take_arrow(ui)?;
+        ui.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        if key == Key::ArrowLeft {
+            self.expanded = false;
+            return None;
+        }
+        self.expanded = true;
+        self.reveal = true;
+        if key == Key::ArrowRight {
+            self.in_content = true;
+            self.enter_content = true;
+            return None;
+        }
+        let index = SIDEBAR_ORDER.iter().position(|&c| c == self.category)?;
+        let count = SIDEBAR_ORDER.len();
+        let step = if key == Key::ArrowDown { 1 } else { count - 1 };
+        self.category = SIDEBAR_ORDER[(index + step) % count];
+        self.group = groups(self.category)[0];
+        Some(self.group)
+    }
+
     pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language, motion: MotionPreference) -> Option<Text> {
+        let jump = self.navigate(ui);
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
         ui.label(
@@ -75,17 +120,21 @@ impl Sidebar {
                     let current = category == self.category;
                     let open = searching || current && self.expanded;
                     let start = ui.next_widget_position();
-                    if navigation::row(ui, label, Some(category), current, open) {
+                    if navigation::row(ui, label, Some(category), current, open, self.in_content) {
                         if current && !searching {
                             self.expanded = !self.expanded;
                         } else {
                             clicked = Some((category, target));
                         }
                     }
+                    if current && !open && self.reveal {
+                        ui.scroll_to_rect(egui::Rect::from_two_pos(start, ui.next_widget_position()), None);
+                        self.reveal = false;
+                    }
                     if open {
                         for group in groups {
                             let selected = current && self.group == group;
-                            if navigation::row(ui, lang.text(group), None, selected, false) {
+                            if navigation::row(ui, lang.text(group), None, selected, false, self.in_content) {
                                 clicked = Some((category, group));
                             }
                             if selected && self.reveal {
@@ -102,7 +151,10 @@ impl Sidebar {
             });
         self.glow.show(ui, panel.with_max_y(footer.top()), &output, motion);
         docs_link(ui, footer, lang);
-        let (category, group) = clicked.or(if enter { first } else { None })?;
+        let Some((category, group)) = clicked.or(if enter { first } else { None }) else {
+            return jump;
+        };
+        self.in_content = false;
         self.category = category;
         self.group = group;
         self.expanded = true;

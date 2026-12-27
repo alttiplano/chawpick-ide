@@ -1726,6 +1726,7 @@ fn wheel_action_focus_marks_the_row_without_covering_the_assigned_color() {
         let mut h = Harness::new();
         h.window.set_theme(theme);
         h.click("Action wheel");
+        h.press(Key::ArrowRight, Modifiers::NONE);
         let palette = Palette::for_theme(theme);
         let accent = Accent::Blue.color(theme);
         for (key, label, fill) in [
@@ -1763,6 +1764,7 @@ fn arrows_browse_categories_and_rows_without_assigning_until_enter() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     h.click("Action wheel");
+    h.press(Key::ArrowRight, Modifiers::NONE);
     let initial = h.store.preferences().controls.clone();
     h.press(Key::ArrowRight, Modifiers::NONE);
     find(&h.draw(vec![]), "cargo run");
@@ -1855,4 +1857,251 @@ fn shortcut_warning_keeps_the_row_and_its_neighbor_in_place_until_the_next_attem
     h.press(Key::Escape, Modifiers::NONE);
     assert!(find(&h.draw(vec![]), left).description.is_none());
     assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'J');
+}
+
+#[test]
+fn sidebar_arrows_switch_collapse_enter_content_and_escape_in_two_steps() {
+    use crate::sections::Category;
+    use app_design::theme::Accent;
+    use egui::{Key, Modifiers};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        assert_eq!(h.dialog.nav.category, Category::Keys);
+        assert!(!h.dialog.nav.in_content);
+
+        // Two Down presses pass straight through Action wheel into Appearance without getting trapped.
+        h.press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Wheel);
+        assert!(!h.dialog.nav.in_content);
+        find(&h.draw(vec![]), Language::English.text(Text::WheelIde));
+        h.press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Appearance);
+        assert!(!h.dialog.nav.in_content);
+        find(&h.draw(vec![]), Language::English.text(Text::SystemTheme));
+
+        // Up returns to Action wheel; Left collapses its subgroups; Right expands and enters Available actions.
+        h.press(Key::ArrowUp, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Wheel);
+        h.press(Key::ArrowLeft, Modifiers::NONE);
+        assert!(!h.dialog.nav.in_content);
+        assert!(
+            !h.draw(vec![])
+                .iter()
+                .any(|w| w.role == egui::accesskit::Role::Button && w.text == "My wheels")
+        );
+
+        let accent = Accent::Blue.color(theme);
+        let inspect = |h: &mut Harness| {
+            let output = h.window.run(vec![], |ui| {
+                Accent::Blue.apply(ui.ctx());
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            let row = output
+                .widgets
+                .iter()
+                .filter(|w| w.text == "Action wheel")
+                .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+                .unwrap()
+                .rect;
+            let action = output
+                .widgets
+                .iter()
+                .find(|w| w.text == "Settings" && w.rect.height() == 40.)
+                .unwrap()
+                .rect;
+            let sidebar_marker = output.shapes.iter().find_map(|item| match &item.shape {
+                Shape::Rect(r) if r.rect.size() == vec2(3., 18.) && row.contains_rect(r.rect) => Some(r.fill),
+                _ => None,
+            });
+            let action_marker = output.shapes.iter().find_map(|item| match &item.shape {
+                Shape::Rect(r) if r.rect.size() == vec2(3., 18.) && action.contains_rect(r.rect) => Some(r.fill),
+                _ => None,
+            });
+            let has_gradient = output.shapes.iter().any(|item| match &item.shape {
+                Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => mesh.calc_bounds() == row,
+                _ => false,
+            });
+            (sidebar_marker, action_marker, has_gradient)
+        };
+
+        assert_eq!(inspect(&mut h), (Some(accent), None, true));
+
+        h.press(Key::ArrowRight, Modifiers::NONE);
+        assert!(h.dialog.nav.in_content);
+        find(&h.draw(vec![]), "My wheels");
+        assert_eq!(inspect(&mut h), (Some(accent.gamma_multiply(0.4)), Some(accent), true));
+
+        // First Escape returns to the sidebar without closing Settings; second Escape closes Settings.
+        h.press(Key::Escape, Modifiers::NONE);
+        assert!(!h.dialog.closing);
+        assert!(!h.dialog.nav.in_content);
+        assert_eq!(inspect(&mut h), (Some(accent), None, true));
+
+        // Up from Keys wraps to Account and Down wraps back to Keys.
+        h.press(Key::ArrowUp, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Keys);
+        h.press(Key::ArrowUp, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Account);
+        h.press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.category, Category::Keys);
+
+        h.press(Key::Escape, Modifiers::NONE);
+        assert!(h.dialog.closing);
+    }
+}
+
+#[test]
+fn wheel_slot_clicks_tabs_clear_and_sidebar_clicks_keep_pane_focus_consistent() {
+    use crate::sections::Category;
+    use app_preferences::{Panel, WheelAction};
+    use egui::{Key, Modifiers};
+
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    assert!(!h.dialog.nav.in_content);
+
+    // Clicking a wheel position enters Available actions directly.
+    h.click("Add action to slot 2");
+    assert!(h.dialog.nav.in_content);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[1],
+        Some(WheelAction::CargoRun)
+    );
+
+    // Clicking a category tab leaves no focus ring on the tab and keeps arrow navigation active.
+    h.click("Git");
+    let frame = h.window.run(vec![], |ui| {
+        h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+    });
+    let git_tab = find(&frame.widgets, "Git").rect;
+    assert!(
+        !frame
+            .shapes
+            .iter()
+            .any(|item| matches!(&item.shape, Shape::Rect(r) if r.rect == git_tab && r.stroke.width == 1.))
+    );
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[1],
+        Some(WheelAction::GitCommit)
+    );
+
+    // Clicking Clear keeps Available actions active for arrow navigation.
+    h.click("Clear");
+    assert!(h.dialog.nav.in_content);
+    assert_eq!(h.store.preferences().controls.wheels[0].slots[1], None);
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[1],
+        Some(WheelAction::GitCommit)
+    );
+
+    // Clicking back on the active sidebar category returns arrow focus to the sidebar without getting stuck.
+    h.click("Action wheel");
+    assert!(!h.dialog.nav.in_content);
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.dialog.nav.category, Category::Appearance);
+
+    // Clicking sidebar search and then clicking in Action wheel content moves pane focus to content cleanly.
+    h.click("Action wheel");
+    let search_pos = h
+        .draw(vec![])
+        .into_iter()
+        .find(|w| w.role == egui::accesskit::Role::TextInput)
+        .unwrap()
+        .rect
+        .center();
+    h.draw(pointer(search_pos, Some(true)));
+    h.draw(pointer(search_pos, Some(false)));
+    assert!(h.window.context().text_edit_focused());
+    assert!(!h.dialog.nav.in_content);
+    h.click("Right panel");
+    assert!(h.dialog.nav.in_content);
+    h.press(Key::ArrowUp, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[2],
+        Some(WheelAction::Panel(Panel::Bottom))
+    );
+}
+
+#[test]
+fn settings_navigation_respects_text_fields_popups_theme_cards_and_disabled_groups() {
+    use crate::sections::Category;
+    use app_preferences::ThemeChoice;
+    use egui::{Key, Modifiers};
+
+    let mut h = Harness::new();
+    h.draw(vec![]);
+
+    // Sidebar search owns arrow keys while focused or filtering.
+    let search_pos = h
+        .draw(vec![])
+        .into_iter()
+        .find(|w| w.role == egui::accesskit::Role::TextInput)
+        .unwrap()
+        .rect
+        .center();
+    h.draw(pointer(search_pos, Some(true)));
+    h.draw(pointer(search_pos, Some(false)));
+    assert!(h.window.context().text_edit_focused());
+    h.draw(vec![Event::Text("tem".into())]);
+    h.press(Key::ArrowLeft, Modifiers::NONE);
+    h.draw(vec![Event::Text("r".into())]);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.dialog.nav.category, Category::Keys);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(h.dialog.nav.category, Category::Wheel);
+    assert!(!h.dialog.nav.in_content);
+
+    // Modified arrows inside Available actions are ignored, and Escape after Add wheel stays in content.
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
+    h.press(Key::ArrowRight, Modifiers::ALT);
+    assert!(!h.draw(vec![]).iter().any(|w| w.text == "cargo run"));
+    h.click("Add wheel");
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(!h.dialog.closing);
+    assert!(h.dialog.nav.in_content);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    find(&h.draw(vec![]), "cargo run");
+
+    // Entering Appearance focuses Theme cards and keeps Left/Right cycling theme cards.
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.dialog.nav.category, Category::Appearance);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
+    assert_eq!(h.store.preferences().theme, ThemeChoice::System);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.store.preferences().theme, ThemeChoice::Light);
+
+    // Opening a Typography ComboBox lets Escape dismiss only the popup before returning to sidebar.
+    h.window.run(vec![], |ui| {
+        app_design::theme::fonts::install(ui.ctx(), Default::default());
+    });
+    h.click("Default");
+    find(&h.draw(vec![]), "JetOcean");
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.dialog.nav.category, Category::Appearance);
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(!h.dialog.closing);
+    assert!(h.dialog.nav.in_content);
+    assert!(!h.draw(vec![]).iter().any(|w| w.text == "JetOcean"));
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(!h.dialog.closing);
+    assert!(!h.dialog.nav.in_content);
+
+    // Entering a group with no enabled focusable controls does not leak focus onto the close button.
+    h.click("Pet");
+    h.click("Behavior");
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
+    assert_eq!(h.window.context().memory(|m| m.focused()), None);
 }

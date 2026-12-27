@@ -85,6 +85,35 @@ impl Settings {
                 let bounds = ui.min_rect();
                 style::paint_panels(ui.painter(), bounds, layout::sidebar(bounds), theme);
                 let sidebar = layout::sidebar(bounds);
+                let close = layout::close_button(bounds);
+                let close_id = ui.scope_id().with("close");
+                // Follow Tab and pointer clicks, but never switch panes just because the pointer moved.
+                if !egui::Popup::is_any_open(ctx) && self.allows_start_menu(ctx) {
+                    let focused = ui.memory(|m| m.focused());
+                    let in_pane = |id: Id| {
+                        ctx.read_response(id)
+                            .filter(|widget| widget.layer_id == ui.layer_id())
+                            .map(|widget| id != close_id && widget.rect.center().x > sidebar.right())
+                    };
+                    if let Some(pos) =
+                        ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten())
+                    {
+                        if bounds.contains(pos) && !close.contains(pos) {
+                            let target = !sidebar.contains(pos);
+                            self.nav.in_content = target;
+                            if let Some(id) = focused
+                                && in_pane(id).is_some_and(|current| current != target)
+                            {
+                                ui.memory_mut(|m| m.surrender_focus(id));
+                            }
+                        }
+                    } else if let Some(id) = focused
+                        && id != self.opener
+                        && let Some(content) = in_pane(id)
+                    {
+                        self.nav.in_content = content;
+                    }
+                }
                 let padding = if sidebar.width() < 240. { 9. } else { 18. };
                 let mut left = ui.new_child(
                     egui::UiBuilder::new()
@@ -102,8 +131,17 @@ impl Settings {
                         .max_rect(bounds.with_min_x(sidebar.right() + 1.)),
                 );
                 self.content.show(&mut right, &mut self.nav, jump, &mut view);
-                self.close_button(ui, layout::close_button(bounds), language)
+                self.close_button(ui, close, language)
             });
+        // Give recorders, fields, confirmation prompts and popups first refusal.
+        if self.nav.in_content
+            && modal.is_top_modal
+            && !modal.any_popup_open
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.nav.return_to_sidebar(ctx);
+            ctx.request_repaint();
+        }
         self.closing = modal.inner || modal.should_close();
         if self.closing {
             ctx.request_repaint();
