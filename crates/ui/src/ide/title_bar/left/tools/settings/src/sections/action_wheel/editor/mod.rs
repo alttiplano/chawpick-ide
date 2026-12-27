@@ -2,7 +2,10 @@ use app_design::components::radial;
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, FontWeight, Panel, SettingsCategory, Typeface, WheelAction};
-use egui::{Align2, CursorIcon, FontId, Rect, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{
+    Align2, CursorIcon, Event, FocusDirection, FontId, Id, Key, Rect, Role, ScrollArea, Sense, StrokeKind, Ui,
+    UiBuilder, WidgetInfo, vec2,
+};
 
 pub(super) const HEIGHT: f32 = 292.;
 const ROW_HEIGHT: f32 = 40.;
@@ -19,6 +22,13 @@ enum Category {
 }
 
 impl Category {
+    const TABS: [(Category, Text); 4] = [
+        (Category::Ide, Text::WheelIde),
+        (Category::Terminal, Text::WheelTerminal),
+        (Category::Git, Text::WheelGit),
+        (Category::Settings, Text::Settings),
+    ];
+
     fn actions(self) -> impl Iterator<Item = WheelAction> + Clone {
         WheelAction::COMMANDS
             .into_iter()
@@ -46,6 +56,68 @@ impl Actions {
         Self {
             category: current.map(Category::of).unwrap_or_default(),
             reveal: true,
+        }
+    }
+
+    pub(super) fn navigate(&mut self, ui: &Ui, panel: Rect, current: Option<WheelAction>, slot: Id) {
+        let arrow = ui.input(|input| {
+            input.events.iter().enumerate().find_map(|(index, event)| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.any()
+                    && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) =>
+                {
+                    Some((index, *key))
+                }
+                _ => None,
+            })
+        });
+        let Some((event, key)) = arrow else { return };
+        let scope = ui.scope_id();
+        let focused = ui.memory(|m| m.focused());
+        let row = self.category.actions().position(|a| Some(row_id(scope, a)) == focused);
+        let tab = Category::TABS
+            .iter()
+            .position(|(group, _)| Some(scope.with("wheel_categories").with(*group)) == focused);
+        // Leave unrelated controls (especially text fields) in charge of their own arrows.
+        if focused.is_some() && focused != Some(slot) && row.is_none() && tab.is_none() {
+            return;
+        }
+        ui.input_mut(|input| input.events.remove(event));
+        let forward = matches!(key, Key::ArrowRight | Key::ArrowDown);
+        let step = |index: usize, len: usize| (index + if forward { 1 } else { len - 1 }) % len;
+        let horizontal = matches!(key, Key::ArrowLeft | Key::ArrowRight);
+        if horizontal {
+            let tabs = Category::TABS;
+            let index = tab
+                .or_else(|| tabs.iter().position(|(c, _)| *c == self.category))
+                .unwrap_or_default();
+            self.category = tabs[step(index, tabs.len())].0;
+        } else if let Some(index) = tab {
+            self.category = Category::TABS[index].0;
+        }
+        let mut actions = self.category.actions();
+        let count = actions.clone().count();
+        if count == 0 {
+            return;
+        }
+        let assigned = actions.clone().position(|a| Some(a) == current);
+        let index = if horizontal {
+            assigned.unwrap_or(0)
+        } else {
+            row.or(assigned)
+                .map_or(if forward { 0 } else { count - 1 }, |i| step(i, count))
+        };
+        if let Some(action) = actions.nth(index) {
+            ui.memory_mut(|m| {
+                m.move_focus(FocusDirection::None);
+                m.request_focus(row_id(scope, action));
+            });
+            ui.scroll_to_rect(panel, None);
+            self.reveal = true;
         }
     }
 
@@ -101,6 +173,7 @@ impl Actions {
         lang: Language,
         bold: &FontId,
     ) -> Option<WheelAction> {
+        let scope = ui.scope_id();
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(("wheel_actions_list", self.category))
@@ -115,7 +188,12 @@ impl Actions {
         let mut scroll = ScrollArea::vertical().animated(false).auto_shrink([false, false]);
         let actions = self.category.actions();
         if std::mem::take(&mut self.reveal) {
-            let index = actions.clone().position(|a| Some(a) == current).unwrap_or_default();
+            let focused = ui.memory(|m| m.focused());
+            let index = actions
+                .clone()
+                .position(|a| Some(row_id(scope, a)) == focused)
+                .or_else(|| actions.clone().position(|a| Some(a) == current))
+                .unwrap_or_default();
             let bottom = index as f32 * ROW_STEP + ROW_HEIGHT;
             scroll = scroll.vertical_scroll_offset((bottom - list.height()).max(0.));
         }
@@ -125,7 +203,12 @@ impl Actions {
                 let mut selected = None;
                 for action in actions {
                     let (_, row) = ui.allocate_space(vec2(list.width(), ROW_HEIGHT));
-                    if action_row(ui, row, action, current == Some(action), enabled, lang, bold) {
+                    let response = ui.interact(
+                        row,
+                        row_id(scope, action),
+                        if enabled { Sense::click() } else { Sense::hover() },
+                    );
+                    if action_row(ui, response, action, current == Some(action), enabled, lang, bold) {
                         selected = Some(action);
                     }
                 }
@@ -141,12 +224,7 @@ impl Actions {
         let accent = Accent::of(ui.ctx());
         let body = FontId::proportional(14.);
         painter.rect_filled(strip, 11, p.background);
-        let tabs = [
-            (Category::Ide, Text::WheelIde),
-            (Category::Terminal, Text::WheelTerminal),
-            (Category::Git, Text::WheelGit),
-            (Category::Settings, Text::Settings),
-        ];
+        let tabs = Category::TABS;
         // Keep equal tabs unless a longer translation needs more room.
         let available = strip.width() - 8.;
         let settings = painter.layout_no_wrap(lang.text(Text::Settings).into(), bold.clone(), p.foreground);
@@ -155,7 +233,7 @@ impl Actions {
         for (i, (group, key)) in tabs.into_iter().enumerate() {
             let w = if group == Category::Settings { last_width } else { width };
             let tab = Rect::from_min_size(strip.min + vec2(4. + width * i as f32, 4.), vec2(w, 32.));
-            let response = ui.interact(tab, id.with(i), Sense::click());
+            let response = ui.interact(tab, id.with(group), Sense::click());
             let active = group == self.category;
             let label = lang.text(key);
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
@@ -227,9 +305,13 @@ fn clear_button(ui: &Ui, rect: Rect, lang: Language, enabled: bool) -> bool {
     enabled && clear.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+fn row_id(scope: Id, action: WheelAction) -> Id {
+    scope.with(("wheel_action", description(action) as u32))
+}
+
 fn action_row(
     ui: &Ui,
-    row: Rect,
+    response: egui::Response,
     action: WheelAction,
     active: bool,
     enabled: bool,
@@ -239,11 +321,7 @@ fn action_row(
     let painter = ui.painter();
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
-    let response = ui.interact(
-        row,
-        ui.scope_id().with(("wheel_action", description(action) as u32)),
-        if enabled { Sense::click() } else { Sense::hover() },
-    );
+    let row = response.rect;
     let label = action.label(lang);
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, active, label));
     if response.gained_focus() {

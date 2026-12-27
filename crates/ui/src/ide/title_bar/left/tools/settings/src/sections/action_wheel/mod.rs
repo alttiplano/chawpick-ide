@@ -18,7 +18,6 @@ enum Edit {
 
 pub(crate) struct Editor {
     index: usize,
-    reveal_tab: bool,
     slot: Option<Target>,
     edit: Option<Edit>,
     actions: Option<editor::Actions>,
@@ -28,7 +27,6 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             index: 0,
-            reveal_tab: false,
             slot: Some(Target::Slot(0)),
             edit: None,
             actions: None,
@@ -64,12 +62,22 @@ impl Editor {
         }
         let current = self.slot.and_then(|target| target.action(wheel));
         let actions = self.actions.get_or_insert_with(|| editor::Actions::new(current));
+        let enabled = self
+            .slot
+            .is_some_and(|target| !matches!(target, Target::Slot(i) if wheel.protected_slot(i)));
+        if let Some(slot) = self.slot
+            && enabled
+            && self.edit.is_none()
+            && !recorder.is_recording()
+            && ui.is_rect_visible(wheel_rect.union(panel_rect))
+        {
+            actions.navigate(ui, panel_rect, current, slot.button_id(ui.scope_id()));
+        }
         let selected = actions.show(
             ui,
             panel_rect,
             current,
-            self.slot
-                .is_some_and(|target| !matches!(target, Target::Slot(i) if wheel.protected_slot(i))),
+            enabled,
             lang,
             view.store.preferences().typography.interface,
         );

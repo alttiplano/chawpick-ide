@@ -238,8 +238,6 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WheelPullHint => "Traer cambios remotos",
         Text::WheelPushHint => "Enviar commits locales",
         Text::WheelEmptySlot => "Añadir acción al espacio {number}",
-        Text::MoveWheelLeft => "Mover rueda a la izquierda",
-        Text::MoveWheelRight => "Mover rueda a la derecha",
         Text::ActionUnavailable => "No disponible",
         Text::WheelUnavailable => "Requiere un proyecto abierto y soporte de terminal o Git.",
         Text::Unassigned => "Sin asignar",

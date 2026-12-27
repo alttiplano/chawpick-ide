@@ -301,8 +301,6 @@ texts! {
     WheelPullHint,
     WheelPushHint,
     WheelEmptySlot,
-    MoveWheelLeft,
-    MoveWheelRight,
     ActionUnavailable,
     WheelUnavailable,
     Unassigned,

@@ -228,8 +228,6 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::WheelPullHint => "拉取远程更改",
         Text::WheelPushHint => "推送本地提交",
         Text::WheelEmptySlot => "为第 {number} 个位置添加操作",
-        Text::MoveWheelLeft => "向左移动操作轮",
-        Text::MoveWheelRight => "向右移动操作轮",
         Text::ActionUnavailable => "不可用",
         Text::WheelUnavailable => "需要打开项目并启用终端或 Git。",
         Text::Unassigned => "未分配",

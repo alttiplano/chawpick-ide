@@ -33,7 +33,7 @@ impl Editor {
                                 .animated(false)
                                 .min_scrolled_width(0.)
                                 .auto_shrink([false, false]);
-                            if pending.is_some() && !self.reveal_tab {
+                            if pending.is_some() {
                                 scroll = scroll.horizontal_scroll_offset(0.);
                             }
                             scroll.show(ui, |ui| {
@@ -69,25 +69,6 @@ impl Editor {
             self.edit = None;
         }
         let clicked = text_button(ui, lang, action, enabled).clicked();
-        if !default && self.edit.is_none() && controls.wheels.len() > 2 {
-            for (symbol, label, to) in [
-                ("→", Text::MoveWheelRight, self.index + 1),
-                ("←", Text::MoveWheelLeft, self.index - 1),
-            ] {
-                let available = (1..controls.wheels.len()).contains(&to);
-                let button = ui.add_enabled(available, Button::new(symbol).min_size(vec2(28., 28.)));
-                button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, available, lang.text(label)));
-                if button.on_hover_text(lang.text(label)).clicked() {
-                    let mut changed = controls.clone();
-                    if changed.move_wheel(self.index, to) {
-                        recorder.cancel();
-                        self.index = to;
-                        self.reveal_tab = true;
-                        return Some(changed);
-                    }
-                }
-            }
-        }
         if !clicked || !enabled {
             return None;
         }
@@ -133,7 +114,7 @@ impl Editor {
                 ui.painter()
                     .hline(center.x - 10. ..=center.x + 10., center.y, (2., Accent::of(ui.ctx())));
             }
-            if tab.gained_focus() || (selected && self.reveal_tab) {
+            if tab.gained_focus() {
                 tab.scroll_to_me(None);
             }
             if (!selected && tab.clicked()) || (i != 0 && tab.double_clicked()) {
@@ -148,7 +129,6 @@ impl Editor {
                 }
             }
         }
-        self.reveal_tab = false;
         if controls.wheels.len() >= Controls::MAX_WHEELS {
             return focus;
         }

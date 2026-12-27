@@ -1693,7 +1693,7 @@ fn restoring_one_shortcut_preserves_other_changes_and_handles_a_transfer() {
 }
 
 #[test]
-fn moving_custom_tabs_keeps_the_shortcut_and_selection_after_reload() {
+fn custom_tabs_keep_creation_order_and_have_no_move_buttons() {
     use app_preferences::{Binding, Controls, Wheel};
     let mut h = Harness::new();
     let mut c = Controls::default();
@@ -1703,15 +1703,60 @@ fn moving_custom_tabs_keeps_the_shortcut_and_selection_after_reload() {
     let saved = c.wheels[1].clone();
     h.store.set_controls(c);
     h.click("Action wheel");
-    h.click_wheel_control("First");
-    h.click("Move wheel right");
-    assert_eq!(h.store.preferences().controls.wheels[2], saved);
-    h.click("Move wheel left");
-    assert_eq!(h.store.preferences().controls.wheels[1], saved);
-    h.click("Move wheel right");
+    for name in ["First", "Second"] {
+        h.click_wheel_control(name);
+        let widgets = h.draw(vec![]);
+        assert!(
+            !widgets
+                .iter()
+                .any(|w| w.text.starts_with("Move wheel") || w.text == "←" || w.text == "→")
+        );
+        find(&widgets, Language::English.text(Text::RemoveWheel));
+    }
     drop(h.store);
     let restored = PreferenceStore::load_from(h._folder.path().join("settings.json"));
-    assert_eq!(restored.preferences().controls.wheels[2], saved);
+    assert_eq!(restored.preferences().controls.wheels[1], saved);
+}
+
+#[test]
+fn arrows_browse_categories_and_rows_without_assigning_until_enter() {
+    use app_preferences::{SettingsCategory, WheelAction};
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    let initial = h.store.preferences().controls.clone();
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    find(&h.draw(vec![]), "cargo run");
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.store.preferences().controls, initial);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[0],
+        Some(WheelAction::BunDev)
+    );
+    h.press(Key::ArrowLeft, Modifiers::NONE);
+    h.press(Key::ArrowLeft, Modifiers::NONE);
+    h.press(Key::ArrowUp, Modifiers::NONE);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.wheels[0].slots[0],
+        Some(WheelAction::OpenSettings(SettingsCategory::Account))
+    );
+}
+
+#[test]
+fn wheel_arrows_leave_name_edits_and_modified_keys_alone() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    h.click("Action wheel");
+    h.press(Key::ArrowRight, Modifiers::ALT);
+    assert!(!h.draw(vec![]).iter().any(|w| w.text == "cargo run"));
+    h.click("Add wheel");
+    h.draw(vec![Event::Text("AC".into())]);
+    h.press(Key::ArrowLeft, Modifiers::NONE);
+    h.draw(vec![Event::Text("B".into())]);
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(h.store.preferences().controls.wheels[1].name, "ABC");
 }
 
 #[test]
