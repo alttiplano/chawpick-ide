@@ -59,6 +59,10 @@ pub(crate) struct Editor {
     preview_range: f32,
 }
 
+fn storage_label_color(palette: &Palette) -> egui::Color32 {
+    palette.muted.lerp_to_gamma(palette.background, 0.18)
+}
+
 fn code_color(theme: egui::Theme) -> egui::Color32 {
     match theme {
         egui::Theme::Dark => egui::Color32::from_rgb(174, 176, 182),

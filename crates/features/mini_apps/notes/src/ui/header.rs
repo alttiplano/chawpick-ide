@@ -46,7 +46,11 @@ impl Editor {
         ui.spacing_mut().item_spacing.x = 4.;
         ui.add_space(46.);
         ui.strong(lang.text(Text::Notes));
-        ui.colored_label(Palette::of(ui.ctx()).muted, lang.text(Text::NoteLocalLabel));
+        ui.label(
+            egui::RichText::new(lang.text(Text::NoteLocalLabel))
+                .size(11.5)
+                .color(super::storage_label_color(Palette::of(ui.ctx()))),
+        );
         ui.add_space(6.);
         if self.confirm {
             ui.label(lang.text(Text::NoteConfirm));

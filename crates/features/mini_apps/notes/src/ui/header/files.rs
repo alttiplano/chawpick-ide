@@ -2,7 +2,7 @@ use super::{Action, Language, Palette, Text, Ui, vec2};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Sense, Shape};
 
 pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
-    ui.set_width(224.);
+    ui.set_width(188.);
     let width = ui.available_width();
     let mut action = None;
     if item(ui, lang, Text::NoteImport, width) {
@@ -54,8 +54,8 @@ fn item(ui: &mut Ui, lang: Language, key: Text, width: f32) -> bool {
         };
         painter.rect_filled(rect, 6, fill);
     }
-    let title = painter.text(
-        rect.left_center() + vec2(36., 0.),
+    painter.text(
+        rect.left_center() + vec2(31., 0.),
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(13.),
@@ -63,14 +63,14 @@ fn item(ui: &mut Ui, lang: Language, key: Text, width: f32) -> bool {
     );
     if transfer {
         painter.text(
-            title.right_center() + vec2(8., 0.),
-            Align2::LEFT_CENTER,
+            rect.right_center() - vec2(12., 0.),
+            Align2::RIGHT_CENTER,
             ".md",
             FontId::proportional(12.),
             palette.muted,
         );
     }
-    let center = rect.left_center() + vec2(18., 0.);
+    let center = rect.left_center() + vec2(15., 0.);
     icon(painter, center, if hot { ink } else { palette.muted }, key);
     response.clicked()
 }
@@ -95,18 +95,22 @@ fn icon(painter: &Painter, center: Pos2, ink: Color32, key: Text) {
     } else {
         path(&[(-7., -4.5), (7., -4.5)]);
         path(&[(-3., -4.5), (-2., -7.), (2., -7.), (3., -4.5)]);
-        path(&[
-            (-5.5, -4.5),
-            (-4.8, 5.5),
-            (-3.7, 6.6),
-            (3.7, 6.6),
-            (4.8, 5.5),
-            (5.5, -4.5),
-        ]);
         if key == Text::NoteTrash {
-            path(&[(-2.5, 1.), (0., -1.5), (2.5, 1.)]);
-            path(&[(0., -1.5), (0., 4.)]);
+            let body = [(-6., -3.), (-5., 5.5), (-4., 6.7), (4., 6.7), (5., 5.5), (6., -3.)];
+            painter.add(Shape::convex_polygon(
+                body.map(|(x, y)| center + vec2(x, y)).to_vec(),
+                ink,
+                egui::Stroke::NONE,
+            ));
         } else {
+            path(&[
+                (-5.5, -4.5),
+                (-4.8, 5.5),
+                (-3.7, 6.6),
+                (3.7, 6.6),
+                (4.8, 5.5),
+                (5.5, -4.5),
+            ]);
             path(&[(-2., -1.), (2., 3.)]);
             path(&[(2., -1.), (-2., 3.)]);
         }

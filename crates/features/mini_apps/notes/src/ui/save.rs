@@ -26,11 +26,7 @@ pub(super) fn button(ui: &Ui, footer: Rect, stats_end: f32, lang: Language, note
     let palette = Palette::of(ui.ctx());
     let accent = Accent::current(ui.ctx());
     let theme = ui.ctx().theme();
-    let ink = if active {
-        accent.on_color(theme)
-    } else {
-        palette.foreground
-    };
+    let ink = if active { Color32::WHITE } else { palette.foreground };
     let label = lang.text(key);
     let painter = ui.painter();
     let font = FontId::proportional(13.5);
@@ -53,14 +49,15 @@ pub(super) fn button(ui: &Ui, footer: Rect, stats_end: f32, lang: Language, note
     .fold(106., f32::max);
     let galley = painter.layout_no_wrap(label.to_owned(), font, ink);
     let rect = footer.with_min_x(footer.right() - width);
+    let label_color = super::storage_label_color(palette);
     let cloud_label = painter.layout_no_wrap(
         lang.text(Text::NoteCloudLabel).to_owned(),
         FontId::proportional(12.),
-        palette.muted,
+        label_color,
     );
     let cloud_rect = Align2::RIGHT_CENTER.anchor_size(rect.left_center() - vec2(12., 0.), cloud_label.size());
     if cloud_rect.left() > stats_end + 8. {
-        painter.galley(cloud_rect.min, cloud_label, palette.muted);
+        painter.galley(cloud_rect.min, cloud_label, label_color);
     }
     let sense = if active { Sense::click() } else { Sense::hover() };
     let mut response = ui.interact(rect, ui.make_persistent_id(("save_to_cloud", &note.id)), sense);
@@ -76,7 +73,7 @@ pub(super) fn button(ui: &Ui, footer: Rect, stats_end: f32, lang: Language, note
         } else {
             0.
         };
-        accent.color(theme).lerp_to_gamma(ink, tint)
+        accent.color(theme).lerp_to_gamma(Color32::BLACK, tint)
     } else {
         palette.control_hover
     };

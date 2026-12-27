@@ -830,7 +830,13 @@ fn storage_labels_and_file_actions_fit_the_smallest_panel() {
         let export = transfer(Text::NoteExport);
         let trash = find(&menu.widgets, lang.text(Text::NoteTrash)).rect;
         let delete = find(&menu.widgets, lang.text(Text::NoteDelete)).rect;
-        assert!(import.width() > 200. && import.bottom() <= export.top() && export.bottom() < trash.top());
+        assert_eq!(import.width(), 188.);
+        for row in [import, export] {
+            assert!(menu.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(t) if t.galley.text() == ".md" && row.contains(t.pos)
+                && (row.right() - t.pos.x - t.galley.size().x - 12.).abs() < 1.)));
+        }
+        assert!(import.bottom() <= export.top() && export.bottom() < trash.top());
         assert_eq!(trash.center().y, delete.center().y);
         assert!(trash.right() < delete.left());
         for rect in [import, export, trash, delete] {
