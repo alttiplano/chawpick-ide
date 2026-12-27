@@ -16,6 +16,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
             ui.separator();
         }
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let label = lang.text(key);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         let hot = response.hovered() || response.has_focus();

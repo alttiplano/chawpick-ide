@@ -107,6 +107,9 @@ fn empty_note_icon_and_label_open_the_same_header_popup() {
                 "{bounds:?} {top:?}"
             );
             assert!(window.screen().contains_rect(bounds));
+            let panel_left = window.screen().width() * 0.05;
+            assert!(bounds.left() >= panel_left + 12., "{bounds:?}");
+            assert!(bounds.x_range().contains(top.center().x));
             if target != label {
                 draw(press(Key::Escape));
                 draw(vec![]);

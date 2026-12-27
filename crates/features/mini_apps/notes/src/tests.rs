@@ -215,3 +215,50 @@ fn empty_notes_settle_without_a_repaint_timer_and_keep_the_draft_on_repeated_cli
     assert_eq!(app.notes.len(), 1);
     assert_eq!(app.notes[0].name, "Plan del IDE");
 }
+
+#[test]
+fn header_actions_use_hand_cursor_and_borderless_controls() {
+    use egui::{CursorIcon, Shape};
+    let window = Window::new(vec2(740., 460.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.act(Action::New("Plan".into()), window.context());
+    let mut draw = |events| window.run(events, |ui| app.show(ui, Language::English));
+    for (label, click) in [
+        ("New note", true),
+        ("Create", false),
+        ("Cancel", true),
+        ("File actions", true),
+        ("Import", false),
+        ("Export", false),
+        ("Delete", true),
+        ("Delete", false),
+        ("Cancel", true),
+    ] {
+        draw(vec![]);
+        if label == "Create" {
+            draw(vec![Event::Text("Draft".into())]);
+        }
+        let target = find(&draw(vec![]).widgets, label).rect.center();
+        let out = draw(pointer(target, None));
+        assert_eq!(out.cursor, CursorIcon::PointingHand, "{label}");
+        if matches!(label, "Create" | "Cancel" | "Delete") {
+            for shape in &out.shapes {
+                if let Shape::Rect(rect) = &shape.shape
+                    && rect.rect.contains(target)
+                    && rect.rect.height() < 45.
+                {
+                    assert_eq!(rect.stroke.width, 0., "{label}");
+                }
+            }
+        }
+        if label == "Create" {
+            let field = find(&out.widgets, "Draft").rect;
+            assert_eq!(draw(pointer(field.center(), None)).cursor, CursorIcon::Text);
+        }
+        if click {
+            draw(pointer(target, Some(true)));
+            draw(pointer(target, Some(false)));
+        }
+    }
+    assert_eq!(app.notes[0].name, "Plan");
+}

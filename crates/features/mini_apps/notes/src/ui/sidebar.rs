@@ -18,6 +18,7 @@ pub(super) fn list(ui: &mut Ui, lang: Language, notes: &[Note], active: usize) -
                         [ui.available_width(), 28.],
                         Button::selectable(i == active, title).truncate(),
                     )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(title)
                     .clicked()
                 {
