@@ -1,11 +1,13 @@
 use super::Editor;
 use crate::model::Note;
-use app_design::theme::{Accent, Palette};
+use app_design::theme::{Accent, Palette, fonts};
 use egui::{Color32, FontId, Label, ScrollArea, Stroke, TextFormat, Ui, text::LayoutJob};
 
 impl Editor {
     pub(super) fn preview(&mut self, ui: &mut Ui, note: &mut Note) {
         let p = Palette::of(ui.ctx());
+        let theme = ui.ctx().theme();
+        let bold = fonts::bold_family(ui, egui::FontFamily::Proportional);
         let mut toggle = None;
         let mut scroll = ScrollArea::vertical()
             .id_salt(("read", &note.id))
@@ -46,23 +48,27 @@ impl Editor {
                             }
                             let mut job = LayoutJob::default();
                             let completed = row.marker.is_some_and(|(_, done)| done);
+                            let size = match row.heading {
+                                1 => 28.,
+                                2 => 22.,
+                                3.. => 15.,
+                                _ => egui::TextStyle::Body.resolve(ui.style()).size,
+                            };
                             for part in &row.parts {
-                                let size = match row.heading {
-                                    1 => 22.,
-                                    2 => 17.,
-                                    3.. => 15.,
-                                    _ => egui::TextStyle::Body.resolve(ui.style()).size,
-                                };
                                 let color = if completed {
                                     p.muted
                                 } else if part.code {
-                                    Accent::Orange.color(ui.ctx().theme())
+                                    Accent::Orange.color(theme)
+                                } else if part.strong {
+                                    super::strong_color(theme)
                                 } else {
                                     p.foreground
                                 };
-                                let mut fmt = TextFormat {
+                                let fmt = TextFormat {
                                     font_id: if part.code {
                                         FontId::monospace(size)
+                                    } else if part.strong || row.heading != 0 {
+                                        FontId::new(size, bold.clone())
                                     } else {
                                         FontId::proportional(size)
                                     },
@@ -81,9 +87,6 @@ impl Editor {
                                     line_height: Some(size * 1.45),
                                     ..Default::default()
                                 };
-                                if part.strong || row.heading != 0 {
-                                    fmt.coords.push(b"wght", 700.);
-                                }
                                 job.append(&part.text, 0., fmt);
                             }
                             ui.add(Label::new(job).wrap());
@@ -96,7 +99,8 @@ impl Editor {
         });
         self.preview_range = (output.content_size.y - output.inner_rect.height()).max(0.);
         if let Some((at, done)) = toggle {
-            super::toggle(note, at, done);
+            note.body.replace_range(at + 1..at + 2, if done { " " } else { "x" });
+            note.changed();
             ui.ctx().request_repaint();
         }
     }

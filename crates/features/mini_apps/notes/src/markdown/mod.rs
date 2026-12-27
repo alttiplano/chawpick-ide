@@ -2,11 +2,13 @@ mod tasks;
 pub(crate) use tasks::{Edit, apply};
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
+use std::ops::Range;
 
 #[derive(Default)]
 pub(crate) struct Parsed {
     pub rows: Vec<Row>,
     pub tasks: Vec<(usize, bool)>,
+    pub strong: Vec<Range<usize>>,
     pub words: usize,
     pub lines: u32,
 }
@@ -27,6 +29,15 @@ pub(crate) struct Part {
     pub code: bool,
 }
 
+fn plain_task(line: &str) -> Option<bool> {
+    let [b'[', mark @ (b' ' | b'x' | b'X'), b']', rest @ ..] = line.as_bytes() else {
+        return None;
+    };
+    rest.first()
+        .is_none_or(u8::is_ascii_whitespace)
+        .then_some(*mark != b' ')
+}
+
 impl Parsed {
     pub fn new(body: &str) -> Self {
         let mut result = Self {
@@ -36,7 +47,7 @@ impl Parsed {
         };
         let mut row = Row::default();
         let mut lists = Vec::new();
-        let (mut strong, mut italic, mut code) = (false, false, false);
+        let (mut strong_depth, mut italic, mut code) = (0, false, false);
         for (event, range) in Parser::new_ext(body, Options::ENABLE_TASKLISTS).into_offset_iter() {
             match event {
                 Event::Start(Tag::Heading(level, ..)) => {
@@ -66,8 +77,13 @@ impl Parsed {
                     row.marker = Some(marker);
                     row.bullet = None;
                 }
-                Event::Start(Tag::Strong) => strong = true,
-                Event::End(Tag::Strong) => strong = false,
+                Event::Start(Tag::Strong) => {
+                    if strong_depth == 0 {
+                        result.strong.push(range);
+                    }
+                    strong_depth += 1;
+                }
+                Event::End(Tag::Strong) => strong_depth -= 1,
                 Event::Start(Tag::Emphasis) => italic = true,
                 Event::End(Tag::Emphasis) => italic = false,
                 Event::Start(Tag::CodeBlock(_)) => {
@@ -88,12 +104,36 @@ impl Parsed {
                     });
                 }
                 // Treat HTML and link labels as inert text. Never resolve embedded resources.
-                Event::Text(ref s) | Event::Html(ref s) | Event::Code(ref s) => row.parts.push(Part {
-                    text: s.to_string(),
-                    strong,
-                    italic,
-                    code: code || matches!(event, Event::Code(_)),
-                }),
+                Event::Text(ref s) | Event::Html(ref s) | Event::Code(ref s) => {
+                    let mut text = s.as_ref();
+                    if !code && matches!(event, Event::Text(_)) {
+                        let at = range.start;
+                        if row.parts.is_empty()
+                            && row.marker.is_none()
+                            && row.bullet.is_none()
+                            && let Some(done) = plain_task(&body[at..])
+                            && body[..at].rsplit('\n').next().unwrap_or_default().trim().is_empty()
+                        {
+                            row.marker = Some((at, done));
+                            result.tasks.push((at, done));
+                        }
+                        // Bare markers can arrive as three separate text events.
+                        if let Some((start, _)) = row.marker
+                            && at <= start + 3
+                        {
+                            text = text.get(start + 3 - at..).unwrap_or_default().trim_start();
+                            if text.is_empty() {
+                                continue;
+                            }
+                        }
+                    }
+                    row.parts.push(Part {
+                        text: text.to_string(),
+                        strong: strong_depth > 0,
+                        italic,
+                        code: code || matches!(event, Event::Code(_)),
+                    });
+                }
                 _ => {}
             }
         }
@@ -111,6 +151,21 @@ impl Parsed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bare_tasks_keep_byte_offsets_and_formatting_without_turning_examples_into_tasks() {
+        let text =
+            "é\n[ ] **Crear**\n[X] Listo\n- [ ] Otra\n\nx [ ] texto\n[x](url)\n`[ ] código`\n\n~~~\n[ ] literal\n~~~";
+        let doc = Parsed::new(text);
+        assert_eq!(doc.tasks.len(), 3);
+        for ((at, done), mark) in doc.tasks.iter().zip(["[ ]", "[X]", "[ ]"]) {
+            assert_eq!(&text[*at..*at + 3], mark);
+            assert_eq!(*done, mark == "[X]");
+        }
+        assert_eq!(doc.rows[1].parts[0].text, "Crear");
+        assert!(doc.rows[1].parts[0].strong);
+        assert_eq!(doc.rows[2].parts[0].text, "Listo");
+    }
+
     #[test]
     fn task_offsets_reference_source_bytes_and_ignore_fenced_examples() {
         let text = "# 中文 á\n\n- [x] **Uno**\n- [ ] Dos\n\n~~~\n- [ ] example\n~~~";

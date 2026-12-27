@@ -30,9 +30,13 @@ impl Note {
     }
 
     pub fn changed(&mut self) {
+        self.update_parsed(Parsed::new(&self.body));
+    }
+
+    pub fn update_parsed(&mut self, parsed: Parsed) {
         self.placeholder = false;
         self.revision += 1;
-        self.parsed = Parsed::new(&self.body);
+        self.parsed = parsed;
     }
 
     pub fn title<'a>(&'a self, fallback: &'a str) -> &'a str {

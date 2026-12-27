@@ -7,12 +7,10 @@ use egui::{
     vec2,
 };
 
-const EDITS: [(Edit, Text, Key); 5] = [
-    (Edit::Task, Text::NoteTask, Key::Num1),
-    (Edit::Heading, Text::NoteHeading, Key::Num2),
+const EDITS: [(Edit, Text, Key); 3] = [
+    (Edit::Heading, Text::NoteHeading, Key::Num1),
+    (Edit::Task, Text::NoteTask, Key::Num2),
     (Edit::Bold, Text::NoteBold, Key::Num3),
-    (Edit::Code, Text::NoteCode, Key::Num4),
-    (Edit::Bullet, Text::NoteBullet, Key::Num5),
 ];
 
 pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> Response {
@@ -71,19 +69,6 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
         Text::NoteRead => {
             painter.add(egui::Shape::ellipse_stroke(c, vec2(7., 4.6), stroke));
             painter.circle_filled(c, 2., ink);
-        }
-        Text::NoteCode => {
-            for s in [-1., 1.] {
-                line(7. * s, 0., 3.5 * s, -4.);
-                line(7. * s, 0., 3.5 * s, 4.);
-            }
-            line(-1., 5., 1., -5.);
-        }
-        Text::NoteBullet => {
-            for y in [-5., 0., 5.] {
-                line(-2., y, 6., y);
-                painter.circle_filled(c + vec2(-6., y), 1., ink);
-            }
         }
         Text::NoteTask => {
             square(12., 12.);

@@ -4,19 +4,18 @@ use std::ops::Range;
 pub(crate) enum Edit {
     Heading,
     Bold,
-    Code,
-    Bullet,
     Task,
-    Toggle,
+    LineBelow,
     Continue,
 }
 
 /// Selection and result use character indices, matching egui. Markdown offsets are bytes.
 pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> Option<Range<usize>> {
     let byte = |n| body.char_indices().nth(n).map_or(body.len(), |(i, _)| i);
-    let (a, b) = (byte(selection.start), byte(selection.end));
-    let begin = body[..a].rfind('\n').map_or(0, |i| i + 1);
+    let b = byte(selection.end);
     let end = body[b..].find('\n').map_or(body.len(), |i| i + b);
+    let a = if selection.is_empty() { b } else { byte(selection.start) };
+    let begin = body[..a].rfind('\n').map_or(0, |i| i + 1);
     let line = &body[begin..end];
     let start = begin + line.len() - line.trim_start_matches([' ', '\t']).len();
     let line = &body[start..end];
@@ -25,18 +24,16 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
         [b'-' | b'*' | b'+', b' ', b'[', b' ' | b'x' | b'X', b']', ..]
     );
     let (range, value, select) = match edit {
-        Edit::Bold | Edit::Code => {
-            let symbol = if matches!(edit, Edit::Bold) { "**" } else { "`" };
-            let value = format!("{symbol}{}{symbol}", &body[a..b]);
-            let from = selection.start + symbol.len();
+        Edit::LineBelow => {
+            let pos = selection.end + body[b..end].chars().count() + 1;
+            body.insert(end, '\n');
+            return Some(pos..pos);
+        }
+        Edit::Bold => {
+            let value = format!("**{}**", &body[a..b]);
+            let from = selection.start + 2;
             body.replace_range(a..b, &value);
             return Some(from..from + selection.len());
-        }
-        Edit::Toggle if task => {
-            let mark = start + 3;
-            let new = if body.as_bytes()[mark] == b' ' { "x" } else { " " };
-            body.replace_range(mark..mark + 1, new);
-            return Some(selection);
         }
         Edit::Continue => {
             if a != b || a < start {
@@ -58,7 +55,9 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
                 let pos = selection.start + prefix.chars().count();
                 return Some(pos..pos);
             }
-            let marker = if task {
+            let marker = if super::plain_task(line).is_some() {
+                "[ ] "
+            } else if task {
                 "- [ ] "
             } else if line.starts_with("- ") {
                 "- "
@@ -77,14 +76,12 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
             }
         }
         Edit::Task if a == b && !line.is_empty() => (end..end, "\n- [ ] ".to_string(), 0),
-        _ => {
-            let prefix = match edit {
-                Edit::Heading => "## ",
-                Edit::Bullet => "- ",
-                _ => "- [ ] ",
-            };
+        Edit::Heading | Edit::Task => {
+            let prefix = if matches!(edit, Edit::Heading) { "## " } else { "- [ ] " };
             let old = if task {
                 if line.as_bytes().get(5) == Some(&b' ') { 6 } else { 5 }
+            } else if super::plain_task(line).is_some() {
+                if line.as_bytes().get(3) == Some(&b' ') { 4 } else { 3 }
             } else {
                 ["### ", "## ", "# ", "- ", "* "]
                     .into_iter()
@@ -106,16 +103,23 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
 
 #[test]
 fn unicode_task_shortcuts_and_empty_line_exit() {
-    let mut text = "é\n- [ ] 中文".to_string();
+    let mut text = "é\n- [x] 中文".to_string();
     let end = text.chars().count();
-    apply(&mut text, end..end, Edit::Toggle).unwrap();
-    assert_eq!(text, "é\n- [x] 中文");
     let cursor = apply(&mut text, end..end, Edit::Continue).unwrap();
     assert!(text.ends_with("\n- [ ] "));
     apply(&mut text, cursor, Edit::Continue).unwrap();
     assert_eq!(text, "é\n- [x] 中文\n");
     assert_eq!(apply(&mut text, 8..10, Edit::Bold), Some(10..12));
     assert!(text.contains("**中文**"));
+}
+
+#[test]
+fn line_below_preserves_the_whole_line_and_places_the_cursor_before_the_next_one() {
+    let mut body = "árbol\n- [x] envío 中文\nfin".to_string();
+    let pos = apply(&mut body, 14..14, Edit::LineBelow).unwrap();
+    assert_eq!(body, "árbol\n- [x] envío 中文\n\nfin");
+    let next = "árbol\n- [x] envío 中文\n".chars().count();
+    assert_eq!(pos, next..next);
 }
 
 #[test]

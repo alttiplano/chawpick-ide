@@ -66,6 +66,24 @@ pub fn preview(choice: FontChoice) -> FontId {
     FontId::new(choice.size.into(), name(choice.family, choice.weight))
 }
 
+fn bold_alias(base: &FontFamily) -> FontFamily {
+    match base {
+        FontFamily::Proportional => FontFamily::Name("interface-bold".into()),
+        FontFamily::Monospace => FontFamily::Name("code-bold".into()),
+        _ => base.clone(),
+    }
+}
+
+/// Resolve the selected typeface's bold variant, including fonts without a weight axis.
+pub fn bold_family(ui: &Ui, base: FontFamily) -> FontFamily {
+    let bold = bold_alias(&base);
+    if ui.fonts(|fonts| fonts.definitions().families.contains_key(&bold)) {
+        bold
+    } else {
+        base
+    }
+}
+
 fn definitions(choices: Typography) -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     for &family in Typeface::INTERFACE.iter().chain(Typeface::CODE) {
@@ -89,6 +107,13 @@ fn definitions(choices: Typography) -> FontDefinitions {
         (FontFamily::Proportional, choices.interface),
         (FontFamily::Monospace, choices.code),
     ] {
+        let bold = match choice.family {
+            Typeface::Default => Typeface::Geist,
+            Typeface::Monospace => Typeface::JetBrainsMono,
+            family => family,
+        };
+        let bold_faces = defs.families[&name(bold, FontWeight::Bold)].clone();
+        defs.families.insert(bold_alias(&family), bold_faces);
         let faces = defs.families[&name(choice.family, choice.weight)].clone();
         defs.families.insert(family, faces);
     }
@@ -163,6 +188,14 @@ mod tests {
         assert_eq!(
             defs.families[&FontFamily::Monospace],
             defs.families[&preview(choices.code).family]
+        );
+        assert_eq!(
+            defs.families[&bold_alias(&FontFamily::Proportional)],
+            defs.families[&name(Typeface::Inter, FontWeight::Bold)]
+        );
+        assert_eq!(
+            defs.families[&bold_alias(&FontFamily::Monospace)],
+            defs.families[&name(Typeface::JetBrainsMono, FontWeight::Bold)]
         );
     }
 }

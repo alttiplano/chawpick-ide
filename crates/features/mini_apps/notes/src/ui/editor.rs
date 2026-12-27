@@ -3,53 +3,78 @@ use crate::{
     markdown::{self, Edit},
     model::Note,
 };
-use app_design::theme::{Accent, Palette};
+use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use egui::{
-    Align2, FontId, Frame, Key, Modifiers, Rect, ScrollArea, TextEdit, TextFormat, Ui,
+    Align2, FontId, Frame, Key, Modifiers, ScrollArea, TextEdit, TextFormat, Ui,
     text::{CCursor, CCursorRange, LayoutJob},
     vec2,
 };
 
-fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, line_height: f32) -> LayoutJob {
+fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::Parsed) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     let p = Palette::of(ui.ctx());
-    let mut append = |text: &str, color| {
-        job.append(
-            text,
-            0.,
-            TextFormat {
-                font_id: font.clone(),
-                line_height: Some(line_height),
-                color,
-                ..Default::default()
-            },
-        );
+    let theme = ui.ctx().theme();
+    let bold = fonts::bold_family(ui, font.family.clone());
+    let normal = TextFormat {
+        font_id: font.clone(),
+        line_height: Some(font.size * 1.65),
+        color: p.foreground,
+        ..Default::default()
     };
     // Without a section egui gives the empty row zero height.
     if text.is_empty() {
-        append("", p.foreground);
+        job.append("", 0., normal);
+        return job;
     }
+    let mut strong = parsed.strong.iter().peekable();
     for line in text.split_inclusive('\n') {
-        let prefix = line.trim_start_matches('#');
-        if prefix.len() != line.len() && prefix.starts_with(' ') {
-            append(&line[..line.len() - prefix.len()], p.info);
-            append(prefix, p.success);
+        let content = line.trim_start_matches('#');
+        let level = line.len() - content.len();
+        let mut format = normal.clone();
+        let body = if (1..=6).contains(&level) && content.starts_with(' ') {
+            let size = font.size
+                + match level {
+                    1 => 7.,
+                    2 => 4.,
+                    _ => 0.,
+                };
+            format.font_id = FontId::new(size, bold.clone());
+            format.line_height = Some((size * 1.45).max(font.size * 1.65));
+            format.color = p.info;
+            job.append(&line[..level], 0., format.clone());
+            format.color = p.success;
+            content
         } else {
-            let mut code = false;
-            for part in line.split_inclusive('`') {
-                append(
-                    part,
-                    if code {
-                        Accent::Orange.color(ui.ctx().theme())
+            line
+        };
+        let mut code = false;
+        for part in body.split_inclusive('`') {
+            let end = job.text.len() + part.len();
+            while job.text.len() < end {
+                let start = job.text.len();
+                let mut style = format.clone();
+                let mut stop = end;
+                if let Some(span) = strong.peek() {
+                    if start < span.start {
+                        stop = end.min(span.start);
                     } else {
-                        p.foreground
-                    },
-                );
-                if part.ends_with('`') {
-                    code = !code
+                        style.font_id.family = bold.clone();
+                        style.color = super::strong_color(theme);
+                        stop = end.min(span.end);
+                        if stop == span.end {
+                            strong.next();
+                        }
+                    }
                 }
+                if code {
+                    style.color = Accent::Orange.color(theme);
+                }
+                job.append(&text[start..stop], 0., style);
+            }
+            if part.ends_with('`') {
+                code = !code;
             }
         }
     }
@@ -60,7 +85,7 @@ impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
         let id = ui.make_persistent_id(("markdown", &note.id));
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-        let mut range = state
+        let range = state
             .cursor
             .char_range()
             .map(|s| {
@@ -71,16 +96,12 @@ impl Editor {
                 let n = note.body.chars().count();
                 n..n
             });
-        if let Some(at) = self.insert_at.take() {
-            range = at..at;
-            edit = Some(Edit::Task);
-        }
         if !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
                 if let Some(shortcut) = toolbar::shortcut(i) {
                     edit = Some(shortcut);
                 } else if i.consume_key(Modifiers::COMMAND, Key::Enter) || i.consume_key(Modifiers::CTRL, Key::Enter) {
-                    edit = Some(Edit::Toggle);
+                    edit = Some(Edit::LineBelow);
                 } else if i.consume_key(Modifiers::COMMAND, Key::B) {
                     edit = Some(Edit::Bold);
                 } else if i.modifiers.is_none() && i.key_pressed(Key::Enter) {
@@ -108,19 +129,22 @@ impl Editor {
         }
         let height = ui.available_height();
         let p = Palette::of(ui.ctx());
+        let gutter_width = 44. + (note.parsed.lines.ilog10() as f32 - 2.).max(0.) * 8.;
+        let separator = ui.max_rect().left() + gutter_width;
+        ui.painter()
+            .vline(separator, ui.max_rect().y_range(), (1., p.muted.gamma_multiply(0.18)));
         let scroll = ScrollArea::vertical()
             .auto_shrink([false, false])
             .id_salt(("write", &note.id))
             .show(ui, |ui| {
-                let left = ui.max_rect().left();
-                let mut toggle = None;
                 ui.add_space(12.);
                 ui.horizontal_top(|ui| {
-                    let gutter = 58. + (note.parsed.lines.ilog10() as f32 - 2.).max(0.) * 8.;
-                    ui.add_space(gutter);
+                    ui.add_space(gutter_width + 16.);
                     let width = (ui.available_width() - 12.).max(36.);
                     let font = egui::TextStyle::Monospace.resolve(ui.style());
                     let line_height = font.size * 1.65;
+                    let mut original = Some(&note.parsed);
+                    let mut updated = None;
                     let out = TextEdit::multiline(&mut note.body)
                         .id(id)
                         .font(egui::TextStyle::Monospace)
@@ -130,15 +154,35 @@ impl Editor {
                         .desired_width(width)
                         .hint_text(egui::RichText::new(lang.text(Text::NoteEmpty)).line_height(Some(line_height)))
                         .layouter(&mut |ui, buf, w| {
-                            let job = highlight(ui, buf.as_str(), w, &font, line_height);
+                            // TextEdit lays out the original first, then the new buffer after each edit.
+                            let parsed = original
+                                .take()
+                                .unwrap_or_else(|| updated.insert(markdown::Parsed::new(buf.as_str())));
+                            let job = highlight(ui, buf.as_str(), w, &font, parsed);
                             ui.fonts_mut(|f| f.layout_job(job))
                         })
                         .show(ui);
                     if out.response.changed() {
-                        note.changed();
+                        // Middle-click paste can still change the buffer after the final layout.
+                        if let Some(parsed) = updated
+                            && out.galley.text() == note.body
+                        {
+                            note.update_parsed(parsed);
+                        } else {
+                            note.changed();
+                        }
+                    }
+                    if matches!(edit, Some(Edit::LineBelow))
+                        && let Some(range) = out.cursor_range
+                    {
+                        let caret = out
+                            .galley
+                            .pos_from_cursor(range.primary)
+                            .translate(out.galley_pos.to_vec2());
+                        ui.scroll_to_rect_animation(caret, None, egui::style::ScrollAnimation::none());
                     }
                     let cursor = out.state.cursor.char_range().map_or(0, |r| r.primary.index.0);
-                    let rows = self.gutter.rows(&out.galley, note);
+                    let rows = self.gutter.rows(&out.galley);
                     let current = rows.partition_point(|line| line.start <= cursor).saturating_sub(1);
                     if let Some(row) = rows.get(current) {
                         self.position = (current + 1, cursor.saturating_sub(row.start) + 1);
@@ -150,58 +194,16 @@ impl Editor {
                         if y > clip.bottom() {
                             break;
                         }
-                        let number = index + 1;
-                        let at = egui::pos2(left + gutter - 14., y);
-                        if let Some((byte, done)) = row.task {
-                            let rect = Rect::from_center_size(at, vec2(18., 18.));
-                            let mut checked = done;
-                            let check = ui.put(rect, egui::Checkbox::without_text(&mut checked));
-                            check.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::CheckBox,
-                                    true,
-                                    done,
-                                    lang.text(Text::NoteToggle),
-                                )
-                            });
-                            if check.clicked() {
-                                toggle = Some((byte, done));
-                            }
-                        } else if index == current {
-                            let rect = Rect::from_center_size(at, vec2(18., 18.));
-                            let plus = ui
-                                .interact(rect, id.with("line_task"), egui::Sense::click())
-                                .on_hover_text(lang.text(Text::NoteTask));
-                            let ink = if plus.hovered() || plus.has_focus() {
-                                Accent::of(ui.ctx())
-                            } else {
-                                p.muted
-                            };
-                            ui.painter().rect_filled(rect, 4, p.control_hover);
-                            ui.painter().hline(at.x - 4. ..=at.x + 4., at.y, (1., ink));
-                            ui.painter().vline(at.x, at.y - 4. ..=at.y + 4., (1., ink));
-                            if plus.clicked() {
-                                self.insert_at = Some(row.start);
-                                ui.ctx().request_repaint();
-                            }
-                        }
+                        let opacity = if index == current { 0.78 } else { 0.48 };
                         ui.painter().text(
-                            at - vec2(15., 0.),
+                            egui::pos2(separator - 12., y),
                             Align2::RIGHT_CENTER,
-                            number,
+                            index + 1,
                             FontId::monospace(11.5),
-                            if number == self.position.0 {
-                                Accent::of(ui.ctx())
-                            } else {
-                                p.muted
-                            },
+                            p.muted.gamma_multiply(opacity),
                         );
                     }
                 });
-                if let Some((at, done)) = toggle {
-                    super::toggle(note, at, done);
-                    ui.ctx().request_repaint();
-                }
             });
         let max = scroll.content_size.y - scroll.inner_rect.height();
         let y = scroll.state.clamped_offset().y;
@@ -221,28 +223,23 @@ pub(super) struct Gutter {
 struct Line {
     start: usize,
     y: f32,
-    task: Option<(usize, bool)>,
 }
 
 impl Gutter {
     // Wrapped rows share one logical line. Reuse the index until egui replaces the layout.
-    fn rows(&mut self, layout: &std::sync::Arc<egui::Galley>, note: &Note) -> &[Line] {
+    fn rows(&mut self, layout: &std::sync::Arc<egui::Galley>) -> &[Line] {
         if std::ptr::eq(self.layout.as_ptr(), std::sync::Arc::as_ptr(layout)) {
             return &self.rows;
         }
         self.layout = std::sync::Arc::downgrade(layout);
         self.rows.clear();
-        let mut tasks = note.parsed.tasks.iter().peekable();
-        let (mut bytes, mut offset, mut first) = (0, 0, true);
+        let (mut offset, mut first) = (0, true);
         for row in &layout.rows {
             if first {
-                let next = bytes + note.body[bytes..].find('\n').map_or(note.body.len() - bytes, |n| n + 1);
                 self.rows.push(Line {
                     start: offset,
                     y: row.rect().center().y,
-                    task: tasks.next_if(|(at, _)| *at < next).copied(),
                 });
-                bytes = next;
             }
             first = row.ends_with_newline;
             offset += row.char_count_excluding_newline().0 + usize::from(first);

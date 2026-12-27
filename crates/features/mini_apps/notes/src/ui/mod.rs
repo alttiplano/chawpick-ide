@@ -34,7 +34,6 @@ pub(crate) struct Editor {
     draft: String,
     picker: header::Picker,
     gutter: editor::Gutter,
-    insert_at: Option<usize>,
     renaming: bool,
     focus_name: bool,
     position: (usize, usize),
@@ -43,9 +42,11 @@ pub(crate) struct Editor {
     preview_range: f32,
 }
 
-fn toggle(note: &mut Note, at: usize, done: bool) {
-    note.body.replace_range(at + 1..at + 2, if done { " " } else { "x" });
-    note.changed();
+fn strong_color(theme: egui::Theme) -> egui::Color32 {
+    match theme {
+        egui::Theme::Dark => egui::Color32::from_rgb(255, 108, 194),
+        egui::Theme::Light => egui::Color32::from_rgb(177, 17, 110),
+    }
 }
 
 fn child(ui: &mut Ui, rect: Rect, id: &str, layout: Layout) -> Ui {
