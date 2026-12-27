@@ -406,9 +406,9 @@ fn toolbar_at_minimum_size() {
         });
         let mut last = 0.;
         for key in [
-            Text::NoteFiles,
-            Text::NoteRename,
             Text::NoteNew,
+            Text::NoteRename,
+            Text::NoteFiles,
             Text::NoteWrite,
             Text::NoteSplit,
             Text::NoteRead,
