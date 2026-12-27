@@ -138,7 +138,7 @@ fn empty_state_stays_anchored_across_scales_and_languages() {
                     })
                     .unwrap();
                 assert!(
-                    icon.center().distance(bounds.center() - vec2(0., 4.)) < 1.,
+                    icon.center().distance(bounds.center() - vec2(0., 2.)) < 1.,
                     "{icon:?} {bounds:?}"
                 );
                 assert!(close.bottom() < icon.top() && icon.bottom() < message.top());

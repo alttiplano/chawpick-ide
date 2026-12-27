@@ -16,7 +16,7 @@ pub(crate) use floating::FloatingNotice;
 pub(crate) use state::{Alerts, NotificationAction, NotificationEntry, NotificationId, NotificationStore};
 
 const BELL: &str = app_assets::icon!("layout/icons-status-bar/bell.svg");
-const EMPTY_SIZE: egui::Vec2 = vec2(320.0, 162.0);
+const EMPTY_SIZE: egui::Vec2 = vec2(320.0, 144.0);
 const BADGE_HEIGHT: f32 = 13.0;
 const BADGE_PILL_WIDTH: f32 = 18.0;
 
@@ -271,7 +271,7 @@ impl Notifications {
 
     fn empty_state(&mut self, ui: &mut Ui, language: Language) {
         let accent = Accent::of(ui.ctx());
-        let center = ui.max_rect().center() + vec2(0.0, -4.0);
+        let center = ui.max_rect().center() + vec2(0.0, -2.0);
         let icon = Rect::from_center_size(center, vec2(32.0, 32.0));
         super::paint_icon(ui, &mut self.illustration, BELL, 16.0, icon, accent);
         for side in [-1.0, 1.0] {
@@ -281,7 +281,7 @@ impl Notifications {
                     .line_segment([start, start + vec2(5.0 * side, 2.0 * slope)], (1.8, accent));
             }
         }
-        ui.add_space((icon.bottom() + 12.0 - ui.cursor().top()).max(0.0));
+        ui.add_space((icon.bottom() + 10.0 - ui.cursor().top()).max(0.0));
         ui.vertical_centered(|ui| {
             ui.colored_label(Palette::of(ui.ctx()).muted, language.text(Text::NoNotifications));
         });
