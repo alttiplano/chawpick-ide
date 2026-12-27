@@ -23,6 +23,11 @@ impl Menu {
         self.open
     }
 
+    pub(in crate::ide::title_bar) fn dismiss(&mut self) {
+        self.open = false;
+        self.picker = Default::default();
+    }
+
     pub(super) fn button(&mut self, ui: &Ui, center: Pos2, language: Language) -> Response {
         let response = super::tool_button(ui, center, "quick_menu");
         style::highlight(ui, &response);

@@ -55,6 +55,29 @@ impl BarButton {
     }
 }
 
+pub fn paint_pencil_icon(painter: &Painter, pen: Pos2, ink: Color32) {
+    let at = |x, y| pen + vec2(x, y);
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            at(-4.9, 1.9),
+            at(3.5, -6.5),
+            at(4.2, -6.8),
+            at(4.9, -6.5),
+            at(6.5, -4.9),
+            at(6.8, -4.2),
+            at(6.5, -3.5),
+            at(-1.9, 4.9),
+        ],
+        ink,
+        egui::Stroke::NONE,
+    ));
+    painter.add(egui::Shape::convex_polygon(
+        vec![at(-7., 7.), at(-6., 3.), at(-3., 6.)],
+        ink,
+        egui::Stroke::NONE,
+    ));
+}
+
 pub fn paint_close_icon(painter: &Painter, center: Pos2, color: Color32) {
     for offset in [vec2(6., 6.), vec2(6., -6.)] {
         painter.line_segment([center - offset, center + offset], (1.5, color));

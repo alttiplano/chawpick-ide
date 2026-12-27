@@ -3,7 +3,9 @@ mod empty;
 mod find;
 mod header;
 mod preview;
+mod save;
 mod toolbar;
+mod trash;
 
 use crate::model::Note;
 use app_design::{
@@ -13,15 +15,24 @@ use app_design::{
 use app_i18n::{Language, Text};
 use egui::{Align, Align2, FontId, Layout, Rect, Ui, UiBuilder, vec2};
 
+pub(super) enum Overlay<'a> {
+    None,
+    Undo,
+    Trash(&'a [(usize, Note)]),
+}
+
 pub(crate) enum Action {
     New(String),
     Rename(String),
     Delete,
     Undo,
+    Trash,
+    Back,
+    Restore(usize),
     Select(usize),
     Import,
     Export,
-    Save,
+    SaveToCloud,
     Retry,
     Dismiss,
 }
@@ -35,6 +46,7 @@ enum Mode {
 
 #[derive(Default)]
 pub(crate) struct Editor {
+    pub(super) animate: bool,
     mode: Mode,
     pub(super) find: Option<find::Find>,
     restore_editor: bool,
@@ -51,6 +63,10 @@ pub(crate) struct Editor {
     position: (usize, usize),
     follow: Option<f32>,
     preview_range: f32,
+}
+
+fn storage_label_color(palette: &Palette) -> egui::Color32 {
+    palette.muted.lerp_to_gamma(palette.background, 0.18)
 }
 
 fn code_color(theme: egui::Theme) -> egui::Color32 {
@@ -83,6 +99,7 @@ fn child(ui: &mut Ui, rect: Rect, id: &str, layout: Layout) -> Ui {
 impl Editor {
     pub fn select(&mut self) {
         *self = Self {
+            animate: self.animate,
             mode: if self.mode == Mode::Read {
                 Mode::Write
             } else {
@@ -110,8 +127,9 @@ impl Editor {
         notes: &mut [Note],
         active: usize,
         notice: Option<Text>,
-        undo: bool,
+        overlay: Overlay<'_>,
     ) -> Option<Action> {
+        let undo = matches!(overlay, Overlay::Undo);
         let bounds = ui.max_rect();
         let palette = Palette::of(ui.ctx());
         let line = (1., palette.muted.gamma_multiply(0.25));
@@ -146,7 +164,9 @@ impl Editor {
             "header",
             Layout::left_to_right(Align::Center),
         );
-        let mut action = self.header(&mut bar, lang, notes, active, from_empty).or(notice_action);
+        let mut action = self
+            .header(&mut bar, lang, notes, active, from_empty, overlay)
+            .or(notice_action);
         if self.confirm && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.confirm = false;
         }
@@ -263,97 +283,14 @@ impl Editor {
                 x = rect.right();
             }
         }
-        if save_button(ui, footer, lang).clicked() {
-            action = action.or(Some(Action::Save));
+        if save::button(ui, footer, x, lang, note, self.animate) {
+            action = action.or(Some(Action::SaveToCloud));
         }
         if undo && undo_notice(ui, body_bounds, lang) {
             action = action.or(Some(Action::Undo));
         }
         action
     }
-}
-
-fn save_button(ui: &Ui, footer: Rect, lang: Language) -> egui::Response {
-    let ink = egui::Color32::WHITE;
-    let label = lang.text(Text::NoteSave);
-    let painter = ui.painter();
-    let galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(13.5), ink);
-    let icon_w = 16.;
-    let gap = 7.;
-    let content_w = icon_w + gap + galley.size().x;
-    let width = (content_w + 26.).max(88.);
-    let rect = Rect::from_min_max(egui::pos2(footer.right() - width, footer.top()), footer.right_bottom());
-    let response = ui
-        .interact(rect, ui.make_persistent_id("save_note"), egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    let shade = if response.is_pointer_button_down_on() {
-        0.38
-    } else if response.hovered() {
-        0.18
-    } else {
-        0.32
-    };
-    let fill = Accent::of(ui.ctx()).lerp_to_gamma(egui::Color32::BLACK, shade);
-    let rounding = egui::CornerRadius {
-        nw: 0,
-        ne: 0,
-        sw: 0,
-        se: 13,
-    };
-    painter.rect_filled(rect, rounding, fill);
-    if response
-        .focused_via()
-        .is_some_and(|via| via != egui::FocusDirection::None)
-    {
-        painter.rect_stroke(
-            rect.shrink(1.),
-            egui::CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: 0,
-                se: 12,
-            },
-            (1., ink),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let start_x = rect.center().x - content_w * 0.5 - 1.;
-    paint_cloud_upload(painter, egui::pos2(start_x + icon_w * 0.5, rect.center().y), ink);
-    painter.galley(
-        egui::pos2(start_x + icon_w + gap, rect.center().y - galley.size().y * 0.5),
-        galley,
-        ink,
-    );
-    response
-}
-
-fn paint_cloud_upload(painter: &egui::Painter, c: egui::Pos2, ink: egui::Color32) {
-    let stroke = (1.45, ink);
-    // Cloud contour with a bottom opening for the upward arrow.
-    painter.add(egui::Shape::line(
-        vec![
-            c + vec2(-3.5, 3.2),
-            c + vec2(-6.0, 3.2),
-            c + vec2(-7.5, 1.7),
-            c + vec2(-7.2, -0.5),
-            c + vec2(-5.2, -1.7),
-            c + vec2(-3.7, -4.5),
-            c + vec2(-0.6, -5.2),
-            c + vec2(2.5, -4.0),
-            c + vec2(3.6, -1.7),
-            c + vec2(6.2, -1.3),
-            c + vec2(7.5, 0.8),
-            c + vec2(6.3, 3.2),
-            c + vec2(3.5, 3.2),
-        ],
-        stroke,
-    ));
-    painter.line_segment([c + vec2(0., 4.6), c + vec2(0., -0.7)], stroke);
-    painter.add(egui::Shape::line(
-        vec![c + vec2(-2.4, 1.5), c + vec2(0., -0.9), c + vec2(2.4, 1.5)],
-        stroke,
-    ));
 }
 
 fn undo_notice(ui: &Ui, area: Rect, lang: Language) -> bool {

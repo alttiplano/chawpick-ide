@@ -14,7 +14,7 @@ fn headings_and_strong_text_use_bold_only_in_preview() {
         let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`\n```sh\n## example\n```\n\n---\n<br>\n**uno<br/>dos**<br />fin\n```html\n<BR>\n```";
         let mut draw = |events| {
             window.run(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             })
         };
         draw(vec![]);
@@ -88,7 +88,7 @@ fn empty_line_number_aligns_with_the_hint_without_a_task_button() {
         let mut notes = [Note::new(String::new())];
         let mut draw = |events| {
             window.run(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             })
         };
         draw(vec![]);
@@ -121,7 +121,7 @@ fn task_boxes_are_only_in_preview_and_ctrl_enter_inserts_below_the_cursor_line()
     let mut notes = [Note::new(String::new())];
     let mut draw = |events| {
         let output = window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         (output, notes[0].body.clone())
     };
@@ -159,7 +159,7 @@ fn ctrl_enter_brings_the_new_line_into_view_in_a_scrolled_note() {
     let mut notes = [Note::new("Café\n".repeat(30))];
     let mut draw = |events| {
         window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         })
     };
     draw(vec![]);
@@ -193,7 +193,7 @@ fn numbered_shortcuts_match_the_visible_toolbar_from_left_to_right() {
         let mut notes = [Note::new(String::new())];
         let mut draw = |events| {
             window.frame(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             })
         };
         let buttons = draw(vec![]);
@@ -235,7 +235,7 @@ fn last_number_stays_dim_when_the_caret_moves() {
     let mut notes = [Note::new("Uno\nDos\n".into())];
     let mut draw = |events| {
         let out = window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         ["1", "2", "3"].map(|label| {
             out.shapes
@@ -262,7 +262,7 @@ fn typing_heading_markers_keeps_the_next_line_still_and_the_caret_short() {
     let mut notes = [Note::new("## Uno\n\n## Dos".into())];
     let mut draw = |events| {
         let output = window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         let y = output
             .shapes
@@ -297,7 +297,7 @@ fn confirmation_buttons_hold_their_bounds_on_hover() {
         let mut notes = [Note::new("Title".into())];
         let mut draw = |events| {
             let widgets = window.frame(events, |ui| {
-                editor.show(ui, lang, &mut notes, 0, None, false);
+                editor.show(ui, lang, &mut notes, 0, None, crate::ui::Overlay::None);
             });
             [Text::Cancel, Text::NoteDelete].map(|key| find(&widgets, lang.text(key)).rect)
         };
@@ -318,7 +318,7 @@ fn ctrl_backspace_and_delete_remove_a_word_or_selection_without_wiping_the_line(
     let mut notes = [Note::new("- [ ] salir de low\n- [ ] qweqweqw".into())];
     let mut draw = |events| {
         window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         (notes[0].body.clone(), editor.position)
     };
@@ -349,7 +349,7 @@ fn only_the_clicked_code_block_reports_copy_and_feedback_expires() {
     let mut draw = |time, events| {
         let mut copied = None;
         let output = window.run_at(time, events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             copied = ui.ctx().output(|o| {
                 o.commands.iter().find_map(|cmd| match cmd {
                     egui::OutputCommand::CopyText(s) => Some(s.clone()),
@@ -380,7 +380,7 @@ fn clicking_an_expanded_view_again_restores_split_and_the_caret() {
     let mut notes = [Note::new("abc".into())];
     let mut draw = |events| {
         let widgets = window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         (widgets, editor.mode)
     };
@@ -416,7 +416,7 @@ fn toolbar_at_minimum_size() {
     let mut notes = [Note::new("# A very long title".repeat(20))];
     for lang in Language::ALL {
         let widgets = window.frame(vec![], |ui| {
-            editor.show(ui, lang, &mut notes, 0, None, false);
+            editor.show(ui, lang, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         let mut last = 0.;
         for key in [
@@ -453,7 +453,7 @@ fn checkbox_pointer_ctrl_click_and_web_links() {
         let mut url = None;
         let out = window.run(events, |ui| {
             ui.input_mut(|i| i.modifiers.ctrl = ctrl);
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             url = ui.ctx().output(|o| {
                 o.commands.iter().find_map(|c| match c {
                     egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
@@ -515,7 +515,7 @@ fn completed_tasks_paint_green_preview_checks_and_dark_green_editor_marks() {
         let body = "- [x] Hecho\n[X] Listo\n- [ ] Pendiente\n`[x]`";
         let mut notes = [Note::new(body.into())];
         let output = window.run(vec![], |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None, false);
+            editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
         });
         let palette = Palette::for_theme(theme);
         let source = output
@@ -571,7 +571,7 @@ fn preview_links_use_sky_blue_merge_formatted_parts_and_ignore_unsafe_schemes() 
         let mut draw = |events| {
             let mut opened = None;
             let out = window.run(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
                 opened = ui.ctx().output(|o| {
                     o.commands.iter().find_map(|c| match c {
                         egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
@@ -633,7 +633,7 @@ fn check_note_switch(os: egui::os::OperatingSystem) {
             editor.select();
         }
         window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, i, None, false);
+            editor.show(ui, Language::English, &mut notes, i, None, crate::ui::Overlay::None);
         });
         (editor.position, notes[i].scroll, notes[i].preview_scroll)
     };
@@ -707,8 +707,140 @@ fn check_note_switch(os: egui::os::OperatingSystem) {
     editor.close();
     window.frame(vec![], |ui| {
         ui.push_id("different_opener", |ui| {
-            editor.show(ui, Language::English, &mut notes, 1, None, false);
+            editor.show(ui, Language::English, &mut notes, 1, None, crate::ui::Overlay::None);
         });
     });
     assert_eq!((editor.position, notes[1].scroll, notes[1].preview_scroll), note1);
+}
+
+#[test]
+fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
+    use crate::model::{CloudSave, LocalSave};
+    use std::time::Duration;
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for lang in Language::ALL {
+            let window = Window::new(vec2(574., 358.), 1., 1.);
+            window.set_theme(theme);
+            let mut note = Note::new("Test".into());
+            note.changed();
+            let mut draw = |local, cloud, animate| {
+                note.save = local;
+                note.cloud = cloud;
+                window.run(vec![], |ui| {
+                    let footer = ui.max_rect().with_min_y(330.);
+                    save::button(ui, footer, footer.left(), lang, &note, animate);
+                })
+            };
+            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+                accent.apply(window.context());
+                let out = draw(LocalSave::Saved, CloudSave::default(), false);
+                let center = find(&out.widgets, lang.text(Text::NoteSave)).rect.center();
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
+                    if r.rect.contains(center) && r.fill==accent.color(theme))));
+            }
+            let dirty = draw(LocalSave::Dirty, CloudSave::default(), false);
+            let button = find(&dirty.widgets, lang.text(Text::NoteSave)).rect;
+            assert!(window.screen().contains_rect(button));
+            for local in [LocalSave::Writing, LocalSave::Saved] {
+                let out = draw(local, CloudSave::default(), true);
+                assert_eq!(find(&out.widgets, lang.text(Text::NoteSave)).rect, button);
+            }
+            let uploading = || CloudSave {
+                uploading: true,
+                ..Default::default()
+            };
+            let writing = draw(LocalSave::Saved, uploading(), true);
+            assert_eq!(find(&writing.widgets, lang.text(Text::NoteSaving)).rect, button);
+            assert_eq!(writing.repaint_delay, Duration::ZERO);
+            for _ in 0..4 {
+                draw(LocalSave::Saved, uploading(), false);
+            }
+            assert!(draw(LocalSave::Saved, uploading(), false).repaint_delay > Duration::from_secs(1));
+            for (state, key) in [
+                (
+                    CloudSave {
+                        confirmed: Some(1),
+                        ..Default::default()
+                    },
+                    Text::NoteCloudSaved,
+                ),
+                (
+                    CloudSave {
+                        confirmed: Some(0),
+                        ..Default::default()
+                    },
+                    Text::Update,
+                ),
+                (
+                    CloudSave {
+                        failed: true,
+                        ..Default::default()
+                    },
+                    Text::NoteCloudRetry,
+                ),
+            ] {
+                let out = draw(LocalSave::Saved, state, true);
+                assert_eq!(find(&out.widgets, lang.text(key)).rect, button);
+                assert!(out.repaint_delay > Duration::from_secs(1));
+            }
+            let temp = draw(LocalSave::Temporary, CloudSave::default(), false);
+            assert!(!temp.widgets.iter().any(|w| w.text == lang.text(Text::NoteSave)));
+        }
+    }
+}
+
+#[test]
+fn storage_labels_and_file_actions_fit_the_smallest_panel() {
+    for lang in Language::ALL {
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        let mut editor = Editor::default();
+        let mut notes = [Note::new("A".into())];
+        let mut draw = |events| {
+            window.run(events, |ui| {
+                editor.show(ui, lang, &mut notes, 0, None, crate::ui::Overlay::None);
+            })
+        };
+        draw(vec![]);
+        let out = draw(vec![]);
+        let widget = |key| find(&out.widgets, lang.text(key)).rect;
+        assert!(widget(Text::Notes).right() <= widget(Text::NoteLocalLabel).left());
+        let text_rect = |label: &str| {
+            out.shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let cloud = text_rect(lang.text(Text::NoteCloudLabel));
+        assert!(cloud.right() < widget(Text::NoteSave).left());
+        if lang == Language::English {
+            assert!(text_rect("Ln: 1").right() < text_rect("Col: 1").left());
+        }
+        let trigger = widget(Text::NoteFiles).center();
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        draw(vec![]);
+        let menu = draw(vec![]);
+        let transfer = |key| find(&menu.widgets, &format!("{} .md", lang.text(key))).rect;
+        let import = transfer(Text::NoteImport);
+        let export = transfer(Text::NoteExport);
+        let trash = find(&menu.widgets, lang.text(Text::NoteTrash)).rect;
+        let delete = find(&menu.widgets, lang.text(Text::NoteDelete)).rect;
+        assert_eq!(import.width(), 188.);
+        for row in [import, export] {
+            assert!(menu.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(t) if t.galley.text() == ".md" && row.contains(t.pos)
+                && (row.right() - t.pos.x - t.galley.size().x - 12.).abs() < 1.)));
+        }
+        assert!(import.bottom() <= export.top() && export.bottom() < trash.top());
+        assert_eq!(trash.center().y, delete.center().y);
+        assert!(trash.right() < delete.left());
+        for rect in [import, export, trash, delete] {
+            assert!(window.screen().contains_rect(rect), "{rect:?}");
+        }
+    }
 }

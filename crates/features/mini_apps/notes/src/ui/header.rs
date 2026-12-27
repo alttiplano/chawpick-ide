@@ -42,10 +42,16 @@ impl Editor {
         notes: &[Note],
         active: usize,
         from_empty: bool,
+        overlay: super::Overlay<'_>,
     ) -> Option<Action> {
         ui.spacing_mut().item_spacing.x = 4.;
         ui.add_space(46.);
         ui.strong(lang.text(Text::Notes));
+        ui.label(
+            egui::RichText::new(lang.text(Text::NoteLocalLabel))
+                .size(11.5)
+                .color(super::storage_label_color(Palette::of(ui.ctx()))),
+        );
         ui.add_space(6.);
         if self.confirm {
             ui.label(lang.text(Text::NoteConfirm));
@@ -116,16 +122,31 @@ impl Editor {
             action = form.inner;
         }
         let files_button = toolbar::button(ui, lang, Text::NoteFiles, false);
-        Popup::menu(&files_button).align(RectAlign::BOTTOM).gap(7.).show(|ui| {
-            if let Some(selected) = files::show(ui, lang, note.placeholder) {
+        let popup = Popup::menu(&files_button)
+            .align(RectAlign::BOTTOM)
+            .gap(7.)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let id = popup.get_id();
+        popup.show(|ui| {
+            ui.set_width(188.);
+            let selected = match overlay {
+                super::Overlay::Trash(entries) => super::trash::show(ui, lang, entries),
+                _ => files::show(ui, lang, note.placeholder),
+            };
+            if let Some(selected) = selected {
+                if !matches!(selected, Action::Trash | Action::Back) {
+                    ui.close();
+                }
                 if matches!(selected, Action::Delete) {
                     self.confirm = true;
                 } else {
                     action = Some(selected);
                 }
-                ui.close();
             }
         });
+        if matches!(overlay, super::Overlay::Trash(_)) && !Popup::is_id_open(ui.ctx(), id) {
+            action = action.or(Some(Action::Back));
+        }
         if !note.placeholder {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(egui::Separator::default().spacing(14.).shrink(17.));

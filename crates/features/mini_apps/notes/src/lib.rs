@@ -5,7 +5,7 @@ mod ui;
 
 use app_i18n::{Language, Text};
 use egui::{Context, Ui};
-use model::Note;
+use model::{LocalSave, Note};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -24,7 +24,10 @@ pub struct Notes {
     notice: Option<Text>,
     loading: bool,
     deleting: bool,
-    deleted: Option<(Instant, usize, Note)>,
+    trash: Vec<(usize, Note)>,
+    trash_open: bool,
+    undo_until: Option<Instant>,
+    discard_on_delete: bool,
 }
 
 impl Notes {
@@ -41,7 +44,10 @@ impl Notes {
             notice: None,
             loading,
             deleting: false,
-            deleted: None,
+            trash: Vec::new(),
+            trash_open: false,
+            undo_until: None,
+            discard_on_delete: false,
         };
         if !loading {
             app.ensure_note();
@@ -71,39 +77,79 @@ impl Notes {
         if !note.name.is_empty() {
             note.name = model::unique_name(&self.notes, &note.name);
         }
+        self.trash_open = false;
         self.notes.insert(0, note);
         self.active = 0;
         self.editor.select();
-        self.save();
+        self.save_local();
     }
 
     fn remove(&mut self) {
         let removed = self.notes.remove(self.active);
-        self.deleted = Some((Instant::now() + Duration::from_secs(5), self.active, removed));
+        if !self.discard_on_delete {
+            self.trash.push((self.active, removed));
+            self.undo_until = Some(Instant::now() + Duration::from_secs(5));
+        }
         self.ensure_note();
     }
 
-    fn save(&mut self) {
+    fn restore(&mut self, entry: usize) {
+        self.flush();
+        let (index, mut note) = self.trash.remove(entry);
+        self.trash_open = false;
+        self.undo_until = None;
+        note.failure = None;
+        if self.notes[0].placeholder {
+            self.notes.clear();
+        }
+        if model::has_duplicate_name(&self.notes, &note.name, None) {
+            note.name = model::unique_name(&self.notes, &note.name);
+            note.mark_edited();
+        }
+        self.active = index.min(self.notes.len());
+        self.notes.insert(self.active, note);
+        self.editor.select();
+        self.save_local();
+    }
+
+    fn save_local(&mut self) {
         self.due = None;
         if let Some(store) = &self.store {
-            let note = &self.notes[self.active];
-            store.send(Command::Save(note.id.clone(), note.body.clone(), note.name.clone()));
+            let note = &mut self.notes[self.active];
+            note.save = LocalSave::Writing;
+            store.send(Command::Save(
+                note.id.clone(),
+                note.body.clone(),
+                note.name.clone(),
+                note.revision,
+            ));
+        } else {
+            self.notes[self.active].save = LocalSave::Temporary;
         }
     }
 
     fn flush(&mut self) {
         if self.due.is_some() {
-            self.save();
+            self.save_local();
         }
     }
 
+    pub fn set_motion(&mut self, motion: app_design::motion::MotionPreference) {
+        self.editor.animate = motion == app_design::motion::MotionPreference::Normal;
+    }
+
     pub fn close(&mut self) {
+        self.trash.clear();
+        self.undo_until = None;
+        self.trash_open = false;
+        // The writer can finish deleting after this modal has closed.
+        self.discard_on_delete = self.deleting;
         self.flush();
         self.editor.close();
     }
 
     pub fn handles_escape(&self) -> bool {
-        self.editor.confirm || self.editor.find.is_some()
+        self.trash_open || self.editor.confirm || self.editor.find.is_some()
     }
 
     fn act(&mut self, action: Action, ctx: &Context) {
@@ -117,8 +163,12 @@ impl Notes {
             Action::Rename(name) => {
                 let name = name.trim();
                 if !name.is_empty() && !model::has_duplicate_name(&self.notes, name, Some(self.active)) {
+                    if name == self.notes[self.active].name {
+                        return;
+                    }
                     self.notes[self.active].name = name.to_owned();
-                    self.save();
+                    self.notes[self.active].mark_edited();
+                    self.save_local();
                 }
             }
             Action::Select(index) => {
@@ -139,23 +189,17 @@ impl Notes {
                 }
             }
             Action::Undo => {
-                if let Some((until, index, mut note)) = self.deleted.take()
-                    && Instant::now() < until
-                {
-                    self.flush();
-                    note.failure = None;
-                    if !self.notes.is_empty() && self.notes[0].placeholder {
-                        self.notes.clear();
-                    }
-                    if !note.name.is_empty() {
-                        note.name = model::unique_name(&self.notes, &note.name);
-                    }
-                    self.active = index.min(self.notes.len());
-                    self.notes.insert(self.active, note);
-                    self.editor.select();
-                    self.save();
+                if self.undo_until.take().is_some_and(|until| Instant::now() < until) {
+                    self.restore(self.trash.len() - 1);
                 }
             }
+            Action::Trash => {
+                self.flush();
+                self.trash_open = true;
+                self.undo_until = None;
+            }
+            Action::Back => self.trash_open = false,
+            Action::Restore(index) => self.restore(index),
             Action::Import | Action::Export if self.transfer.is_none() => {
                 let export = matches!(action, Action::Export).then(|| {
                     let note = &self.notes[self.active];
@@ -166,7 +210,10 @@ impl Notes {
                 });
                 self.transfer = Some(Transfer::start(ctx.clone(), export));
             }
-            Action::Save | Action::Retry => self.save(),
+            Action::SaveToCloud => {
+                self.notice.get_or_insert(Text::NoteCloudUnavailable);
+            }
+            Action::Retry => self.save_local(),
             Action::Dismiss => self.notice = None,
             _ => {}
         }
@@ -187,12 +234,20 @@ impl Notes {
                         Err(_) => self.notice = Some(Text::NoteLoadError),
                     }
                 }
-                Reply::Saved(id, result) => {
+                Reply::Saved(id, revision, result) => {
                     if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
                         if matches!(result, Ok(true)) {
                             self.notice = Some(Text::NoteCopied);
                         }
-                        note.failure = result.err().map(storage::error_text);
+                        // A delayed acknowledgement must not clear a newer edit.
+                        if note.revision == revision {
+                            note.failure = result.err().map(storage::error_text);
+                            note.save = if note.failure.is_some() {
+                                LocalSave::Dirty
+                            } else {
+                                LocalSave::Saved
+                            };
+                        }
                     }
                 }
                 Reply::Deleted(result) => {
@@ -201,6 +256,7 @@ impl Notes {
                         Ok(()) => self.remove(),
                         Err(_) => self.notice = Some(Text::NoteDeleteError),
                     }
+                    self.discard_on_delete = false;
                 }
             }
         }
@@ -243,10 +299,10 @@ impl Notes {
         if self.deleting {
             ui.disable();
         }
-        if let Some((until, ..)) = &self.deleted {
+        if let Some(until) = self.undo_until {
             let remaining = until.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                self.deleted = None;
+                self.undo_until = None;
             } else {
                 ui.ctx().request_repaint_after(remaining);
             }
@@ -256,9 +312,17 @@ impl Notes {
             .failure
             .or(self.notice)
             .or(self.store.is_none().then_some(Text::NoteTemp));
-        let undo = !self.deleting && self.deleted.is_some();
+        let overlay = if self.trash_open {
+            ui::Overlay::Trash(&self.trash)
+        } else if !self.deleting && self.undo_until.is_some() {
+            ui::Overlay::Undo
+        } else {
+            ui::Overlay::None
+        };
         let before = note.revision;
-        let action = self.editor.show(ui, lang, &mut self.notes, self.active, notice, undo);
+        let action = self
+            .editor
+            .show(ui, lang, &mut self.notes, self.active, notice, overlay);
         if self.deleting {
             return;
         }
@@ -271,7 +335,7 @@ impl Notes {
         if let Some(due) = self.due {
             let remaining = due.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                self.save()
+                self.save_local()
             } else {
                 ui.ctx().request_repaint_after(remaining);
             }

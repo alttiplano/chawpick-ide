@@ -155,7 +155,7 @@ impl Ide {
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
-            self.show_mini_apps(ui, language, Some(store));
+            self.show_mini_apps(ui, language, Some(store), motion);
             let view = app_settings::View {
                 language,
                 motion,
@@ -182,18 +182,35 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
-        if self.settings.is_none()
-            && self.mini_app.is_none()
-            && self.wheel.is_none()
-            && !self.title_bar.menu_open()
-            && !self.status_bar.notifications_open()
-            && !self.status_bar.radar_menu_open()
-            && let Some(triggered) = shortcuts::pressed(ctx, controls, self.status_bar.start_menu_open())
+        if self.mini_app.is_some()
+            || self.wheel.is_some()
+            || self.title_bar.avatar_open()
+            || self.status_bar.notifications_open()
+            || self.status_bar.radar_menu_open()
         {
+            return;
+        }
+        if let Some(settings) = &self.settings {
+            // Only the launcher may take over the Settings modal, never a shortcut recorder.
+            if settings.allows_start_menu(ctx) && shortcuts::start_menu_pressed(ctx, controls) {
+                self.settings = None;
+                egui::Popup::close_all(ctx);
+                menu.pressed = true;
+                ctx.request_repaint();
+            }
+            return;
+        }
+        let tools_open = self.title_bar.tools_open();
+        if let Some(triggered) = shortcuts::pressed(ctx, controls, tools_open || self.status_bar.start_menu_open()) {
             match triggered.binding {
                 Binding::Mode(mode) => self.title_bar.set_mode(mode),
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
-                Binding::StartMenu => menu.pressed = true,
+                Binding::StartMenu => {
+                    if tools_open {
+                        self.title_bar.dismiss_tools();
+                    }
+                    menu.pressed = true;
+                }
                 Binding::Wheel(index) => {
                     self.wheel = Some(app_action_wheel::Session::hold(
                         index,
@@ -206,7 +223,13 @@ impl Ide {
         }
     }
 
-    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language, store: Option<&PreferenceStore>) {
+    fn show_mini_apps(
+        &mut self,
+        ui: &egui::Ui,
+        language: Language,
+        store: Option<&PreferenceStore>,
+        motion: MotionPreference,
+    ) {
         if let Some((app, opener)) = self.status_bar.show_start_menu(ui, language) {
             self.mini_app = Some(status_bar::MiniAppDialog::open(app, opener));
         }
@@ -214,6 +237,7 @@ impl Ide {
             let notes = self.notes.get_or_insert_with(|| {
                 app_notes::Notes::open(ui.ctx(), store.and_then(PreferenceStore::notes_directory))
             });
+            notes.set_motion(motion);
             if dialog.show(ui.ctx(), language, notes) {
                 notes.close();
                 self.mini_app = None;

@@ -59,8 +59,17 @@ impl TitleBar {
         self.left.tools.radar.is_open()
     }
 
-    pub(super) fn menu_open(&self) -> bool {
-        self.radar_open() || self.left.tools.menu.is_open() || self.right.avatar.is_open()
+    pub(super) fn avatar_open(&self) -> bool {
+        self.right.avatar.is_open()
+    }
+
+    pub(super) fn tools_open(&self) -> bool {
+        self.radar_open() || self.left.tools.menu.is_open()
+    }
+
+    pub(super) fn dismiss_tools(&mut self) {
+        self.left.tools.radar.dismiss();
+        self.left.tools.menu.dismiss();
     }
 
     pub(super) fn show(

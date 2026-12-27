@@ -30,6 +30,15 @@ impl Settings {
         }
     }
 
+    pub fn allows_start_menu(&self, ctx: &Context) -> bool {
+        !self.content.keys.recorder.is_recording()
+            && !self.content.chat.is_recording()
+            && ctx.memory(|m| {
+                m.top_modal_layer()
+                    .is_none_or(|layer| layer.id == self.opener.with("settings_modal"))
+            })
+    }
+
     pub fn take_action(&mut self) -> Option<Action> {
         self.content.action.take()
     }

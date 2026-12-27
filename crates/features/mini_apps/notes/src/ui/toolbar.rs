@@ -55,13 +55,7 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
                 painter.circle_filled(c + vec2(x, 0.), 1.3, ink);
             }
         }
-        Text::NoteRename => {
-            line(-6., 4., 4., -6.);
-            line(6., -4., -4., 6.);
-            line(4., -6., 6., -4.);
-            line(-6., 4., -6., 6.);
-            line(-6., 6., -4., 6.);
-        }
+        Text::NoteRename => app_design::components::paint_pencil_icon(painter, c, ink),
         Text::NoteWrite => {
             // Text lines and a caret distinguish editing from the rename pencil.
             line(-7., -4., 1., -4.);
