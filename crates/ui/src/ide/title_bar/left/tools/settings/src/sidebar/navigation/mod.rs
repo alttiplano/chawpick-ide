@@ -25,6 +25,7 @@ pub(super) fn row(ui: &mut Ui, label: &str, category: Option<Category>, active: 
     }
     if let Some(key) = category {
         let icon = if active {
+            crate::components::accent_gradient(ui, rect, 6.);
             let accent = Accent::of(ui.ctx());
             let marker = Rect::from_center_size(center + vec2(2.5, 0.), vec2(3., 18.));
             painter.rect_filled(marker, 2, accent);
@@ -106,9 +107,18 @@ fn sidebar_selection_uses_an_accent_marker_and_a_neutral_subgroup() {
             assert_eq!(labels.len(), 3);
             assert_eq!(labels[..2], [palette.foreground; 2]);
             assert_ne!(labels[2], palette.foreground);
-            assert!(!output.shapes.iter().any(|item| matches!(&item.shape,
-                Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default()
-            )));
+            let mut gradients = output.shapes.iter().filter_map(|item| match &item.shape {
+                Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => Some(mesh),
+                _ => None,
+            });
+            let gradient = gradients.next().unwrap();
+            assert!(gradients.next().is_none());
+            let title = app_window::test_support::find(&output.widgets, "Action wheel").rect;
+            assert_eq!(gradient.calc_bounds(), title);
+            for vertex in &gradient.vertices {
+                let fade = (title.right() - vertex.pos.x) / title.width();
+                assert_eq!(vertex.color, accent.color(theme).gamma_multiply(0.15 * fade));
+            }
         }
     }
 }

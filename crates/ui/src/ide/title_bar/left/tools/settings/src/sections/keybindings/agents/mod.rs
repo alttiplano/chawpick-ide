@@ -3,10 +3,9 @@ mod selector;
 mod slots;
 
 use app_assets::icon;
-use app_design::theme::Accent;
 use app_i18n::Language;
 use app_preferences::{Agent, PreferenceStore};
-use egui::{Mesh, Rect, Sense, Ui, epaint, vec2};
+use egui::{Sense, Ui, vec2};
 
 pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
     (Agent::Codex, "Codex", icon!("ai-logos/codex.svg")),
@@ -54,7 +53,7 @@ impl Agents {
                 }
                 return;
             }
-            background(ui, rect);
+            crate::components::accent_gradient(ui, rect, 10.);
             let left = rect.with_max_x(rect.left() + if compact { 116. } else { height });
             let right = rect.with_min_x(left.right()).shrink(if compact { 10. } else { 14. });
             let selected = store.preferences().agent_shortcuts.selected;
@@ -73,21 +72,6 @@ impl Agents {
             slots::show(ui, right, lang, store, &mut self.selected_slot);
         });
     }
-}
-
-fn background(ui: &Ui, rect: Rect) {
-    let accent = Accent::of(ui.ctx());
-    let mut points = Vec::new();
-    epaint::tessellator::path::rounded_rectangle(&mut points, epaint::RoundedRect::new(rect, 10.));
-    let mut mesh = Mesh::default();
-    for point in points {
-        let fade = (rect.right() - point.x) / rect.width();
-        mesh.colored_vertex(point, accent.gamma_multiply(0.15 * fade));
-    }
-    for i in 2..mesh.vertices.len() as u32 {
-        mesh.add_triangle(0, i - 1, i);
-    }
-    ui.painter().add(mesh);
 }
 
 #[cfg(test)]

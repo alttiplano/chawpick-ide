@@ -3,12 +3,27 @@ mod scroll;
 
 pub(crate) use app_design::components::paint_close_icon;
 use app_design::theme::{Accent, Palette};
-use egui::{Color32, Frame, TextEdit, Ui, vec2};
+use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, epaint, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
 
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
+}
+
+pub(crate) fn accent_gradient(ui: &Ui, rect: Rect, radius: f32) {
+    let accent = Accent::of(ui.ctx());
+    let mut points = Vec::new();
+    epaint::tessellator::path::rounded_rectangle(&mut points, epaint::RoundedRect::new(rect, radius));
+    let mut mesh = Mesh::default();
+    for point in points {
+        let fade = (rect.right() - point.x) / rect.width();
+        mesh.colored_vertex(point, accent.gamma_multiply(0.15 * fade));
+    }
+    for i in 2..mesh.vertices.len() as u32 {
+        mesh.add_triangle(0, i - 1, i);
+    }
+    ui.painter().add(mesh);
 }
 
 pub(crate) fn card(ui: &Ui) -> Frame {

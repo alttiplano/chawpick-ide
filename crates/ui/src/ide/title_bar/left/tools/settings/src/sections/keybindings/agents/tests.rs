@@ -2,7 +2,7 @@ use super::*;
 use app_design::theme::Accent;
 use app_i18n::Text;
 use app_window::test_support::{Window, find, press};
-use egui::{Key, Shape, Theme};
+use egui::{Key, Rect, Shape, Theme};
 
 #[test]
 fn all_flat_logos_render_in_both_themes() {
