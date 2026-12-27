@@ -29,6 +29,12 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
     }
     let mut strong = parsed.strong.iter().peekable();
     let mut breaks = parsed.breaks.iter().peekable();
+    let done_marks: Vec<_> = parsed
+        .tasks
+        .iter()
+        .filter_map(|&(at, done)| done.then_some(at + 1..at + 2))
+        .collect();
+    let mut done_marks = done_marks.iter().peekable();
     let mut blocks = parsed.blocks.iter().peekable();
     for line in text.split_inclusive('\n') {
         let offset = job.text.len();
@@ -75,7 +81,11 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
                 let start = job.text.len();
                 let mut style = format.clone();
                 let mut stop = end;
-                for (spans, color) in [(&mut strong, super::strong_color(theme)), (&mut breaks, p.muted)] {
+                for (spans, color) in [
+                    (&mut strong, super::strong_color(theme)),
+                    (&mut breaks, p.muted),
+                    (&mut done_marks, super::done_mark_color(theme)),
+                ] {
                     while spans.next_if(|span| span.end <= start).is_some() {}
                     if let Some(span) = spans.peek() {
                         if start < span.start {

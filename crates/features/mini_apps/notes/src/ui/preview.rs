@@ -4,13 +4,73 @@ use super::Editor;
 use crate::model::Note;
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::Language;
-use egui::{Color32, FontId, Label, ScrollArea, Stroke, TextFormat, Ui, text::LayoutJob};
+use egui::{
+    Color32, FontId, Label, Rect, Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2,
+    text::LayoutJob, vec2,
+};
 
 pub(super) fn link_color(theme: egui::Theme) -> Color32 {
     match theme {
         egui::Theme::Dark => Color32::from_rgb(114, 199, 255),
         egui::Theme::Light => Color32::from_rgb(0, 95, 173),
     }
+}
+
+fn task_checkbox(ui: &mut Ui, done: bool, label: &str) -> Response {
+    let p = Palette::of(ui.ctx());
+    let theme = ui.ctx().theme();
+    let row_height = (egui::TextStyle::Body.resolve(ui.style()).size * 1.45).max(16.);
+    let (slot, response) = ui.allocate_exact_size(vec2(16., row_height), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), done, label));
+    if ui.is_rect_visible(slot) {
+        let box_rect = Rect::from_center_size(slot.center(), Vec2::splat(15.));
+        let painter = ui.painter();
+        let hot = response.hovered() || response.has_focus();
+        if done {
+            let fill = if response.is_pointer_button_down_on() {
+                p.success.gamma_multiply(0.84)
+            } else if hot {
+                p.success.gamma_multiply(0.92)
+            } else {
+                p.success
+            };
+            painter.rect_filled(box_rect, 4, fill);
+            let ink = match theme {
+                egui::Theme::Dark => p.background,
+                egui::Theme::Light => Color32::WHITE,
+            };
+            let c = box_rect.center();
+            painter.add(Shape::line(
+                vec![c + vec2(-3.8, 0.2), c + vec2(-1.0, 3.0), c + vec2(4.0, -2.8)],
+                Stroke::new(1.8, ink),
+            ));
+        } else {
+            let fill = if response.is_pointer_button_down_on() {
+                p.control_pressed
+            } else if hot {
+                p.control_hover
+            } else {
+                Color32::TRANSPARENT
+            };
+            painter.rect(
+                box_rect,
+                4,
+                fill,
+                Stroke::new(1.2, p.muted.gamma_multiply(if hot { 0.9 } else { 0.55 })),
+                StrokeKind::Inside,
+            );
+        }
+        if response.has_focus() {
+            painter.rect_stroke(
+                box_rect.expand(2.),
+                5,
+                Stroke::new(1., if done { p.success } else { Accent::of(ui.ctx()) }),
+                StrokeKind::Outside,
+            );
+        }
+    }
+    response
 }
 
 impl Editor {
@@ -52,19 +112,8 @@ impl Editor {
                         }
                         ui.horizontal_top(|ui| {
                             if let Some((at, done)) = row.marker {
-                                let mut value = done;
-                                let check = ui
-                                    .add(egui::Checkbox::without_text(&mut value))
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                check.widget_info(|| {
-                                    egui::WidgetInfo::selected(
-                                        egui::Role::CheckBox,
-                                        true,
-                                        done,
-                                        row.parts.first().map_or("", |p| p.text.as_str()),
-                                    )
-                                });
-                                if check.clicked() {
+                                let label = row.parts.first().map_or("", |p| p.text.as_str());
+                                if task_checkbox(ui, done, label).clicked() {
                                     toggle = Some((at, done));
                                 }
                             } else if let Some(bullet) = &row.bullet {

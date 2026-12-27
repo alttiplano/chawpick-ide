@@ -502,6 +502,55 @@ fn checkbox_pointer_ctrl_click_and_web_links() {
 }
 
 #[test]
+fn completed_tasks_paint_green_preview_checks_and_dark_green_editor_marks() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(vec2(820., 460.), 1., 1.);
+        window.set_theme(theme);
+        let mut editor = Editor::default();
+        let body = "- [x] Hecho\n[X] Listo\n- [ ] Pendiente\n`[x]`";
+        let mut notes = [Note::new(body.into())];
+        let output = window.run(vec![], |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
+        });
+        let palette = Palette::for_theme(theme);
+        let source = output
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(text) if text.galley.text() == body => Some(&text.galley.job),
+                _ => None,
+            })
+            .unwrap();
+        let color_at = |offset: usize| {
+            source
+                .sections
+                .iter()
+                .find(|s| (s.byte_range.start.0..s.byte_range.end.0).contains(&offset))
+                .unwrap()
+                .format
+                .color
+        };
+        let done_x = body.find('x').unwrap();
+        let done_upper = body.find('X').unwrap();
+        let code_x = body.rfind('x').unwrap();
+        assert_eq!(color_at(done_x), done_mark_color(theme));
+        assert_eq!(color_at(done_upper), done_mark_color(theme));
+        assert_eq!(color_at(done_x - 1), palette.foreground);
+        assert_eq!(color_at(done_x + 1), palette.foreground);
+        assert_ne!(color_at(code_x), done_mark_color(theme));
+        let done_box = output
+            .widgets
+            .iter()
+            .find(|w| w.role == egui::Role::CheckBox && w.text == "Hecho")
+            .unwrap()
+            .rect
+            .center();
+        assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::Rect(r) if r.rect.contains(done_box) && r.fill == palette.success)));
+    }
+}
+
+#[test]
 fn preview_links_use_sky_blue_merge_formatted_parts_and_ignore_unsafe_schemes() {
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let window = Window::new(vec2(720., 420.), 1., 1.);

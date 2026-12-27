@@ -66,6 +66,13 @@ fn strong_color(theme: egui::Theme) -> egui::Color32 {
     }
 }
 
+fn done_mark_color(theme: egui::Theme) -> egui::Color32 {
+    match theme {
+        egui::Theme::Dark => egui::Color32::from_rgb(30, 142, 75),
+        egui::Theme::Light => egui::Color32::from_rgb(15, 92, 46),
+    }
+}
+
 fn child(ui: &mut Ui, rect: Rect, id: &str, layout: Layout) -> Ui {
     let mut child = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect).layout(layout));
     child.shrink_clip_rect(rect);
