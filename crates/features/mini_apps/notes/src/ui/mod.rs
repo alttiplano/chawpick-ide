@@ -34,12 +34,21 @@ pub(crate) struct Editor {
     draft: String,
     picker: header::Picker,
     gutter: editor::Gutter,
+    caret_start: f64,
+    copied_block: Option<(egui::Id, f64)>,
     renaming: bool,
     focus_name: bool,
     position: (usize, usize),
     scroll: f32,
     follow: Option<f32>,
     preview_range: f32,
+}
+
+fn code_color(theme: egui::Theme) -> egui::Color32 {
+    match theme {
+        egui::Theme::Dark => egui::Color32::from_rgb(230, 169, 67),
+        egui::Theme::Light => egui::Color32::from_rgb(145, 85, 0),
+    }
 }
 
 fn strong_color(theme: egui::Theme) -> egui::Color32 {
@@ -221,7 +230,7 @@ impl Editor {
         }
         if self.mode != Mode::Write {
             let mut preview = child(ui, right.with_min_y(y + 1.), "preview", Layout::top_down(Align::Min));
-            self.preview(&mut preview, note);
+            self.preview(&mut preview, note, lang);
         }
         let words = lang.text_with(Text::NoteWords, &[("count", &note.parsed.words.to_string())]);
         ui.painter().text(

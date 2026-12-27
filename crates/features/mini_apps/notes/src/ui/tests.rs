@@ -3,7 +3,7 @@ use app_window::test_support::{Window, find, pointer, press};
 use egui::{Event, Key};
 
 #[test]
-fn headings_and_strong_text_use_distinct_sizes_and_faces_in_both_panes() {
+fn headings_and_strong_text_use_bold_only_in_preview() {
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let window = Window::new(vec2(800., 520.), 1., 1.);
         window.set_theme(theme);
@@ -11,7 +11,7 @@ fn headings_and_strong_text_use_distinct_sizes_and_faces_in_both_panes() {
         let mut editor = Editor::default();
         editor.select();
         let mut notes = [Note::new(String::new())];
-        let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`";
+        let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`\n```sh\n## example\n```\n\n---";
         let mut draw = |events| {
             window.run(events, |ui| {
                 editor.show(ui, Language::English, &mut notes, 0, None);
@@ -47,9 +47,24 @@ fn headings_and_strong_text_use_distinct_sizes_and_faces_in_both_panes() {
         assert!(at("Viaje").font_id.size > at("Café").font_id.size);
         assert_eq!(at("**rosa**").color, strong_color(theme));
         assert_ne!(at("literal").color, strong_color(theme));
-        assert_ne!(at("rosa").font_id.family, at("Café").font_id.family);
+        for label in ["Plan", "Viaje", "rosa"] {
+            assert_eq!(at(label).font_id.family, at("Café").font_id.family);
+            assert_eq!(at(label).line_height, at("Café").line_height);
+        }
+        let palette = Palette::of(window.context());
+        assert_eq!(at("Viaje").color, palette.success);
+        assert_eq!(at("```sh").color, code_color(theme));
+        assert_eq!(at("example").color, code_color(theme));
+        assert_eq!(at("---").color, palette.muted);
+        let ink = job("## example").sections[0].format.color;
+        assert!(ink.b() > ink.r());
+        assert_eq!(at("example").font_id, at("Café").font_id);
         let preview = job("Café rosa y **literal**");
-        assert_eq!(preview.sections[1].format.color, strong_color(theme));
+        assert_eq!(preview.sections[1].format.color, palette.foreground);
+        assert_eq!(
+            job("Viaje").sections[0].format.font_id.family,
+            preview.sections[1].format.font_id.family
+        );
         assert_ne!(
             preview.sections[1].format.font_id.family,
             preview.sections[0].format.font_id.family
@@ -203,6 +218,144 @@ fn numbered_shortcuts_match_the_visible_toolbar_from_left_to_right() {
         draw(shortcut(true));
         assert_eq!(notes[0].body, expected, "{label}");
     }
+}
+
+#[test]
+fn last_number_stays_dim_when_the_caret_moves() {
+    let window = Window::new(vec2(680., 400.), 1., 1.);
+    let mut editor = Editor::default();
+    editor.select();
+    let mut notes = [Note::new("Uno\nDos\n".into())];
+    let mut draw = |events| {
+        let out = window.run(events, |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None);
+        });
+        ["1", "2", "3"].map(|label| {
+            out.shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => Some(t.fallback_color.a()),
+                    _ => None,
+                })
+                .unwrap()
+        })
+    };
+    draw(vec![]);
+    let before = draw(vec![]);
+    let after = draw(press(Key::ArrowUp));
+    assert_eq!(before[2], after[2]);
+    assert!(after[2] < after[0] && after[0] < after[1], "{after:?}");
+}
+
+#[test]
+fn typing_heading_markers_keeps_the_next_line_still_and_the_caret_short() {
+    let window = Window::new(vec2(680., 400.), 1., 1.);
+    let mut editor = Editor::default();
+    editor.select();
+    let mut notes = [Note::new("## Uno\n\n## Dos".into())];
+    let mut draw = |events| {
+        let output = window.run(events, |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None);
+        });
+        let y = output
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(t) if t.galley.text() == "3" => Some(t.pos.y),
+                _ => None,
+            })
+            .unwrap();
+        (y, output.shapes)
+    };
+    draw(vec![]);
+    draw(vec![]);
+    let (before, _) = draw(press(Key::ArrowUp));
+    let (after, shapes) = draw(vec![Event::Text("## ".into())]);
+    assert_eq!(before, after);
+    assert!(shapes.iter().any(|item| matches!(&item.shape,
+        egui::Shape::LineSegment {points: [a,b], stroke} if a.x == b.x && stroke.width > 0.
+            && (10. ..=16.).contains(&(b.y-a.y))
+            && a.x < window.screen().center().x && b.y < after)));
+    assert_eq!(notes[0].body, "## Uno\n## \n## Dos");
+}
+
+#[test]
+fn confirmation_buttons_hold_their_bounds_on_hover() {
+    for lang in Language::ALL {
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        let mut editor = Editor {
+            confirm: true,
+            ..Default::default()
+        };
+        let mut notes = [Note::new("Title".into())];
+        let mut draw = |events| {
+            let widgets = window.frame(events, |ui| {
+                editor.show(ui, lang, &mut notes, 0, None);
+            });
+            [Text::Cancel, Text::NoteDelete].map(|key| find(&widgets, lang.text(key)).rect)
+        };
+        let buttons = draw(vec![]);
+        assert!(buttons[1].left() - buttons[0].right() >= 8.);
+        for rect in buttons {
+            assert!(window.screen().contains_rect(rect) && rect.height() >= 32.);
+            assert_eq!(draw(pointer(rect.center(), None)), buttons);
+        }
+    }
+}
+
+#[test]
+fn ctrl_backspace_and_delete_remove_the_caret_line_only() {
+    let window = Window::new(vec2(680., 400.), 1., 1.);
+    let mut editor = Editor::default();
+    editor.select();
+    let mut notes = [Note::new("Café\n中🙂 ejemplo\nfin".into())];
+    let mut draw = |events| {
+        window.frame(events, |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None);
+        });
+        (notes[0].body.clone(), editor.position)
+    };
+    draw(vec![]);
+    draw(vec![]);
+    draw(press(Key::ArrowUp));
+    for (key, body, position) in [(Key::Backspace, "Café\nfin", (2, 1)), (Key::Delete, "Café", (1, 5))] {
+        let mut command = press(key);
+        if let Event::Key { modifiers, .. } = &mut command[0] {
+            *modifiers = egui::Modifiers::CTRL;
+        }
+        assert_eq!(draw(command), (body.to_owned(), position));
+    }
+}
+
+#[test]
+fn only_the_clicked_code_block_reports_copy_and_feedback_expires() {
+    let window = Window::new(vec2(820., 500.), 1., 1.);
+    let mut editor = Editor::default();
+    let mut notes = [Note::new("```sh\necho test\n```\n```rs\n  let x = 1;\n```".into())];
+    let mut draw = |time, events| {
+        let mut copied = None;
+        let output = window.run_at(time, events, |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None);
+            copied = ui.ctx().output(|o| {
+                o.commands.iter().find_map(|cmd| match cmd {
+                    egui::OutputCommand::CopyText(s) => Some(s.clone()),
+                    _ => None,
+                })
+            });
+        });
+        (output.widgets, copied)
+    };
+    let (widgets, _) = draw(0., vec![]);
+    let mut buttons: Vec<_> = widgets.iter().filter(|w| w.text == "Copy").map(|w| w.rect).collect();
+    buttons.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    assert_eq!(buttons.len(), 2);
+    draw(0.1, pointer(buttons[1].center(), Some(true)));
+    let (widgets, copied) = draw(0.2, pointer(buttons[1].center(), Some(false)));
+    assert_eq!(copied.as_deref(), Some("  let x = 1;\n"));
+    assert_eq!(find(&widgets, "Copy").rect, buttons[0]);
+    assert_eq!(find(&widgets, "Copied").rect, buttons[1]);
+    let (widgets, _) = draw(2., vec![]);
+    assert_eq!(widgets.iter().filter(|w| w.text == "Copy").count(), 2);
 }
 
 #[test]

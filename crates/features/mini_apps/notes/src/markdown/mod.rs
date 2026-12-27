@@ -1,7 +1,7 @@
 mod tasks;
 pub(crate) use tasks::{Edit, apply};
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 use std::ops::Range;
 
 #[derive(Default)]
@@ -9,17 +9,26 @@ pub(crate) struct Parsed {
     pub rows: Vec<Row>,
     pub tasks: Vec<(usize, bool)>,
     pub strong: Vec<Range<usize>>,
+    pub blocks: Vec<CodeBlock>,
     pub words: usize,
     pub lines: u32,
 }
 
 #[derive(Default)]
 pub(crate) struct Row {
+    pub block: Option<usize>,
     pub heading: u8,
     pub marker: Option<(usize, bool)>,
     pub bullet: Option<String>,
     pub parts: Vec<Part>,
     pub gap: bool,
+    pub blank: bool,
+}
+
+pub(crate) struct CodeBlock {
+    pub source: Range<usize>,
+    pub language: String,
+    pub text: String,
 }
 
 pub(crate) struct Part {
@@ -38,6 +47,12 @@ fn plain_task(line: &str) -> Option<bool> {
         .then_some(*mark != b' ')
 }
 
+fn line_break(html: &str) -> bool {
+    ["<br>", "<br/>", "<br />"]
+        .iter()
+        .any(|tag| html.trim().eq_ignore_ascii_case(tag))
+}
+
 impl Parsed {
     pub fn new(body: &str) -> Self {
         let mut result = Self {
@@ -47,8 +62,16 @@ impl Parsed {
         };
         let mut row = Row::default();
         let mut lists = Vec::new();
-        let (mut strong_depth, mut italic, mut code) = (0, false, false);
-        for (event, range) in Parser::new_ext(body, Options::ENABLE_TASKLISTS).into_offset_iter() {
+        let (mut strong_depth, mut italic) = (0, false);
+        let parse = |offset: usize| {
+            Parser::new_ext(&body[offset..], Options::ENABLE_TASKLISTS)
+                .into_offset_iter()
+                .peekable()
+        };
+        let mut offset = 0;
+        let mut events = parse(offset);
+        while let Some((event, local)) = events.next() {
+            let range = offset + local.start..offset + local.end;
             match event {
                 Event::Start(Tag::Heading(level, ..)) => {
                     result.push(&mut row);
@@ -86,15 +109,24 @@ impl Parsed {
                 Event::End(Tag::Strong) => strong_depth -= 1,
                 Event::Start(Tag::Emphasis) => italic = true,
                 Event::End(Tag::Emphasis) => italic = false,
-                Event::Start(Tag::CodeBlock(_)) => {
+                Event::Start(Tag::CodeBlock(kind)) => {
                     result.push(&mut row);
-                    code = true;
+                    let language = match kind {
+                        CodeBlockKind::Fenced(info) => info.split_whitespace().next().unwrap_or_default().to_owned(),
+                        CodeBlockKind::Indented => String::new(),
+                    };
+                    row.block = Some(result.blocks.len());
+                    result.blocks.push(CodeBlock {
+                        source: range,
+                        language,
+                        text: String::new(),
+                    });
                 }
-                Event::End(Tag::CodeBlock(_)) => {
+                Event::End(Tag::CodeBlock(_)) => result.push(&mut row),
+                Event::End(Tag::Paragraph | Tag::Heading(..) | Tag::Item) => {
                     result.push(&mut row);
-                    code = false;
+                    row.heading = 0;
                 }
-                Event::End(Tag::Paragraph | Tag::Heading(..) | Tag::Item) => result.push(&mut row),
                 Event::SoftBreak | Event::HardBreak => result.push(&mut row),
                 Event::Rule => {
                     result.push(&mut row);
@@ -103,10 +135,27 @@ impl Parsed {
                         ..Default::default()
                     });
                 }
-                // Treat HTML and link labels as inert text. Never resolve embedded resources.
+                Event::Html(tag) if line_break(&tag) => {
+                    let heading = row.heading;
+                    row.blank = row.parts.is_empty() && row.marker.is_none() && row.bullet.is_none();
+                    result.rows.push(std::mem::take(&mut row));
+                    row.heading = heading;
+                    // CommonMark treats a standalone tag and the following lines as raw HTML.
+                    // Resume Markdown at the next line, preserving the original byte offsets.
+                    if tag.ends_with('\n') && matches!(events.peek(), Some((Event::Html(next), _)) if !line_break(next))
+                    {
+                        offset = range.end;
+                        events = parse(offset);
+                    }
+                }
+                // Treat other HTML and link labels as inert text. Never resolve embedded resources.
                 Event::Text(ref s) | Event::Html(ref s) | Event::Code(ref s) => {
+                    if let Some(index) = row.block {
+                        result.blocks[index].text.push_str(s);
+                        continue;
+                    }
                     let mut text = s.as_ref();
-                    if !code && matches!(event, Event::Text(_)) {
+                    if matches!(event, Event::Text(_)) {
                         let at = range.start;
                         if row.parts.is_empty()
                             && row.marker.is_none()
@@ -131,7 +180,7 @@ impl Parsed {
                         text: text.to_string(),
                         strong: strong_depth > 0,
                         italic,
-                        code: code || matches!(event, Event::Code(_)),
+                        code: matches!(event, Event::Code(_)),
                     });
                 }
                 _ => {}
@@ -142,7 +191,7 @@ impl Parsed {
     }
 
     fn push(&mut self, row: &mut Row) {
-        if !row.parts.is_empty() || row.marker.is_some() || row.bullet.is_some() {
+        if row.block.is_some() || !row.parts.is_empty() || row.marker.is_some() || row.bullet.is_some() {
             self.rows.push(std::mem::take(row));
         }
     }
@@ -164,6 +213,35 @@ mod tests {
         assert_eq!(doc.rows[1].parts[0].text, "Crear");
         assert!(doc.rows[1].parts[0].strong);
         assert_eq!(doc.rows[2].parts[0].text, "Listo");
+    }
+
+    #[test]
+    fn breaks_split_text_and_keep_following_tasks_and_code_intact() {
+        let body = "Uno<br>Dos<br/>Tres<br />Fin\n\n<br>\n- [ ] Café\n\n<br/>\n## Título\n\n`<br>`\n\n```rs\n<br>\n```";
+        let parsed = Parsed::new(body);
+        for (row, text) in parsed.rows.iter().zip(["Uno", "Dos", "Tres", "Fin"]) {
+            assert_eq!(row.parts[0].text, text);
+        }
+        assert!(parsed.rows[4].blank && parsed.rows[6].blank);
+        assert_eq!(parsed.tasks, vec![(body.find("[ ]").unwrap(), false)]);
+        assert_eq!(parsed.rows[7].heading, 2);
+        assert_eq!(parsed.rows[8].parts[0].text, "<br>");
+        assert_eq!(parsed.blocks[0].text, "<br>\n");
+        assert!(Parsed::new("a<br><br>b").rows[1].blank);
+    }
+
+    #[test]
+    fn code_blocks_keep_whitespace_and_language_separate_from_markdown() {
+        let body = "é\n```sh extra\n  echo café\n\n[ ] **literal**\n```\n\n```\n```\n\n```rs\nfn main() {}";
+        let doc = Parsed::new(body);
+        assert_eq!(doc.blocks.len(), 3);
+        assert!(doc.tasks.is_empty() && doc.strong.is_empty());
+        assert_eq!(doc.blocks[0].language, "sh");
+        assert_eq!(doc.blocks[0].text, "  echo café\n\n[ ] **literal**\n");
+        assert!(body[doc.blocks[0].source.clone()].trim_end().ends_with("```"));
+        assert!(doc.blocks[1].language.is_empty() && doc.blocks[1].text.is_empty());
+        assert_eq!(doc.blocks[2].language, "rs");
+        assert_eq!(doc.blocks[2].text, "fn main() {}");
     }
 
     #[test]

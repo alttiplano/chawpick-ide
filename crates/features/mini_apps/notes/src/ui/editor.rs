@@ -3,7 +3,7 @@ use crate::{
     markdown::{self, Edit},
     model::Note,
 };
-use app_design::theme::{Accent, Palette, fonts};
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use egui::{
     Align2, FontId, Frame, Key, Modifiers, ScrollArea, TextEdit, TextFormat, Ui,
@@ -16,7 +16,6 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
     job.wrap.max_width = width;
     let p = Palette::of(ui.ctx());
     let theme = ui.ctx().theme();
-    let bold = fonts::bold_family(ui, font.family.clone());
     let normal = TextFormat {
         font_id: font.clone(),
         line_height: Some(font.size * 1.65),
@@ -29,19 +28,38 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
         return job;
     }
     let mut strong = parsed.strong.iter().peekable();
+    let mut blocks = parsed.blocks.iter().peekable();
     for line in text.split_inclusive('\n') {
+        let offset = job.text.len();
+        while blocks.next_if(|block| block.source.end <= offset).is_some() {}
+        if blocks
+            .peek()
+            .is_some_and(|block| block.source.start < offset + line.len())
+        {
+            job.append(
+                line,
+                0.,
+                TextFormat {
+                    color: super::code_color(theme),
+                    ..normal.clone()
+                },
+            );
+            continue;
+        }
         let content = line.trim_start_matches('#');
         let level = line.len() - content.len();
         let mut format = normal.clone();
+        let trimmed = line.trim();
+        if trimmed.starts_with("---") && trimmed.bytes().all(|b| b == b'-') {
+            format.color = p.muted;
+        }
         let body = if (1..=6).contains(&level) && content.starts_with(' ') {
-            let size = font.size
-                + match level {
-                    1 => 7.,
-                    2 => 4.,
-                    _ => 0.,
-                };
-            format.font_id = FontId::new(size, bold.clone());
-            format.line_height = Some((size * 1.45).max(font.size * 1.65));
+            // Grow the glyphs without changing the spacing of the editor rows.
+            format.font_id.size += match level {
+                1 => 7.,
+                2 => 4.,
+                _ => 0.,
+            };
             format.color = p.info;
             job.append(&line[..level], 0., format.clone());
             format.color = p.success;
@@ -60,7 +78,6 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
                     if start < span.start {
                         stop = end.min(span.start);
                     } else {
-                        style.font_id.family = bold.clone();
                         style.color = super::strong_color(theme);
                         stop = end.min(span.end);
                         if stop == span.end {
@@ -85,17 +102,7 @@ impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
         let id = ui.make_persistent_id(("markdown", &note.id));
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-        let range = state
-            .cursor
-            .char_range()
-            .map(|s| {
-                let r = s.as_sorted_char_range();
-                r.start.0..r.end.0
-            })
-            .unwrap_or_else(|| {
-                let n = note.body.chars().count();
-                n..n
-            });
+        let previous = state.cursor.char_range();
         if !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
                 if let Some(shortcut) = toolbar::shortcut(i) {
@@ -109,6 +116,17 @@ impl Editor {
                 }
             });
         }
+        let range = match previous {
+            Some(r) if matches!(edit, Some(Edit::DeleteLine)) => r.primary.index.0..r.primary.index.0,
+            Some(r) => {
+                let range = r.as_sorted_char_range();
+                range.start.0..range.end.0
+            }
+            None => {
+                let end = note.body.chars().count();
+                end..end
+            }
+        };
         if let Some(edit) = edit
             && let Some(next) = markdown::apply(&mut note.body, range, edit)
         {
@@ -145,6 +163,10 @@ impl Editor {
                     let line_height = font.size * 1.65;
                     let mut original = Some(&note.parsed);
                     let mut updated = None;
+                    // Keep the text selection and IME geometry, but paint a glyph-height caret.
+                    let cursor_style = ui.visuals().text_cursor;
+                    ui.visuals_mut().text_cursor.stroke = egui::Stroke::NONE;
+                    ui.visuals_mut().text_cursor.blink = false;
                     let out = TextEdit::multiline(&mut note.body)
                         .id(id)
                         .font(egui::TextStyle::Monospace)
@@ -162,6 +184,7 @@ impl Editor {
                             ui.fonts_mut(|f| f.layout_job(job))
                         })
                         .show(ui);
+                    ui.visuals_mut().text_cursor = cursor_style;
                     if out.response.changed() {
                         // Middle-click paste can still change the buffer after the final layout.
                         if let Some(parsed) = updated
@@ -172,14 +195,36 @@ impl Editor {
                             note.changed();
                         }
                     }
-                    if matches!(edit, Some(Edit::LineBelow))
-                        && let Some(range) = out.cursor_range
+                    if let Some(range) = out.cursor_range
+                        && out.response.has_focus()
                     {
                         let caret = out
                             .galley
                             .pos_from_cursor(range.primary)
                             .translate(out.galley_pos.to_vec2());
-                        ui.scroll_to_rect_animation(caret, None, egui::style::ScrollAnimation::none());
+                        if matches!(edit, Some(Edit::LineBelow | Edit::DeleteLine)) {
+                            ui.scroll_to_rect_animation(caret, None, egui::style::ScrollAnimation::none());
+                        }
+                        let now = ui.input(|i| i.time);
+                        if previous != Some(range)
+                            || out.response.changed()
+                            || out.response.gained_focus()
+                            || out.response.clicked()
+                            || edit.is_some()
+                        {
+                            self.caret_start = now;
+                        }
+                        if ui.is_rect_visible(caret) {
+                            let short = egui::Rect::from_center_size(caret.center(), vec2(0., font.size * 1.05));
+                            ui.visuals_mut().text_cursor.stroke.width = 1.4;
+                            egui::text_selection::visuals::paint_text_cursor(
+                                ui,
+                                ui.painter(),
+                                short,
+                                now - self.caret_start,
+                            );
+                            ui.visuals_mut().text_cursor = cursor_style;
+                        }
                     }
                     let cursor = out.state.cursor.char_range().map_or(0, |r| r.primary.index.0);
                     let rows = self.gutter.rows(&out.galley);
@@ -194,7 +239,13 @@ impl Editor {
                         if y > clip.bottom() {
                             break;
                         }
-                        let opacity = if index == current { 0.78 } else { 0.48 };
+                        let opacity = if index + 1 == rows.len() {
+                            0.29
+                        } else if index == current {
+                            0.78
+                        } else {
+                            0.48
+                        };
                         ui.painter().text(
                             egui::pos2(separator - 12., y),
                             Align2::RIGHT_CENTER,

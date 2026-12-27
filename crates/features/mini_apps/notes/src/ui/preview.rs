@@ -1,10 +1,13 @@
+mod code_block;
+
 use super::Editor;
 use crate::model::Note;
 use app_design::theme::{Accent, Palette, fonts};
+use app_i18n::Language;
 use egui::{Color32, FontId, Label, ScrollArea, Stroke, TextFormat, Ui, text::LayoutJob};
 
 impl Editor {
-    pub(super) fn preview(&mut self, ui: &mut Ui, note: &mut Note) {
+    pub(super) fn preview(&mut self, ui: &mut Ui, note: &mut Note, lang: Language) {
         let p = Palette::of(ui.ctx());
         let theme = ui.ctx().theme();
         let bold = fonts::bold_family(ui, egui::FontFamily::Proportional);
@@ -21,6 +24,16 @@ impl Editor {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     for row in &note.parsed.rows {
+                        if let Some(index) = row.block {
+                            let block = &note.parsed.blocks[index];
+                            let id = ui.make_persistent_id((&note.id, note.revision, index));
+                            code_block::show(ui, block, id, lang, &mut self.copied_block);
+                            continue;
+                        }
+                        if row.blank {
+                            ui.add_space(egui::TextStyle::Body.resolve(ui.style()).size * 1.45);
+                            continue;
+                        }
                         if row.gap {
                             ui.separator();
                             continue;
@@ -59,8 +72,6 @@ impl Editor {
                                     p.muted
                                 } else if part.code {
                                     Accent::Orange.color(theme)
-                                } else if part.strong {
-                                    super::strong_color(theme)
                                 } else {
                                     p.foreground
                                 };

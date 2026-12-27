@@ -134,10 +134,18 @@ pub(super) fn shortcut(input: &mut egui::InputState) -> Option<Edit> {
             ..
         } = event
             && (modifiers.matches_exact(Modifiers::CTRL) || modifiers.matches_exact(Modifiers::COMMAND))
-            && let Some((edit, _, _)) = EDITS.iter().find(|(_, _, number)| number == key)
         {
+            let edit = match key {
+                Key::Backspace | Key::Delete if modifiers.ctrl => Edit::DeleteLine,
+                _ => {
+                    let Some((edit, _, _)) = EDITS.iter().find(|(_, _, number)| number == key) else {
+                        return true;
+                    };
+                    *edit
+                }
+            };
             if !repeat {
-                action = Some(*edit);
+                action = Some(edit);
             }
             return false;
         }

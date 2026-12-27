@@ -12,6 +12,28 @@ pub(super) use picker::Picker;
 
 const NAME_WIDTH: f32 = 250.;
 
+fn confirmation_button(ui: &mut Ui, label: &str, delete: bool) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let ink = if delete { palette.danger } else { palette.foreground };
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), egui::TextStyle::Button.resolve(ui.style()), ink);
+    let size = vec2((text.size().x + 26.).max(74.), 34.);
+    let (rect, button) = ui.allocate_exact_size(size, egui::Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let hot = button.hovered() || button.has_focus();
+    let fill = if delete {
+        ink.gamma_multiply(if hot { 0.17 } else { 0.09 })
+    } else if hot {
+        palette.control_pressed
+    } else {
+        palette.control_hover
+    };
+    ui.painter().rect_filled(rect, 9, fill);
+    ui.painter().galley(rect.center() - text.size() * 0.5, text, ink);
+    button.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
 impl Editor {
     pub(super) fn header(
         &mut self,
@@ -27,21 +49,12 @@ impl Editor {
         ui.add_space(6.);
         if self.confirm {
             ui.label(lang.text(Text::NoteConfirm));
-            if ui
-                .add(Button::new(lang.text(Text::Cancel)).stroke(Stroke::NONE))
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .clicked()
-            {
+            ui.add_space(12.);
+            ui.spacing_mut().item_spacing.x = 8.;
+            if confirmation_button(ui, lang.text(Text::Cancel), false) {
                 self.confirm = false;
             }
-            if ui
-                .add(
-                    Button::new(egui::RichText::new(lang.text(Text::NoteDelete)).color(Palette::of(ui.ctx()).danger))
-                        .stroke(Stroke::NONE),
-                )
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .clicked()
-            {
+            if confirmation_button(ui, lang.text(Text::NoteDelete), true) {
                 self.confirm = false;
                 return Some(Action::Delete);
             }
