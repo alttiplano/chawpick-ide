@@ -55,20 +55,36 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
                 painter.circle_filled(c + vec2(x, 0.), 1.3, ink);
             }
         }
-        Text::NoteRename | Text::NoteWrite => {
+        Text::NoteRename => {
             line(-6., 4., 4., -6.);
             line(6., -4., -4., 6.);
             line(4., -6., 6., -4.);
             line(-6., 4., -6., 6.);
             line(-6., 6., -4., 6.);
         }
+        Text::NoteWrite => {
+            // Text lines and a caret distinguish editing from the rename pencil.
+            line(-7., -4., 1., -4.);
+            line(-7., 0., 1., 0.);
+            line(-7., 4., -2., 4.);
+            line(5., -6., 5., 6.);
+            line(3., -6., 7., -6.);
+            line(3., 6., 7., 6.);
+        }
         Text::NoteSplit => {
             square(15., 12.);
             line(0., -6., 0., 6.);
         }
         Text::NoteRead => {
-            painter.add(egui::Shape::ellipse_stroke(c, vec2(7., 4.6), stroke));
-            painter.circle_filled(c, 2., ink);
+            for y in [-7., 7.] {
+                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                    [c + vec2(-8., 0.), c + vec2(-4., y), c + vec2(4., y), c + vec2(8., 0.)],
+                    false,
+                    egui::Color32::TRANSPARENT,
+                    stroke,
+                ));
+            }
+            painter.circle_stroke(c, 2.1, stroke);
         }
         Text::NoteTask => {
             square(12., 12.);
@@ -93,6 +109,8 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
                     .ctx()
                     .format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *number));
                 ui.label(lang.text_with(Text::PanelTooltip, &[("action", label), ("shortcut", &shortcut)]));
+            } else if selected && matches!(key, Text::NoteRead | Text::NoteWrite) {
+                ui.label(lang.text(Text::NoteReturnSplit));
             } else {
                 ui.label(label);
             }
@@ -100,16 +118,18 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub(super) fn modes(ui: &mut Ui, lang: Language, mode: &mut Mode) {
+pub(super) fn modes(ui: &mut Ui, lang: Language, mode: Mode) -> Option<Mode> {
+    let mut next = None;
     for (value, key) in [
         (Mode::Read, Text::NoteRead),
         (Mode::Split, Text::NoteSplit),
         (Mode::Write, Text::NoteWrite),
     ] {
-        if button(ui, lang, key, *mode == value).clicked() {
-            *mode = value;
+        if button(ui, lang, key, mode == value).clicked() {
+            next = Some(if mode == value { Mode::Split } else { value });
         }
     }
+    next
 }
 
 pub(super) fn edits(ui: &mut Ui, lang: Language) -> Option<Edit> {

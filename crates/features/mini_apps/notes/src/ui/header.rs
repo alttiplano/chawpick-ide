@@ -67,8 +67,9 @@ impl Editor {
             let width = (ui.available_width() - 234.).clamp(62., 270.);
             action = self.picker.show(ui, lang, notes, active, width).map(Action::Select);
         }
-        let new = toolbar::button(ui, lang, Text::NoteNew, false);
+        let files_button = toolbar::button(ui, lang, Text::NoteFiles, false);
         let pencil = (!note.placeholder).then(|| toolbar::button(ui, lang, Text::NoteRename, false));
+        let new = toolbar::button(ui, lang, Text::NoteNew, false);
         if new.clicked() || from_empty {
             self.renaming = false;
         } else if pencil.as_ref().is_some_and(egui::Response::clicked) {
@@ -115,7 +116,6 @@ impl Editor {
             self.focus = false;
             action = form.inner;
         }
-        let files_button = toolbar::button(ui, lang, Text::NoteFiles, false);
         Popup::menu(&files_button).align(RectAlign::BOTTOM).gap(7.).show(|ui| {
             if let Some(selected) = files::show(ui, lang, note.placeholder) {
                 if matches!(selected, Action::Delete) {
@@ -129,7 +129,10 @@ impl Editor {
         if !note.placeholder {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(egui::Separator::default().spacing(14.).shrink(17.));
-                toolbar::modes(ui, lang, &mut self.mode);
+                if let Some(mode) = toolbar::modes(ui, lang, self.mode) {
+                    self.mode = mode;
+                    self.focus = mode != super::Mode::Read;
+                }
             });
         }
         action

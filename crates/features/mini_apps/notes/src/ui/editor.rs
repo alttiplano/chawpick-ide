@@ -141,9 +141,11 @@ impl Editor {
             self.focus = true;
             note.changed();
         }
-        if self.focus && ui.is_visible() {
+        // A click in the toolbar makes TextEdit surrender focus during layout.
+        // In that case restore it after the click has been processed.
+        let focus = self.focus && ui.is_visible();
+        if focus && !ui.input(|i| i.pointer.any_click()) {
             ui.memory_mut(|m| m.request_focus(id));
-            self.focus = false;
         }
         let height = ui.available_height();
         let p = Palette::of(ui.ctx());
@@ -184,6 +186,12 @@ impl Editor {
                             ui.fonts_mut(|f| f.layout_job(job))
                         })
                         .show(ui);
+                    if focus {
+                        self.focus = false;
+                        if !out.response.has_focus() {
+                            out.response.request_focus();
+                        }
+                    }
                     ui.visuals_mut().text_cursor = cursor_style;
                     if out.response.changed() {
                         // Middle-click paste can still change the buffer after the final layout.

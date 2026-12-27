@@ -156,7 +156,7 @@ fn name_prompt_cancels_and_rename_opens_from_header() {
     let plus = find(&header, "New note").rect.center();
     let pencil = find(&header, "Rename").rect.center();
     let more = find(&header, "File actions").rect.center();
-    assert!(plus.x < pencil.x && pencil.x < more.x);
+    assert!(more.x < pencil.x && pencil.x < plus.x);
     assert_eq!(plus.y, pencil.y);
     assert_eq!(pencil.y, more.y);
     click(&mut draw, "Plan  ▾");

@@ -1,4 +1,5 @@
 mod editor;
+mod empty;
 mod header;
 mod preview;
 mod toolbar;
@@ -64,46 +65,6 @@ fn child(ui: &mut Ui, rect: Rect, id: &str, layout: Layout) -> Ui {
     child
 }
 
-fn empty_state(ui: &Ui, content: Rect, lang: Language) -> egui::Response {
-    let label = lang.text(Text::NoteFirst);
-    let painter = ui.painter();
-    let palette = Palette::of(ui.ctx());
-    let accent = Accent::of(ui.ctx());
-    let text = painter.layout(
-        label.to_owned(),
-        FontId::proportional(14.),
-        palette.foreground,
-        (content.width() - 32.).max(1.),
-    );
-    let icon_size = 42.;
-    let padding = 12.;
-    let gap = 10.;
-    let size = vec2(
-        text.size().x.max(icon_size) + 32.,
-        text.size().y + 2. * padding + icon_size + gap,
-    );
-    let rect = Rect::from_center_size(content.center(), size);
-    let response = ui
-        .interact(rect, ui.make_persistent_id("create_first_note"), egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    let hot = response.hovered() || response.has_focus();
-    if response.has_focus() {
-        painter.rect_stroke(rect, 12, (1., accent), egui::StrokeKind::Inside);
-    }
-    let center = rect.center_top() + vec2(0., padding + icon_size / 2.);
-    painter.rect_filled(
-        Rect::from_center_size(center, egui::Vec2::splat(icon_size)),
-        11,
-        accent.gamma_multiply(if hot { 0.24 } else { 0.12 }),
-    );
-    painter.hline(center.x - 8. ..=center.x + 8., center.y, (2., accent));
-    painter.vline(center.x, center.y - 8. ..=center.y + 8., (2., accent));
-    let pos = rect.center_bottom() - vec2(text.size().x / 2., text.size().y + padding);
-    painter.galley_with_override_text_color(pos, text, if hot { accent } else { palette.foreground });
-    response
-}
-
 impl Editor {
     pub fn select(&mut self) {
         *self = Self {
@@ -151,7 +112,7 @@ impl Editor {
             });
             content.min.y = banner.min_rect().bottom() + 4.;
         }
-        let from_empty = notes[active].placeholder && empty_state(ui, content, lang).clicked();
+        let from_empty = notes[active].placeholder && empty::show(ui, content, lang).clicked();
         let mut bar = child(
             ui,
             header.with_max_x(header.right() - 50.),

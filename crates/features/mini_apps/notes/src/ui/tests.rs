@@ -359,6 +359,43 @@ fn only_the_clicked_code_block_reports_copy_and_feedback_expires() {
 }
 
 #[test]
+fn clicking_an_expanded_view_again_restores_split_and_the_caret() {
+    let window = Window::new(vec2(740., 460.), 1., 1.);
+    let mut editor = Editor::default();
+    editor.select();
+    let mut notes = [Note::new("abc".into())];
+    let mut draw = |events| {
+        let widgets = window.frame(events, |ui| {
+            editor.show(ui, Language::English, &mut notes, 0, None);
+        });
+        (widgets, editor.mode)
+    };
+    draw(vec![]);
+    draw(vec![]);
+    draw(press(Key::ArrowLeft));
+    for (label, expected) in [
+        ("Reading", Mode::Read),
+        ("Reading", Mode::Split),
+        ("Write", Mode::Write),
+        ("Write", Mode::Split),
+        ("Reading", Mode::Read),
+        ("Write", Mode::Write),
+        ("Split view", Mode::Split),
+    ] {
+        let at = find(&draw(vec![]).0, label).rect.center();
+        draw(pointer(at, Some(true)));
+        let (widgets, mode) = draw(pointer(at, Some(false)));
+        assert!(mode == expected, "{label}");
+        assert_eq!(widgets.iter().any(|w| w.text == "Heading"), mode != Mode::Read);
+        draw(vec![]);
+        if mode == Mode::Split {
+            draw(vec![Event::Text("!".into())]);
+        }
+    }
+    assert_eq!(notes[0].body, "ab!!!c");
+}
+
+#[test]
 fn toolbar_at_minimum_size() {
     let window = Window::new(vec2(574., 358.), 1., 1.);
     let mut editor = Editor::default();
@@ -367,14 +404,20 @@ fn toolbar_at_minimum_size() {
         let widgets = window.frame(vec![], |ui| {
             editor.show(ui, lang, &mut notes, 0, None);
         });
+        let mut last = 0.;
         for key in [
+            Text::NoteFiles,
+            Text::NoteRename,
             Text::NoteNew,
-            Text::NoteTask,
-            Text::NoteBold,
-            Text::NoteRead,
-            Text::NoteSplit,
             Text::NoteWrite,
+            Text::NoteSplit,
+            Text::NoteRead,
         ] {
+            let rect = find(&widgets, lang.text(key)).rect;
+            assert!(rect.left() > last && window.screen().contains_rect(rect), "{rect:?}");
+            last = rect.right();
+        }
+        for key in [Text::NoteTask, Text::NoteBold] {
             let rect = find(&widgets, lang.text(key)).rect;
             assert!(window.screen().contains_rect(rect), "{rect:?}");
         }
