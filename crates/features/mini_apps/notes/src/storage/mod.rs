@@ -11,7 +11,7 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
 };
-pub(super) use transfer::Transfer;
+pub(super) use transfer::{Export, Transfer, export_file_name};
 
 pub(super) enum Command {
     Load,

@@ -143,7 +143,13 @@ impl Notes {
                 }
             }
             Action::Import | Action::Export if self.transfer.is_none() => {
-                let export = matches!(action, Action::Export).then(|| self.notes[self.active].body.clone());
+                let export = matches!(action, Action::Export).then(|| {
+                    let note = &self.notes[self.active];
+                    storage::Export {
+                        file_name: storage::export_file_name(&note.name),
+                        body: note.body.clone(),
+                    }
+                });
                 self.transfer = Some(Transfer::start(ctx.clone(), export));
             }
             Action::Retry => self.save(),
@@ -189,8 +195,8 @@ impl Notes {
         {
             self.transfer = None;
             match result {
-                Ok(Some(text)) => {
-                    self.add(text, None);
+                Ok(Some(imported)) => {
+                    self.add(imported.body, imported.name);
                     self.notice = Some(Text::NoteLocal);
                 }
                 Ok(None) => self.notice = Some(Text::NoteSaved),

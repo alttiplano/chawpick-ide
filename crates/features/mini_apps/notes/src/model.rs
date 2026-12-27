@@ -55,7 +55,7 @@ impl Note {
     }
 }
 
-// Older notes and imports have no explicit name. Derive one only when opening them.
+// Older notes without a saved name derive one from the first nonempty line.
 fn legacy_name(body: &str) -> String {
     body.lines()
         .find_map(|line| {

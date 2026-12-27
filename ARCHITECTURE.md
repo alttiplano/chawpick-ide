@@ -140,7 +140,8 @@ IDE/
   Preview never fetches linked resources. `rfd` opens native Markdown import and export
   dialogs on demand. Import creates a local copy and never writes back to the original.
   Each entry under `notes/<id>/` contains versioned `metadata.json` and UTF-8 `content.md`.
-  The optional metadata name is independent of Markdown. Legacy notes and imports derive
+  The optional metadata name is independent of Markdown. Imported notes take their initial
+  name from the Markdown filename when available; legacy notes and unnamed imports derive
   an initial name from the first nonempty line, stripping task syntax. The empty state
   and header share one naming popup anchored to the header's create button.
   One worker per open profile holds the last saved name and text
