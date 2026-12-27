@@ -200,8 +200,8 @@ IDE/
   Project commands remain unavailable until the workspace has an execution context.
 - The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) adapts its layout to
   zero, one or multiple visible notifications using shared [notice cards](crates/shared/design/src/components/notice.rs)
-  and semantic colors independent of the user's accent. The bell badge reflects unread counts in the
-  selected accent. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
+  and semantic colors independent of the user's accent. The bell badge reflects active undismissed
+  notifications in the selected accent until each item is dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
   off the UI thread so confirmed general disconnections stay separate from individual service retries
   and local write failures. Temporary floating confirmations coordinate with [Updates](crates/ui/src/ide/title_bar/right/update/mod.rs)
   and postpone while the notification center is open. Settings and the editor keep their local-write retries.

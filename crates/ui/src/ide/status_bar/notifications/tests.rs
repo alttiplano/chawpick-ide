@@ -332,31 +332,48 @@ fn bell_indicator_formats_zero_dot_digits_and_nine_plus_with_selected_accent() {
 }
 
 #[test]
-fn opening_panel_marks_visible_notifications_read_and_supports_scrolling_for_many_items() {
+fn viewing_notifications_keeps_bell_indicator_until_dismissed_or_resolved() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    window.set_theme(Theme::Dark);
     let mut bar = StatusBar::default();
-    bar.notifications.store_mut().sync_owner(Some("user-1"));
-    for i in 1..=12 {
-        bar.notifications.store_mut().upsert_incident(synthetic(i));
-    }
-    assert_eq!(bar.notifications.store().unread_count(), 12);
+    bar.alerts.no_internet = true;
+    let bell_area = Rect::from_min_max(
+        window.screen().right_bottom() - vec2(26., 26.),
+        window.screen().right_bottom(),
+    );
+    let accent_fill = Accent::Blue.color(Theme::Dark);
+    let has_dot = |out: &Output| {
+        out.shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Circle(c) if bell_area.contains(c.center) && c.fill == accent_fill))
+    };
 
-    // Open the panel: visible items become read, scrolled-out items remain unread.
+    // Indicator appears for 1 active notification.
+    let out = draw(&window, &mut bar, Language::English, vec![]);
+    assert!(has_dot(&out));
+
+    // Opening and closing the panel without clicking individual × keeps the indicator visible.
     bar.notifications.open = true;
     draw(&window, &mut bar, Language::English, vec![]);
-    let out = draw(&window, &mut bar, Language::English, vec![]);
-    let unread = bar.notifications.store().unread_count();
-    assert!(unread < 12, "visible entries should be marked read");
-    assert!(unread > 0, "scrolled-out entries should remain unread until visible");
-    // Header remains visible and within screen bounds.
-    let close = find(&out.widgets, "Close").rect;
-    assert!(window.screen().contains_rect(close));
-    // Active read notifications remain visible in the list.
-    assert_eq!(bar.notifications.store().visible_count(), 12);
+    let open_out = draw(&window, &mut bar, Language::English, vec![]);
+    assert!(has_dot(&open_out));
+    let dismiss = find(&open_out.widgets, "Dismiss No internet connection").rect.center();
+
+    draw(&window, &mut bar, Language::English, press(Key::Escape));
+    let closed_out = draw(&window, &mut bar, Language::English, vec![]);
+    assert!(!bar.notifications_open());
+    assert!(has_dot(&closed_out));
+
+    // Reopening and clicking the individual × dismisses the notification and clears the indicator.
+    bar.notifications.open = true;
+    draw(&window, &mut bar, Language::English, vec![]);
+    let after_dismiss = click(&window, &mut bar, Language::English, dismiss);
+    assert_eq!(bar.notifications.store().visible_count(), 0);
+    assert!(!has_dot(&after_dismiss));
 }
 
 #[test]
-fn language_switch_updates_text_without_resetting_read_or_dismissed_state() {
+fn language_switch_updates_text_without_changing_active_or_dismissed_state() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut bar = StatusBar::default();
     bar.alerts.no_internet = true;
@@ -364,12 +381,12 @@ fn language_switch_updates_text_without_resetting_read_or_dismissed_state() {
     bar.notifications.open = true;
     draw(&window, &mut bar, Language::English, vec![]);
     let out = draw(&window, &mut bar, Language::English, vec![]);
-    assert_eq!(bar.notifications.store().unread_count(), 0);
+    assert_eq!(bar.notifications.store().visible_count(), 2);
     let dismiss = find(&out.widgets, "Dismiss Failed to save changes").rect.center();
     click(&window, &mut bar, Language::English, dismiss);
     assert_eq!(bar.notifications.store().visible_count(), 1);
 
-    // Switching languages keeps 1 read notification and keeps the dismissed one dismissed.
+    // Switching languages keeps 1 active notification and keeps the dismissed one dismissed.
     for (language, expected) in [
         (Language::Spanish, "Sin conexión a internet"),
         (Language::SimplifiedChinese, "无网络连接"),
@@ -378,7 +395,6 @@ fn language_switch_updates_text_without_resetting_read_or_dismissed_state() {
         let out = draw(&window, &mut bar, language, vec![]);
         find(&out.widgets, expected);
         assert_eq!(bar.notifications.store().visible_count(), 1);
-        assert_eq!(bar.notifications.store().unread_count(), 0);
     }
 }
 
@@ -459,8 +475,7 @@ fn floating_back_online_expires_without_incrementing_unread_or_continuously_repa
             let message = find(&shown.widgets, language.text(Text::BackOnline));
             assert!(window.screen().contains_rect(message.rect));
             assert!(message.rect.bottom() < window.screen().bottom() - 26.0);
-            // Temporary recovery notice must never become an unread bell notification.
-            assert_eq!(bar.notifications.store().unread_count(), 0);
+            // Temporary recovery notice must never add an active bell notification.
             assert_eq!(bar.notifications.store().visible_count(), 0);
             assert!(shown.repaint_delay <= Duration::from_secs(3));
 
@@ -601,7 +616,7 @@ fn changing_accent_updates_bell_indicator_immediately_and_panel_escape_or_outsid
 }
 
 #[test]
-fn scrolling_notification_list_marks_newly_revealed_items_read() {
+fn scrolling_notification_list_keeps_header_accessible_and_badge_active_until_dismissed() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut bar = StatusBar::default();
     bar.notifications.store_mut().sync_owner(Some("user-1"));
@@ -611,11 +626,12 @@ fn scrolling_notification_list_marks_newly_revealed_items_read() {
     bar.notifications.open = true;
     draw(&window, &mut bar, Language::English, vec![]);
     let out = draw(&window, &mut bar, Language::English, vec![]);
-    let before = bar.notifications.store().unread_count();
-    assert!(before > 0 && before < 12);
+    let close_before = find(&out.widgets, "Close").rect;
+    assert!(window.screen().contains_rect(close_before));
+    let first_before = find(&out.widgets, "Synthetic notice #1").rect;
 
-    // Scroll down over the notification list to bring remaining entries into view.
-    let list_pos = find(&out.widgets, "Synthetic notice #1").rect.center();
+    // Scroll down over the notification list.
+    let list_pos = first_before.center();
     for _ in 0..8 {
         draw(
             &window,
@@ -633,8 +649,16 @@ fn scrolling_notification_list_marks_newly_revealed_items_read() {
             ],
         );
     }
-    draw(&window, &mut bar, Language::English, vec![]);
-    assert!(bar.notifications.store().unread_count() < before);
+    let scrolled = draw(&window, &mut bar, Language::English, vec![]);
+    let close_after = find(&scrolled.widgets, "Close").rect;
+    assert_eq!(close_before, close_after);
+    assert!(
+        scrolled
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == "9+"))
+    );
+    assert_eq!(bar.notifications.store().visible_count(), 12);
 }
 
 #[test]

@@ -61,7 +61,6 @@ pub(crate) struct NotificationEntry {
     pub detail: Option<Text>,
     pub action: Option<NotificationAction>,
     pub progress: Option<f32>,
-    pub read: bool,
 }
 
 impl NotificationEntry {
@@ -74,7 +73,6 @@ impl NotificationEntry {
             detail: None,
             action: None,
             progress: None,
-            read: false,
         }
     }
 }
@@ -87,7 +85,7 @@ pub(crate) struct Alerts {
     pub voice: Option<VoiceAlert>,
 }
 
-/// Manages active notifications, read state, dismissal state and per-account isolation.
+/// Manages active notifications, dismissal state and per-account isolation.
 #[derive(Default)]
 pub(crate) struct NotificationStore {
     owner: Option<String>,
@@ -116,16 +114,12 @@ impl NotificationStore {
         self.entries.len()
     }
 
-    pub(crate) fn unread_count(&self) -> usize {
-        self.entries.iter().filter(|entry| !entry.read).count()
-    }
-
     #[cfg(test)]
     pub(crate) fn is_dismissed(&self, id: &NotificationId) -> bool {
         self.dismissed.contains(id)
     }
 
-    /// Inserts a new active incident or updates an existing one in place without resetting read state.
+    /// Inserts a new active incident or updates an existing one in place without creating duplicates.
     pub(crate) fn upsert_incident(&mut self, incoming: NotificationEntry) {
         if self.dismissed.contains(&incoming.id) {
             return;
@@ -152,17 +146,6 @@ impl NotificationStore {
     pub(crate) fn dismiss(&mut self, id: &NotificationId) {
         self.entries.retain(|entry| &entry.id != id);
         self.dismissed.insert(id.clone());
-    }
-
-    /// Marks an entry as read and returns true if its read state actually changed.
-    pub(crate) fn mark_read(&mut self, id: &NotificationId) -> bool {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| &entry.id == id)
-            && !entry.read
-        {
-            entry.read = true;
-            return true;
-        }
-        false
     }
 
     /// Synchronizes live IDE service states into stable, deduplicated notifications.
@@ -260,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn progress_updates_modify_in_place_without_changing_read_or_dismissed_state() {
+    fn progress_updates_modify_in_place_without_duplicating_or_reopening_dismissed_incidents() {
         let mut store = NotificationStore::default();
         store.sync_alerts(Alerts {
             voice: Some(VoiceAlert::Downloading {
@@ -270,9 +253,6 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(store.visible_count(), 1);
-        assert_eq!(store.unread_count(), 1);
-        assert!(store.mark_read(&NotificationId::VoiceDownload));
-        assert_eq!(store.unread_count(), 0);
 
         for percent in [40, 80, 95] {
             store.sync_alerts(Alerts {
@@ -283,7 +263,6 @@ mod tests {
                 ..Default::default()
             });
             assert_eq!(store.visible_count(), 1);
-            assert_eq!(store.unread_count(), 0);
             assert_eq!(
                 store.entries()[0].content,
                 NotificationContent::VoiceDownloading(percent)
@@ -309,7 +288,6 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(store.visible_count(), 1);
-        assert_eq!(store.unread_count(), 1);
         assert_eq!(store.entries()[0].id, NotificationId::VoiceError);
     }
 
@@ -331,10 +309,9 @@ mod tests {
         // Recovery resolves the incident and clears dismissed state.
         store.sync_alerts(Alerts::default());
         assert!(!store.is_dismissed(&NotificationId::NoInternet));
-        // A later independent outage appears as a fresh unread notification.
+        // A later independent outage appears as a fresh notification.
         store.sync_alerts(offline);
         assert_eq!(store.visible_count(), 1);
-        assert_eq!(store.unread_count(), 1);
     }
 
     #[test]
@@ -373,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_accounts_clears_entries_read_state_and_dismissed_incidents() {
+    fn switching_accounts_clears_entries_and_dismissed_incidents() {
         let mut store = NotificationStore::default();
         store.sync_owner(Some("user-a"));
         store.sync_alerts(Alerts {
@@ -381,14 +358,11 @@ mod tests {
             account_reconnecting: true,
             ..Default::default()
         });
-        store.mark_read(&NotificationId::SaveFailed);
         store.dismiss(&NotificationId::AccountReconnecting);
         assert_eq!(store.visible_count(), 1);
-        assert_eq!(store.unread_count(), 0);
 
         store.sync_owner(Some("user-b"));
         assert_eq!(store.visible_count(), 0);
-        assert_eq!(store.unread_count(), 0);
         assert!(!store.is_dismissed(&NotificationId::AccountReconnecting));
 
         store.sync_alerts(Alerts {
@@ -396,7 +370,6 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(store.visible_count(), 1);
-        assert_eq!(store.unread_count(), 1);
     }
 
     #[test]

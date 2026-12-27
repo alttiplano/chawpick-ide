@@ -82,7 +82,7 @@ impl Notifications {
         let color = highlight(ui, &trigger, self.open);
         let icon = Rect::from_center_size(area.center(), vec2(16.0, 16.0));
         super::paint_icon(ui, &mut self.bell, BELL, 16.0, icon, color);
-        paint_unread_indicator(ui, area, icon, self.store.unread_count());
+        paint_active_indicator(ui, area, icon, self.store.visible_count());
 
         if !self.open {
             self.floating.show(ui, language, floating_blocked);
@@ -100,11 +100,6 @@ impl Notifications {
         };
 
         let mut changed = false;
-        for read_id in outcome.marked_read {
-            if self.store.mark_read(&read_id) {
-                changed = true;
-            }
-        }
         if let Some(dismiss_id) = outcome.dismissed {
             self.store.dismiss(&dismiss_id);
             changed = true;
@@ -186,9 +181,6 @@ impl Notifications {
             .show(ui.ctx(), |ui| {
                 sizing_pass = ui.is_sizing_pass();
                 let resp = draw_entry(ui, entry, language, card_width);
-                if !sizing_pass {
-                    outcome.marked_read.push(entry.id.clone());
-                }
                 if resp.dismissed {
                     outcome.dismissed = Some(entry.id.clone());
                     outcome.internal_interaction = true;
@@ -238,18 +230,11 @@ impl Notifications {
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = NOTICE_GROUP_GAP;
-                                let visible_clip = ui.clip_rect();
                                 let effective_width = card_width.min(ui.available_width()).max(180.0);
                                 for entry in self.store.entries() {
                                     let resp = ui
                                         .push_id(&entry.id, |ui| draw_entry(ui, entry, language, effective_width))
                                         .inner;
-                                    if !sizing_pass {
-                                        let visible_h = resp.rect.intersect(visible_clip).height();
-                                        if visible_h >= resp.rect.height().min(16.0) {
-                                            outcome.marked_read.push(entry.id.clone());
-                                        }
-                                    }
                                     if resp.dismissed {
                                         outcome.dismissed = Some(entry.id.clone());
                                         outcome.internal_interaction = true;
@@ -298,7 +283,6 @@ struct PanelOutcome {
     clicked_elsewhere: bool,
     internal_interaction: bool,
     initial_focus: Option<egui::Id>,
-    marked_read: Vec<NotificationId>,
     dismissed: Option<NotificationId>,
     action: Option<NotificationAction>,
 }
@@ -322,8 +306,8 @@ fn draw_entry(
         .show(ui)
 }
 
-fn paint_unread_indicator(ui: &Ui, area: Rect, icon: Rect, unread: usize) {
-    if unread == 0 {
+fn paint_active_indicator(ui: &Ui, area: Rect, icon: Rect, active: usize) {
+    if active == 0 {
         return;
     }
     let ctx = ui.ctx();
@@ -332,13 +316,13 @@ fn paint_unread_indicator(ui: &Ui, area: Rect, icon: Rect, unread: usize) {
     let ink = accent.on_color(ctx.theme());
     let painter = ui.painter();
 
-    if unread == 1 {
+    if active == 1 {
         painter.circle_filled(icon.right_top(), 3.0, fill);
         return;
     }
 
-    let (text, size, font_size) = if unread <= 9 {
-        (unread.to_string(), vec2(BADGE_HEIGHT, BADGE_HEIGHT), 9.5)
+    let (text, size, font_size) = if active <= 9 {
+        (active.to_string(), vec2(BADGE_HEIGHT, BADGE_HEIGHT), 9.5)
     } else {
         ("9+".to_owned(), vec2(BADGE_PILL_WIDTH, BADGE_HEIGHT), 8.5)
     };
