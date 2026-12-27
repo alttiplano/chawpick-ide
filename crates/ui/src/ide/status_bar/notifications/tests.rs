@@ -112,6 +112,51 @@ fn keyboard_dismissal_returns_focus_to_the_bell() {
 }
 
 #[test]
+fn pointer_close_leaves_neither_bell_nor_close_button_focused() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut bar = StatusBar::default();
+    let bell = window.screen().right_bottom() - vec2(13., 13.);
+    draw(&window, &mut bar, Language::English, vec![]);
+
+    // Empty state: click bell -> click × -> click bell again.
+    let out = click(&window, &mut bar, Language::English, bell);
+    assert!(window.context().memory(|m| m.focused().is_none()));
+    let close = find(&out.widgets, "Close").rect.center();
+    click(&window, &mut bar, Language::English, close);
+    assert!(!bar.notifications_open());
+    assert!(window.context().memory(|m| m.focused().is_none()));
+
+    let out = click(&window, &mut bar, Language::English, bell);
+    find(&out.widgets, "No notifications");
+    assert!(window.context().memory(|m| m.focused().is_none()));
+
+    // Escape after pointer-opening also keeps the bell unfocused.
+    draw(&window, &mut bar, Language::English, press(Key::Escape));
+    draw(&window, &mut bar, Language::English, vec![]);
+    assert!(!bar.notifications_open());
+    assert!(window.context().memory(|m| m.focused().is_none()));
+
+    // Grouped state: click bell -> click general × -> bell stays unfocused.
+    bar.alerts.no_internet = true;
+    bar.alerts.save_failed = true;
+    let out = click(&window, &mut bar, Language::English, bell);
+    assert!(window.context().memory(|m| m.focused().is_none()));
+    let close = find(&out.widgets, "Close").rect.center();
+    click(&window, &mut bar, Language::English, close);
+    assert!(!bar.notifications_open());
+    assert!(window.context().memory(|m| m.focused().is_none()));
+
+    // Single state: click bell -> click individual × -> closes without focusing the bell.
+    bar.alerts.save_failed = false;
+    let out = click(&window, &mut bar, Language::English, bell);
+    assert!(window.context().memory(|m| m.focused().is_none()));
+    let dismiss = find(&out.widgets, "Dismiss No internet connection").rect.center();
+    click(&window, &mut bar, Language::English, dismiss);
+    assert!(!bar.notifications_open());
+    assert!(window.context().memory(|m| m.focused().is_none()));
+}
+
+#[test]
 fn empty_state_stays_anchored_across_scales_and_languages() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut bar = StatusBar::default();

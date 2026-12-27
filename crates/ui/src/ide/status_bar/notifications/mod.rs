@@ -23,6 +23,7 @@ const BADGE_PILL_WIDTH: f32 = 18.0;
 #[derive(Default)]
 pub(super) struct Notifications {
     open: bool,
+    opened_by_pointer: bool,
     store: NotificationStore,
     floating: floating::FloatingQueue,
     bell: Option<egui::TextureHandle>,
@@ -74,6 +75,10 @@ impl Notifications {
             .on_hover_cursor(CursorIcon::PointingHand);
         if trigger.clicked() {
             self.open = !self.open;
+            self.opened_by_pointer = trigger.clicked_by(egui::PointerButton::Primary);
+            if self.opened_by_pointer {
+                trigger.surrender_focus();
+            }
         }
         trigger.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, self.open, language.text(Text::Notifications))
@@ -101,28 +106,43 @@ impl Notifications {
 
         let mut changed = false;
         let mut closed_last_by_keyboard = false;
-        if let Some(dismiss_id) = outcome.dismissed {
-            self.store.dismiss(&dismiss_id);
+        if let Some(dismiss_id) = &outcome.dismissed {
+            self.store.dismiss(dismiss_id);
             changed = true;
             if self.store.visible_count() == 0 {
                 self.open = false;
                 closed_last_by_keyboard = outcome
                     .dismissed_widget_id
-                    .is_some_and(|widget_id| ui.memory(|m| m.has_focus(widget_id)));
+                    .is_some_and(|widget_id| ui.memory(|m| m.has_focus(widget_id)))
+                    && !ui.input(|i| i.pointer.primary_clicked());
             }
         }
 
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         if escape || outcome.close_clicked {
             self.open = false;
-            trigger.request_focus();
-        } else if closed_last_by_keyboard {
-            trigger.request_focus();
+            let restore_focus = if outcome.close_clicked {
+                outcome.close_by_keyboard
+            } else {
+                !self.opened_by_pointer || ui.memory(|m| m.focused().is_some())
+            };
+            if restore_focus {
+                trigger.request_focus();
+            } else {
+                surrender_panel_focus(ui, trigger.id, &outcome);
+            }
+        } else if !self.open {
+            if closed_last_by_keyboard {
+                trigger.request_focus();
+            } else {
+                surrender_panel_focus(ui, trigger.id, &outcome);
+            }
         } else if !trigger.clicked() && !outcome.internal_interaction && outcome.clicked_elsewhere {
             self.open = false;
+            surrender_panel_focus(ui, trigger.id, &outcome);
         } else if self.open
             && trigger.clicked()
-            && trigger.has_focus()
+            && !self.opened_by_pointer
             && let Some(focus_id) = outcome.initial_focus
         {
             ui.memory_mut(|m| m.request_focus(focus_id));
@@ -165,6 +185,7 @@ impl Notifications {
         }
         PanelOutcome {
             close_clicked: popup.inner.clicked(),
+            close_by_keyboard: popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary),
             clicked_elsewhere: popup.response.clicked_elsewhere(),
             initial_focus: Some(popup.inner.id),
             ..Default::default()
@@ -264,6 +285,7 @@ impl Notifications {
             ui.ctx().request_discard("notification group layout");
         }
         outcome.close_clicked = popup.inner.clicked();
+        outcome.close_by_keyboard = popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary);
         outcome.initial_focus = Some(popup.inner.id);
         outcome.clicked_elsewhere = popup.response.clicked_elsewhere();
         outcome
@@ -291,12 +313,25 @@ impl Notifications {
 #[derive(Default)]
 struct PanelOutcome {
     close_clicked: bool,
+    close_by_keyboard: bool,
     clicked_elsewhere: bool,
     internal_interaction: bool,
     initial_focus: Option<egui::Id>,
     dismissed: Option<NotificationId>,
     dismissed_widget_id: Option<egui::Id>,
     action: Option<NotificationAction>,
+}
+
+fn surrender_panel_focus(ui: &Ui, trigger: egui::Id, outcome: &PanelOutcome) {
+    ui.memory_mut(|m| {
+        m.surrender_focus(trigger);
+        if let Some(id) = outcome.initial_focus {
+            m.surrender_focus(id);
+        }
+        if let Some(id) = outcome.dismissed_widget_id {
+            m.surrender_focus(id);
+        }
+    });
 }
 
 fn draw_entry(
