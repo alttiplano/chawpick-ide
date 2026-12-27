@@ -14,7 +14,7 @@ fn headings_and_strong_text_use_bold_only_in_preview() {
         let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`\n```sh\n## example\n```\n\n---\n<br>\n**uno<br/>dos**<br />fin\n```html\n<BR>\n```";
         let mut draw = |events| {
             window.run(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None);
+                editor.show(ui, Language::English, &mut notes, 0, None, false);
             })
         };
         draw(vec![]);
@@ -87,7 +87,7 @@ fn empty_line_number_aligns_with_the_hint_without_a_task_button() {
         let mut notes = [Note::new(String::new())];
         let mut draw = |events| {
             window.run(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None);
+                editor.show(ui, Language::English, &mut notes, 0, None, false);
             })
         };
         draw(vec![]);
@@ -120,7 +120,7 @@ fn task_boxes_are_only_in_preview_and_ctrl_enter_inserts_below_the_cursor_line()
     let mut notes = [Note::new(String::new())];
     let mut draw = |events| {
         let output = window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         (output, notes[0].body.clone())
     };
@@ -158,7 +158,7 @@ fn ctrl_enter_brings_the_new_line_into_view_in_a_scrolled_note() {
     let mut notes = [Note::new("Café\n".repeat(30))];
     let mut draw = |events| {
         window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         })
     };
     draw(vec![]);
@@ -192,7 +192,7 @@ fn numbered_shortcuts_match_the_visible_toolbar_from_left_to_right() {
         let mut notes = [Note::new(String::new())];
         let mut draw = |events| {
             window.frame(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None);
+                editor.show(ui, Language::English, &mut notes, 0, None, false);
             })
         };
         let buttons = draw(vec![]);
@@ -234,7 +234,7 @@ fn last_number_stays_dim_when_the_caret_moves() {
     let mut notes = [Note::new("Uno\nDos\n".into())];
     let mut draw = |events| {
         let out = window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         ["1", "2", "3"].map(|label| {
             out.shapes
@@ -261,7 +261,7 @@ fn typing_heading_markers_keeps_the_next_line_still_and_the_caret_short() {
     let mut notes = [Note::new("## Uno\n\n## Dos".into())];
     let mut draw = |events| {
         let output = window.run(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         let y = output
             .shapes
@@ -296,7 +296,7 @@ fn confirmation_buttons_hold_their_bounds_on_hover() {
         let mut notes = [Note::new("Title".into())];
         let mut draw = |events| {
             let widgets = window.frame(events, |ui| {
-                editor.show(ui, lang, &mut notes, 0, None);
+                editor.show(ui, lang, &mut notes, 0, None, false);
             });
             [Text::Cancel, Text::NoteDelete].map(|key| find(&widgets, lang.text(key)).rect)
         };
@@ -317,7 +317,7 @@ fn ctrl_backspace_and_delete_remove_the_caret_line_only() {
     let mut notes = [Note::new("Café\n中🙂 ejemplo\nfin".into())];
     let mut draw = |events| {
         window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         (notes[0].body.clone(), editor.position)
     };
@@ -341,7 +341,7 @@ fn only_the_clicked_code_block_reports_copy_and_feedback_expires() {
     let mut draw = |time, events| {
         let mut copied = None;
         let output = window.run_at(time, events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
             copied = ui.ctx().output(|o| {
                 o.commands.iter().find_map(|cmd| match cmd {
                     egui::OutputCommand::CopyText(s) => Some(s.clone()),
@@ -372,7 +372,7 @@ fn clicking_an_expanded_view_again_restores_split_and_the_caret() {
     let mut notes = [Note::new("abc".into())];
     let mut draw = |events| {
         let widgets = window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         (widgets, editor.mode)
     };
@@ -408,7 +408,7 @@ fn toolbar_at_minimum_size() {
     let mut notes = [Note::new("# A very long title".repeat(20))];
     for lang in Language::ALL {
         let widgets = window.frame(vec![], |ui| {
-            editor.show(ui, lang, &mut notes, 0, None);
+            editor.show(ui, lang, &mut notes, 0, None, false);
         });
         let mut last = 0.;
         for key in [
@@ -440,7 +440,7 @@ fn checkbox_pointer_ctrl_click_and_web_links() {
         let mut url = None;
         let out = window.run(events, |ui| {
             ui.input_mut(|i| i.modifiers.ctrl = ctrl);
-            editor.show(ui, Language::English, &mut notes, 0, None);
+            editor.show(ui, Language::English, &mut notes, 0, None, false);
             url = ui.ctx().output(|o| {
                 o.commands.iter().find_map(|c| match c {
                     egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
@@ -451,7 +451,13 @@ fn checkbox_pointer_ctrl_click_and_web_links() {
         (out, notes[0].body.clone(), url)
     };
     let out = draw(vec![], false).0;
-    let check = find(&out.widgets, "Viaje").rect.center();
+    let check = out
+        .widgets
+        .iter()
+        .find(|w| w.role == egui::Role::CheckBox && w.text == "Viaje")
+        .unwrap()
+        .rect
+        .center();
     assert_eq!(
         draw(pointer(check, None), false).0.cursor,
         egui::CursorIcon::PointingHand
@@ -480,19 +486,84 @@ fn checkbox_pointer_ctrl_click_and_web_links() {
         draw(pointer(link, Some(false)), false).2.as_deref(),
         Some("https://example.org/")
     );
+    // Ctrl+click toggles completed tasks back to unchecked, while plain click does not toggle.
+    draw(pointer(pos, Some(true)), false);
+    assert!(draw(pointer(pos, Some(false)), false).1.contains("[x]"));
+    draw(pointer(pos, Some(true)), true);
+    assert!(draw(pointer(pos, Some(false)), true).1.contains("[ ]"));
+}
+
+#[test]
+fn preview_links_use_sky_blue_merge_formatted_parts_and_ignore_unsafe_schemes() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(vec2(720., 420.), 1., 1.);
+        window.set_theme(theme);
+        app_design::theme::fonts::install(window.context(), Default::default());
+        let mut editor = Editor {
+            mode: Mode::Read,
+            ..Default::default()
+        };
+        let body =
+            "Ir a [**guía** rápida](https://example.org/docs) y <https://rust-lang.org/> y [mal](javascript:alert(1))";
+        let mut notes = [Note::new(body.into())];
+        let mut draw = |events| {
+            let mut opened = None;
+            let out = window.run(events, |ui| {
+                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                opened = ui.ctx().output(|o| {
+                    o.commands.iter().find_map(|c| match c {
+                        egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
+                        _ => None,
+                    })
+                });
+            });
+            (out, opened)
+        };
+        let out = draw(vec![]).0;
+        let links: Vec<_> = out.widgets.iter().filter(|w| w.role == egui::Role::Link).collect();
+        assert_eq!(links.len(), 2);
+        let expected_color = preview::link_color(theme);
+        let galley = out
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("guía rápida") => Some(&t.galley.job),
+                _ => None,
+            })
+            .unwrap();
+        let bold_part = galley
+            .sections
+            .iter()
+            .find(|s| &galley.text[s.byte_range.start.0..s.byte_range.end.0] == "guía")
+            .unwrap();
+        let plain_part = galley
+            .sections
+            .iter()
+            .find(|s| &galley.text[s.byte_range.start.0..s.byte_range.end.0] == " rápida")
+            .unwrap();
+        assert_eq!(bold_part.format.color, expected_color);
+        assert_eq!(plain_part.format.color, expected_color);
+        let target = find(&out.widgets, "https://example.org/docs").rect.center();
+        assert_eq!(draw(pointer(target, None)).0.cursor, egui::CursorIcon::PointingHand);
+        draw(pointer(target, Some(true)));
+        assert_eq!(
+            draw(pointer(target, Some(false))).1.as_deref(),
+            Some("https://example.org/docs")
+        );
+    }
 }
 
 #[test]
 fn switching_notes_preserves_scroll_and_caret() {
     let window = Window::new(vec2(720., 400.), 1., 1.);
     let mut editor = Editor::default();
-    let mut notes = [Note::new("abc\n".repeat(80)), Note::new("otro".into())];
+    let mut notes = [Note::new("abc\n".repeat(80)), Note::new("xyz\n".repeat(60))];
     let mut draw = |i: usize, switch: bool, events| {
         if switch {
             editor.select();
         }
         window.frame(events, |ui| {
-            editor.show(ui, Language::English, &mut notes, i, None);
+            editor.show(ui, Language::English, &mut notes, i, None, false);
         });
         (editor.position, notes[i].scroll, notes[i].preview_scroll)
     };
@@ -504,7 +575,65 @@ fn switching_notes_preserves_scroll_and_caret() {
     }
     let before = draw(0, false, vec![]);
     assert!(before.1 > 0.);
+    // Move caret to top of note 1 and scroll editor independently via mouse wheel.
     draw(1, true, vec![]);
+    draw(1, false, vec![]);
+    let mut ctrl_home = press(Key::Home);
+    if let Event::Key { modifiers, .. } = &mut ctrl_home[0] {
+        *modifiers = egui::Modifiers::CTRL;
+    }
+    draw(1, false, ctrl_home);
+    let left_pane = egui::pos2(180., 220.);
+    draw(
+        1,
+        false,
+        vec![
+            Event::PointerMoved(left_pane),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -180.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..20 {
+        draw(1, false, vec![]);
+    }
+    let right_pane = egui::pos2(540., 220.);
+    draw(
+        1,
+        false,
+        vec![
+            Event::PointerMoved(right_pane),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -260.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..20 {
+        draw(1, false, vec![]);
+    }
+    let note1 = draw(1, false, vec![]);
+    assert_eq!(note1.0, (1, 1));
+    assert!(note1.1 > 0. && note1.2 > 0.);
+    // Switching back restores note 0's exact caret and scroll.
     draw(0, true, vec![]);
     assert_eq!(draw(0, false, vec![]), before);
+    // Switching to note 1 restores its off-screen caret and independent scroll.
+    draw(1, true, vec![]);
+    assert_eq!(draw(1, false, vec![]), note1);
+    // Closing and reopening in a different parent ID scope still restores cursor and scroll.
+    editor.close();
+    window.frame(vec![], |ui| {
+        ui.push_id("different_opener", |ui| {
+            editor.show(ui, Language::English, &mut notes, 1, None, false);
+        });
+    });
+    assert_eq!((editor.position, notes[1].scroll, notes[1].preview_scroll), note1);
 }

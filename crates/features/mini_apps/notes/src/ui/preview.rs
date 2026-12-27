@@ -6,7 +6,7 @@ use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::Language;
 use egui::{Color32, FontId, Label, ScrollArea, Stroke, TextFormat, Ui, text::LayoutJob};
 
-fn link_color(theme: egui::Theme) -> Color32 {
+pub(super) fn link_color(theme: egui::Theme) -> Color32 {
     match theme {
         egui::Theme::Dark => Color32::from_rgb(114, 199, 255),
         egui::Theme::Light => Color32::from_rgb(0, 95, 173),
@@ -22,7 +22,7 @@ impl Editor {
         let mut scroll = ScrollArea::vertical()
             .id_salt(("read", &note.id))
             .auto_shrink([false, false]);
-        if self.restore {
+        if self.restore_preview {
             scroll = scroll.vertical_scroll_offset(note.preview_scroll);
         } else if let Some(f) = self.follow.take() {
             scroll = scroll.vertical_scroll_offset(f * self.preview_range);
@@ -32,7 +32,7 @@ impl Editor {
                 .inner_margin(egui::Margin::symmetric(19, 12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    for row in &note.parsed.rows {
+                    for (row_index, row) in note.parsed.rows.iter().enumerate() {
                         if let Some(index) = row.block {
                             let block = &note.parsed.blocks[index];
                             let id = ui.make_persistent_id((&note.id, note.revision, index));
@@ -78,14 +78,20 @@ impl Editor {
                                 3.. => 15.,
                                 _ => egui::TextStyle::Body.resolve(ui.style()).size,
                             };
-                            let mut links = Vec::new();
-                            let mut targets = Vec::new();
+                            let mut links: Vec<std::ops::Range<usize>> = Vec::new();
+                            let mut targets: Vec<&std::sync::Arc<str>> = Vec::new();
                             let mut offset = 0;
                             for part in &row.parts {
                                 let end = offset + part.text.chars().count();
                                 if let Some(url) = &part.link {
-                                    links.push(offset..end);
-                                    targets.push(url);
+                                    if targets.last().is_some_and(|prev| std::sync::Arc::ptr_eq(prev, url))
+                                        && links.last().is_some_and(|prev| prev.end == offset)
+                                    {
+                                        links.last_mut().unwrap().end = end;
+                                    } else {
+                                        links.push(offset..end);
+                                        targets.push(url);
+                                    }
                                 }
                                 offset = end;
                                 let color = if part.link.is_some() {
@@ -128,23 +134,34 @@ impl Editor {
                             } else {
                                 let (origin, galley, _) = label.selectable(false).layout_in_ui(ui);
                                 ui.painter().galley(origin, galley.clone(), p.foreground);
+                                let mut rects = vec![Vec::new(); links.len()];
                                 super::spans(&galley, origin, &links, |index, rect| {
+                                    rects[index].push(rect);
+                                });
+                                let link_ink = link_color(theme);
+                                for (index, segments) in rects.into_iter().enumerate() {
                                     let url = targets[index].as_ref();
-                                    let response = ui.interact(rect, ui.next_auto_id(), egui::Sense::click());
-                                    ui.skip_ahead_auto_ids(1);
-                                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, url));
-                                    if response.hovered() || response.has_focus() {
-                                        ui.painter()
-                                            .hline(rect.x_range(), rect.bottom() - 1., (1., link_color(theme)));
+                                    let mut hot = false;
+                                    let mut clicked = false;
+                                    for (seg, rect) in segments.iter().enumerate() {
+                                        let id = ui.make_persistent_id(("link", row_index, index, seg));
+                                        let response = ui.interact(*rect, id, egui::Sense::click());
+                                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, url));
+                                        hot |= response.hovered() || response.has_focus();
+                                        clicked |= response
+                                            .on_hover_text(url)
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked();
                                     }
-                                    if response
-                                        .on_hover_text(url)
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
+                                    if hot {
+                                        for rect in &segments {
+                                            ui.painter().hline(rect.x_range(), rect.bottom() - 1., (1., link_ink));
+                                        }
+                                    }
+                                    if clicked {
                                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                                     }
-                                });
+                                }
                             }
                         });
                         if row.heading == 1 {
@@ -154,6 +171,7 @@ impl Editor {
                 });
         });
         note.preview_scroll = output.state.clamped_offset().y;
+        self.restore_preview = false;
         self.preview_range = (output.content_size.y - output.inner_rect.height()).max(0.);
         if let Some((at, done)) = toggle {
             note.toggle_task(at, done);

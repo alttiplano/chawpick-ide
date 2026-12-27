@@ -96,8 +96,7 @@ impl Notes {
 
     pub fn close(&mut self) {
         self.flush();
-        self.editor.confirm = false;
-        self.editor.focus = true;
+        self.editor.close();
     }
 
     pub fn handles_escape(&self) -> bool {
@@ -117,6 +116,9 @@ impl Notes {
                 self.editor.select();
             }
             Action::Delete => {
+                if self.notes[self.active].placeholder {
+                    return;
+                }
                 self.flush();
                 if let Some(store) = &self.store {
                     self.deleting = true;
@@ -126,11 +128,12 @@ impl Notes {
                 }
             }
             Action::Undo => {
-                if let Some((until, index, note)) = self.deleted.take()
+                if let Some((until, index, mut note)) = self.deleted.take()
                     && Instant::now() < until
                 {
                     self.flush();
-                    if self.notes[0].placeholder {
+                    note.failure = None;
+                    if !self.notes.is_empty() && self.notes[0].placeholder {
                         self.notes.clear();
                     }
                     self.active = index.min(self.notes.len());
@@ -231,11 +234,11 @@ impl Notes {
         let note = &self.notes[self.active];
         let notice = note
             .failure
-            .or(self.deleted.as_ref().map(|_| Text::NoteDeleted))
             .or(self.notice)
             .or(self.store.is_none().then_some(Text::NoteTemp));
+        let undo = !self.deleting && self.deleted.is_some();
         let before = note.revision;
-        let action = self.editor.show(ui, lang, &mut self.notes, self.active, notice);
+        let action = self.editor.show(ui, lang, &mut self.notes, self.active, notice, undo);
         if self.deleting {
             return;
         }

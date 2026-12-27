@@ -124,3 +124,43 @@ fn empty_note_icon_and_label_open_the_same_header_popup() {
         assert!(!egui::Popup::is_any_open(ctx));
     }
 }
+
+#[test]
+fn escape_closes_notes_find_before_dismissing_modal() {
+    use app_window::test_support::press;
+    use egui::{Event, Key, Modifiers};
+
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let ctx = window.context();
+    let opener = Id::unique("launcher");
+    let mut dialog = Dialog::open(MiniApp::Notes, opener);
+    let mut notes = app_notes::Notes::open(ctx, None);
+    let draw = |dialog: &mut Dialog, notes: &mut app_notes::Notes, events| {
+        let mut closed = false;
+        let widgets = window.frame(events, |ui| {
+            let _ = ui.interact(window.screen(), opener, Sense::click());
+            closed = dialog.show(ui.ctx(), Language::English, notes);
+        });
+        (widgets, closed)
+    };
+    draw(&mut dialog, &mut notes, vec![]);
+    let pos = find(&draw(&mut dialog, &mut notes, vec![]).0, "New note").rect.center();
+    draw(&mut dialog, &mut notes, pointer(pos, Some(true)));
+    draw(&mut dialog, &mut notes, pointer(pos, Some(false)));
+    draw(&mut dialog, &mut notes, vec![]);
+    draw(&mut dialog, &mut notes, vec![Event::Text("Plan".into())]);
+    draw(&mut dialog, &mut notes, press(Key::Enter));
+    let mut ctrl_f = press(Key::F);
+    if let Event::Key { modifiers, .. } = &mut ctrl_f[0] {
+        *modifiers = Modifiers::CTRL;
+    }
+    draw(&mut dialog, &mut notes, ctrl_f);
+    assert!(notes.handles_escape());
+    // First Escape closes Find without closing the Notes modal.
+    assert!(!draw(&mut dialog, &mut notes, press(Key::Escape)).1);
+    assert!(!notes.handles_escape());
+    // Second Escape closes the modal and restores focus to its opener.
+    assert!(!draw(&mut dialog, &mut notes, press(Key::Escape)).1);
+    assert!(draw(&mut dialog, &mut notes, vec![]).1);
+    assert!(ctx.memory(|m| m.has_focus(opener)));
+}

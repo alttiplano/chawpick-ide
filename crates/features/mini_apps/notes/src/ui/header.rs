@@ -131,6 +131,9 @@ impl Editor {
                 ui.add(egui::Separator::default().spacing(14.).shrink(17.));
                 if let Some(mode) = toolbar::modes(ui, lang, self.mode) {
                     self.mode = mode;
+                    if mode == super::Mode::Read {
+                        self.find = None;
+                    }
                     self.focus = mode != super::Mode::Read;
                 }
             });

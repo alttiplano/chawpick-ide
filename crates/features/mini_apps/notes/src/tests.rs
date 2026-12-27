@@ -370,3 +370,45 @@ fn undo_restores_the_unsaved_body_and_name_on_disk_and_expires() {
     app.act(Action::Undo, window.context());
     assert!(app.notes[0].placeholder);
 }
+
+#[test]
+fn floating_undo_notice_preserves_layout_coexists_with_temp_banner_and_settles() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        window.set_theme(theme);
+        let mut app = Notes::open(window.context(), None);
+        app.act(Action::New("Alpha".into()), window.context());
+        app.notes[0].body = "keep me".into();
+        app.notes[0].changed();
+        app.act(Action::New("Beta".into()), window.context());
+        let draw = |app: &mut Notes, lang, events| window.run(events, |ui| app.show(ui, lang));
+        let heading_before = find(&draw(&mut app, Language::English, vec![]).widgets, "Heading").rect;
+        app.act(Action::Delete, window.context());
+        for lang in Language::ALL {
+            let out = draw(&mut app, lang, vec![]);
+            let undo = find(&out.widgets, lang.text(Text::NoteUndo)).rect;
+            assert!(window.screen().contains_rect(undo), "{lang:?} {undo:?}");
+            // Floating undo toast does not push the editor toolbar down.
+            assert_eq!(
+                find(&out.widgets, lang.text(Text::NoteHeading)).rect.top(),
+                heading_before.top()
+            );
+            // Temporary profile banner remains visible alongside the floating undo toast.
+            assert!(out.widgets.iter().any(|w| w.text == lang.text(Text::NoteTemp)));
+        }
+        let undo_pos = find(&draw(&mut app, Language::English, vec![]).widgets, "Undo")
+            .rect
+            .center();
+        draw(&mut app, Language::English, pointer(undo_pos, Some(true)));
+        draw(&mut app, Language::English, pointer(undo_pos, Some(false)));
+        assert_eq!(app.notes.len(), 2);
+        assert_eq!(app.notes[0].name, "Beta");
+        assert!(app.deleted.is_none());
+        // After expiration, no undo toast or short repaint timer remains.
+        app.act(Action::Delete, window.context());
+        app.deleted.as_mut().unwrap().0 = Instant::now();
+        let after = draw(&mut app, Language::English, vec![]);
+        assert!(app.deleted.is_none());
+        assert!(!after.widgets.iter().any(|w| w.text == "Undo"));
+    }
+}

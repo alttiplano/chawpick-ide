@@ -8,6 +8,7 @@ pub(crate) struct Note {
     pub placeholder: bool,
     pub failure: Option<app_i18n::Text>,
     pub parsed: Parsed,
+    pub cursor: Option<(usize, usize)>,
     pub scroll: f32,
     pub preview_scroll: f32,
 }
@@ -26,6 +27,7 @@ impl Note {
             parsed: Parsed::new(&body),
             body,
             revision: 0,
+            cursor: None,
             scroll: 0.,
             preview_scroll: 0.,
             placeholder: false,

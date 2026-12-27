@@ -1,8 +1,13 @@
 use super::{Editor, Mode, child, spans};
 use crate::model::Note;
-use app_design::theme::Accent;
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use egui::{Align, Key, Modifiers, Rect, TextEdit, Ui, vec2};
+use egui::{
+    Align, Frame, Key, Margin, Modifiers, PointerButton, Rect, RichText, Shape, Stroke, StrokeKind, TextEdit, Ui,
+    epaint::RectShape,
+    text::{CCursor, CCursorRange},
+    vec2,
+};
 use regex::RegexBuilder;
 use std::ops::Range;
 
@@ -10,43 +15,67 @@ use std::ops::Range;
 pub(crate) struct Find {
     query: String,
     matches: Vec<Range<usize>>,
-    revision: u64,
+    revision: Option<u64>,
     current: usize,
     jump: bool,
     from_read: bool,
 }
 
+fn selected_query(note: &Note) -> Option<String> {
+    let (a, b) = note.cursor?;
+    if a == b {
+        return None;
+    }
+    let (start, end) = (a.min(b), a.max(b));
+    if end - start > 100 {
+        return None;
+    }
+    let text: String = note.body.chars().skip(start).take(end - start).collect();
+    (!text.is_empty() && !text.contains('\n')).then_some(text)
+}
+
 impl Find {
-    fn refresh(&mut self, note: &Note) {
-        self.revision = note.revision;
+    fn refresh(&mut self, note: &Note, reset: bool) {
+        self.revision = Some(note.revision);
         self.matches.clear();
-        self.current = 0;
-        self.jump = true;
-        if self.query.is_empty() {
-            return;
+        if !self.query.is_empty()
+            && let Ok(pattern) = RegexBuilder::new(&regex::escape(&self.query))
+                .case_insensitive(true)
+                .build()
+        {
+            let (mut byte, mut chars) = (0, 0);
+            for hit in pattern.find_iter(&note.body) {
+                chars += note.body[byte..hit.start()].chars().count();
+                let end = chars + hit.as_str().chars().count();
+                self.matches.push(chars..end);
+                byte = hit.end();
+                chars = end;
+            }
         }
-        let Ok(pattern) = RegexBuilder::new(&regex::escape(&self.query))
-            .case_insensitive(true)
-            .build()
-        else {
-            return;
-        };
-        let (mut byte, mut chars) = (0, 0);
-        for hit in pattern.find_iter(&note.body) {
-            chars += note.body[byte..hit.start()].chars().count();
-            let end = chars + hit.as_str().chars().count();
-            self.matches.push(chars..end);
-            byte = hit.end();
-            chars = end;
+        if reset {
+            self.current = 0;
+            self.jump = !self.matches.is_empty();
+        } else {
+            self.current = self.current.min(self.matches.len().saturating_sub(1));
         }
     }
 
-    pub(super) fn paint(&mut self, ui: &Ui, out: &egui::text_edit::TextEditOutput, note: &Note) {
-        if self.revision != note.revision {
-            self.refresh(note);
+    pub(super) fn paint(
+        &mut self,
+        ui: &Ui,
+        slot: egui::layers::ShapeIdx,
+        out: &egui::text_edit::TextEditOutput,
+        note: &Note,
+    ) {
+        if self.revision != Some(note.revision) {
+            self.refresh(note, false);
+        }
+        if self.matches.is_empty() {
+            return;
         }
         let accent = Accent::of(ui.ctx());
         let mut jump = std::mem::take(&mut self.jump);
+        let mut shapes = Vec::new();
         spans(&out.galley, out.galley_pos, &self.matches, |index, rect| {
             let active = index == self.current;
             if active && jump {
@@ -54,42 +83,83 @@ impl Find {
                 jump = false;
             }
             if ui.is_rect_visible(rect) {
-                ui.painter()
-                    .rect_filled(rect, 2, accent.gamma_multiply(if active { 0.48 } else { 0.20 }));
+                if active {
+                    shapes.push(
+                        RectShape::new(
+                            rect,
+                            2,
+                            accent.gamma_multiply(0.34),
+                            Stroke::new(1., accent.gamma_multiply(0.85)),
+                            StrokeKind::Inside,
+                        )
+                        .into(),
+                    );
+                } else {
+                    shapes.push(Shape::rect_filled(rect, 2, accent.gamma_multiply(0.18)));
+                }
             }
         });
+        if !shapes.is_empty() {
+            ui.painter().set(slot, Shape::Vec(shapes));
+        }
     }
 }
 
 impl Editor {
-    pub(super) fn find_bar(&mut self, ui: &mut Ui, lang: Language, note: &Note, content: &mut Rect) {
-        let open =
-            ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F) || i.consume_key(Modifiers::CTRL, Key::F));
+    pub(super) fn close_find(&mut self) {
+        if let Some(find) = self.find.take() {
+            if find.from_read && self.mode == Mode::Split {
+                self.mode = Mode::Read;
+            }
+            self.focus = self.mode != Mode::Read;
+        }
+    }
+
+    pub(super) fn find_bar(&mut self, ui: &mut Ui, lang: Language, note: &Note, content: &mut Rect, interactive: bool) {
+        let open = interactive
+            && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F) || i.consume_key(Modifiers::CTRL, Key::F));
+        let bar_rect = content.with_max_y(content.top() + 38.);
+        let id = ui.make_persistent_id("find").with("query");
         if open {
-            self.find.get_or_insert_with(|| Find {
+            let already_focused = ui.memory(|m| m.has_focus(id));
+            let selection = (!already_focused).then(|| selected_query(note)).flatten();
+            let find = self.find.get_or_insert_with(|| Find {
                 from_read: self.mode == Mode::Read,
                 ..Default::default()
             });
+            if let Some(text) = selection {
+                find.query = text;
+                find.refresh(note, true);
+            }
             if self.mode == Mode::Read {
                 self.mode = Mode::Split;
             }
             self.focus = false;
+            let len = find.query.chars().count();
+            let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(len))));
+            state.store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        if self.find.is_none() {
+            return;
+        }
+        if interactive && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.close_find();
+            ui.ctx().request_repaint();
+            return;
         }
         let Some(find) = self.find.as_mut() else { return };
-        let mut close = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-        let mut bar = child(
-            ui,
-            content.with_max_y(content.top() + 36.),
-            "find",
-            egui::Layout::left_to_right(Align::Center),
-        );
-        bar.add_space(12.);
-        let id = bar.make_persistent_id("query");
-        if open {
-            bar.memory_mut(|m| m.request_focus(id));
+        let palette = Palette::of(ui.ctx());
+        let mut bar = child(ui, bar_rect, "find", egui::Layout::left_to_right(Align::Center));
+        if !interactive {
+            bar.disable();
         }
+        bar.add_space(12.);
         let mut step = 0;
-        if bar.memory(|m| m.has_focus(id)) {
+        if interactive && bar.memory(|m| m.has_focus(id)) {
             bar.input_mut(|i| {
                 if i.consume_key(Modifiers::SHIFT, Key::Enter) {
                     step = -1;
@@ -102,13 +172,30 @@ impl Editor {
             TextEdit::singleline(&mut find.query)
                 .id(id)
                 .hint_text(lang.text(Text::NoteFind))
-                .desired_width((bar.available_width() - 220.).clamp(80., 350.)),
+                .desired_width((bar.available_width() - 220.).clamp(80., 350.))
+                .frame(
+                    Frame::NONE
+                        .fill(bar.visuals().text_edit_bg_color())
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .corner_radius(6),
+                ),
         );
-        if field.changed() || find.revision != note.revision {
-            find.refresh(note);
+        if field.changed() {
+            find.refresh(note, true);
+        } else if find.revision != Some(note.revision) {
+            find.refresh(note, false);
         }
         let count = find.matches.len();
-        bar.label(format!("{} / {}", if count == 0 { 0 } else { find.current + 1 }, count));
+        let counter_color = if !find.query.is_empty() && count == 0 {
+            palette.danger
+        } else {
+            palette.muted
+        };
+        bar.label(
+            RichText::new(format!("{} / {}", if count == 0 { 0 } else { find.current + 1 }, count))
+                .color(counter_color),
+        );
+        let mut close = false;
         for (symbol, key, delta) in [
             ("↑", Text::NotePreviousMatch, -1),
             ("↓", Text::NoteNextMatch, 1),
@@ -118,6 +205,7 @@ impl Editor {
                 .add_enabled(
                     delta == 0 || count > 0,
                     egui::Button::new(symbol)
+                        .stroke(Stroke::NONE)
                         .min_size(vec2(26., 24.))
                         .frame_when_inactive(false),
                 )
@@ -129,7 +217,9 @@ impl Editor {
                     close = true;
                 } else {
                     step = delta;
-                    field.request_focus();
+                    if btn.clicked_by(PointerButton::Primary) {
+                        field.request_focus();
+                    }
                 }
             }
         }
@@ -138,14 +228,15 @@ impl Editor {
             find.jump = true;
             ui.ctx().request_repaint();
         }
+        ui.painter().hline(
+            bar_rect.x_range(),
+            bar_rect.bottom(),
+            (1., palette.muted.gamma_multiply(0.25)),
+        );
+        content.min.y = bar_rect.bottom();
         if close {
-            if find.from_read && self.mode == Mode::Split {
-                self.mode = Mode::Read;
-            }
-            self.focus = self.mode != Mode::Read;
-            self.find = None;
-        } else {
-            content.min.y += 36.;
+            self.close_find();
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -166,7 +257,7 @@ mod tests {
         let mut notes = [Note::new("🙂 Café. café! CAFÉ.".into())];
         let mut draw = |events| {
             window.frame(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None);
+                editor.show(ui, Language::English, &mut notes, 0, None, false);
             });
             editor.find.as_ref().map(|f| (f.current, f.matches.clone()))
         };
@@ -184,6 +275,89 @@ mod tests {
         assert_eq!(draw(press(Key::Enter)).unwrap().0, 0);
         assert_eq!(draw(key(Key::Enter, Modifiers::SHIFT)).unwrap().0, 1);
         assert!(draw(press(Key::Escape)).is_none());
+        assert!(editor.mode == Mode::Read);
+    }
+
+    #[test]
+    fn find_paints_behind_text_prefills_selection_and_keeps_match_index_on_edit() {
+        use app_window::test_support::{find, pointer};
+        use egui::{Shape, Theme};
+
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        let mut editor = Editor::default();
+        editor.select();
+        let body = "alpha beta alpha gamma alpha";
+        let mut notes = [Note::new(body.into())];
+        notes[0].cursor = Some((5, 0));
+        let key = |k, mods| {
+            let mut events = press(k);
+            if let Event::Key { modifiers, .. } = &mut events[0] {
+                *modifiers = mods;
+            }
+            events
+        };
+        let run = |editor: &mut Editor, notes: &mut [Note], lang, events| {
+            window.run(events, |ui| {
+                editor.show(ui, lang, notes, 0, None, false);
+            })
+        };
+        run(&mut editor, &mut notes, Language::English, vec![]);
+        run(&mut editor, &mut notes, Language::English, key(Key::F, Modifiers::CTRL));
+        assert_eq!(editor.find.as_ref().unwrap().query, "alpha");
+        assert_eq!(editor.find.as_ref().unwrap().matches.len(), 3);
+        run(&mut editor, &mut notes, Language::English, press(Key::Enter));
+        assert_eq!(editor.find.as_ref().unwrap().current, 1);
+        let out = run(&mut editor, &mut notes, Language::English, vec![]);
+        let accent = Accent::of(window.context());
+        let mut highlight_pos = None;
+        let mut text_pos = None;
+        for (idx, item) in out.shapes.iter().enumerate() {
+            match &item.shape {
+                Shape::Vec(shapes)
+                    if shapes
+                        .iter()
+                        .any(|s| matches!(s, Shape::Rect(r) if r.fill == accent.gamma_multiply(0.34))) =>
+                {
+                    highlight_pos = Some(idx);
+                }
+                Shape::Text(t) if t.galley.text() == body => {
+                    text_pos = Some(idx);
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            highlight_pos.is_some() && text_pos.is_some() && highlight_pos < text_pos,
+            "highlights should paint before text: {highlight_pos:?} vs {text_pos:?}"
+        );
+        // Editing the note while find is open refreshes matches without jumping back to match 0.
+        notes[0].body.push_str(" tail");
+        notes[0].changed();
+        run(&mut editor, &mut notes, Language::English, vec![]);
+        let state = editor.find.as_ref().unwrap();
+        assert_eq!(state.current, 1);
+        assert!(!state.jump);
+        // Find bar stays within minimum modal bounds in all languages and both themes.
+        for theme in [Theme::Dark, Theme::Light] {
+            window.set_theme(theme);
+            for lang in Language::ALL {
+                let widgets = run(&mut editor, &mut notes, lang, vec![]).widgets;
+                for label in [Text::NotePreviousMatch, Text::NoteNextMatch, Text::Close] {
+                    let rect = find(&widgets, lang.text(label)).rect;
+                    assert!(window.screen().contains_rect(rect), "{label:?} {rect:?}");
+                }
+            }
+        }
+        // Switching explicitly to Reading closes the find bar.
+        let read = find(
+            &run(&mut editor, &mut notes, Language::English, vec![]).widgets,
+            "Reading",
+        )
+        .rect
+        .center();
+        run(&mut editor, &mut notes, Language::English, pointer(read, Some(true)));
+        run(&mut editor, &mut notes, Language::English, pointer(read, Some(false)));
+        assert!(editor.find.is_none());
         assert!(editor.mode == Mode::Read);
     }
 }

@@ -6,7 +6,10 @@ mod preview;
 mod toolbar;
 
 use crate::model::Note;
-use app_design::theme::{Accent, Palette};
+use app_design::{
+    components::notice::{NOTICE_RADIUS, NoticeCard, NoticeIcon, NoticeTone, NoticeWidth},
+    theme::{Accent, Palette},
+};
 use app_i18n::{Language, Text};
 use egui::{Align, Align2, FontId, Layout, Rect, Ui, UiBuilder, vec2};
 
@@ -33,7 +36,8 @@ enum Mode {
 pub(crate) struct Editor {
     mode: Mode,
     pub(super) find: Option<find::Find>,
-    restore: bool,
+    restore_editor: bool,
+    restore_preview: bool,
     pub focus: bool,
     pub confirm: bool,
     draft: String,
@@ -77,9 +81,18 @@ impl Editor {
                 self.mode
             },
             focus: true,
-            restore: true,
+            restore_editor: true,
+            restore_preview: true,
             ..Self::default()
         };
+    }
+
+    pub fn close(&mut self) {
+        self.confirm = false;
+        self.close_find();
+        self.focus = self.mode != Mode::Read;
+        self.restore_editor = true;
+        self.restore_preview = true;
     }
 
     pub fn show(
@@ -89,13 +102,15 @@ impl Editor {
         notes: &mut [Note],
         active: usize,
         notice: Option<Text>,
+        undo: bool,
     ) -> Option<Action> {
         let bounds = ui.max_rect();
         let palette = Palette::of(ui.ctx());
         let line = (1., palette.muted.gamma_multiply(0.25));
         let header = bounds.with_max_y(bounds.top() + 51.);
         let footer = bounds.with_min_y(bounds.bottom() - 28.);
-        let mut content = bounds.with_min_y(header.bottom()).with_max_y(footer.top());
+        let body_bounds = bounds.with_min_y(header.bottom()).with_max_y(footer.top());
+        let mut content = body_bounds;
         ui.painter().hline(bounds.x_range(), header.bottom(), line);
         ui.painter().hline(bounds.x_range(), footer.top(), line);
         let mut notice_action = None;
@@ -105,12 +120,6 @@ impl Editor {
             banner.horizontal_wrapped(|ui| {
                 ui.add_space(8.);
                 ui.label(lang.text(key));
-                if key == Text::NoteDeleted {
-                    if ui.link(lang.text(Text::NoteUndo)).clicked() {
-                        notice_action = Some(Action::Undo);
-                    }
-                    return;
-                }
                 let retry = key == Text::NoteSaveError;
                 if !matches!(key, Text::NoteTemp | Text::NoteConflict)
                     && ui
@@ -129,17 +138,19 @@ impl Editor {
             "header",
             Layout::left_to_right(Align::Center),
         );
-        let action = self.header(&mut bar, lang, notes, active, from_empty).or(notice_action);
+        let mut action = self.header(&mut bar, lang, notes, active, from_empty).or(notice_action);
         if self.confirm && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.confirm = false;
         }
         let note = &mut notes[active];
         if note.placeholder {
+            if undo && undo_notice(ui, body_bounds, lang) {
+                action = action.or(Some(Action::Undo));
+            }
             return action;
         }
-        if !self.confirm && !egui::Popup::is_any_open(ui.ctx()) {
-            self.find_bar(ui, lang, note, &mut content);
-        }
+        let interactive = !self.confirm && !egui::Popup::is_any_open(ui.ctx());
+        self.find_bar(ui, lang, note, &mut content, interactive);
         let (mut left, mut right) = (content, content);
         if self.mode == Mode::Split {
             let mid = content.center().x;
@@ -206,7 +217,6 @@ impl Editor {
             let mut preview = child(ui, right.with_min_y(y + 1.), "preview", Layout::top_down(Align::Min));
             self.preview(&mut preview, note, lang);
         }
-        self.restore = false;
         let words = lang.text_with(Text::NoteWords, &[("count", &note.parsed.words.to_string())]);
         ui.painter().text(
             footer.left_center() + vec2(14., 0.),
@@ -229,8 +239,48 @@ impl Editor {
                 palette.muted,
             );
         }
+        if undo && undo_notice(ui, body_bounds, lang) {
+            action = action.or(Some(Action::Undo));
+        }
         action
     }
+}
+
+fn undo_notice(ui: &Ui, area: Rect, lang: Language) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let max_width = (area.width() - 28.).max(180.);
+    let mut sizing_pass = false;
+    let response = egui::Area::new(ui.make_persistent_id(("undo_notice", lang.tag())))
+        .order(egui::Order::Foreground)
+        .pivot(Align2::RIGHT_BOTTOM)
+        .fixed_pos(area.right_bottom() - vec2(14., 14.))
+        .constrain_to(area)
+        .fade_in(false)
+        .show(ui.ctx(), |ui| {
+            sizing_pass = ui.is_sizing_pass();
+            egui::Frame::NONE
+                .corner_radius(NOTICE_RADIUS)
+                .stroke((1., palette.muted.gamma_multiply(0.28)))
+                .shadow(ui.style().visuals.popup_shadow)
+                .show(ui, |ui| {
+                    NoticeCard::new(NoticeTone::Info, NoticeIcon::Info, lang.text(Text::NoteDeleted))
+                        .action(Some(lang.text(Text::NoteUndo)))
+                        .width(NoticeWidth::Content {
+                            min: 0.,
+                            max: max_width,
+                        })
+                        .show(ui)
+                        .action_clicked
+                })
+                .inner
+        });
+    if !egui::Popup::is_any_open(ui.ctx()) {
+        ui.ctx().move_to_top(response.response.layer_id);
+    }
+    if sizing_pass {
+        ui.ctx().request_discard("undo notice sizing");
+    }
+    response.inner
 }
 
 // Map sorted character ranges onto wrapped text without measuring each prefix again.

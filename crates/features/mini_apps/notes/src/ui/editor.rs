@@ -103,6 +103,16 @@ impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
         let id = ui.make_persistent_id(("markdown", &note.id));
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        if self.restore_editor
+            && let Some((primary, secondary)) = note.cursor
+        {
+            let max = note.body.chars().count();
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(secondary.min(max)),
+                CCursor::new(primary.min(max)),
+            )));
+            state.clone().store(ui.ctx(), id);
+        }
         let previous = state.cursor.char_range();
         if !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
@@ -155,7 +165,7 @@ impl Editor {
         ui.painter()
             .vline(separator, ui.max_rect().y_range(), (1., p.muted.gamma_multiply(0.18)));
         let mut scroll = ScrollArea::vertical();
-        if self.restore {
+        if self.restore_editor {
             scroll = scroll.vertical_scroll_offset(note.scroll);
         }
         let scroll = scroll
@@ -170,6 +180,8 @@ impl Editor {
                     let line_height = font.size * 1.65;
                     let mut original = Some(&note.parsed);
                     let mut updated = None;
+                    // Reserve a slot behind the text galley for search highlights.
+                    let highlights = ui.painter().add(egui::Shape::Noop);
                     // Keep the text selection and IME geometry, but paint a glyph-height caret.
                     let cursor_style = ui.visuals().text_cursor;
                     ui.visuals_mut().text_cursor.stroke = egui::Stroke::NONE;
@@ -209,10 +221,13 @@ impl Editor {
                         }
                     }
                     if let Some(find) = &mut self.find {
-                        find.paint(ui, &out, note);
+                        find.paint(ui, highlights, &out, note);
                     }
                     if out.response.hovered()
-                        && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
+                        && out.galley.text() == note.body
+                        && ui.input(|i| {
+                            (i.modifiers.ctrl || i.modifiers.command) && !i.modifiers.shift && !i.modifiers.alt
+                        })
                         && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
                     {
                         let mut prev = 0;
@@ -227,19 +242,26 @@ impl Editor {
                                 chars..chars + 3
                             })
                             .collect();
+                        let clip = ui.clip_rect();
                         let mut target = None;
                         super::spans(&out.galley, out.galley_pos, &ranges, |index, rect| {
-                            if rect.contains(pos) {
-                                target = Some(note.parsed.tasks[index]);
+                            if rect.intersect(clip).contains(pos) {
+                                target = Some((note.parsed.tasks[index], rect));
                             }
                         });
-                        if let Some((at, done)) = target {
+                        if let Some(((at, done), rect)) = target {
+                            let accent = Accent::of(ui.ctx());
+                            ui.painter().rect_filled(rect, 3, accent.gamma_multiply(0.16));
+                            ui.painter().hline(rect.x_range(), rect.bottom() - 1., (1., accent));
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            if ui.input(|i| i.pointer.primary_clicked()) {
+                            if out.response.clicked_by(egui::PointerButton::Primary) {
                                 note.toggle_task(at, done);
                                 ui.ctx().request_repaint();
                             }
                         }
+                    }
+                    if let Some(range) = out.state.cursor.char_range() {
+                        note.cursor = Some((range.primary.index.0, range.secondary.index.0));
                     }
                     if let Some(range) = out.cursor_range
                         && out.response.has_focus()
@@ -304,10 +326,11 @@ impl Editor {
             });
         let max = scroll.content_size.y - scroll.inner_rect.height();
         let y = scroll.state.clamped_offset().y;
-        if !self.restore && max > 0. && (note.scroll - y).abs() > 0.5 {
+        if !self.restore_editor && max > 0. && (note.scroll - y).abs() > 0.5 {
             self.follow = Some((y / max).clamp(0., 1.));
         }
         note.scroll = y;
+        self.restore_editor = false;
     }
 }
 
