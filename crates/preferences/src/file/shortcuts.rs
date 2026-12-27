@@ -52,7 +52,7 @@ pub(super) fn encode(c: &Controls) -> Value {
                 json!(wheel.slots[i].map(action_id))
             });
             let mut item = json!({"id":wheel.id,"name":wheel.name,"slots":slots});
-            if wheel.shortcut != Binding::Wheel(index).default_shortcut() {
+            if c.is_customized(Binding::Wheel(index)) {
                 item["shortcut"] = json!(wheel.shortcut);
             }
             item
@@ -60,7 +60,7 @@ pub(super) fn encode(c: &Controls) -> Value {
         .collect();
     let mut value = json!({"version":2, "wheels":wheels});
     for (id, binding) in GLOBAL {
-        if c.shortcut(binding) != binding.default_shortcut() {
+        if c.is_customized(binding) {
             value[id] = json!(c.shortcut(binding));
         }
     }
@@ -202,11 +202,24 @@ pub(super) fn decode(value: &Value) -> Option<Controls> {
             c.start_menu = Some(Controls::DEFAULT_START_MENU);
         }
     } else {
+        if c.wheels.is_empty() {
+            return None;
+        }
+        let mut explicit = Vec::new();
         for (id, binding) in GLOBAL {
             if let Some(raw) = value.get(id) {
                 *c.shortcut_mut(binding) = Deserialize::deserialize(raw).ok()?;
+                explicit.push(binding);
             }
         }
+        if let Some(wheels) = value["wheels"].as_array() {
+            for (index, wheel) in wheels.iter().enumerate() {
+                if wheel.get("shortcut").is_some() {
+                    explicit.push(Binding::Wheel(index));
+                }
+            }
+        }
+        c.resolve_defaults(&explicit);
     }
     c.valid().then_some(c)
 }
@@ -272,6 +285,71 @@ mod tests {
         assert_eq!(raw.get("start_menu"), Some(&Value::Null));
         assert_eq!(raw["wheels"][1]["shortcut"], json!(defaults.start_menu));
         assert_eq!(decode(&raw), Some(c));
+    }
+
+    #[test]
+    fn a_choice_matching_a_later_default_stays_explicit_until_reset() {
+        let left = Binding::Panel(Panel::Left);
+        let wheel = Binding::Wheel(0);
+        let mut raw = encode(&Controls::default());
+        raw["panel.left"] = json!(left.default_shortcut());
+        raw["wheels"][0]["shortcut"] = json!(wheel.default_shortcut());
+        let mut c = decode(&raw).unwrap();
+        assert!(c.is_customized(left));
+        assert!(c.is_customized(wheel));
+        assert_eq!(encode(&c), raw);
+        c.set_shortcut(left, left.default_shortcut());
+        assert!(encode(&c).get("panel.left").is_none());
+        assert!(c.has_custom_shortcuts());
+        c.reset_shortcuts();
+        assert_eq!(c, Controls::default());
+        assert!(encode(&c)["wheels"][0].get("shortcut").is_none());
+    }
+
+    #[test]
+    fn new_global_defaults_yield_to_custom_wheels_but_explicit_duplicates_are_invalid() {
+        let mut old = Controls::default();
+        old.wheels.push(Wheel::empty("Mine".into()));
+        let mut raw = encode(&old);
+        let left = Binding::Panel(Panel::Left);
+        let key = left.default_shortcut().unwrap();
+        raw["wheels"][1]["shortcut"] = json!(key);
+        let mut c = decode(&raw).unwrap();
+        assert_eq!(c.lookup(key), Some(Binding::Wheel(1)));
+        assert_eq!(c.shortcut(left), None);
+        assert_eq!(encode(&c), raw);
+        c.delete_wheel(1);
+        assert_eq!(c, Controls::default());
+
+        let mut c = decode(&raw).unwrap();
+        c.set_shortcut(left, None);
+        c.delete_wheel(1);
+        assert_eq!(c.shortcut(left), None);
+        assert_eq!(encode(&c).get("panel.left"), Some(&Value::Null));
+        raw["panel.left"] = json!(key);
+        assert!(decode(&raw).is_none());
+        let missing = json!({"version":2, "wheels":[], "panel.left":Binding::Wheel(0).default_shortcut()});
+        assert!(decode(&missing).is_none());
+    }
+
+    #[test]
+    fn absent_actions_inherit_and_retired_ids_stay_inactive_across_edits() {
+        let key = crate::Shortcut {
+            key: 'J',
+            ..Controls::default().panels[0].unwrap()
+        };
+        let raw = json!({"version":2, "retired.toggle":key, "panel.right":null});
+        let mut c = decode(&raw).unwrap();
+        assert_eq!(c.lookup(key), None);
+        assert_eq!(c.panels[2], None);
+        assert_eq!(c.modes, Controls::default_modes());
+        c.set_shortcut(Binding::StartMenu, Some(key));
+        let mut next = encode(&c);
+        preserve_extensions(&raw, &mut next).unwrap();
+        assert_eq!(next["retired.toggle"], raw["retired.toggle"]);
+        assert_eq!(c.lookup(key), Some(Binding::StartMenu));
+        assert!(next.get("mode.code").is_none());
+        assert_eq!(decode(&next), Some(c));
     }
 
     #[test]

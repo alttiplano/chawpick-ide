@@ -132,9 +132,6 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
             keys.push((binding, old, new));
         }
     };
-    for binding in Binding::all(0) {
-        record(binding, base.shortcut(binding), local.shortcut(binding));
-    }
     for old in &base.wheels {
         if index(&local.wheels, old.id()).is_none()
             && let Some(i) = index(&result.wheels, old.id())
@@ -174,7 +171,20 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
                 merged.slots[slot] = wheel.slots[slot];
             }
         }
-        record(Binding::Wheel(target), old.shortcut, wheel.shortcut);
+        if target != 0 {
+            record(Binding::Wheel(target), old.shortcut, wheel.shortcut);
+        }
+    }
+    // A default becoming available is not a local edit. Conversely, resetting a
+    // saved choice can change its meaning even if the displayed key stays the same.
+    for binding in Binding::all(1) {
+        let before = base.is_customized(binding);
+        let after = local.is_customized(binding);
+        let old = base.shortcut(binding);
+        let new = local.shortcut(binding);
+        if before != after || (after && old != new) {
+            keys.push((binding, old, new));
+        }
     }
     // Clear only the old key we saw. A concurrent reassignment of that action
     // may already have freed it. Assignments then remove any live duplicate.
@@ -248,6 +258,24 @@ mod tests {
         assert_eq!(merged.shortcut(left), None);
         assert_eq!(merged.shortcut(bottom), r);
         assert!(merged.valid());
+    }
+
+    #[test]
+    fn a_reset_survives_another_window_even_when_the_key_does_not_change() {
+        let mut base = Controls::default();
+        let wheel = Binding::Wheel(0);
+        base.resolve_defaults(&[wheel]);
+        assert!(base.is_customized(wheel));
+        let mut reset = base.clone();
+        reset.reset_shortcuts();
+        let mut other = base.clone();
+        other.set_shortcut(Binding::StartMenu, None);
+        for merged in [controls(&base, &reset, &other), controls(&base, &other, &reset)] {
+            let merged = merged.unwrap();
+            assert_eq!(merged.start_menu, None);
+            assert_eq!(merged.shortcut(wheel), wheel.default_shortcut());
+            assert!(!merged.is_customized(wheel));
+        }
     }
 
     #[test]

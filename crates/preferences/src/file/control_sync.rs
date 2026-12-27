@@ -200,6 +200,41 @@ mod tests {
     }
 
     #[test]
+    fn a_new_wheel_default_waits_for_a_personal_key_without_syncing_a_clear() {
+        let (_dir, file) = profile();
+        let wheel = Binding::Wheel(0);
+        let left = Binding::Panel(Panel::Left);
+        let key = wheel.default_shortcut().unwrap();
+        let mut raw = shortcuts::encode(&Controls::default());
+        // In the previous release the inherited wheel shortcut was a different key.
+        raw["panel.left"] = json!(key);
+        raw["panel.bottom"] = Value::Null;
+        let mut controls = file.read().unwrap().downloaded(2, raw).unwrap().unwrap();
+        assert_eq!(controls.lookup(key), Some(left));
+        assert_eq!(controls.shortcut(wheel), None);
+        assert!(!controls.is_customized(wheel));
+        assert!(file.read().unwrap().upload().is_none());
+
+        controls.set_shortcut(Binding::StartMenu, None);
+        edit(&file, &controls);
+        let saved = file.read().unwrap();
+        let (_, data) = saved.upload().unwrap();
+        assert!(data["wheels"][0].get("shortcut").is_none());
+        assert_eq!(data["panel.left"], json!(key));
+        assert_eq!(data.get("panel.bottom"), Some(&Value::Null));
+        assert_eq!(saved.uploaded(3).unwrap(), Some(controls.clone()));
+
+        let mut reopened = crate::PreferenceStore::load_from(file.0.clone())
+            .preferences()
+            .controls
+            .clone();
+        assert_eq!(reopened, controls);
+        reopened.set_shortcut(left, left.default_shortcut());
+        assert_eq!(reopened.lookup(key), Some(wheel));
+        assert_eq!(reopened.panels[1], None);
+    }
+
+    #[test]
     fn late_download_or_incompatible_data_never_overwrites_an_edit() {
         let (_dir, file) = profile();
         let raw = shortcuts::encode(&Controls::default());

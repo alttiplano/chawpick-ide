@@ -87,7 +87,7 @@ pub struct Wheel {
 }
 
 impl Wheel {
-    const DEFAULT_SHORTCUT: Shortcut = Shortcut::alt('R');
+    const DEFAULT_SHORTCUT: Option<Shortcut> = Some(Shortcut::alt('R'));
     pub const DEFAULT_SLOTS: [Option<WheelAction>; 8] = [
         Some(WheelAction::Settings),
         None,
@@ -128,6 +128,15 @@ pub struct Controls {
     pub panels: [Option<Shortcut>; 3],
     pub start_menu: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
+    #[cfg_attr(test, serde(skip))]
+    pub(crate) exceptions: Vec<(Binding, DefaultConflict)>,
+}
+
+// Only these cases cannot be inferred by comparing the active key with the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DefaultConflict {
+    Pinned,   // A saved choice now matches the default.
+    Deferred, // A saved choice for another action occupies this default.
 }
 
 impl Default for Wheel {
@@ -137,7 +146,7 @@ impl Default for Wheel {
             unknown: Default::default(),
             slots: Self::DEFAULT_SLOTS,
             name: "Default".into(),
-            shortcut: Some(Self::DEFAULT_SHORTCUT),
+            shortcut: Self::DEFAULT_SHORTCUT,
         }
     }
 }
@@ -149,6 +158,7 @@ impl Default for Controls {
             panels: Self::default_panels(),
             start_menu: Some(Self::DEFAULT_START_MENU),
             wheels: vec![Wheel::default()],
+            exceptions: Vec::new(),
         }
     }
 }
@@ -188,7 +198,7 @@ impl Binding {
             Self::Mode(mode) => Controls::default_modes()[mode as usize],
             Self::Panel(panel) => Controls::default_panels()[panel as usize],
             Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
-            Self::Wheel(0) => Some(Wheel::DEFAULT_SHORTCUT),
+            Self::Wheel(0) => Wheel::DEFAULT_SHORTCUT,
             Self::Wheel(_) => None,
         }
     }
@@ -238,6 +248,7 @@ impl Controls {
     pub fn delete_wheel(&mut self, index: usize) {
         if index > 0 && index < self.wheels.len() && !self.wheels[index].has_unavailable() {
             self.wheels.remove(index);
+            self.restore_deferred();
         }
     }
 
@@ -286,11 +297,46 @@ impl Controls {
         }
     }
 
+    pub(crate) fn resolve_defaults(&mut self, explicit: &[Binding]) {
+        // Only the fixed first wheel has a default. Custom wheels can still own its key.
+        for binding in Binding::all(1) {
+            let key = binding.default_shortcut();
+            if explicit.contains(&binding) {
+                if self.shortcut(binding) == key {
+                    self.exceptions.push((binding, DefaultConflict::Pinned));
+                }
+            } else if key.is_some() && explicit.iter().any(|&owner| self.shortcut(owner) == key) {
+                *self.shortcut_mut(binding) = None;
+                self.exceptions.push((binding, DefaultConflict::Deferred));
+            }
+        }
+    }
+
+    fn restore_deferred(&mut self) {
+        for index in (0..self.exceptions.len()).rev() {
+            if let (binding, DefaultConflict::Deferred) = self.exceptions[index]
+                && let Some(key) = binding.default_shortcut()
+                && self.assigned_to(key).is_none()
+            {
+                *self.shortcut_mut(binding) = Some(key);
+                self.exceptions.remove(index);
+            }
+        }
+    }
+
+    pub fn is_customized(&self, binding: Binding) -> bool {
+        match self.exceptions.iter().find(|(target, _)| *target == binding) {
+            Some((_, state)) => *state == DefaultConflict::Pinned,
+            None => self.shortcut(binding) != binding.default_shortcut(),
+        }
+    }
+
     pub fn has_custom_shortcuts(&self) -> bool {
-        Binding::all(self.wheels.len()).any(|binding| self.shortcut(binding) != binding.default_shortcut())
+        Binding::all(self.wheels.len()).any(|binding| self.is_customized(binding))
     }
 
     pub fn reset_shortcuts(&mut self) {
+        self.exceptions.clear();
         for binding in Binding::all(self.wheels.len()) {
             *self.shortcut_mut(binding) = binding.default_shortcut();
         }
@@ -310,9 +356,12 @@ impl Controls {
     /// Assigning an occupied shortcut clears its previous binding.
     pub fn set_shortcut(&mut self, target: Binding, key: Option<Shortcut>) {
         if let Some(previous) = key.and_then(|key| self.assigned_to(key)) {
+            self.exceptions.retain(|&(binding, _)| binding != previous);
             *self.shortcut_mut(previous) = None;
         }
+        self.exceptions.retain(|&(binding, _)| binding != target);
         *self.shortcut_mut(target) = key;
+        self.restore_deferred();
     }
 
     pub(crate) fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {

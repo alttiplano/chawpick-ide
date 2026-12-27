@@ -220,6 +220,11 @@ IDE/
   flags them in the affected row and explains rejected key presses during capture.
 - The [controls format](crates/preferences/src/file/shortcuts.rs) reads legacy arrays and writes
   version 2 on a controls edit. Missing bindings inherit Rust defaults and null clears a binding.
+  The IDE owns the action IDs, default keys and conflict checks. A stored choice remains explicit
+  if a later release adopts it as the default. When a saved shortcut occupies another action's
+  new default, the inherited action waits until the key is free. This never writes a null.
+  Retired or unknown global IDs round-trip without taking a key. Never reuse an ID for a different
+  command. Only an explicit reset returns a stored choice to inheritance.
   The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
   slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
   retain their original JSON and slot, with execution and destructive edits disabled.
