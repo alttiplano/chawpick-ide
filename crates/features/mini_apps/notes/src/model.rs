@@ -1,6 +1,15 @@
 use crate::markdown::Parsed;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalSave {
+    Dirty,
+    Writing,
+    Saved(Option<std::time::Instant>),
+    Temporary,
+}
+
 pub(crate) struct Note {
+    pub save: LocalSave,
     pub id: String,
     pub body: String,
     pub name: String,
@@ -27,6 +36,7 @@ impl Note {
             parsed: Parsed::new(&body),
             body,
             revision: 0,
+            save: LocalSave::Dirty,
             cursor: None,
             scroll: 0.,
             preview_scroll: 0.,
@@ -46,8 +56,15 @@ impl Note {
 
     pub fn update_parsed(&mut self, parsed: Parsed) {
         self.placeholder = false;
-        self.revision += 1;
+        self.mark_edited();
         self.parsed = parsed;
+    }
+
+    pub fn mark_edited(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        if self.save != LocalSave::Temporary {
+            self.save = LocalSave::Dirty;
+        }
     }
 
     pub fn title<'a>(&'a self, fallback: &'a str) -> &'a str {

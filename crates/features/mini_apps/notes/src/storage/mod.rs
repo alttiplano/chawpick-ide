@@ -15,13 +15,13 @@ pub(super) use transfer::{Export, Transfer, export_file_name};
 
 pub(super) enum Command {
     Load,
-    Save(String, String, String),
+    Save(String, String, String, u64),
     Delete(String),
 }
 
 pub(super) enum Reply {
     Loaded(io::Result<(Vec<Note>, bool)>),
-    Saved(String, io::Result<bool>),
+    Saved(String, u64, io::Result<bool>),
     Deleted(io::Result<()>),
 }
 
@@ -50,9 +50,9 @@ impl Store {
             for job in queue {
                 let reply = match job {
                     Command::Load => Reply::Loaded(files.load()),
-                    Command::Save(id, body, name) => {
+                    Command::Save(id, body, name, revision) => {
                         let target = copies.get(&id).unwrap_or(&id);
-                        let result = files.save_or_copy(target, body, name).map(|copy| {
+                        let result = files.save_or_copy(target, body, name, revision).map(|copy| {
                             if let Some(new_id) = copy {
                                 copies.insert(id.clone(), new_id);
                                 true
@@ -60,7 +60,7 @@ impl Store {
                                 false
                             }
                         });
-                        Reply::Saved(id, result)
+                        Reply::Saved(id, revision, result)
                     }
                     Command::Delete(id) => Reply::Deleted(files.delete(copies.get(&id).unwrap_or(&id))),
                 };

@@ -366,7 +366,7 @@ fn undo_restores_the_unsaved_body_and_name_on_disk_and_expires() {
         app.poll();
         !app.deleting
     });
-    app.deleted.as_mut().unwrap().0 = Instant::now();
+    app.undo_until = Some(Instant::now());
     app.act(Action::Undo, window.context());
     assert!(app.notes[0].placeholder);
 }
@@ -403,12 +403,12 @@ fn floating_undo_notice_preserves_layout_coexists_with_temp_banner_and_settles()
         draw(&mut app, Language::English, pointer(undo_pos, Some(false)));
         assert_eq!(app.notes.len(), 2);
         assert_eq!(app.notes[0].name, "Beta");
-        assert!(app.deleted.is_none());
+        assert!(app.undo_until.is_none());
         // After expiration, no undo toast or short repaint timer remains.
         app.act(Action::Delete, window.context());
-        app.deleted.as_mut().unwrap().0 = Instant::now();
+        app.undo_until = Some(Instant::now());
         let after = draw(&mut app, Language::English, vec![]);
-        assert!(app.deleted.is_none());
+        assert!(app.undo_until.is_none());
         assert!(!after.widgets.iter().any(|w| w.text == "Undo"));
     }
 }
@@ -476,4 +476,133 @@ fn duplicate_names_are_blocked_in_create_and_rename_and_suffixed_on_import_and_u
     draw(&mut app, Language::English, press(egui::Key::Enter));
     assert_eq!(app.notes.len(), count_before + 1);
     assert_eq!(app.notes[0].name, "TUKALI nuevo");
+}
+
+#[test]
+fn trash_keeps_multiple_notes_after_undo_expires_and_discards_the_rest_on_close() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(574., 358.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    for name in ["First", "Second", "Third"] {
+        app.add(format!("Body {name}"), Some(name.into()));
+        app.act(Action::Delete, window.context());
+        wait_until(|| {
+            app.poll();
+            !app.deleting
+        });
+    }
+    assert_eq!(app.trash.len(), 3);
+    let id = app.trash[1].1.id.clone();
+    app.undo_until = Some(Instant::now());
+    app.act(Action::Undo, window.context());
+    assert!(app.notes[0].placeholder);
+    app.act(Action::New("Second".into()), window.context());
+    app.act(Action::Trash, window.context());
+    app.act(Action::Restore(1), window.context());
+    assert_eq!(app.notes[app.active].id, id);
+    assert_eq!(app.notes[app.active].name, "Second (2)");
+    assert_eq!(app.notes[app.active].body, "Body Second");
+    assert_eq!(app.trash.len(), 2);
+    app.close();
+    assert!(app.trash.is_empty() && !app.trash_open && app.undo_until.is_none());
+    drop(app);
+    let reopened = open(&window, tmp.path());
+    assert_eq!(reopened.notes.len(), 2);
+    assert!(
+        reopened
+            .notes
+            .iter()
+            .any(|n| n.id == id && n.name == "Second (2)" && n.body == "Body Second")
+    );
+}
+
+#[test]
+fn a_delete_reply_after_close_cannot_repopulate_the_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(640., 380.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("Last".into(), None);
+    app.act(Action::Delete, window.context());
+    assert!(app.deleting);
+    app.close();
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    assert!(app.notes[0].placeholder && app.trash.is_empty() && app.undo_until.is_none());
+    app.add("Another".into(), None);
+    app.act(Action::Delete, window.context());
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    assert_eq!(app.trash.len(), 1);
+}
+
+#[test]
+fn trash_is_reachable_from_empty_notes_and_escape_returns_to_the_editor() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        for lang in Language::ALL {
+            let window = Window::new(vec2(574., 358.), 1., 1.);
+            window.set_theme(theme);
+            let mut app = Notes::open(window.context(), None);
+            app.add("First".into(), None);
+            app.act(Action::Delete, window.context());
+            let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, lang));
+            let click = |app: &mut Notes, key| {
+                draw(app, vec![]);
+                let pos = find(&draw(app, vec![]), lang.text(key)).rect.center();
+                assert!(window.screen().contains(pos));
+                draw(app, pointer(pos, Some(true)));
+                draw(app, pointer(pos, Some(false)));
+            };
+            click(&mut app, Text::NoteFiles);
+            click(&mut app, Text::NoteTrash);
+            assert!(app.handles_escape());
+            let widgets = draw(&mut app, vec![]);
+            for key in [Text::NoteTrashInfo, Text::NoteRestore, Text::Back] {
+                assert!(window.screen().contains_rect(find(&widgets, lang.text(key)).rect));
+            }
+            draw(&mut app, app_window::test_support::press(egui::Key::Escape));
+            assert!(!app.trash_open && app.notes[0].placeholder);
+            click(&mut app, Text::NoteFiles);
+            click(&mut app, Text::NoteTrash);
+            click(&mut app, Text::NoteRestore);
+            assert!(!app.trash_open && app.trash.is_empty());
+            assert_eq!(app.notes[0].body, "First");
+            assert_eq!(app.notes[0].save, LocalSave::Temporary);
+        }
+    }
+}
+
+#[test]
+fn older_save_reply_keeps_newer_edits_dirty_and_revisions_survive_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(640., 380.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("Before".into(), None);
+    app.add("Other".into(), None);
+    app.act(Action::Select(1), window.context());
+    app.notes[1].body.push('!');
+    app.notes[1].changed();
+    app.due = Some(Instant::now() + Duration::from_secs(1));
+    // A queued save is acknowledged after the editor already advanced.
+    wait_until(|| {
+        app.poll();
+        matches!(app.notes[0].save, LocalSave::Saved(_))
+    });
+    assert_eq!(app.notes[1].save, LocalSave::Dirty);
+    app.act(Action::Save, window.context());
+    assert_eq!(app.notes[1].save, LocalSave::Writing);
+    wait_until(|| {
+        app.poll();
+        matches!(app.notes[1].save, LocalSave::Saved(Some(_)))
+    });
+    app.act(Action::Rename("After".into()), window.context());
+    drop(app);
+    let app = open(&window, tmp.path());
+    let restored = app.notes.iter().find(|n| n.name == "After").unwrap();
+    assert_eq!(restored.revision, 2);
+    assert_eq!(restored.save, LocalSave::Saved(None));
+    assert_eq!(restored.body, "Before!");
 }

@@ -155,7 +155,7 @@ impl Ide {
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
-            self.show_mini_apps(ui, language, Some(store));
+            self.show_mini_apps(ui, language, Some(store), motion);
             let view = app_settings::View {
                 language,
                 motion,
@@ -206,7 +206,13 @@ impl Ide {
         }
     }
 
-    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language, store: Option<&PreferenceStore>) {
+    fn show_mini_apps(
+        &mut self,
+        ui: &egui::Ui,
+        language: Language,
+        store: Option<&PreferenceStore>,
+        motion: MotionPreference,
+    ) {
         if let Some((app, opener)) = self.status_bar.show_start_menu(ui, language) {
             self.mini_app = Some(status_bar::MiniAppDialog::open(app, opener));
         }
@@ -214,6 +220,7 @@ impl Ide {
             let notes = self.notes.get_or_insert_with(|| {
                 app_notes::Notes::open(ui.ctx(), store.and_then(PreferenceStore::notes_directory))
             });
+            notes.set_motion(motion);
             if dialog.show(ui.ctx(), language, notes) {
                 notes.close();
                 self.mini_app = None;

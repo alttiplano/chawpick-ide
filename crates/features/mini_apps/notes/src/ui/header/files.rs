@@ -6,10 +6,11 @@ pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
     for (key, action) in [
         (Text::NoteImport, Action::Import),
         (Text::NoteExport, Action::Export),
+        (Text::NoteTrash, Action::Trash),
         (Text::NoteDelete, Action::Delete),
     ] {
-        if empty && key != Text::NoteImport {
-            break;
+        if empty && matches!(key, Text::NoteExport | Text::NoteDelete) {
+            continue;
         }
         let delete = key == Text::NoteDelete;
         if delete {
@@ -45,7 +46,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
         let line = |x, y, u, v| {
             painter.line_segment([c + vec2(x, y), c + vec2(u, v)], stroke);
         };
-        if delete {
+        if delete || key == Text::NoteTrash {
             painter.rect_stroke(
                 Rect::from_center_size(c + vec2(0., 1.), vec2(10., 11.)),
                 2,
@@ -54,8 +55,13 @@ pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
             );
             line(-7., -4.5, 7., -4.5);
             line(-2., -7., 2., -7.);
-            for x in [-1.6, 1.6] {
-                line(x, -1.5, x, 4.);
+            if delete {
+                line(-2., -1., 2., 3.);
+                line(2., -1., -2., 3.);
+            } else {
+                for x in [-1.6, 1.6] {
+                    line(x, -1.5, x, 4.);
+                }
             }
         } else {
             let s = if key == Text::NoteImport { 1. } else { -1. };

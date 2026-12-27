@@ -147,7 +147,14 @@ IDE/
   One worker per open profile holds the last saved name and text
   for comparison under a file lock. It stages new directories, atomically replaces content
   and forks a copy on a concurrent edit. Edits queue after 500 ms idle or on navigation.
-  Notes stay on this device in plain text. There is no network client in this feature.
+  A note's local revision advances on content and name edits. Older metadata defaults to
+  revision zero. Only a write acknowledgement for the current revision clears the pending
+  indicator. This counter is private to the local note and cannot order edits across devices.
+  A successful deletion removes the local files and keeps the note in memory for recovery
+  until the modal closes. The five-second undo action restores the latest deletion.
+  The trash view can restore any entry with its ID and a unique name. Closing the modal also
+  discards recovery for deletes still in flight. Notes stay on this device in plain text.
+  There is no network client in this feature.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics

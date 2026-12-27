@@ -712,3 +712,42 @@ fn check_note_switch(os: egui::os::OperatingSystem) {
     });
     assert_eq!((editor.position, notes[1].scroll, notes[1].preview_scroll), note1);
 }
+
+#[test]
+fn local_save_feedback_is_stable_and_respects_reduced_motion() {
+    use crate::model::LocalSave;
+    use std::time::Duration;
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for lang in Language::ALL {
+            let window = Window::new(vec2(574., 358.), 1., 1.);
+            window.set_theme(theme);
+            let mut note = Note::new("Test".into());
+            let mut draw = |state, animate| {
+                note.save = state;
+                window.run(vec![], |ui| {
+                    let footer = ui.max_rect().with_min_y(330.);
+                    save::button(ui, footer, 230., lang, &note, animate);
+                })
+            };
+            let dirty = draw(LocalSave::Dirty, false);
+            let button = find(&dirty.widgets, lang.text(Text::NoteSave)).rect;
+            assert!(window.screen().contains_rect(button));
+            let writing = draw(LocalSave::Writing, true);
+            assert_eq!(find(&writing.widgets, lang.text(Text::NoteSaving)).rect, button);
+            assert_eq!(writing.repaint_delay, Duration::ZERO);
+            for _ in 0..4 {
+                draw(LocalSave::Writing, false);
+            }
+            assert!(draw(LocalSave::Writing, false).repaint_delay > Duration::from_secs(1));
+            let saved = draw(LocalSave::Saved(None), true);
+            assert_eq!(find(&saved.widgets, lang.text(Text::NoteOnDisk)).rect, button);
+            assert!(saved.repaint_delay > Duration::from_secs(1));
+            assert!(
+                !draw(LocalSave::Temporary, false)
+                    .widgets
+                    .iter()
+                    .any(|w| w.text == lang.text(Text::NoteOnDisk))
+            );
+        }
+    }
+}
