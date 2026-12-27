@@ -131,9 +131,11 @@ fn status_menu_can_switch_target_and_dismiss_without_unpinning() {
     let mut h = Harness::new(Language::Spanish);
     h.right_click("RAM 65,5 %");
     let out = h.right_click("CPU 18,4 %");
+    assert!(h.bar.radar_menu_open());
     find(&out.widgets, "Desfijar CPU");
     assert!(!out.widgets.iter().any(|w| w.text == "Desfijar RAM"));
     let out = h.draw(press(Key::Escape));
+    assert!(!h.bar.radar_menu_open());
     assert!(!out.widgets.iter().any(|w| w.text == "Desfijar CPU"));
     h.right_click("RAM 65,5 %");
     for pressed in [true, false] {
@@ -530,6 +532,18 @@ fn status_menu_restores_keyboard_focus_on_escape() {
     if let Event::Key { modifiers, .. } = &mut shortcut[0] {
         *modifiers = egui::Modifiers::SHIFT;
     }
+    // Pointer opening must not leave a focus ring on dismissal.
+    h.draw(shortcut.clone());
+    assert!(!h.bar.radar_menu_open());
+    for _ in 0..8 {
+        h.draw(press(Key::Tab));
+        h.draw(shortcut.clone());
+        if h.bar.radar_menu_open() {
+            break;
+        }
+    }
+    find(&h.draw(vec![]).widgets, "Desfijar RAM");
+    h.draw(press(Key::Escape));
     h.draw(shortcut);
     find(&h.draw(vec![]).widgets, "Desfijar RAM");
     h.draw(press(Key::Enter));

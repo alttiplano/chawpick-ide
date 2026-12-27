@@ -198,7 +198,7 @@ fn physical_backquote_toggles_once_per_press_and_focuses_the_first_app() {
         physical_key: Some(Key::Backtick),
         pressed,
         repeat: false,
-        modifiers: Modifiers::CTRL | Modifiers::ALT,
+        modifiers: app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT,
     };
     for (size, theme) in [(crate::MIN_SIZE, Theme::Light), (crate::INITIAL_SIZE, Theme::Dark)] {
         let window = Window::new(size, 1., 1.);

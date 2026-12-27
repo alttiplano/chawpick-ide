@@ -186,6 +186,12 @@ IDE/
   and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
   the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
   menus block global shortcuts, except that the start menu accepts its own toggle while open.
+  The stored primary modifier (`ctrl`) maps to Ctrl on Linux and Windows and Cmd on macOS.
+- The [controls format](crates/preferences/src/file/shortcuts.rs) reads legacy arrays and writes
+  version 2 on a controls edit. Missing bindings inherit Rust defaults and null clears a binding.
+  The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
+  slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
+  retain their original JSON and slot, with execution and destructive edits disabled.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

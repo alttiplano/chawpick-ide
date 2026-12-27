@@ -24,10 +24,20 @@ pub(crate) struct Content {
     confirm: bool,
     glow: crate::components::BottomGlow,
     last_scroll: Option<f32>,
+    pending_since: Option<f64>,
     pub action: Option<Action>,
 }
 
 impl Content {
+    // The app already repaints while the writer is pending. Avoid flashing on fast writes.
+    fn show_saving(&mut self, save: SaveState, now: f64) -> bool {
+        if save != SaveState::Pending {
+            self.pending_since = None;
+            return false;
+        }
+        now - *self.pending_since.get_or_insert(now) >= 0.5
+    }
+
     pub fn show(&mut self, ui: &mut Ui, nav: &mut Sidebar, jump: Option<Text>, view: &mut View<'_>) {
         if jump.is_some() {
             if nav.category != Category::Audio {
@@ -48,7 +58,7 @@ impl Content {
         }
         let mut area = rect.with_min_y(top + 8.).with_max_y(rect.bottom() - 12.);
         let save = view.store.save_state();
-        if save == SaveState::Pending {
+        if self.show_saving(save, ui.input(|i| i.time)) {
             // Keep controls stationary while the writer finishes between pointer events.
             let line = area
                 .with_min_y(top - 12.)
@@ -142,4 +152,18 @@ impl Content {
             ui.ctx().request_repaint();
         }
     }
+}
+
+#[test]
+fn saving_label_waits_for_a_slow_write_and_resets_after_completion_or_failure() {
+    let mut content = Content::default();
+    assert!(!content.show_saving(SaveState::Pending, 0.0));
+    assert!(!content.show_saving(SaveState::Saved, 0.1));
+    assert!(!content.show_saving(SaveState::Pending, 1.0));
+    assert!(!content.show_saving(SaveState::Pending, 1.49));
+    assert!(content.show_saving(SaveState::Pending, 1.5));
+    assert!(!content.show_saving(SaveState::Failed, 1.51));
+    assert!(!content.show_saving(SaveState::Pending, 2.0));
+    assert!(content.show_saving(SaveState::Pending, 2.6));
+    assert!(!content.show_saving(SaveState::Saved, 2.7));
 }

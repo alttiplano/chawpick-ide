@@ -146,10 +146,9 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
     let language = Language::Spanish;
     let motion = MotionPreference::Normal;
     let mut controls = Controls::default();
-    controls.wheels.push(app_preferences::Wheel {
-        slots: controls.wheels[0].slots,
-        ..app_preferences::Wheel::empty("Mobile".into())
-    });
+    let mut mobile = app_preferences::Wheel::empty("Mobile".into());
+    mobile.slots = controls.wheels[0].slots;
+    controls.wheels.push(mobile);
     controls.wheels[1].slots[0] = Some(WheelAction::BunDev);
     controls.wheels[1].shortcut = app_settings::shortcut(Key::B, None, Modifiers::ALT);
     for size in [crate::MIN_SIZE, crate::INITIAL_SIZE] {

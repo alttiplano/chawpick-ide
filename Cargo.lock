@@ -299,6 +299,7 @@ name = "app-preferences"
 version = "0.0.3"
 dependencies = [
  "app-i18n",
+ "getrandom 0.4.3",
  "serde",
  "serde_json",
  "sha2",

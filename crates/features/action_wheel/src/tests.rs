@@ -286,3 +286,24 @@ fn expanded_edge_is_clickable_during_motion_and_after_resize() {
         );
     }
 }
+
+#[test]
+fn future_action_does_not_run_on_click_or_release() {
+    let window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+    let mut wheel = Wheel::default();
+    wheel.slots[2] = Some(WheelAction::Unavailable);
+    let sectors = build_sectors(wheel.slots.map(|slot| slot.is_some()));
+    assert_eq!(click_outcome(&wheel, &sectors, vec2(0.7, 0.)), Outcome::Open);
+    let origin = window.screen().center();
+    let (mut session, start) = start_wheel(0, origin);
+    let wheels = [wheel];
+    let mut result = Outcome::Open;
+    window.run(start, |ui| result = draw(ui, &wheels, &mut session));
+    window.run(vec![Event::PointerMoved(origin + vec2(130., 0.))], |ui| {
+        result = draw(ui, &wheels, &mut session);
+    });
+    window.run(vec![key_event(Key::R, false, Modifiers::ALT)], |ui| {
+        result = draw(ui, &wheels, &mut session);
+    });
+    assert_eq!(result, Outcome::Cancel);
+}

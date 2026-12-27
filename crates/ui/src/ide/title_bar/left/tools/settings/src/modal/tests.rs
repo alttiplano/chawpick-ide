@@ -378,9 +378,9 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     let menu = Language::English.text(Text::ToggleStartMenu);
     h.click("Global");
     h.click(code);
-    h.press(Key::Backtick, Modifiers::CTRL);
+    h.press(Key::Backtick, app_window::test_support::PRIMARY_MODIFIER);
     let ctrl = h.store.preferences().controls.modes[0].unwrap();
-    assert_eq!(ctrl.to_string(), "Ctrl+`");
+    assert_eq!(ctrl.to_string(), format!("{}+`", app_preferences::Shortcut::PRIMARY));
 
     let press = |key, physical_key, modifiers| {
         [true, false]
@@ -394,16 +394,27 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
             .to_vec()
     };
     h.click(code);
-    h.draw(press(Key::Backtick, Key::Quote, Modifiers::CTRL | Modifiers::SHIFT));
+    h.draw(press(
+        Key::Backtick,
+        Key::Quote,
+        app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
+    ));
     assert_eq!(h.store.preferences().controls.modes[0], Some(ctrl));
-    h.draw(press(Key::Pipe, Key::Backtick, Modifiers::CTRL | Modifiers::SHIFT));
+    h.draw(press(
+        Key::Pipe,
+        Key::Backtick,
+        app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
+    ));
     assert_eq!(
         h.store.preferences().controls.modes[0].unwrap().to_string(),
-        "Ctrl+Shift+`"
+        format!("{}+Shift+`", app_preferences::Shortcut::PRIMARY)
     );
 
-    h.press(Key::F, Modifiers::CTRL);
-    let results = h.draw(vec![Event::Text("Ctrl + Alt + `".into())]);
+    h.press(Key::F, app_window::test_support::PRIMARY_MODIFIER);
+    let results = h.draw(vec![Event::Text(format!(
+        "{} + Alt + `",
+        app_preferences::Shortcut::PRIMARY
+    ))]);
     find(&results, menu);
     assert!(!results.iter().any(|w| w.text == code));
     h.click(menu);
@@ -413,7 +424,11 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     assert_eq!(h.store.preferences().controls, Controls::default());
     h.press(Key::Escape, Modifiers::NONE);
     h.click(code);
-    h.draw(press(Key::Quote, Key::Backtick, Modifiers::CTRL | Modifiers::ALT));
+    h.draw(press(
+        Key::Quote,
+        Key::Backtick,
+        app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT,
+    ));
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.start_menu, None);
     assert_eq!(controls.modes[0], Some(Controls::DEFAULT_START_MENU));
@@ -448,12 +463,12 @@ fn shortcut_recording_transfers_keys_and_restores_defaults() {
     let left = Language::English.text(Text::ToggleLeft);
     h.click(left);
     h.press(Key::D, Modifiers::NONE);
-    h.press(Key::Num2, Modifiers::CTRL);
+    h.press(Key::Num2, app_window::test_support::PRIMARY_MODIFIER);
     let combo = h.store.preferences().controls.panels[0].unwrap();
     assert!(combo.ctrl);
     assert_eq!(combo.key, '2');
     h.click(Language::English.text(Text::ToggleBottom));
-    h.press(Key::Num2, Modifiers::CTRL);
+    h.press(Key::Num2, app_window::test_support::PRIMARY_MODIFIER);
     assert_eq!(h.store.preferences().controls.panels[0], None);
     assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(left);
@@ -804,7 +819,9 @@ fn named_wheels_are_created_with_no_shortcut_and_removal_needs_confirmation() {
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.wheels.len(), 2);
-    assert_eq!(controls.wheels[1], app_preferences::Wheel::empty("Desktop".into()));
+    assert_eq!(controls.wheels[1].name, "Desktop");
+    assert_eq!(controls.wheels[1].slots, [None; 8]);
+    assert_eq!(controls.wheels[1].shortcut, None);
     assert!(!controls.can_add_wheel("desktop"));
     h.click(label(Text::RemoveWheel));
     h.click_wheel_control(label(Text::Cancel));
@@ -1582,4 +1599,54 @@ fn clearing_down_from_a_full_wheel_keeps_balanced_add_buttons_and_inserts_into_a
         5
     );
     assert_eq!(plus_buttons(&mut h).len(), 3);
+}
+
+#[test]
+fn restoring_one_shortcut_preserves_other_changes_and_handles_a_transfer() {
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let left = Language::English.text(Text::ToggleLeft);
+    let bottom = Language::English.text(Text::ToggleBottom);
+    h.click(left);
+    h.press(Key::R, Modifiers::ALT);
+    let c = &h.store.preferences().controls;
+    assert_eq!(c.wheels[0].shortcut, None);
+    assert_eq!(c.panels[0].unwrap().key, 'R');
+    assert_eq!(c.lookup(app_preferences::Controls::default_panels()[0].unwrap()), None);
+    h.click(bottom);
+    h.press(Key::Q, Modifiers::ALT);
+    h.click(left);
+    h.click(Language::English.text(Text::ResetShortcut));
+    let c = &h.store.preferences().controls;
+    assert_eq!(c.panels[0].unwrap().key, 'Q');
+    assert_eq!(c.panels[1], None);
+    assert_eq!(c.wheels[0].shortcut, None);
+    h.click(bottom);
+    h.press(Key::Backspace, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.panels,
+        app_preferences::Controls::default_panels()
+    );
+}
+
+#[test]
+fn moving_custom_tabs_keeps_the_shortcut_and_selection_after_reload() {
+    use app_preferences::{Binding, Controls, Wheel};
+    let mut h = Harness::new();
+    let mut c = Controls::default();
+    c.wheels
+        .extend(["First", "Second"].map(|name| Wheel::empty(name.into())));
+    c.set_shortcut(Binding::Wheel(1), c.panels[0]);
+    let saved = c.wheels[1].clone();
+    h.store.set_controls(c);
+    h.click("Action wheel");
+    h.click_wheel_control("First");
+    h.click("Move wheel right");
+    assert_eq!(h.store.preferences().controls.wheels[2], saved);
+    h.click("Move wheel left");
+    assert_eq!(h.store.preferences().controls.wheels[1], saved);
+    h.click("Move wheel right");
+    drop(h.store);
+    let restored = PreferenceStore::load_from(h._folder.path().join("settings.json"));
+    assert_eq!(restored.preferences().controls.wheels[2], saved);
 }

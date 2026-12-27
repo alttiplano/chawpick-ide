@@ -186,6 +186,7 @@ impl Ide {
             && self.wheel.is_none()
             && !self.title_bar.menu_open()
             && !self.status_bar.notifications_open()
+            && !self.status_bar.radar_menu_open()
             && let Some(triggered) = shortcuts::pressed(ctx, controls, self.status_bar.start_menu_open())
         {
             match triggered.binding {

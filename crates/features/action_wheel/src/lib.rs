@@ -55,7 +55,14 @@ impl Session {
 }
 
 fn mods_held(mods: Modifiers, shortcut: Shortcut) -> bool {
-    (!shortcut.alt || mods.alt) && (!shortcut.ctrl || mods.ctrl) && (!shortcut.shift || mods.shift)
+    (!shortcut.alt || mods.alt)
+        && (!shortcut.ctrl
+            || if cfg!(target_os = "macos") {
+                mods.mac_cmd
+            } else {
+                mods.ctrl
+            })
+        && (!shortcut.shift || mods.shift)
 }
 
 fn build_sectors(occupied: [bool; 8]) -> Vec<Sector> {
@@ -172,7 +179,7 @@ pub fn show(
     if released {
         return hovered_slot
             .and_then(|slot| wheel.slots[slot])
-            .filter(|action| !action.needs_project())
+            .filter(|action| action.runnable())
             .map_or(Outcome::Cancel, Outcome::Run);
     }
 
@@ -215,7 +222,7 @@ fn click_outcome(wheel: &Wheel, sectors: &[Sector], offset: Vec2) -> Outcome {
         .iter()
         .find(|sector| sector.contains(offset))
         .and_then(|sector| wheel.slots[sector.slot])
-        .filter(|action| !action.needs_project())
+        .filter(|action| action.runnable())
         .map_or(Outcome::Open, Outcome::Run)
 }
 
@@ -236,7 +243,7 @@ fn draw_wheel(
     let painter = ui.painter();
     radial::paint_housing(painter, center, radius, p);
 
-    let hovered_runnable = hovered_slot.is_some_and(|i| wheel.slots[i].is_some_and(|a| !a.needs_project()));
+    let hovered_runnable = hovered_slot.is_some_and(|i| wheel.slots[i].is_some_and(WheelAction::runnable));
     if hovered_runnable {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
@@ -253,7 +260,7 @@ fn draw_wheel(
         let Some(action) = wheel.slots[sector.slot] else {
             continue;
         };
-        let runnable = !action.needs_project();
+        let runnable = action.runnable();
         let pos = center + sector.offset * radius;
         let button = ui.interact(
             Rect::from_center_size(pos, Vec2::splat(radius * 0.21)),
@@ -269,7 +276,11 @@ fn draw_wheel(
         sector.paint(painter, center, radius, action, action.sector_label(language), state);
         let clicked = runnable && button.clicked();
         if !runnable && hovered {
-            button.on_hover_text(language.text(Text::WheelUnavailable));
+            button.on_hover_text(language.text(if action == WheelAction::Unavailable {
+                Text::ActionUnavailable
+            } else {
+                Text::WheelUnavailable
+            }));
         }
         if clicked {
             outcome = Outcome::Run(action);
