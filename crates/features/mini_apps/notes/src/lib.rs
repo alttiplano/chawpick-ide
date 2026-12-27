@@ -24,6 +24,7 @@ pub struct Notes {
     notice: Option<Text>,
     loading: bool,
     deleting: bool,
+    deleted: Option<(Instant, usize, Note)>,
 }
 
 impl Notes {
@@ -40,6 +41,7 @@ impl Notes {
             notice: None,
             loading,
             deleting: false,
+            deleted: None,
         };
         if !loading {
             app.ensure_note();
@@ -73,7 +75,8 @@ impl Notes {
     }
 
     fn remove(&mut self) {
-        self.notes.remove(self.active);
+        let removed = self.notes.remove(self.active);
+        self.deleted = Some((Instant::now() + Duration::from_secs(5), self.active, removed));
         self.ensure_note();
     }
 
@@ -97,8 +100,8 @@ impl Notes {
         self.editor.focus = true;
     }
 
-    pub fn confirming_delete(&self) -> bool {
-        self.editor.confirm
+    pub fn handles_escape(&self) -> bool {
+        self.editor.confirm || self.editor.find.is_some()
     }
 
     fn act(&mut self, action: Action, ctx: &Context) {
@@ -120,6 +123,20 @@ impl Notes {
                     store.send(Command::Delete(self.notes[self.active].id.clone()));
                 } else {
                     self.remove();
+                }
+            }
+            Action::Undo => {
+                if let Some((until, index, note)) = self.deleted.take()
+                    && Instant::now() < until
+                {
+                    self.flush();
+                    if self.notes[0].placeholder {
+                        self.notes.clear();
+                    }
+                    self.active = index.min(self.notes.len());
+                    self.notes.insert(self.active, note);
+                    self.editor.select();
+                    self.save();
                 }
             }
             Action::Import | Action::Export if self.transfer.is_none() => {
@@ -203,9 +220,18 @@ impl Notes {
         if self.deleting {
             ui.disable();
         }
+        if let Some((until, ..)) = &self.deleted {
+            let remaining = until.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.deleted = None;
+            } else {
+                ui.ctx().request_repaint_after(remaining);
+            }
+        }
         let note = &self.notes[self.active];
         let notice = note
             .failure
+            .or(self.deleted.as_ref().map(|_| Text::NoteDeleted))
             .or(self.notice)
             .or(self.store.is_none().then_some(Text::NoteTemp));
         let before = note.revision;

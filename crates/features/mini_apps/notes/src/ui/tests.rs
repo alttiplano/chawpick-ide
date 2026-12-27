@@ -11,7 +11,7 @@ fn headings_and_strong_text_use_bold_only_in_preview() {
         let mut editor = Editor::default();
         editor.select();
         let mut notes = [Note::new(String::new())];
-        let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`\n```sh\n## example\n```\n\n---";
+        let body = "# Plan\n## Viaje\nCafé **rosa** y `**literal**`\n```sh\n## example\n```\n\n---\n<br>\n**uno<br/>dos**<br />fin\n```html\n<BR>\n```";
         let mut draw = |events| {
             window.run(events, |ui| {
                 editor.show(ui, Language::English, &mut notes, 0, None);
@@ -56,6 +56,12 @@ fn headings_and_strong_text_use_bold_only_in_preview() {
         assert_eq!(at("```sh").color, code_color(theme));
         assert_eq!(at("example").color, code_color(theme));
         assert_eq!(at("---").color, palette.muted);
+        for tag in ["<br>", "<br/>", "<br />"] {
+            assert_eq!(at(tag).color, at("---").color);
+        }
+        assert_eq!(at("dos").color, strong_color(theme));
+        assert_eq!(at("fin").color, palette.foreground);
+        assert_eq!(at("<BR>").color, code_color(theme));
         let ink = job("## example").sections[0].format.color;
         assert!(ink.b() > ink.r());
         assert_eq!(at("example").font_id, at("Café").font_id);
@@ -422,4 +428,83 @@ fn toolbar_at_minimum_size() {
             assert!(window.screen().contains_rect(rect), "{rect:?}");
         }
     }
+}
+
+#[test]
+fn checkbox_pointer_ctrl_click_and_web_links() {
+    let window = Window::new(vec2(900., 540.), 1., 1.);
+    let mut editor = Editor::default();
+    let body = "Café\n- [ ] Viaje\n\nIr a [sitio](https://example.org/) o [local](file:///tmp/a)";
+    let mut notes = [Note::new(body.into())];
+    let mut draw = |events, ctrl| {
+        let mut url = None;
+        let out = window.run(events, |ui| {
+            ui.input_mut(|i| i.modifiers.ctrl = ctrl);
+            editor.show(ui, Language::English, &mut notes, 0, None);
+            url = ui.ctx().output(|o| {
+                o.commands.iter().find_map(|c| match c {
+                    egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
+                    _ => None,
+                })
+            });
+        });
+        (out, notes[0].body.clone(), url)
+    };
+    let out = draw(vec![], false).0;
+    let check = find(&out.widgets, "Viaje").rect.center();
+    assert_eq!(
+        draw(pointer(check, None), false).0.cursor,
+        egui::CursorIcon::PointingHand
+    );
+    let pos = out
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == body => Some(
+                t.pos
+                    + t.galley
+                        .pos_from_cursor(egui::text::CCursor::new(8usize))
+                        .center()
+                        .to_vec2(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    draw(pointer(pos, Some(true)), true);
+    assert!(draw(pointer(pos, Some(false)), true).1.contains("[x]"));
+    let widgets = draw(vec![], false).0.widgets;
+    assert_eq!(widgets.iter().filter(|w| w.role == egui::Role::Link).count(), 1);
+    let link = find(&widgets, "https://example.org/").rect.center();
+    draw(pointer(link, Some(true)), false);
+    assert_eq!(
+        draw(pointer(link, Some(false)), false).2.as_deref(),
+        Some("https://example.org/")
+    );
+}
+
+#[test]
+fn switching_notes_preserves_scroll_and_caret() {
+    let window = Window::new(vec2(720., 400.), 1., 1.);
+    let mut editor = Editor::default();
+    let mut notes = [Note::new("abc\n".repeat(80)), Note::new("otro".into())];
+    let mut draw = |i: usize, switch: bool, events| {
+        if switch {
+            editor.select();
+        }
+        window.frame(events, |ui| {
+            editor.show(ui, Language::English, &mut notes, i, None);
+        });
+        (editor.position, notes[i].scroll, notes[i].preview_scroll)
+    };
+    draw(0, true, vec![]);
+    draw(0, false, vec![]);
+    draw(0, false, press(Key::ArrowLeft));
+    for _ in 0..40 {
+        draw(0, false, vec![]);
+    }
+    let before = draw(0, false, vec![]);
+    assert!(before.1 > 0.);
+    draw(1, true, vec![]);
+    draw(0, true, vec![]);
+    assert_eq!(draw(0, false, vec![]), before);
 }

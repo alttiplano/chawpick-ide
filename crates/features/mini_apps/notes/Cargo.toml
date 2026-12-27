@@ -9,6 +9,8 @@ repository.workspace = true
 [dependencies]
 app-design.workspace = true
 app-i18n.workspace = true
+regex.workspace = true
+url.workspace = true
 pulldown-cmark.workspace = true
 getrandom.workspace = true
 serde.workspace = true

@@ -304,10 +304,12 @@ dependencies = [
  "egui",
  "getrandom 0.4.3",
  "pulldown-cmark",
+ "regex",
  "rfd",
  "serde",
  "serde_json",
  "tempfile",
+ "url",
 ]
 
 [[package]]

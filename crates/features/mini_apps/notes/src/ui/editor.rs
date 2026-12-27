@@ -28,6 +28,7 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
         return job;
     }
     let mut strong = parsed.strong.iter().peekable();
+    let mut breaks = parsed.breaks.iter().peekable();
     let mut blocks = parsed.blocks.iter().peekable();
     for line in text.split_inclusive('\n') {
         let offset = job.text.len();
@@ -74,14 +75,14 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
                 let start = job.text.len();
                 let mut style = format.clone();
                 let mut stop = end;
-                if let Some(span) = strong.peek() {
-                    if start < span.start {
-                        stop = end.min(span.start);
-                    } else {
-                        style.color = super::strong_color(theme);
-                        stop = end.min(span.end);
-                        if stop == span.end {
-                            strong.next();
+                for (spans, color) in [(&mut strong, super::strong_color(theme)), (&mut breaks, p.muted)] {
+                    while spans.next_if(|span| span.end <= start).is_some() {}
+                    if let Some(span) = spans.peek() {
+                        if start < span.start {
+                            stop = stop.min(span.start);
+                        } else {
+                            style.color = color;
+                            stop = stop.min(span.end);
                         }
                     }
                 }
@@ -153,7 +154,11 @@ impl Editor {
         let separator = ui.max_rect().left() + gutter_width;
         ui.painter()
             .vline(separator, ui.max_rect().y_range(), (1., p.muted.gamma_multiply(0.18)));
-        let scroll = ScrollArea::vertical()
+        let mut scroll = ScrollArea::vertical();
+        if self.restore {
+            scroll = scroll.vertical_scroll_offset(note.scroll);
+        }
+        let scroll = scroll
             .auto_shrink([false, false])
             .id_salt(("write", &note.id))
             .show(ui, |ui| {
@@ -201,6 +206,39 @@ impl Editor {
                             note.update_parsed(parsed);
                         } else {
                             note.changed();
+                        }
+                    }
+                    if let Some(find) = &mut self.find {
+                        find.paint(ui, &out, note);
+                    }
+                    if out.response.hovered()
+                        && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
+                        && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
+                    {
+                        let mut prev = 0;
+                        let mut chars = 0;
+                        let ranges: Vec<_> = note
+                            .parsed
+                            .tasks
+                            .iter()
+                            .map(|&(at, _)| {
+                                chars += note.body[prev..at].chars().count();
+                                prev = at;
+                                chars..chars + 3
+                            })
+                            .collect();
+                        let mut target = None;
+                        super::spans(&out.galley, out.galley_pos, &ranges, |index, rect| {
+                            if rect.contains(pos) {
+                                target = Some(note.parsed.tasks[index]);
+                            }
+                        });
+                        if let Some((at, done)) = target {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            if ui.input(|i| i.pointer.primary_clicked()) {
+                                note.toggle_task(at, done);
+                                ui.ctx().request_repaint();
+                            }
                         }
                     }
                     if let Some(range) = out.cursor_range
@@ -266,10 +304,10 @@ impl Editor {
             });
         let max = scroll.content_size.y - scroll.inner_rect.height();
         let y = scroll.state.clamped_offset().y;
-        if max > 0. && (self.scroll - y).abs() > 0.5 {
+        if !self.restore && max > 0. && (note.scroll - y).abs() > 0.5 {
             self.follow = Some((y / max).clamp(0., 1.));
         }
-        self.scroll = y;
+        note.scroll = y;
     }
 }
 

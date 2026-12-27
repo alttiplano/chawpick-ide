@@ -9,6 +9,7 @@ pub(crate) struct Parsed {
     pub rows: Vec<Row>,
     pub tasks: Vec<(usize, bool)>,
     pub strong: Vec<Range<usize>>,
+    pub breaks: Vec<Range<usize>>,
     pub blocks: Vec<CodeBlock>,
     pub words: usize,
     pub lines: u32,
@@ -35,6 +36,7 @@ pub(crate) struct Part {
     pub text: String,
     pub strong: bool,
     pub italic: bool,
+    pub link: Option<std::sync::Arc<str>>,
     pub code: bool,
 }
 
@@ -61,6 +63,7 @@ impl Parsed {
             ..Self::default()
         };
         let mut row = Row::default();
+        let mut link = None;
         let mut lists = Vec::new();
         let (mut strong_depth, mut italic) = (0, false);
         let parse = |offset: usize| {
@@ -73,6 +76,13 @@ impl Parsed {
         while let Some((event, local)) = events.next() {
             let range = offset + local.start..offset + local.end;
             match event {
+                Event::Start(Tag::Link(_, target, _)) => {
+                    link = url::Url::parse(&target)
+                        .ok()
+                        .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+                        .map(|url| std::sync::Arc::<str>::from(url.as_str()));
+                }
+                Event::End(Tag::Link(..)) => link = None,
                 Event::Start(Tag::Heading(level, ..)) => {
                     result.push(&mut row);
                     row.heading = level as u8;
@@ -136,6 +146,7 @@ impl Parsed {
                     });
                 }
                 Event::Html(tag) if line_break(&tag) => {
+                    result.breaks.push(range.clone());
                     let heading = row.heading;
                     row.blank = row.parts.is_empty() && row.marker.is_none() && row.bullet.is_none();
                     result.rows.push(std::mem::take(&mut row));
@@ -180,6 +191,7 @@ impl Parsed {
                         text: text.to_string(),
                         strong: strong_depth > 0,
                         italic,
+                        link: link.clone(),
                         code: matches!(event, Event::Code(_)),
                     });
                 }

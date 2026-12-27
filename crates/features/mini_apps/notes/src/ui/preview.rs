@@ -6,6 +6,13 @@ use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::Language;
 use egui::{Color32, FontId, Label, ScrollArea, Stroke, TextFormat, Ui, text::LayoutJob};
 
+fn link_color(theme: egui::Theme) -> Color32 {
+    match theme {
+        egui::Theme::Dark => Color32::from_rgb(114, 199, 255),
+        egui::Theme::Light => Color32::from_rgb(0, 95, 173),
+    }
+}
+
 impl Editor {
     pub(super) fn preview(&mut self, ui: &mut Ui, note: &mut Note, lang: Language) {
         let p = Palette::of(ui.ctx());
@@ -15,7 +22,9 @@ impl Editor {
         let mut scroll = ScrollArea::vertical()
             .id_salt(("read", &note.id))
             .auto_shrink([false, false]);
-        if let Some(f) = self.follow.take() {
+        if self.restore {
+            scroll = scroll.vertical_scroll_offset(note.preview_scroll);
+        } else if let Some(f) = self.follow.take() {
             scroll = scroll.vertical_scroll_offset(f * self.preview_range);
         }
         let output = scroll.show(ui, |ui| {
@@ -44,7 +53,9 @@ impl Editor {
                         ui.horizontal_top(|ui| {
                             if let Some((at, done)) = row.marker {
                                 let mut value = done;
-                                let check = ui.add(egui::Checkbox::without_text(&mut value));
+                                let check = ui
+                                    .add(egui::Checkbox::without_text(&mut value))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                                 check.widget_info(|| {
                                     egui::WidgetInfo::selected(
                                         egui::Role::CheckBox,
@@ -67,8 +78,19 @@ impl Editor {
                                 3.. => 15.,
                                 _ => egui::TextStyle::Body.resolve(ui.style()).size,
                             };
+                            let mut links = Vec::new();
+                            let mut targets = Vec::new();
+                            let mut offset = 0;
                             for part in &row.parts {
-                                let color = if completed {
+                                let end = offset + part.text.chars().count();
+                                if let Some(url) = &part.link {
+                                    links.push(offset..end);
+                                    targets.push(url);
+                                }
+                                offset = end;
+                                let color = if part.link.is_some() {
+                                    link_color(theme)
+                                } else if completed {
                                     p.muted
                                 } else if part.code {
                                     Accent::Orange.color(theme)
@@ -100,7 +122,30 @@ impl Editor {
                                 };
                                 job.append(&part.text, 0., fmt);
                             }
-                            ui.add(Label::new(job).wrap());
+                            let label = Label::new(job).wrap();
+                            if links.is_empty() {
+                                ui.add(label);
+                            } else {
+                                let (origin, galley, _) = label.selectable(false).layout_in_ui(ui);
+                                ui.painter().galley(origin, galley.clone(), p.foreground);
+                                super::spans(&galley, origin, &links, |index, rect| {
+                                    let url = targets[index].as_ref();
+                                    let response = ui.interact(rect, ui.next_auto_id(), egui::Sense::click());
+                                    ui.skip_ahead_auto_ids(1);
+                                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, url));
+                                    if response.hovered() || response.has_focus() {
+                                        ui.painter()
+                                            .hline(rect.x_range(), rect.bottom() - 1., (1., link_color(theme)));
+                                    }
+                                    if response
+                                        .on_hover_text(url)
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                    }
+                                });
+                            }
                         });
                         if row.heading == 1 {
                             ui.separator();
@@ -108,10 +153,10 @@ impl Editor {
                     }
                 });
         });
+        note.preview_scroll = output.state.clamped_offset().y;
         self.preview_range = (output.content_size.y - output.inner_rect.height()).max(0.);
         if let Some((at, done)) = toggle {
-            note.body.replace_range(at + 1..at + 2, if done { " " } else { "x" });
-            note.changed();
+            note.toggle_task(at, done);
             ui.ctx().request_repaint();
         }
     }

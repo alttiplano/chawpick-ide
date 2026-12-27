@@ -1,5 +1,6 @@
 mod editor;
 mod empty;
+mod find;
 mod header;
 mod preview;
 mod toolbar;
@@ -13,6 +14,7 @@ pub(crate) enum Action {
     New(String),
     Rename(String),
     Delete,
+    Undo,
     Select(usize),
     Import,
     Export,
@@ -30,6 +32,8 @@ enum Mode {
 #[derive(Default)]
 pub(crate) struct Editor {
     mode: Mode,
+    pub(super) find: Option<find::Find>,
+    restore: bool,
     pub focus: bool,
     pub confirm: bool,
     draft: String,
@@ -40,7 +44,6 @@ pub(crate) struct Editor {
     renaming: bool,
     focus_name: bool,
     position: (usize, usize),
-    scroll: f32,
     follow: Option<f32>,
     preview_range: f32,
 }
@@ -74,6 +77,7 @@ impl Editor {
                 self.mode
             },
             focus: true,
+            restore: true,
             ..Self::default()
         };
     }
@@ -101,6 +105,12 @@ impl Editor {
             banner.horizontal_wrapped(|ui| {
                 ui.add_space(8.);
                 ui.label(lang.text(key));
+                if key == Text::NoteDeleted {
+                    if ui.link(lang.text(Text::NoteUndo)).clicked() {
+                        notice_action = Some(Action::Undo);
+                    }
+                    return;
+                }
                 let retry = key == Text::NoteSaveError;
                 if !matches!(key, Text::NoteTemp | Text::NoteConflict)
                     && ui
@@ -126,6 +136,9 @@ impl Editor {
         let note = &mut notes[active];
         if note.placeholder {
             return action;
+        }
+        if !self.confirm && !egui::Popup::is_any_open(ui.ctx()) {
+            self.find_bar(ui, lang, note, &mut content);
         }
         let (mut left, mut right) = (content, content);
         if self.mode == Mode::Split {
@@ -193,6 +206,7 @@ impl Editor {
             let mut preview = child(ui, right.with_min_y(y + 1.), "preview", Layout::top_down(Align::Min));
             self.preview(&mut preview, note, lang);
         }
+        self.restore = false;
         let words = lang.text_with(Text::NoteWords, &[("count", &note.parsed.words.to_string())]);
         ui.painter().text(
             footer.left_center() + vec2(14., 0.),
@@ -216,6 +230,37 @@ impl Editor {
             );
         }
         action
+    }
+}
+
+// Map sorted character ranges onto wrapped text without measuring each prefix again.
+fn spans(
+    galley: &egui::Galley,
+    origin: egui::Pos2,
+    ranges: &[std::ops::Range<usize>],
+    mut visit: impl FnMut(usize, Rect),
+) {
+    let (mut first, mut start) = (0, 0);
+    for row in &galley.rows {
+        while first < ranges.len() && ranges[first].end <= start {
+            first += 1;
+        }
+        if first == ranges.len() {
+            break;
+        }
+        let end = start + row.char_count_excluding_newline().0;
+        for (index, range) in ranges.iter().enumerate().skip(first) {
+            if range.start >= end {
+                break;
+            }
+            let left = row.x_offset(range.start.saturating_sub(start).into());
+            let right = row.x_offset((range.end.min(end) - start).into());
+            let pos = origin + row.pos.to_vec2() + vec2(left, 0.);
+            if right > left {
+                visit(index, Rect::from_min_size(pos, vec2(right - left, row.height())));
+            }
+        }
+        start = end + usize::from(row.ends_with_newline);
     }
 }
 

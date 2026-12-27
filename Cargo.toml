@@ -38,6 +38,8 @@ app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
 app-notes = { path = "crates/features/mini_apps/notes" }
+regex = "1.13.2" # Unicode-aware literal search in notes
+url = "2.5.9" # Validate Markdown web links
 pulldown-cmark = { version = "0.9.6", default-features = false } # Markdown events and source ranges
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file dialogs
 app-action-wheel = { path = "crates/features/action_wheel" }

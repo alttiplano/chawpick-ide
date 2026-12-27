@@ -337,3 +337,36 @@ fn header_actions_use_hand_cursor_and_borderless_controls() {
     }
     assert_eq!(app.notes[0].name, "Plan");
 }
+
+#[test]
+fn undo_restores_the_unsaved_body_and_name_on_disk_and_expires() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(800., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.act(Action::New("Viaje".into()), window.context());
+    let id = app.notes[0].id.clone();
+    app.notes[0].body = "último cambio".into();
+    app.due = Some(Instant::now() + Duration::from_secs(1));
+    app.act(Action::Delete, window.context());
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
+    let undo = find(&draw(vec![]), "Undo").rect.center();
+    draw(pointer(undo, Some(true)));
+    draw(pointer(undo, Some(false)));
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert_eq!(app.notes[0].id, id);
+    assert_eq!(app.notes[0].name, "Viaje");
+    assert_eq!(app.notes[0].body, "último cambio");
+    app.act(Action::Delete, window.context());
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    app.deleted.as_mut().unwrap().0 = Instant::now();
+    app.act(Action::Undo, window.context());
+    assert!(app.notes[0].placeholder);
+}

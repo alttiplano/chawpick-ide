@@ -8,6 +8,8 @@ pub(crate) struct Note {
     pub placeholder: bool,
     pub failure: Option<app_i18n::Text>,
     pub parsed: Parsed,
+    pub scroll: f32,
+    pub preview_scroll: f32,
 }
 
 impl Note {
@@ -24,9 +26,16 @@ impl Note {
             parsed: Parsed::new(&body),
             body,
             revision: 0,
+            scroll: 0.,
+            preview_scroll: 0.,
             placeholder: false,
             failure: None,
         }
+    }
+
+    pub fn toggle_task(&mut self, at: usize, done: bool) {
+        self.body.replace_range(at + 1..at + 2, if done { " " } else { "x" });
+        self.changed();
     }
 
     pub fn changed(&mut self) {

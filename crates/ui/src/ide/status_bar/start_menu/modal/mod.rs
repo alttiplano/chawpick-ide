@@ -48,7 +48,7 @@ impl Dialog {
             .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
         let backdrop = if ctx.theme() == egui::Theme::Dark { 155 } else { 90 };
         let escape = !egui::Popup::is_any_open(ctx)
-            && !notes.confirming_delete()
+            && !notes.handles_escape()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let modal = Modal::new(id)
             .area(area)
