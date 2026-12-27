@@ -100,18 +100,28 @@ impl Notifications {
         };
 
         let mut changed = false;
+        let mut closed_last_by_keyboard = false;
         if let Some(dismiss_id) = outcome.dismissed {
             self.store.dismiss(&dismiss_id);
             changed = true;
+            if self.store.visible_count() == 0 {
+                self.open = false;
+                closed_last_by_keyboard = outcome
+                    .dismissed_widget_id
+                    .is_some_and(|widget_id| ui.memory(|m| m.has_focus(widget_id)));
+            }
         }
 
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         if escape || outcome.close_clicked {
             self.open = false;
             trigger.request_focus();
+        } else if closed_last_by_keyboard {
+            trigger.request_focus();
         } else if !trigger.clicked() && !outcome.internal_interaction && outcome.clicked_elsewhere {
             self.open = false;
-        } else if trigger.clicked()
+        } else if self.open
+            && trigger.clicked()
             && trigger.has_focus()
             && let Some(focus_id) = outcome.initial_focus
         {
@@ -183,6 +193,7 @@ impl Notifications {
                 let resp = draw_entry(ui, entry, language, card_width);
                 if resp.dismissed {
                     outcome.dismissed = Some(entry.id.clone());
+                    outcome.dismissed_widget_id = resp.dismiss_id;
                     outcome.internal_interaction = true;
                 }
                 if resp.action_clicked {
@@ -284,6 +295,7 @@ struct PanelOutcome {
     internal_interaction: bool,
     initial_focus: Option<egui::Id>,
     dismissed: Option<NotificationId>,
+    dismissed_widget_id: Option<egui::Id>,
     action: Option<NotificationAction>,
 }
 

@@ -239,9 +239,15 @@ fn transitions_between_zero_one_two_and_three_notifications_grow_upward_and_pres
     find(&back_one.widgets, "No internet connection");
     assert!(!back_one.widgets.iter().any(|w| w.text == "Failed to save changes"));
 
-    // 1 -> 0 via individual dismiss restores empty state while panel stays open
+    // 1 -> 0 via individual dismiss closes the panel instead of opening the empty state.
     let dismiss_net = find(&back_one.widgets, "Dismiss No internet connection").rect.center();
-    let empty = click(&window, &mut bar, Language::English, dismiss_net);
+    let dismissed = click(&window, &mut bar, Language::English, dismiss_net);
+    assert!(!bar.notifications_open());
+    assert!(!dismissed.widgets.iter().any(|w| w.text == "No notifications"));
+
+    // Clicking the bell again with 0 active notifications opens the empty state.
+    let bell = window.screen().right_bottom() - vec2(13., 13.);
+    let empty = click(&window, &mut bar, Language::English, bell);
     assert!(bar.notifications_open());
     find(&empty.widgets, "No notifications");
 }
@@ -364,11 +370,13 @@ fn viewing_notifications_keeps_bell_indicator_until_dismissed_or_resolved() {
     assert!(!bar.notifications_open());
     assert!(has_dot(&closed_out));
 
-    // Reopening and clicking the individual × dismisses the notification and clears the indicator.
+    // Reopening and clicking the individual × dismisses the notification, closes the panel and clears the indicator.
     bar.notifications.open = true;
     draw(&window, &mut bar, Language::English, vec![]);
     let after_dismiss = click(&window, &mut bar, Language::English, dismiss);
     assert_eq!(bar.notifications.store().visible_count(), 0);
+    assert!(!bar.notifications_open());
+    assert!(!after_dismiss.widgets.iter().any(|w| w.text == "No notifications"));
     assert!(!has_dot(&after_dismiss));
 }
 
