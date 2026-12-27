@@ -180,6 +180,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CordPick => "CordPick",
         Text::ShareCode => "Share Code",
         Text::SearchSettings => "Buscar ajustes",
+        Text::ClearSearch => "Borrar búsqueda",
         Text::SearchShortcuts => "Buscar atajos",
         Text::SearchAgents => "Buscar agentes",
         Text::NoSettings => "Sin resultados",

@@ -170,6 +170,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CordPick => "CordPick",
         Text::ShareCode => "Share Code",
         Text::SearchSettings => "搜索设置",
+        Text::ClearSearch => "清除搜索",
         Text::SearchShortcuts => "搜索快捷键",
         Text::SearchAgents => "搜索智能体",
         Text::NoSettings => "未找到匹配项",

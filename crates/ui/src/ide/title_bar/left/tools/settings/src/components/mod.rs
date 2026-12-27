@@ -3,6 +3,7 @@ mod scroll;
 
 pub(crate) use app_design::components::paint_close_icon;
 use app_design::theme::{Accent, Palette};
+use app_i18n::{Language, Text};
 use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, epaint, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
@@ -80,7 +81,7 @@ pub(crate) fn glowing_label(
     painter.galley(start, text, color);
 }
 
-pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
+pub(crate) fn search(ui: &mut Ui, query: &mut String, lang: Language, hint: Text) -> egui::Response {
     let p = Palette::of(ui.ctx());
     let mut frame = Frame::new()
         .fill(p.control_hover)
@@ -92,14 +93,32 @@ pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Respo
         .content_ui
         .horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(16., 18.), egui::Sense::hover());
-            let input = ui.add(
+            let clear_size = vec2(22., 24.);
+            let width = ui.available_width() - clear_size.x - ui.spacing().item_spacing.x;
+            let mut input = ui.add(
                 TextEdit::singleline(query)
                     .align(egui::Align2::LEFT_CENTER)
-                    .desired_width(ui.available_width())
+                    .desired_width(width)
                     .frame(Frame::NONE)
-                    .hint_text(hint)
+                    .hint_text(lang.text(hint))
                     .char_limit(80),
             );
+            let (clear_rect, _) = ui.allocate_exact_size(clear_size, egui::Sense::hover());
+            // egui can release the focused field before delivering Escape to the modal.
+            let escape = (input.has_focus() || input.lost_focus())
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.memory(|m| m.top_modal_layer().is_none_or(|layer| layer == ui.layer_id()))
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            if query.is_empty() {
+                if escape {
+                    input.surrender_focus();
+                }
+            } else if escape || clear_search_button(ui, clear_rect, input.id, lang) {
+                query.clear();
+                input.mark_changed();
+                input.request_focus();
+                ui.ctx().request_repaint();
+            }
             let ink = if input.has_focus() {
                 p.muted.lerp_to_gamma(p.foreground, 0.25)
             } else {
@@ -119,6 +138,18 @@ pub(crate) fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Respo
     search
 }
 
+fn clear_search_button(ui: &Ui, rect: Rect, input: egui::Id, lang: Language) -> bool {
+    let button = ui.interact(rect, input.with("clear"), egui::Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.text(Text::ClearSearch)));
+    let p = Palette::of(ui.ctx());
+    let active = button.hovered() || button.has_focus();
+    if active {
+        ui.painter().rect_filled(rect, 5, p.control_pressed);
+    }
+    paint_close_icon(ui.painter(), rect.center(), if active { p.foreground } else { p.muted });
+    button.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 #[cfg(test)]
 #[test]
 fn search_uses_a_stable_neutral_border_and_emphasizes_the_focused_icon() {
@@ -133,7 +164,7 @@ fn search_uses_a_stable_neutral_border_and_emphasizes_the_focused_icon() {
         let mut draw = |events| {
             let output = window.run(events, |ui| {
                 ui.spacing_mut().interact_size.y = 24.;
-                search(ui, &mut query, "Search");
+                search(ui, &mut query, Language::English, Text::SearchSettings);
             });
             let field = output
                 .shapes
@@ -183,7 +214,7 @@ fn search_hint_and_query_stay_centered_with_the_icon() {
             let mut query = value.to_owned();
             let output = window.run(vec![], |ui| {
                 ui.spacing_mut().interact_size.y = 24.;
-                search(ui, &mut query, "Search");
+                search(ui, &mut query, Language::English, Text::SearchSettings);
             });
             let center = output
                 .shapes

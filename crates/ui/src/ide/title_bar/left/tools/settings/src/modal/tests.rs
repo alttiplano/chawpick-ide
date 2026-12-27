@@ -326,6 +326,53 @@ fn shortcut_search_shares_the_global_and_modes_heading_space() {
 }
 
 #[test]
+fn both_searches_clear_and_handle_escape_before_settings() {
+    use egui::{Key, Modifiers};
+
+    for sidebar in [true, false] {
+        let mut h = Harness::new();
+        let restored = if sidebar {
+            "Appearance"
+        } else {
+            Language::English.text(Text::SwitchCode)
+        };
+        if sidebar {
+            let field = h
+                .draw(vec![])
+                .into_iter()
+                .filter(|w| w.role == egui::accesskit::Role::TextInput)
+                .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+                .unwrap();
+            h.draw(pointer(field.rect.center(), Some(true)));
+            h.draw(pointer(field.rect.center(), Some(false)));
+        } else {
+            h.press(Key::F, Modifiers::COMMAND);
+            h.draw(vec![]);
+        }
+        let clear = Language::English.text(Text::ClearSearch);
+        for keyboard in [false, true] {
+            assert!(h.window.context().text_edit_focused());
+            h.draw(vec![Event::Text("zzzz".into())]);
+            let filtered = h.draw(vec![]);
+            find(&filtered, clear);
+            assert!(!filtered.iter().any(|w| w.text == restored));
+            if keyboard {
+                h.press(Key::Escape, Modifiers::NONE);
+            } else {
+                h.click(clear);
+            }
+            let results = h.draw(vec![]);
+            find(&results, restored);
+            assert!(!results.iter().any(|w| w.text == clear));
+            assert!(h.window.context().text_edit_focused());
+        }
+        h.press(Key::Escape, Modifiers::NONE);
+        assert!(!h.dialog.closing);
+        assert!(!h.window.context().text_edit_focused());
+    }
+}
+
+#[test]
 fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();

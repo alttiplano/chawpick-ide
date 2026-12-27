@@ -175,6 +175,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CordPick => "CordPick",
         Text::ShareCode => "Share Code",
         Text::SearchSettings => "Search settings",
+        Text::ClearSearch => "Clear search",
         Text::SearchShortcuts => "Search shortcuts",
         Text::SearchAgents => "Search agents",
         Text::NoSettings => "No matches",

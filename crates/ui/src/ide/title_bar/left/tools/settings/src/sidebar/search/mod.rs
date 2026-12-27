@@ -2,7 +2,7 @@ use app_i18n::{Language, Text};
 use egui::Ui;
 
 pub(super) fn show(ui: &mut Ui, lang: Language, query: &mut String) -> bool {
-    let search = crate::components::search(ui, query, lang.text(Text::SearchSettings));
+    let search = crate::components::search(ui, query, lang, Text::SearchSettings);
     search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 

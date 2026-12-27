@@ -242,6 +242,7 @@ texts! {
 
     // Settings
     SearchSettings,
+    ClearSearch,
     DocsAndTutorials,
     SearchShortcuts,
     SearchAgents,

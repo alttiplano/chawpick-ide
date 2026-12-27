@@ -56,7 +56,7 @@ pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) 
     let width = (space.width() * 0.46).clamp(190., 424.);
     let field = Rect::from_min_size(pos2(space.right() - width, top + 3.), vec2(width, 40.));
     let mut child = ui.new_child(UiBuilder::new().id_salt("shortcut_search").max_rect(field));
-    let search = crate::components::search(&mut child, query, lang.text(Text::SearchShortcuts));
+    let search = crate::components::search(&mut child, query, lang, Text::SearchShortcuts);
     let mut changed = search.changed();
     if !egui::Popup::is_any_open(ui.ctx()) {
         let find =

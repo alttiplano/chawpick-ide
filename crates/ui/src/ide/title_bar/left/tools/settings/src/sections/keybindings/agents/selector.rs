@@ -96,7 +96,7 @@ pub(super) fn popup(
         if trigger.clicked() {
             query.clear();
         }
-        let search = crate::components::search(ui, query, lang.text(Text::SearchAgents));
+        let search = crate::components::search(ui, query, lang, Text::SearchAgents);
         if trigger.clicked() {
             search.request_focus();
         }
