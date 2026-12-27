@@ -1,4 +1,5 @@
 mod account;
+mod connectivity;
 mod ide;
 mod onboarding;
 mod profile;
@@ -11,7 +12,7 @@ use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, fonts};
 use app_i18n::Language;
 use app_preferences::{AccentChoice, PreferenceStore, ThemeChoice};
-use app_window::{SetupWindow, SystemAppearance, WindowState, frame};
+use app_window::{OsConnectivity, SetupWindow, SystemAppearance, SystemConnectivity, WindowState, frame};
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
@@ -32,6 +33,7 @@ pub struct App {
     language: Language,
     onboarding: Option<Stage>,
     system: SystemAppearance,
+    connectivity: SystemConnectivity,
     window: WindowState,
     next_window: Option<egui::Vec2>,
     repaint: Arc<Mutex<egui::Context>>,
@@ -64,6 +66,7 @@ impl App {
         ctx.set_theme(theme_preference(preferences.theme));
         accent(preferences.accent).apply(ctx);
         let system = SystemAppearance::follow(ctx, wake());
+        let connectivity = SystemConnectivity::follow(wake());
         Self {
             launch,
             ide: Ide::default(),
@@ -75,6 +78,7 @@ impl App {
             preference_store,
             installed_fonts: None,
             system,
+            connectivity,
             window: WindowState::load(cc.storage, startup_size),
             next_window: None,
             repaint,
@@ -116,7 +120,13 @@ impl App {
         self.language = self.preference_store.preferences().language.unwrap_or(self.language);
     }
 
-    fn show_main(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, motion: MotionPreference) {
+    fn show_main(
+        &mut self,
+        ui: &mut egui::Ui,
+        frame: &eframe::Frame,
+        motion: MotionPreference,
+        connectivity: OsConnectivity,
+    ) {
         let typography = self.preference_store.preferences().typography;
         if self
             .installed_fonts
@@ -139,6 +149,7 @@ impl App {
             ide::Services {
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
+                connectivity,
             },
             self.language,
             motion,
@@ -163,6 +174,10 @@ impl App {
             }
             Some(Clicked::RetryRadar) => {
                 self.radar.stop();
+                ui.ctx().request_repaint();
+            }
+            Some(Clicked::RetrySave) => {
+                self.preference_store.retry_failed_save();
                 ui.ctx().request_repaint();
             }
             Some(Clicked::SetTheme(choice)) => {
@@ -201,6 +216,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         if let Some(updates) = &mut self.updates {
+            updates.set_notice_blocked(self.ide.notifications_open(), ui.ctx());
             let temporary = self.account.session().is_some_and(|s| !s.is_saved());
             updates.overlay(ui, self.language, motion, temporary);
         } else {
@@ -223,6 +239,7 @@ impl eframe::App for &mut App {
             return;
         }
         self.system.update(ui.ctx());
+        let os_connectivity = self.connectivity.update();
         let had_session = self.account.session().is_some();
         self.account.update(ui.ctx());
         if had_session && self.account.session().is_none() {
@@ -291,7 +308,7 @@ impl eframe::App for &mut App {
                 onboarding::WaitingOutcome::Done if signed_in => {
                     self.preference_store.set_voice_pending(false);
                     self.onboarding = None;
-                    self.show_main(ui, frame, motion);
+                    self.show_main(ui, frame, motion, os_connectivity);
                 }
                 onboarding::WaitingOutcome::ReopenBrowser => {
                     self.account.reopen_browser(ui.ctx());
@@ -304,7 +321,7 @@ impl eframe::App for &mut App {
                 }
             }
         } else if signed_in {
-            self.show_main(ui, frame, motion);
+            self.show_main(ui, frame, motion, os_connectivity);
         } else if self.account.needs_onboarding() {
             if cfg!(debug_assertions) {
                 self.updates = None;
@@ -320,6 +337,7 @@ impl eframe::App for &mut App {
         if (signed_in || self.account.needs_onboarding())
             && let Some(updates) = &mut self.updates
         {
+            updates.set_notice_blocked(signed_in && self.ide.notifications_open(), ui.ctx());
             updates.usable_frame(ui.ctx(), self.language);
         }
     }

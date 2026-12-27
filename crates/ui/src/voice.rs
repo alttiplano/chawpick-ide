@@ -26,10 +26,17 @@ impl Transfer for VoiceInstall {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VoiceAlert {
+    Downloading { percent: u8, auto_retry: bool },
+    Failed { reason: Text, network: bool },
+}
+
 #[derive(Default)]
 pub(super) enum Recovery<J = VoiceInstall> {
     #[default]
     Idle,
+    Completed,
     Waiting {
         id: &'static str,
         error: InstallError,
@@ -70,9 +77,32 @@ impl<J: Transfer> Recovery<J> {
 
     pub(super) fn status(&self) -> Option<Result<u8, Text>> {
         match self {
-            Self::Idle => None,
+            Self::Idle | Self::Completed => None,
             Self::Waiting { error, .. } => Some(Err(message(*error))),
             Self::Running { job, .. } => Some(Ok(job.percent())),
+        }
+    }
+
+    pub(super) fn alert(&self) -> Option<VoiceAlert> {
+        match self {
+            Self::Idle | Self::Completed => None,
+            Self::Waiting { error, .. } => Some(VoiceAlert::Failed {
+                reason: message(*error),
+                network: matches!(error, InstallError::Network),
+            }),
+            Self::Running { job, attempt, .. } => Some(VoiceAlert::Downloading {
+                percent: job.percent(),
+                auto_retry: *attempt > 0,
+            }),
+        }
+    }
+
+    pub(super) fn take_completed(&mut self) -> bool {
+        if matches!(self, Self::Completed) {
+            *self = Self::Idle;
+            true
+        } else {
+            false
         }
     }
 
@@ -85,7 +115,7 @@ impl<J: Transfer> Recovery<J> {
         if let Self::Running { id, job, attempt } = self {
             if let Some(result) = job.poll() {
                 *self = match result {
-                    Ok(()) => Self::Idle,
+                    Ok(()) => Self::Completed,
                     Err(error) => Self::failed(id, error, *attempt, now),
                 };
             }

@@ -9,6 +9,7 @@ pub struct Palette {
     pub foreground: Color32,
     /// Keep at least 4.5:1 contrast against the background in both themes.
     pub muted: Color32,
+    pub info: Color32,
     pub success: Color32,
     pub danger: Color32,
     pub danger_pressed: Color32,
@@ -24,6 +25,7 @@ const DARK: Palette = Palette {
     background:           Color32::from_rgb(0x14, 0x14, 0x13),
     foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
+    info:                 Accent::Blue.color(Theme::Dark),
     success:              Color32::from_rgb(0x22, 0xc5, 0x5e),
     danger:               Color32::from_rgb(0xff, 0x85, 0x85),
     danger_pressed:       Color32::from_rgb(0xff, 0x6b, 0x6b),
@@ -39,6 +41,7 @@ const LIGHT: Palette = Palette {
     background:           Color32::from_rgb(0xf7, 0xf5, 0xef),
     foreground:           Color32::from_rgb(0x3c, 0x3c, 0x40),
     muted:                Color32::from_rgb(0x6b, 0x6a, 0x6c),
+    info:                 Accent::Blue.color(Theme::Light),
     success:              Color32::from_rgb(0x15, 0x68, 0x35),
     danger:               Color32::from_rgb(0xb2, 0x30, 0x30),
     danger_pressed:       Color32::from_rgb(0x9a, 0x20, 0x20),

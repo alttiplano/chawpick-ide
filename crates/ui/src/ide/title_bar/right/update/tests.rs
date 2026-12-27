@@ -541,3 +541,27 @@ fn dismissing_the_popup_for_the_quick_menu_keeps_the_download_running() {
     window.run_at(32., vec![], |ui| updates.tick(ui, MotionPreference::Reduced));
     assert_eq!(updates.preview.step, Step::Verifying);
 }
+
+#[test]
+fn update_notice_defers_while_notification_center_is_open_and_resumes_afterward() {
+    let window = Window::new(vec2(640., 400.), 1., 1.);
+    let mut updates = Updates::new();
+    updates.preview.step = Step::Current;
+    updates.preview.notice_until = Some(6.0);
+    let message = Language::English.text_with(Text::UpdateSuccess, &[("version", preview_target())]);
+
+    let out = window.run_at(2.0, vec![], |ui| {
+        updates.set_notice_blocked(true, ui.ctx());
+        updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+    });
+    assert!(!out.widgets.iter().any(|w| w.text == message));
+    assert!(!updates.has_visible_notice());
+
+    // Even after the original wall-clock time has passed, unblocking resumes the remaining duration.
+    let out = window.run_at(20.0, vec![], |ui| {
+        updates.set_notice_blocked(false, ui.ctx());
+        updates.overlay(ui, Language::English, MotionPreference::Reduced, false);
+    });
+    find(&out.widgets, &message);
+    assert!(updates.has_visible_notice());
+}

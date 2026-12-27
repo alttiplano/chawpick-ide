@@ -18,11 +18,13 @@ pub(super) use title_bar::Updates;
 pub(super) struct Services<'a> {
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
+    pub connectivity: app_window::OsConnectivity,
 }
 
 pub(super) enum Clicked {
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
+    RetrySave,
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
@@ -39,11 +41,16 @@ pub(super) struct Ide {
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     pub(super) voice: crate::voice::Recovery,
+    connectivity: crate::connectivity::ConnectivityTracker,
     started: bool,
     wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
+    pub(super) fn notifications_open(&self) -> bool {
+        self.status_bar.notifications_open()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -53,7 +60,11 @@ impl Ide {
         motion: MotionPreference,
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
-        let Services { mut updates, radar } = services;
+        let Services {
+            mut updates,
+            radar,
+            connectivity,
+        } = services;
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
@@ -96,17 +107,20 @@ impl Ide {
             self.voice.update(ui.ctx(), None);
         }
         let save = store.save_state();
-        self.status_bar.alerts = status_bar::Alerts {
-            save_failed: save == app_preferences::SaveState::Failed,
-            voice: self.voice.status(),
-        };
-        let status_action = self.status_bar.show(
+        if self.update_connectivity_and_alerts(
             ui,
+            session.map(Session::user_id),
             session.is_some_and(Session::is_offline),
-            language,
-            session.map(|_| view),
-            menu,
-        );
+            connectivity,
+            save == app_preferences::SaveState::Failed,
+        ) && let Some(session) = session
+        {
+            session.retry_now();
+        }
+        self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
+        let status_action =
+            self.status_bar
+                .show(ui, session.map(Session::user_id), language, session.map(|_| view), menu);
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
@@ -237,6 +251,44 @@ impl Ide {
             ctx.request_repaint();
         }
         action
+    }
+
+    fn update_connectivity_and_alerts(
+        &mut self,
+        ui: &egui::Ui,
+        owner: Option<&str>,
+        session_offline: bool,
+        connectivity: app_window::OsConnectivity,
+        save_failed: bool,
+    ) -> bool {
+        let mut retry_services = false;
+        let no_internet = if owner.is_some() {
+            self.connectivity.sync_owner(owner);
+            let net = self.connectivity.update(connectivity, ui.input(|i| i.time));
+            if let Some(delay) = net.next_check_in {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(delay));
+            }
+            retry_services = net.retry_services;
+            if net.back_online {
+                self.status_bar.push_floating(status_bar::FloatingNotice::back_online());
+            }
+            if self.voice.take_completed() {
+                self.status_bar
+                    .push_floating(status_bar::FloatingNotice::voice_installed());
+            }
+            net.no_internet
+        } else {
+            self.connectivity.sync_owner(None);
+            false
+        };
+        self.status_bar.alerts = status_bar::Alerts {
+            no_internet,
+            account_reconnecting: session_offline,
+            save_failed,
+            voice: self.voice.alert(),
+        };
+        retry_services
     }
 
     fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {

@@ -4,8 +4,9 @@ mod start_menu;
 mod surface;
 
 use super::{Clicked, radar::RadarView};
-use app_i18n::{Language, Text};
+use app_i18n::Language;
 use eframe::egui;
+pub(super) use notifications::{Alerts, FloatingNotice, NotificationAction};
 pub(super) use start_menu::Dialog as MiniAppDialog;
 use start_menu::MiniApp;
 
@@ -15,15 +16,10 @@ pub(super) struct MenuShortcut {
     pub pressed: bool,
 }
 
-#[derive(Default, Clone, Copy)]
-pub(super) struct Alerts {
-    pub save_failed: bool,
-    pub voice: Option<Result<u8, Text>>,
-}
-
 #[derive(Default)]
 pub(super) struct StatusBar {
     pub(super) alerts: Alerts,
+    pub(super) floating_blocked: bool,
     start_menu: start_menu::StartMenu,
     notifications: notifications::Notifications,
     pins: radar_pin::Pins,
@@ -32,6 +28,10 @@ pub(super) struct StatusBar {
 impl StatusBar {
     pub(super) fn notifications_open(&self) -> bool {
         self.notifications.is_open()
+    }
+
+    pub(super) fn push_floating(&mut self, notice: FloatingNotice) {
+        self.notifications.push_floating(notice);
     }
 
     pub(super) fn start_menu_open(&self) -> bool {
@@ -45,7 +45,7 @@ impl StatusBar {
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
-        offline: bool,
+        owner: Option<&str>,
         language: Language,
         radar: Option<RadarView<'_>>,
         menu: MenuShortcut,
@@ -58,21 +58,22 @@ impl StatusBar {
                 surface::shadow(ui, bar);
                 let action = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.notifications.show(ui, bar, language, offline, self.alerts);
-                        if offline {
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(language.text(Text::Offline)).weak()).truncate(),
-                            )
-                            .on_hover_text(language.text(Text::OfflineDetail));
-                        }
+                        let notice_action = self
+                            .notifications
+                            .show(ui, bar, language, owner, self.alerts, self.floating_blocked)
+                            .map(|action| match action {
+                                NotificationAction::RetrySave => Clicked::RetrySave,
+                            });
                         let Some(view) = radar else {
                             self.pins = radar_pin::Pins::default();
-                            return None;
+                            return notice_action;
                         };
-                        let metric = self.pins.show(ui, language, view)?;
-                        let mut next = view.preferences.clone();
-                        next.pinned.remove(&metric);
-                        Some(Clicked::SetRadar(next))
+                        let radar_action = self.pins.show(ui, language, view).map(|metric| {
+                            let mut next = view.preferences.clone();
+                            next.pinned.remove(&metric);
+                            Clicked::SetRadar(next)
+                        });
+                        notice_action.or(radar_action)
                     })
                     .inner;
                 self.start_menu.button(ui, bar, language, menu);
@@ -111,6 +112,7 @@ fn paint_icon(
 mod tests {
     use super::*;
     use crate::test_support::{Window, find};
+    use app_i18n::Text;
 
     #[test]
     fn both_icons_show_a_pointer_and_only_the_logo_darkens() {
@@ -128,7 +130,7 @@ mod tests {
                     let out = window.run(pointer(pos, None), |ui| {
                         accent.apply(ui.ctx());
                         assert!(
-                            bar.show(ui, false, Language::English, None, Default::default())
+                            bar.show(ui, None, Language::English, None, Default::default())
                                 .is_none()
                         );
                     });
@@ -152,7 +154,7 @@ mod tests {
         for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
             window.set_theme(theme);
             let output = window.run(vec![], |ui| {
-                bar.show(ui, false, Language::English, None, Default::default());
+                bar.show(ui, None, Language::English, None, Default::default());
             });
             let screen = window.screen();
             let edge = screen.bottom() - 26.;
@@ -172,13 +174,25 @@ mod tests {
     }
 
     #[test]
-    fn offline_status_has_no_menu_actions() {
+    fn offline_status_has_no_menu_actions_or_permanent_reconnecting_label() {
         for language in Language::ALL {
+            let mut bar = StatusBar {
+                alerts: Alerts {
+                    account_reconnecting: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
             let widgets = Window::new(crate::MIN_SIZE, 1., 1.).frame(vec![], |ui| {
-                StatusBar::default().show(ui, true, language, None, Default::default());
+                bar.show(ui, Some("u1"), language, None, Default::default());
             });
-            let offline = find(&widgets, language.text(Text::Offline)).rect;
-            assert!(offline.left() > crate::MIN_SIZE.x / 2. && offline.right() <= crate::MIN_SIZE.x);
+            assert!(!widgets.iter().any(|item| item.text == language.text(Text::Offline)));
+            assert!(
+                !widgets
+                    .iter()
+                    .any(|item| item.text == language.text(Text::AccountReconnecting))
+            );
+            find(&widgets, language.text(Text::Notifications));
             assert!(!widgets.iter().any(|item| item.text.contains(app_brand::DISPLAY_NAME)));
             for action in [Text::Wheel, Text::CheckForUpdates, Text::ViewProfile, Text::SignOut] {
                 assert!(!widgets.iter().any(|w| w.text == language.text(action)));

@@ -1,3 +1,4 @@
+mod connectivity;
 mod dialog;
 pub mod frame;
 #[cfg(target_os = "linux")]
@@ -9,6 +10,7 @@ mod state;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+pub use connectivity::{OsConnectivity, SystemConnectivity};
 pub use dialog::show_dialog;
 pub use frame::NATIVE_TITLE_BAR;
 #[cfg(target_os = "linux")]

@@ -1,0 +1,430 @@
+use std::collections::HashSet;
+
+use app_design::components::notice::{NoticeIcon, NoticeTone};
+use app_i18n::{Language, Text};
+
+use crate::voice::VoiceAlert;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NotificationId {
+    NoInternet,
+    AccountReconnecting,
+    VoiceDownload,
+    VoiceError,
+    SaveFailed,
+    /// Stable namespace for future features (Notes, Mini Apps, sync, agents) and tests.
+    #[cfg(test)]
+    Custom(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotificationContent {
+    Text(Text),
+    VoiceDownloading(u8),
+    #[cfg(test)]
+    Custom(String),
+}
+
+impl NotificationContent {
+    pub(crate) fn resolve(&self, language: Language) -> String {
+        match self {
+            Self::Text(key) => language.text(*key).to_owned(),
+            Self::VoiceDownloading(0) => language.text(Text::VoiceDownloadingStart).to_owned(),
+            Self::VoiceDownloading(percent) => {
+                language.text_with(Text::VoiceDownloadingNotice, &[("percent", &percent.to_string())])
+            }
+            #[cfg(test)]
+            Self::Custom(text) => text.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotificationAction {
+    RetrySave,
+}
+
+impl NotificationAction {
+    pub(crate) fn label(self, language: Language) -> &'static str {
+        match self {
+            Self::RetrySave => language.text(Text::TryAgain),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NotificationEntry {
+    pub id: NotificationId,
+    pub tone: NoticeTone,
+    pub icon: NoticeIcon,
+    pub content: NotificationContent,
+    pub detail: Option<Text>,
+    pub action: Option<NotificationAction>,
+    pub progress: Option<f32>,
+    pub read: bool,
+}
+
+impl NotificationEntry {
+    pub(crate) fn new(id: NotificationId, tone: NoticeTone, icon: NoticeIcon, content: NotificationContent) -> Self {
+        Self {
+            id,
+            tone,
+            icon,
+            content,
+            detail: None,
+            action: None,
+            progress: None,
+            read: false,
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Alerts {
+    pub no_internet: bool,
+    pub account_reconnecting: bool,
+    pub save_failed: bool,
+    pub voice: Option<VoiceAlert>,
+}
+
+/// Manages active notifications, read state, dismissal state and per-account isolation.
+#[derive(Default)]
+pub(crate) struct NotificationStore {
+    owner: Option<String>,
+    entries: Vec<NotificationEntry>,
+    dismissed: HashSet<NotificationId>,
+}
+
+impl NotificationStore {
+    /// Clears all state when signing out or switching to another account.
+    /// Returns true if the owner changed.
+    pub(crate) fn sync_owner(&mut self, user_id: Option<&str>) -> bool {
+        if self.owner.as_deref() != user_id {
+            self.owner = user_id.map(str::to_owned);
+            self.entries.clear();
+            self.dismissed.clear();
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn entries(&self) -> &[NotificationEntry] {
+        &self.entries
+    }
+
+    pub(crate) fn visible_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn unread_count(&self) -> usize {
+        self.entries.iter().filter(|entry| !entry.read).count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_dismissed(&self, id: &NotificationId) -> bool {
+        self.dismissed.contains(id)
+    }
+
+    /// Inserts a new active incident or updates an existing one in place without resetting read state.
+    pub(crate) fn upsert_incident(&mut self, incoming: NotificationEntry) {
+        if self.dismissed.contains(&incoming.id) {
+            return;
+        }
+        if let Some(existing) = self.entries.iter_mut().find(|entry| entry.id == incoming.id) {
+            existing.tone = incoming.tone;
+            existing.icon = incoming.icon;
+            existing.content = incoming.content;
+            existing.detail = incoming.detail;
+            existing.action = incoming.action;
+            existing.progress = incoming.progress;
+        } else {
+            self.entries.push(incoming);
+        }
+    }
+
+    /// Clears a resolved incident and forgets its dismissed flag so future recurrences notify again.
+    pub(crate) fn resolve_incident(&mut self, id: &NotificationId) {
+        self.entries.retain(|entry| &entry.id != id);
+        self.dismissed.remove(id);
+    }
+
+    /// Hides a single incident without stopping its underlying service or clearing its resolution tracking.
+    pub(crate) fn dismiss(&mut self, id: &NotificationId) {
+        self.entries.retain(|entry| &entry.id != id);
+        self.dismissed.insert(id.clone());
+    }
+
+    /// Marks an entry as read and returns true if its read state actually changed.
+    pub(crate) fn mark_read(&mut self, id: &NotificationId) -> bool {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| &entry.id == id)
+            && !entry.read
+        {
+            entry.read = true;
+            return true;
+        }
+        false
+    }
+
+    /// Synchronizes live IDE service states into stable, deduplicated notifications.
+    pub(crate) fn sync_alerts(&mut self, alerts: Alerts) {
+        if alerts.no_internet {
+            self.upsert_incident(NotificationEntry::new(
+                NotificationId::NoInternet,
+                NoticeTone::Error,
+                NoticeIcon::WifiOff,
+                NotificationContent::Text(Text::NoInternet),
+            ));
+        } else {
+            self.resolve_incident(&NotificationId::NoInternet);
+        }
+
+        // Suppress redundant account-reconnection noise while general internet loss is confirmed.
+        if alerts.account_reconnecting && !alerts.no_internet {
+            self.upsert_incident(NotificationEntry::new(
+                NotificationId::AccountReconnecting,
+                NoticeTone::Info,
+                NoticeIcon::Reconnect,
+                NotificationContent::Text(Text::AccountReconnecting),
+            ));
+        } else if !alerts.account_reconnecting {
+            self.resolve_incident(&NotificationId::AccountReconnecting);
+        } else {
+            // Keep dismissal state while hidden under NoInternet; only remove the visible card.
+            self.entries
+                .retain(|entry| entry.id != NotificationId::AccountReconnecting);
+        }
+
+        if alerts.save_failed {
+            let mut entry = NotificationEntry::new(
+                NotificationId::SaveFailed,
+                NoticeTone::Error,
+                NoticeIcon::Error,
+                NotificationContent::Text(Text::SaveChangesFailed),
+            );
+            entry.action = Some(NotificationAction::RetrySave);
+            self.upsert_incident(entry);
+        } else {
+            self.resolve_incident(&NotificationId::SaveFailed);
+        }
+
+        self.sync_voice(alerts.voice, alerts.no_internet);
+    }
+
+    fn sync_voice(&mut self, voice: Option<VoiceAlert>, no_internet: bool) {
+        match voice {
+            None => {
+                self.resolve_incident(&NotificationId::VoiceDownload);
+                self.resolve_incident(&NotificationId::VoiceError);
+            }
+            Some(VoiceAlert::Downloading { percent, auto_retry }) => {
+                if !auto_retry {
+                    // An explicit download is a distinct operation; if it fails later, notify fresh.
+                    self.resolve_incident(&NotificationId::VoiceError);
+                } else if self.dismissed.contains(&NotificationId::VoiceError) {
+                    // Do not disturb the user during automatic background retries of a dismissed failure.
+                    return;
+                } else {
+                    self.entries.retain(|entry| entry.id != NotificationId::VoiceError);
+                }
+                self.upsert_incident(NotificationEntry::new(
+                    NotificationId::VoiceDownload,
+                    NoticeTone::Info,
+                    NoticeIcon::Download,
+                    NotificationContent::VoiceDownloading(percent),
+                ));
+            }
+            Some(VoiceAlert::Failed { reason, network }) => {
+                self.resolve_incident(&NotificationId::VoiceDownload);
+                if no_internet && network {
+                    // Avoid stacking network-caused voice errors beneath a confirmed general outage.
+                    self.entries.retain(|entry| entry.id != NotificationId::VoiceError);
+                    return;
+                }
+                let mut entry = NotificationEntry::new(
+                    NotificationId::VoiceError,
+                    NoticeTone::Error,
+                    NoticeIcon::Error,
+                    NotificationContent::Text(Text::VoiceDownloadFailed),
+                );
+                if !matches!(reason, Text::VoiceFailed | Text::VoiceNetwork) {
+                    entry.detail = Some(reason);
+                }
+                self.upsert_incident(entry);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_updates_modify_in_place_without_changing_read_or_dismissed_state() {
+        let mut store = NotificationStore::default();
+        store.sync_alerts(Alerts {
+            voice: Some(VoiceAlert::Downloading {
+                percent: 20,
+                auto_retry: false,
+            }),
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.unread_count(), 1);
+        assert!(store.mark_read(&NotificationId::VoiceDownload));
+        assert_eq!(store.unread_count(), 0);
+
+        for percent in [40, 80, 95] {
+            store.sync_alerts(Alerts {
+                voice: Some(VoiceAlert::Downloading {
+                    percent,
+                    auto_retry: false,
+                }),
+                ..Default::default()
+            });
+            assert_eq!(store.visible_count(), 1);
+            assert_eq!(store.unread_count(), 0);
+            assert_eq!(
+                store.entries()[0].content,
+                NotificationContent::VoiceDownloading(percent)
+            );
+        }
+
+        store.dismiss(&NotificationId::VoiceDownload);
+        store.sync_alerts(Alerts {
+            voice: Some(VoiceAlert::Downloading {
+                percent: 99,
+                auto_retry: false,
+            }),
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 0);
+
+        // Transitioning from active download to failed download is a distinct new event.
+        store.sync_alerts(Alerts {
+            voice: Some(VoiceAlert::Failed {
+                reason: Text::VoiceNetwork,
+                network: true,
+            }),
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.unread_count(), 1);
+        assert_eq!(store.entries()[0].id, NotificationId::VoiceError);
+    }
+
+    #[test]
+    fn dismissed_incident_stays_dismissed_across_retries_and_reappears_after_resolution() {
+        let mut store = NotificationStore::default();
+        let offline = Alerts {
+            no_internet: true,
+            ..Default::default()
+        };
+        store.sync_alerts(offline);
+        assert_eq!(store.visible_count(), 1);
+        store.dismiss(&NotificationId::NoInternet);
+        assert!(store.is_dismissed(&NotificationId::NoInternet));
+        for _ in 0..3 {
+            store.sync_alerts(offline);
+            assert_eq!(store.visible_count(), 0);
+        }
+        // Recovery resolves the incident and clears dismissed state.
+        store.sync_alerts(Alerts::default());
+        assert!(!store.is_dismissed(&NotificationId::NoInternet));
+        // A later independent outage appears as a fresh unread notification.
+        store.sync_alerts(offline);
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.unread_count(), 1);
+    }
+
+    #[test]
+    fn dismissed_voice_failure_stays_quiet_during_automatic_retries_until_resolved() {
+        let mut store = NotificationStore::default();
+        let failed = Alerts {
+            voice: Some(VoiceAlert::Failed {
+                reason: Text::VoiceNetwork,
+                network: true,
+            }),
+            ..Default::default()
+        };
+        store.sync_alerts(failed);
+        store.dismiss(&NotificationId::VoiceError);
+        // Automatic background retry starts and fails again.
+        store.sync_alerts(Alerts {
+            voice: Some(VoiceAlert::Downloading {
+                percent: 50,
+                auto_retry: true,
+            }),
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 0);
+        store.sync_alerts(failed);
+        assert_eq!(store.visible_count(), 0);
+        // Explicit manual download restarts the episode.
+        store.sync_alerts(Alerts {
+            voice: Some(VoiceAlert::Downloading {
+                percent: 10,
+                auto_retry: false,
+            }),
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.entries()[0].id, NotificationId::VoiceDownload);
+    }
+
+    #[test]
+    fn switching_accounts_clears_entries_read_state_and_dismissed_incidents() {
+        let mut store = NotificationStore::default();
+        store.sync_owner(Some("user-a"));
+        store.sync_alerts(Alerts {
+            save_failed: true,
+            account_reconnecting: true,
+            ..Default::default()
+        });
+        store.mark_read(&NotificationId::SaveFailed);
+        store.dismiss(&NotificationId::AccountReconnecting);
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.unread_count(), 0);
+
+        store.sync_owner(Some("user-b"));
+        assert_eq!(store.visible_count(), 0);
+        assert_eq!(store.unread_count(), 0);
+        assert!(!store.is_dismissed(&NotificationId::AccountReconnecting));
+
+        store.sync_alerts(Alerts {
+            account_reconnecting: true,
+            ..Default::default()
+        });
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.unread_count(), 1);
+    }
+
+    #[test]
+    fn general_outage_suppresses_redundant_network_alerts_but_keeps_local_save_failures() {
+        let mut store = NotificationStore::default();
+        store.sync_alerts(Alerts {
+            no_internet: true,
+            account_reconnecting: true,
+            save_failed: true,
+            voice: Some(VoiceAlert::Failed {
+                reason: Text::VoiceNetwork,
+                network: true,
+            }),
+        });
+        let ids: Vec<_> = store.entries().iter().map(|e| &e.id).collect();
+        assert_eq!(ids, vec![&NotificationId::NoInternet, &NotificationId::SaveFailed]);
+
+        // Once internet returns, if the account service is still down, AccountReconnecting appears.
+        store.sync_alerts(Alerts {
+            no_internet: false,
+            account_reconnecting: true,
+            save_failed: true,
+            voice: None,
+        });
+        let ids: Vec<_> = store.entries().iter().map(|e| &e.id).collect();
+        assert_eq!(
+            ids,
+            vec![&NotificationId::SaveFailed, &NotificationId::AccountReconnecting]
+        );
+    }
+}

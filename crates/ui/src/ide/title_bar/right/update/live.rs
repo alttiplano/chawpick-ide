@@ -58,10 +58,16 @@ impl Updates {
         }
         let now = ctx.input(|i| i.time);
         if !self.is_open() && self.restart.confirmed.swap(false, Ordering::AcqRel) {
-            self.preview.notice_until = Some(now + super::state::NOTICE);
+            if self.notice_blocked {
+                self.notice_paused = Some(super::state::NOTICE);
+            } else {
+                self.preview.notice_until = Some(now + super::state::NOTICE);
+            }
         }
         if let Some(end) = self.preview.notice_until {
-            if now >= end {
+            if self.notice_blocked {
+                self.set_notice_blocked(true, ctx);
+            } else if now >= end {
                 self.preview.notice_until = None;
             } else if !self.is_open() {
                 self.notice(ctx, language);
@@ -142,8 +148,8 @@ impl Updates {
     pub(crate) fn window_changed(&mut self) {
         self.dismiss();
         self.icon = None;
-        self.notice_fade = None;
         self.preview.notice_until = None;
+        self.notice_paused = None;
     }
 
     pub(crate) fn dismiss(&mut self) {
