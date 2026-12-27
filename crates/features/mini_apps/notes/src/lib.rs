@@ -68,6 +68,9 @@ impl Notes {
         if let Some(name) = name {
             note.name = name;
         }
+        if !note.name.is_empty() {
+            note.name = model::unique_name(&self.notes, &note.name);
+        }
         self.notes.insert(0, note);
         self.active = 0;
         self.editor.select();
@@ -105,10 +108,18 @@ impl Notes {
 
     fn act(&mut self, action: Action, ctx: &Context) {
         match action {
-            Action::New(name) => self.add(String::new(), Some(name)),
+            Action::New(name) => {
+                let name = name.trim();
+                if !name.is_empty() && !model::has_duplicate_name(&self.notes, name, None) {
+                    self.add(String::new(), Some(name.to_owned()));
+                }
+            }
             Action::Rename(name) => {
-                self.notes[self.active].name = name;
-                self.save();
+                let name = name.trim();
+                if !name.is_empty() && !model::has_duplicate_name(&self.notes, name, Some(self.active)) {
+                    self.notes[self.active].name = name.to_owned();
+                    self.save();
+                }
             }
             Action::Select(index) => {
                 self.flush();
@@ -135,6 +146,9 @@ impl Notes {
                     note.failure = None;
                     if !self.notes.is_empty() && self.notes[0].placeholder {
                         self.notes.clear();
+                    }
+                    if !note.name.is_empty() {
+                        note.name = model::unique_name(&self.notes, &note.name);
                     }
                     self.active = index.min(self.notes.len());
                     self.notes.insert(self.active, note);

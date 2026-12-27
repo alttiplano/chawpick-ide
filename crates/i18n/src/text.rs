@@ -205,6 +205,7 @@ texts! {
     NoteDeleteError,
     NoteCopied,
     NoteName,
+    NoteNameExists,
     NoteRename,
     NoteCreate,
     NoteFirst,

@@ -73,3 +73,75 @@ fn legacy_name(body: &str) -> String {
         })
         .unwrap_or_default()
 }
+
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    !a.is_empty() && a.to_lowercase() == b.to_lowercase()
+}
+
+pub(crate) fn has_duplicate_name(notes: &[Note], candidate: &str, ignore: Option<usize>) -> bool {
+    notes
+        .iter()
+        .enumerate()
+        .any(|(index, note)| !note.placeholder && ignore != Some(index) && same_name(&note.name, candidate))
+}
+
+pub(crate) fn unique_name(notes: &[Note], base: &str) -> String {
+    const MAX_CHARS: usize = 100;
+    let trimmed = base.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let clean: String = trimmed.chars().take(MAX_CHARS).collect();
+    if !has_duplicate_name(notes, &clean, None) {
+        return clean;
+    }
+    for n in 2usize.. {
+        let suffix = format!(" ({n})");
+        let budget = MAX_CHARS.saturating_sub(suffix.chars().count());
+        let prefix: String = clean.chars().take(budget).collect();
+        let candidate = format!("{}{suffix}", prefix.trim_end());
+        if !has_duplicate_name(notes, &candidate, None) {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(name: &str) -> Note {
+        let mut note = Note::new(String::new());
+        note.name = name.to_owned();
+        note
+    }
+
+    #[test]
+    fn duplicate_detection_ignores_case_whitespace_placeholders_and_self() {
+        let mut placeholder = Note::new(String::new());
+        placeholder.placeholder = true;
+        placeholder.name = "tukali".into();
+        let notes = [placeholder, named("tukali"), named("Café")];
+        assert!(has_duplicate_name(&notes, "  TUKALI ", None));
+        assert!(has_duplicate_name(&notes, "café", None));
+        assert!(!has_duplicate_name(&notes, "Tukali", Some(1)));
+        assert!(has_duplicate_name(&notes, "café", Some(1)));
+        assert!(!has_duplicate_name(&notes, "", None));
+    }
+
+    #[test]
+    fn unique_name_appends_incrementing_suffix_within_char_limit() {
+        let notes = [named("tukali"), named("Tukali (2)")];
+        assert_eq!(unique_name(&notes, "tukali"), "tukali (3)");
+        assert_eq!(unique_name(&notes, "sara"), "sara");
+
+        let long = "á".repeat(100);
+        let with_long = [named(&long)];
+        let next = unique_name(&with_long, &long);
+        assert_eq!(next.chars().count(), 100);
+        assert!(next.ends_with(" (2)"));
+    }
+}

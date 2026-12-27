@@ -412,3 +412,62 @@ fn floating_undo_notice_preserves_layout_coexists_with_temp_banner_and_settles()
         assert!(!after.widgets.iter().any(|w| w.text == "Undo"));
     }
 }
+
+#[test]
+fn duplicate_names_are_blocked_in_create_and_rename_and_suffixed_on_import_and_undo() {
+    use app_window::test_support::press;
+
+    let window = Window::new(vec2(680., 420.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.act(Action::New("tukali".into()), window.context());
+    app.act(Action::New("sara".into()), window.context());
+    assert_eq!(app.notes.len(), 2);
+
+    // Programmatic duplicate create/rename is ignored, while case-only self-rename is allowed.
+    app.act(Action::New("TUKALI".into()), window.context());
+    assert_eq!(app.notes.len(), 2);
+    app.act(Action::Rename("TUKALI".into()), window.context());
+    assert_eq!(app.notes[0].name, "sara");
+    app.act(Action::Rename("Sara".into()), window.context());
+    assert_eq!(app.notes[0].name, "Sara");
+
+    // Importing duplicate names appends incrementing suffixes.
+    app.add("primera copia".into(), Some("tukali".into()));
+    assert_eq!(app.notes[0].name, "tukali (2)");
+    app.add("segunda copia".into(), Some("TUKALI".into()));
+    assert_eq!(app.notes[0].name, "TUKALI (3)");
+
+    // Undoing a deletion after another note took its name deduplicates instead of colliding.
+    app.act(Action::Delete, window.context());
+    app.act(Action::New("tukali (3)".into()), window.context());
+    app.act(Action::Undo, window.context());
+    assert_eq!(app.notes[app.active].name, "TUKALI (3) (2)");
+
+    // UI popup warns, disables Create, and blocks Enter on duplicates across all languages.
+    let draw = |app: &mut Notes, lang, events| window.run(events, |ui| app.show(ui, lang));
+    let plus = find(&draw(&mut app, Language::English, vec![]).widgets, "New note")
+        .rect
+        .center();
+    draw(&mut app, Language::English, pointer(plus, Some(true)));
+    draw(&mut app, Language::English, pointer(plus, Some(false)));
+    draw(&mut app, Language::English, vec![]);
+    draw(&mut app, Language::English, vec![Event::Text("TUKALI".into())]);
+    let count_before = app.notes.len();
+    for lang in Language::ALL {
+        let out = draw(&mut app, lang, vec![]);
+        assert!(out.widgets.iter().any(|w| w.text == lang.text(Text::NoteNameExists)));
+        let create = find(&out.widgets, lang.text(Text::NoteCreate));
+        assert!(window.screen().contains_rect(create.rect));
+        assert_ne!(
+            draw(&mut app, lang, pointer(create.rect.center(), None)).cursor,
+            egui::CursorIcon::PointingHand
+        );
+    }
+    draw(&mut app, Language::English, press(egui::Key::Enter));
+    assert_eq!(app.notes.len(), count_before);
+    assert!(egui::Popup::is_any_open(window.context()));
+    draw(&mut app, Language::English, vec![Event::Text(" nuevo".into())]);
+    draw(&mut app, Language::English, press(egui::Key::Enter));
+    assert_eq!(app.notes.len(), count_before + 1);
+    assert_eq!(app.notes[0].name, "TUKALI nuevo");
+}

@@ -110,7 +110,7 @@ impl Editor {
             .width(width)
             .layout(Layout::top_down(Align::Min))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| self.name_form(ui, lang, name_id))
+            .show(|ui| self.name_form(ui, lang, name_id, notes, active))
         {
             self.focus = false;
             action = form.inner;
@@ -141,9 +141,17 @@ impl Editor {
         action
     }
 
-    fn name_form(&mut self, ui: &mut Ui, lang: Language, id: egui::Id) -> Option<Action> {
+    fn name_form(
+        &mut self,
+        ui: &mut Ui,
+        lang: Language,
+        id: egui::Id,
+        notes: &[Note],
+        active: usize,
+    ) -> Option<Action> {
         const ROW_HEIGHT: f32 = 29.;
         let mut action = None;
+        let palette = Palette::of(ui.ctx());
         ui.set_width(NAME_WIDTH);
         ui.add_space(5.);
         ui.strong(lang.text(if self.renaming { Text::NoteRename } else { Text::NoteNew }));
@@ -165,9 +173,24 @@ impl Editor {
             field.request_focus();
             self.focus_name = false;
         }
+        let name = self.draft.trim();
+        let duplicate =
+            !name.is_empty() && crate::model::has_duplicate_name(notes, name, self.renaming.then_some(active));
+        let valid = !name.is_empty() && !duplicate;
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        if enter && self.draft.trim().is_empty() {
+        if enter && !valid {
             field.request_focus();
+        }
+        if duplicate {
+            ui.add_space(4.);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(lang.text(Text::NoteNameExists))
+                        .small()
+                        .color(palette.danger),
+                )
+                .wrap(),
+            );
         }
         ui.add_space(8.);
         // The popup remembers its previous height. Reserve only the action row on each pass.
@@ -175,26 +198,31 @@ impl Editor {
             vec2(ui.available_width(), ROW_HEIGHT),
             Layout::right_to_left(Align::Center),
             |ui| {
-                let name = self.draft.trim();
                 let create = if self.renaming {
                     Text::NoteRename
                 } else {
                     Text::NoteCreate
                 };
-                let accent = Accent::of(ui.ctx());
-                let ink = if accent.intensity() > 0.5 {
-                    egui::Color32::BLACK
+                let (fill, ink) = if valid {
+                    let accent = Accent::of(ui.ctx());
+                    let ink = if accent.intensity() > 0.5 {
+                        egui::Color32::BLACK
+                    } else {
+                        egui::Color32::WHITE
+                    };
+                    (accent, ink)
                 } else {
-                    egui::Color32::WHITE
+                    (palette.control_hover, palette.muted)
                 };
                 let submit = Button::new(egui::RichText::new(lang.text(create)).color(ink))
                     .stroke(Stroke::NONE)
-                    .fill(accent)
+                    .fill(fill)
                     .min_size(vec2(74., ROW_HEIGHT));
-                let submit = ui
-                    .add_enabled(!name.is_empty(), submit)
-                    .on_hover_cursor(CursorIcon::PointingHand);
-                if (submit.clicked() || enter) && !name.is_empty() {
+                let mut submit = ui.add_enabled(valid, submit);
+                if valid {
+                    submit = submit.on_hover_cursor(CursorIcon::PointingHand);
+                }
+                if (submit.clicked() || enter) && valid {
                     action = Some(if self.renaming {
                         Action::Rename(name.into())
                     } else {
