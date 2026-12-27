@@ -67,9 +67,10 @@ impl Picker {
         ui.strong(lang.text(Text::NoteList));
         ui.separator();
         let theme = ui.ctx().theme();
+        let accent = Accent::current(ui.ctx());
         let selection = &mut ui.visuals_mut().selection;
-        selection.bg_fill = Accent::Orange.color(theme);
-        selection.stroke.color = Accent::Orange.on_color(theme);
+        selection.bg_fill = accent.color(theme);
+        selection.stroke.color = accent.on_color(theme);
         ScrollArea::vertical()
             .max_height(196.)
             .animated(false)
@@ -102,8 +103,10 @@ impl Picker {
 
 fn trigger(ui: &mut Ui, lang: Language, note: &Note, width: f32) -> Response {
     let title = note.title(lang.text(Text::NoteUntitled));
-    let label = WidgetText::from(title).into_galley(ui, Some(TextWrapMode::Truncate), width - 36., TextStyle::Button);
-    let size = vec2((label.size().x + 36.).min(width), 30.);
+    let padding = 36.;
+    let label =
+        WidgetText::from(title).into_galley(ui, Some(TextWrapMode::Truncate), width - padding, TextStyle::Button);
+    let size = vec2((label.size().x + padding).min(width), 30.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), format!("{title}  ▾")));
     let painter = ui.painter();

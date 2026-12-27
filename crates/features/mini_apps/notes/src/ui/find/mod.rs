@@ -257,7 +257,7 @@ mod tests {
         let mut notes = [Note::new("🙂 Café. café! CAFÉ.".into())];
         let mut draw = |events| {
             window.frame(events, |ui| {
-                editor.show(ui, Language::English, &mut notes, 0, None, false);
+                editor.show(ui, Language::English, &mut notes, 0, None, crate::ui::Overlay::None);
             });
             editor.find.as_ref().map(|f| (f.current, f.matches.clone()))
         };
@@ -298,7 +298,7 @@ mod tests {
         };
         let run = |editor: &mut Editor, notes: &mut [Note], lang, events| {
             window.run(events, |ui| {
-                editor.show(ui, lang, notes, 0, None, false);
+                editor.show(ui, lang, notes, 0, None, crate::ui::Overlay::None);
             })
         };
         run(&mut editor, &mut notes, Language::English, vec![]);

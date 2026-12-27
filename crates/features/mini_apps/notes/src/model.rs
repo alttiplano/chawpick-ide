@@ -1,6 +1,25 @@
 use crate::markdown::Parsed;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalSave {
+    Dirty,
+    Writing,
+    Saved,
+    Temporary,
+}
+
+/// Only a cloud acknowledgement may advance the confirmed local revision.
+#[derive(Default)]
+pub(crate) struct CloudSave {
+    pub confirmed: Option<u64>,
+    pub confirmed_at: Option<std::time::Instant>,
+    pub uploading: bool,
+    pub failed: bool,
+}
+
 pub(crate) struct Note {
+    pub cloud: CloudSave,
+    pub save: LocalSave,
     pub id: String,
     pub body: String,
     pub name: String,
@@ -27,12 +46,18 @@ impl Note {
             parsed: Parsed::new(&body),
             body,
             revision: 0,
+            save: LocalSave::Dirty,
+            cloud: CloudSave::default(),
             cursor: None,
             scroll: 0.,
             preview_scroll: 0.,
             placeholder: false,
             failure: None,
         }
+    }
+
+    pub fn pending_upload(&self) -> bool {
+        self.save != LocalSave::Temporary && self.cloud.confirmed != Some(self.revision)
     }
 
     pub fn toggle_task(&mut self, at: usize, done: bool) {
@@ -46,8 +71,15 @@ impl Note {
 
     pub fn update_parsed(&mut self, parsed: Parsed) {
         self.placeholder = false;
-        self.revision += 1;
+        self.mark_edited();
         self.parsed = parsed;
+    }
+
+    pub fn mark_edited(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        if self.save != LocalSave::Temporary {
+            self.save = LocalSave::Dirty;
+        }
     }
 
     pub fn title<'a>(&'a self, fallback: &'a str) -> &'a str {

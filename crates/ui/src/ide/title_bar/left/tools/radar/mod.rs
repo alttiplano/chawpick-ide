@@ -38,7 +38,7 @@ impl Radar {
         self.open
     }
 
-    pub(super) fn dismiss(&mut self) {
+    pub(in crate::ide::title_bar) fn dismiss(&mut self) {
         self.open = false;
         self.page = Page::Metrics;
         self.interval = Default::default();

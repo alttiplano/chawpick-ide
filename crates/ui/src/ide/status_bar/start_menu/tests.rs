@@ -73,7 +73,8 @@ impl Harness {
             };
             self.ide.handle_shortcuts(ui.ctx(), &self.controls, &mut menu);
             self.ide.status_bar.show(ui, None, language, None, menu);
-            self.ide.show_mini_apps(ui, language, None);
+            self.ide
+                .show_mini_apps(ui, language, None, app_design::motion::MotionPreference::Reduced);
         })
     }
 
