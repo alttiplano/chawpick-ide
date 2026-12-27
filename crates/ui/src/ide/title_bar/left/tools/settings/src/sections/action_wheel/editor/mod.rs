@@ -330,19 +330,17 @@ fn action_row(
     if !ui.is_rect_visible(row) {
         return false;
     }
-    if active || response.has_focus() || (enabled && response.hovered()) {
-        painter.rect_filled(
-            row,
-            9,
-            if active {
-                p.background.lerp_to_gamma(accent, 0.16)
-            } else {
-                p.control_hover
-            },
-        );
+    let focused = enabled && response.has_focus();
+    if active {
+        painter.rect_filled(row, 9, p.background.lerp_to_gamma(accent, 0.16));
+    } else if focused {
+        painter.rect_filled(row, 9, p.control_pressed);
+    } else if enabled && response.hovered() {
+        painter.rect_filled(row, 9, p.control_hover);
     }
-    if response.has_focus() {
-        painter.rect_stroke(row, 9, (1., accent), StrokeKind::Inside);
+    if focused {
+        let marker = Rect::from_center_size(row.left_center() + vec2(2.5, 0.), vec2(3., 18.));
+        painter.rect_filled(marker, 2, accent);
     }
     radial::paint_action_icon(
         painter,
