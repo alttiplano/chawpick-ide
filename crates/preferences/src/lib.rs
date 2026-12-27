@@ -12,6 +12,7 @@ use app_i18n::Language;
 
 pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction};
 use file::Change;
+pub use file::control_sync::{ControlsFile, ControlsSnapshot};
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
 pub use profiles::ProfileState;
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
@@ -27,6 +28,7 @@ pub enum SaveState {
 /// Local preferences. Dropping the handle waits for pending writes.
 pub struct PreferenceStore {
     preferences: Preferences,
+    controls_generation: u64,
     #[cfg(test)]
     found: bool,
     profiles: Option<Box<profiles::Profiles>>,
@@ -53,6 +55,7 @@ impl PreferenceStore {
             #[cfg(test)]
             found: saved.is_some(),
             profiles: None,
+            controls_generation: 0,
             volatile: false,
             preferences: saved.unwrap_or_default(),
             path,
@@ -129,8 +132,14 @@ impl PreferenceStore {
         self.change(Change::Radar(value));
     }
 
+    /// Changes only on a confirmed local controls edit.
+    pub fn controls_generation(&self) -> u64 {
+        self.controls_generation
+    }
+
     pub fn set_controls(&mut self, value: Controls) {
-        if !value.valid()
+        if value == self.preferences.controls
+            || !value.valid()
             || self.preferences.controls.wheels.iter().any(|old| {
                 old.has_unavailable()
                     && !value
@@ -141,6 +150,7 @@ impl PreferenceStore {
         {
             return;
         }
+        self.controls_generation = self.controls_generation.wrapping_add(1);
         self.change(Change::Controls(value));
     }
 

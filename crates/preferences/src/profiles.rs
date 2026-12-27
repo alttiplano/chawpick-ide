@@ -180,6 +180,30 @@ impl PreferenceStore {
         }
     }
 
+    /// Bind background work to a persisted profile, never the draft or a temporary login.
+    pub fn controls_file(&self, origin: &str, user_id: &str) -> Option<crate::ControlsFile> {
+        let (account, _) = self.profiles.as_ref()?.active.as_ref()?;
+        if account.key != profile::key(origin, user_id) {
+            return None;
+        }
+        Some(crate::ControlsFile(account.path.clone()?))
+    }
+
+    /// A download has already been persisted. Do not echo it back as an edit.
+    pub fn apply_synced_controls(&mut self, file: &crate::ControlsFile, generation: u64, value: crate::Controls) {
+        if self.controls_generation == generation
+            && self
+                .profiles
+                .as_ref()
+                .and_then(|p| p.active.as_ref())
+                .and_then(|(a, _)| a.path.as_ref())
+                == Some(&file.0)
+            && value.valid()
+        {
+            self.preferences.controls = value;
+        }
+    }
+
     /// Reserved sibling of preferences.json, outside any workspace. Created on first use by Notes.
     pub fn notes_directory(&self) -> Option<PathBuf> {
         let (account, _) = self.profiles.as_ref()?.active.as_ref()?;
@@ -375,6 +399,42 @@ mod tests {
         store.close_profile();
         assert_eq!(store.preferences().theme, ThemeChoice::System);
         assert_eq!(fs::read_to_string(&path).unwrap(), "damaged");
+    }
+
+    #[test]
+    fn controls_sync_is_scoped_to_the_origin_account_and_edit_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || PreferenceStore::device(Some(dir.path().join(profile::DEVICE)));
+        let mut store = open();
+        assert!(store.controls_file(WEB, A).is_none());
+        enter(&mut store, WEB, A);
+        let file = store.controls_file(WEB, A).unwrap();
+        assert!(store.controls_file(WEB, B).is_none());
+        assert!(store.controls_file("https://other.example.org", A).is_none());
+        let local = crate::Controls {
+            start_menu: None,
+            ..Default::default()
+        };
+        let generation = store.controls_generation();
+        store.set_controls(local.clone());
+        store.apply_synced_controls(&file, generation, crate::Controls::default());
+        assert_eq!(store.preferences().controls, local);
+        drop(store);
+        let mut store = open();
+        enter(&mut store, WEB, B);
+        let pending = file.read().unwrap();
+        assert!(pending.upload().is_some());
+        store.apply_synced_controls(
+            &file,
+            store.controls_generation(),
+            pending.uploaded(1).unwrap().unwrap(),
+        );
+        assert_eq!(store.preferences().controls, crate::Controls::default());
+        assert!(store.controls_file(WEB, B).unwrap().read().unwrap().upload().is_none());
+        store.close_profile();
+        enter(&mut store, WEB, A);
+        assert_eq!(store.preferences().controls, local);
+        assert!(file.read().unwrap().upload().is_none());
     }
 
     #[test]

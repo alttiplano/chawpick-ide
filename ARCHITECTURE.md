@@ -44,6 +44,7 @@ IDE/
 │       ├── lib.rs                     # App lifetime, navigation and service coordination.
 │       ├── account.rs                 # Sign-in prompts and pending session states.
 │       ├── connectivity.rs            # Debounced connectivity tracking and recovery events per account.
+│       ├── control_sync.rs            # Per-session scheduling and background controls exchange.
 │       ├── voice.rs                   # Voice errors and background recovery for the active account.
 │       ├── onboarding/                # First-run flow, screens, scenes and widgets.
 │       ├── test_support.rs            # UI test helpers and simulated audio.
@@ -222,6 +223,21 @@ IDE/
   The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
   slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
   retain their original JSON and slot, with execution and destructive edits disabled.
+- [Control sync](crates/ui/src/control_sync.rs) belongs to App. It checks the active profile on
+  entry and reconnection, and sends one snapshot after five quiet seconds or when Settings closes.
+  The [session client](crates/account/src/session/controls.rs) uses the current desktop access token
+  for a single GET or conditional PUT to `/api/v1/settings/ide/controls`. Renewal and sign-out
+  remain independent of the network request. Signing out drops the receiver and cancels local
+  application of the result. Corrections to the open editor wait until Settings and the held
+  wheel have closed.
+- [Profile synchronization](crates/preferences/src/file/control_sync.rs) compares the current
+  controls JSON with the last acknowledged SHA-256 digest in `controls_sync`. The digest and
+  server revision live alongside controls in the same atomic preferences file. An existing
+  controls object without metadata counts as a pending first upload. A fresh profile reads
+  the server first. A late acknowledgement records the submitted digest, leaving any newer edit
+  pending. Downloads validate the entire snapshot and recheck the file under the writer lock.
+  Conflicts leave the edits intact and surface in the notification center. No network request
+  holds the file lock. Temporary profiles and the onboarding draft never participate.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

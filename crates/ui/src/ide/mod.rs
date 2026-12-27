@@ -25,6 +25,7 @@ pub(super) enum Clicked {
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
     RetrySave,
+    RetryControls,
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
@@ -48,6 +49,18 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn controls_context(&self) -> (bool, bool, bool) {
+        (
+            self.settings.is_some(),
+            self.wheel.is_some(),
+            self.status_bar.alerts.no_internet,
+        )
+    }
+
+    pub(super) fn set_controls_alert(&mut self, alert: Option<crate::control_sync::Alert>) -> bool {
+        std::mem::replace(&mut self.status_bar.alerts.controls, alert) != alert
+    }
+
     pub(super) fn notifications_open(&self) -> bool {
         self.status_bar.notifications_open()
     }
@@ -316,6 +329,7 @@ impl Ide {
             no_internet,
             account_reconnecting: session_offline,
             save_failed,
+            controls: self.status_bar.alerts.controls,
             voice: self.voice.alert(),
         };
         retry_services

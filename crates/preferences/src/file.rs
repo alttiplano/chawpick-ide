@@ -1,3 +1,4 @@
+pub(crate) mod control_sync;
 mod merge;
 pub(crate) mod profile;
 mod shortcuts;
@@ -221,12 +222,12 @@ fn save(path: &Path, changes: &Batch) -> io::Result<()> {
     retry_contention(|| try_save(path, changes))
 }
 
-fn retry_contention(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+fn retry_contention<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let deadline = Instant::now() + CONTENTION_LIMIT;
     let mut delay = Duration::from_millis(5);
     loop {
         let error = match operation() {
-            Ok(()) => return Ok(()),
+            Ok(result) => return Ok(result),
             Err(error) => error,
         };
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -260,6 +261,10 @@ fn is_contention(error: &io::Error) -> bool {
 }
 
 fn try_save(path: &Path, changes: &Batch) -> io::Result<()> {
+    locked(path, || merge_and_replace(path, changes))
+}
+
+fn locked<T>(path: &Path, operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // Keep the lock file in place. Recreating it could let two writers lock different files.
     let lock = File::options()
         .read(true)
@@ -268,7 +273,7 @@ fn try_save(path: &Path, changes: &Batch) -> io::Result<()> {
         .truncate(false)
         .open(path.with_extension("lock"))?;
     lock.try_lock()?;
-    let result = merge_and_replace(path, changes);
+    let result = operation();
     // Release explicitly before another writer tries, even when the merge failed.
     let _ = lock.unlock();
     result
@@ -282,7 +287,11 @@ fn merge_and_replace(path: &Path, changes: &Batch) -> io::Result<()> {
         return Err(io::Error::other("Unsupported settings format"));
     };
     changes.apply(&mut fields)?;
-    let saved = to_text(&fields).map_err(io::Error::other)?;
+    replace(path, &fields)
+}
+
+fn replace(path: &Path, fields: &Map<String, Value>) -> io::Result<()> {
+    let saved = to_text(fields).map_err(io::Error::other)?;
     // Preserved fields and pretty-printing can push a valid file past the read limit.
     check_size(&saved)?;
     write_temp(path, saved.as_bytes())?.persist(path).map_err(|e| e.error)?;

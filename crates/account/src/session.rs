@@ -1,3 +1,4 @@
+pub(crate) mod controls;
 mod local;
 mod sign_out;
 
@@ -52,6 +53,7 @@ enum News {
 }
 
 enum Order {
+    Controls(Sender<String>),
     SignOut,
     RetryNow,
 }
@@ -310,7 +312,9 @@ impl Keeper {
         };
         let mut retry = FIRST_RETRY;
         loop {
+            let mut access = None;
             match orders.recv_timeout(Duration::from_secs(due.saturating_sub(now())).min(NAP)) {
+                Ok(Order::Controls(reply)) => access = Some(reply),
                 Ok(Order::SignOut) => {
                     let _ = self.logout();
                     return;
@@ -329,6 +333,7 @@ impl Keeper {
                 return;
             }
             if now() < due {
+                self.provide_access(access);
                 continue;
             }
             let Some(_guard) = RenewalGuard::acquire(&self.renewal) else {
@@ -352,12 +357,25 @@ impl Keeper {
                     due
                 }
             };
+            self.provide_access(access);
+        }
+    }
+
+    // A restored session must renew before the first request. Never wait for HTTP
+    // on this thread outside the existing renewal and logout paths.
+    fn provide_access(&self, reply: Option<Sender<String>>) {
+        if let Some(reply) = reply
+            && !self.offline
+            && self.expires_at > now()
+            && !self.access_token.is_empty()
+        {
+            let _ = reply.send(self.access_token.clone());
         }
     }
 
     // Local sign-out may have overtaken the worker during a renewal or a state check.
     fn end(&mut self, orders: &Receiver<Order>) {
-        if let Ok(Order::SignOut) = orders.try_recv() {
+        if orders.try_iter().any(|order| matches!(order, Order::SignOut)) {
             let _ = self.logout();
         } else {
             self.tell(News::Ended);
@@ -598,6 +616,77 @@ mod tests {
             username: "other".to_owned(),
             refresh_token: "r9".to_owned(),
         }
+    }
+
+    #[test]
+    fn controls_on_restore_wait_for_the_rotated_access_token() {
+        let (origin, web) = fake_web(&[
+            ("200 OK", RENEWED),
+            ("200 OK", r#"{"revision":3,"controls":{"version":2}}"#),
+        ]);
+        store::save(&origin, &saved("r1")).unwrap();
+        let session = Session::resume(&origin, saved("r1"), notifier().0);
+        assert_eq!(session.controls_client().download().unwrap().0, 3);
+        let requests = web.join().unwrap();
+        assert_eq!(body(&requests[0]), REFRESH_R1);
+        assert_eq!(bearer(&requests[1]), "a2");
+    }
+
+    #[test]
+    fn controls_use_the_active_bearer_and_one_conditional_snapshot() {
+        let (origin, server) = fake_web(&[
+            ("200 OK", r#"{"revision":0,"controls":null}"#),
+            ("200 OK", r#"{"revision":1}"#),
+            ("200 OK", r#"{"revision":2}"#),
+            ("409 Conflict", "{}"),
+        ]);
+        let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        let value = serde_json::json!({"version":2, "panel.left":null});
+        assert_eq!(session.controls_client().download(), Ok((0, serde_json::Value::Null)));
+        assert_eq!(session.controls_client().upload(0, &value), Ok(1));
+        assert_eq!(session.controls_client().upload(1, &value), Ok(2));
+        assert_eq!(
+            session.controls_client().upload(1, &value),
+            Err(crate::ControlsError::Conflict)
+        );
+        let requests = server.join().unwrap();
+        for (i, request) in requests.iter().enumerate() {
+            assert_eq!(bearer(request), "a1");
+            let method = if i == 0 { "GET" } else { "PUT" };
+            assert!(request.starts_with(&format!("{method} /api/v1/settings/ide/controls HTTP/1.1")));
+            if i > 0 {
+                let payload: serde_json::Value = serde_json::from_str(&body(request)).unwrap();
+                assert_eq!(payload["controls"], value);
+                assert_eq!(
+                    payload.get("base_revision").and_then(|n| n.as_u64()),
+                    (i > 1).then_some(1)
+                );
+                assert!(payload.get("user_id").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn controls_do_not_treat_errors_as_an_empty_account_or_end_the_session() {
+        use crate::ControlsError::{Invalid, Unavailable};
+        let (origin, server) = fake_web(&[
+            ("404 Not Found", ""),
+            ("401 Unauthorized", ""),
+            ("200 OK", "{}"),
+            ("200 OK", r#"{"revision":2,"controls":null}"#),
+            ("200 OK", r#"{"revision":1}"#),
+        ]);
+        let mut session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        for reason in [Unavailable, Unavailable, Invalid, Invalid] {
+            assert_eq!(session.controls_client().download(), Err(reason));
+        }
+        assert_eq!(
+            session.controls_client().upload(1, &serde_json::json!({})),
+            Err(Invalid)
+        );
+        assert!(!session.has_ended());
+        assert!(!session.is_offline());
+        server.join().unwrap();
     }
 
     #[test]

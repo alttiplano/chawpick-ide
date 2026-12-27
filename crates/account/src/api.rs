@@ -89,7 +89,7 @@ fn token(origin: &str, request: &TokenRequest) -> Result<Grant, Error> {
     Ok(grant)
 }
 
-fn agent() -> ureq::Agent {
+pub(super) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .max_redirects(0)
         // Keep error responses available so we can distinguish a rejected grant from a transient failure.

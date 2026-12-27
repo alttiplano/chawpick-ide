@@ -53,9 +53,13 @@ pub(crate) fn key(origin: &str, user_id: &str) -> String {
     digest.update((origin.len() as u64).to_be_bytes());
     digest.update(origin);
     digest.update(user_id);
+    hex(digest.finalize().into())
+}
+
+pub(super) fn hex(bytes: [u8; 32]) -> String {
     use std::fmt::Write;
     let mut name = String::with_capacity(64);
-    for byte in digest.finalize() {
+    for byte in bytes {
         let _ = write!(name, "{byte:02x}");
     }
     name

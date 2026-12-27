@@ -14,6 +14,7 @@ impl App {
     }
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
+        self.control_sync = Default::default();
         self.preference_store.close_profile();
         self.radar.stop();
         self.ide = Ide::default();

@@ -82,7 +82,36 @@ pub(super) fn preserve_extensions(raw: &Value, next: &mut Value) -> std::io::Res
             }
         }
     }
+    // A wheel can move or change its name. Extension fields follow its stable ID.
+    if let Some(wheels) = next["wheels"].as_array_mut() {
+        for wheel in wheels {
+            if let Some(old) = raw["wheels"]
+                .as_array()
+                .and_then(|items| items.iter().find(|w| w["id"] == wheel["id"]))
+            {
+                carry_fields(old, wheel, &["id", "name", "slots", "shortcut"]);
+                if let Some(shortcut) = wheel.get_mut("shortcut") {
+                    carry_fields(&old["shortcut"], shortcut, &["ctrl", "alt", "shift", "key"]);
+                }
+            }
+        }
+    }
+    for (id, _) in GLOBAL {
+        if let Some(shortcut) = next.get_mut(id) {
+            carry_fields(&raw[id], shortcut, &["ctrl", "alt", "shift", "key"]);
+        }
+    }
     Ok(())
+}
+
+fn carry_fields(old: &Value, next: &mut Value, known: &[&str]) {
+    if let (Some(fields), Some(target)) = (old.as_object(), next.as_object_mut()) {
+        for (name, value) in fields {
+            if !known.contains(&name.as_str()) {
+                target.insert(name.clone(), value.clone());
+            }
+        }
+    }
 }
 
 fn read_action(raw: &Value, legacy: bool) -> Option<WheelAction> {

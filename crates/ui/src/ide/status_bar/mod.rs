@@ -67,6 +67,7 @@ impl StatusBar {
                             .show(ui, bar, language, owner, self.alerts, self.floating_blocked)
                             .map(|action| match action {
                                 NotificationAction::RetrySave => Clicked::RetrySave,
+                                NotificationAction::RetryControls => Clicked::RetryControls,
                             });
                         let Some(view) = radar else {
                             self.pins = radar_pin::Pins::default();
