@@ -24,6 +24,14 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool)
     {
         return None;
     }
+    take(ctx, controls, start_menu_open)
+}
+
+pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
+    take(ctx, controls, true).is_some()
+}
+
+fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
     ctx.input_mut(|input| {
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.
@@ -43,7 +51,7 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool)
             } = e
                 && let Some(shortcut) = app_settings::shortcut(*key, *physical_key, *modifiers)
                 && let Some(binding) = controls.lookup(shortcut)
-                && (!start_menu_open || binding == Binding::StartMenu)
+                && (!only_start_menu || binding == Binding::StartMenu)
             {
                 if !repeat {
                     triggered.get_or_insert(Triggered {

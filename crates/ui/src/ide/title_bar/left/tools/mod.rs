@@ -157,6 +157,73 @@ mod tests {
     }
 
     #[test]
+    fn launcher_shortcut_replaces_each_left_tool_and_focuses_notes() {
+        use crate::ide::{Ide, status_bar::MenuShortcut};
+        use crate::test_support::{Window, find, press};
+        use app_window::test_support::{PRIMARY_MODIFIER, pointer};
+        use egui::{Event, Key, Modifiers};
+
+        let lang = Language::English;
+        let motion = app_design::motion::MotionPreference::Reduced;
+        for tool in [Text::Radar, Text::Settings, Text::QuickMenu] {
+            let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+            let folder = tempfile::tempdir().unwrap();
+            let mut store = app_preferences::PreferenceStore::load_from(folder.path().join("settings.json"));
+            let mut ide = Ide::default();
+            let mut draw = |events| {
+                let out = window.run(events, |ui| {
+                    let mut menu = MenuShortcut::default();
+                    ide.handle_shortcuts(ui.ctx(), &store.preferences().controls, &mut menu);
+                    let action = egui::Panel::top("bar")
+                        .exact_size(theme::WINDOW_BAR_HEIGHT)
+                        .show(ui, |ui| ide.title_bar.left.tools.show(ui, lang).1)
+                        .inner;
+                    let opener = if let Some(Tool::Settings(id)) = action {
+                        Some(id)
+                    } else {
+                        None
+                    };
+                    ide.status_bar.show(ui, None, lang, None, menu);
+                    ide.show_mini_apps(ui, lang, None, motion);
+                    ide.show_settings(
+                        ui.ctx(),
+                        opener,
+                        app_settings::View {
+                            language: lang,
+                            store: &mut store,
+                            profile: None,
+                            motion,
+                            updates: false,
+                        },
+                    );
+                });
+                (
+                    out,
+                    ide.title_bar.tools_open() || ide.settings.is_some(),
+                    ide.status_bar.start_menu_open(),
+                    ide.mini_app.is_some(),
+                )
+            };
+            let pos = find(&draw(vec![]).0.widgets, lang.text(tool)).rect.center();
+            draw(pointer(pos, Some(true)));
+            draw(pointer(pos, Some(false)));
+            assert!(draw(vec![]).1);
+            let toggle = |pressed| Event::Key {
+                key: Key::Pipe,
+                physical_key: Some(Key::Backtick),
+                pressed,
+                repeat: false,
+                modifiers: PRIMARY_MODIFIER | Modifiers::ALT,
+            };
+            let (_, old, open, _) = draw(vec![toggle(true)]);
+            assert!(!old && open, "{}", lang.text(tool));
+            draw(vec![toggle(false)]);
+            draw(vec![]);
+            assert!(draw(press(Key::Enter)).3, "{}", lang.text(tool));
+        }
+    }
+
+    #[test]
     fn gear_opens_settings_and_keyboard_focus_returns_after_dismissal() {
         use crate::ide::Ide;
         use crate::test_support::{Window, find, press};

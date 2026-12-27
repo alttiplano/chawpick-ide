@@ -25,6 +25,10 @@ impl Default for Chat {
 }
 
 impl Chat {
+    pub fn is_recording(&self) -> bool {
+        self.recording
+    }
+
     pub fn cancel(&mut self) {
         self.recording = false;
     }
