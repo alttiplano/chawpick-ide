@@ -331,7 +331,7 @@ fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
     find(&results, left);
     assert!(!results.iter().any(|w| w.text == code));
     h.click(left);
-    h.press(Key::F, Modifiers::CTRL);
+    h.press(Key::F, app_window::test_support::PRIMARY_MODIFIER);
     let results = h.draw(vec![]);
     find(&results, "No matches");
     assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'F');
