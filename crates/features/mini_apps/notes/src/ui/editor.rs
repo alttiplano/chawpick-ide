@@ -1,4 +1,4 @@
-use super::Editor;
+use super::{Editor, toolbar};
 use crate::{
     markdown::{self, Edit},
     model::Note,
@@ -11,25 +11,26 @@ use egui::{
     vec2,
 };
 
-fn highlight(ui: &Ui, text: &str, width: f32) -> LayoutJob {
+fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, line_height: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     let p = Palette::of(ui.ctx());
-    let font = egui::TextStyle::Monospace.resolve(ui.style());
     let mut append = |text: &str, color| {
-        if !text.is_empty() {
-            job.append(
-                text,
-                0.,
-                TextFormat {
-                    font_id: font.clone(),
-                    line_height: Some(font.size * 1.65),
-                    color,
-                    ..Default::default()
-                },
-            );
-        }
+        job.append(
+            text,
+            0.,
+            TextFormat {
+                font_id: font.clone(),
+                line_height: Some(line_height),
+                color,
+                ..Default::default()
+            },
+        );
     };
+    // Without a section egui gives the empty row zero height.
+    if text.is_empty() {
+        append("", p.foreground);
+    }
     for line in text.split_inclusive('\n') {
         let prefix = line.trim_start_matches('#');
         if prefix.len() != line.len() && prefix.starts_with(' ') {
@@ -74,9 +75,11 @@ impl Editor {
             range = at..at;
             edit = Some(Edit::Task);
         }
-        if ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
+        if !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
-                if i.consume_key(Modifiers::COMMAND, Key::Enter) || i.consume_key(Modifiers::CTRL, Key::Enter) {
+                if let Some(shortcut) = toolbar::shortcut(i) {
+                    edit = Some(shortcut);
+                } else if i.consume_key(Modifiers::COMMAND, Key::Enter) || i.consume_key(Modifiers::CTRL, Key::Enter) {
                     edit = Some(Edit::Toggle);
                 } else if i.consume_key(Modifiers::COMMAND, Key::B) {
                     edit = Some(Edit::Bold);
@@ -116,6 +119,8 @@ impl Editor {
                     let gutter = 58. + (note.parsed.lines.ilog10() as f32 - 2.).max(0.) * 8.;
                     ui.add_space(gutter);
                     let width = (ui.available_width() - 12.).max(36.);
+                    let font = egui::TextStyle::Monospace.resolve(ui.style());
+                    let line_height = font.size * 1.65;
                     let out = TextEdit::multiline(&mut note.body)
                         .id(id)
                         .font(egui::TextStyle::Monospace)
@@ -123,9 +128,9 @@ impl Editor {
                         .margin(0)
                         .min_size(vec2(width, (height - 22.).max(20.)))
                         .desired_width(width)
-                        .hint_text(lang.text(Text::NoteEmpty))
+                        .hint_text(egui::RichText::new(lang.text(Text::NoteEmpty)).line_height(Some(line_height)))
                         .layouter(&mut |ui, buf, w| {
-                            let job = highlight(ui, buf.as_str(), w);
+                            let job = highlight(ui, buf.as_str(), w, &font, line_height);
                             ui.fonts_mut(|f| f.layout_job(job))
                         })
                         .show(ui);

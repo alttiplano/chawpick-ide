@@ -2,14 +2,25 @@ use super::Mode;
 use crate::markdown::Edit;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use egui::{Align2, FontId, Rect, Response, Sense, StrokeKind, Ui, Vec2, WidgetInfo, vec2};
+use egui::{
+    Align2, Event, FontId, Key, KeyboardShortcut, Modifiers, Rect, Response, Sense, StrokeKind, Ui, Vec2, WidgetInfo,
+    vec2,
+};
+
+const EDITS: [(Edit, Text, Key); 5] = [
+    (Edit::Task, Text::NoteTask, Key::Num1),
+    (Edit::Heading, Text::NoteHeading, Key::Num2),
+    (Edit::Bold, Text::NoteBold, Key::Num3),
+    (Edit::Code, Text::NoteCode, Key::Num4),
+    (Edit::Bullet, Text::NoteBullet, Key::Num5),
+];
 
 pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(26.), Sense::click());
     let label = lang.text(key);
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, label));
     let p = Palette::of(ui.ctx());
-    let popup_open = matches!(key, Text::NoteFiles | Text::NoteNew)
+    let popup_open = matches!(key, Text::NoteFiles | Text::NoteNew | Text::NoteRename)
         && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let active = popup_open || selected || response.hovered() || response.has_focus();
     let ink = if active { Accent::of(ui.ctx()) } else { p.muted };
@@ -46,7 +57,7 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
                 painter.circle_filled(c + vec2(x, 0.), 1.3, ink);
             }
         }
-        Text::NoteWrite => {
+        Text::NoteRename | Text::NoteWrite => {
             line(-6., 4., 4., -6.);
             line(6., -4., -4., 6.);
             line(4., -6., 6., -4.);
@@ -91,7 +102,16 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text, selected: bool) -> 
         _ => unreachable!(),
     }
     response
-        .on_hover_text(label)
+        .on_hover_ui(|ui| {
+            if let Some((_, _, number)) = EDITS.iter().find(|(_, text, _)| *text == key) {
+                let shortcut = ui
+                    .ctx()
+                    .format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *number));
+                ui.label(lang.text_with(Text::PanelTooltip, &[("action", label), ("shortcut", &shortcut)]));
+            } else {
+                ui.label(label);
+            }
+        })
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -109,16 +129,34 @@ pub(super) fn modes(ui: &mut Ui, lang: Language, mode: &mut Mode) {
 
 pub(super) fn edits(ui: &mut Ui, lang: Language) -> Option<Edit> {
     let mut action = None;
-    for (edit, key) in [
-        (Edit::Task, Text::NoteTask),
-        (Edit::Bullet, Text::NoteBullet),
-        (Edit::Code, Text::NoteCode),
-        (Edit::Bold, Text::NoteBold),
-        (Edit::Heading, Text::NoteHeading),
-    ] {
+    // The toolbar is anchored on the right and lays out buttons from right to left.
+    for (edit, key, _) in EDITS.into_iter().rev() {
         if button(ui, lang, key, false).clicked() {
             action = Some(edit);
         }
     }
+    action
+}
+
+pub(super) fn shortcut(input: &mut egui::InputState) -> Option<Edit> {
+    let mut action = None;
+    input.events.retain(|event| {
+        if let Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            repeat,
+            ..
+        } = event
+            && (modifiers.matches_exact(Modifiers::CTRL) || modifiers.matches_exact(Modifiers::COMMAND))
+            && let Some((edit, _, _)) = EDITS.iter().find(|(_, _, number)| number == key)
+        {
+            if !repeat {
+                action = Some(*edit);
+            }
+            return false;
+        }
+        true
+    });
     action
 }

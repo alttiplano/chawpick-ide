@@ -1,7 +1,6 @@
 mod editor;
 mod header;
 mod preview;
-mod sidebar;
 mod toolbar;
 
 use crate::model::Note;
@@ -33,6 +32,7 @@ pub(crate) struct Editor {
     pub focus: bool,
     pub confirm: bool,
     draft: String,
+    picker: header::Picker,
     gutter: editor::Gutter,
     insert_at: Option<usize>,
     renaming: bool,

@@ -136,7 +136,7 @@ fn legacy_rename_survives_restart_without_tracking_visits() {
 }
 
 #[test]
-fn name_prompt_cancels_and_rename_opens_from_list() {
+fn name_prompt_cancels_and_rename_opens_from_header() {
     let window = Window::new(vec2(610., 400.), 1., 1.);
     let mut app = Notes::open(window.context(), None);
     let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
@@ -152,17 +152,92 @@ fn name_prompt_cancels_and_rename_opens_from_list() {
     click(&mut draw, "New note");
     draw(vec![Event::Text("Plan".into())]);
     click(&mut draw, "Create");
+    let header = draw(vec![]);
+    let plus = find(&header, "New note").rect.center();
+    let pencil = find(&header, "Rename").rect.center();
+    let more = find(&header, "File actions").rect.center();
+    assert!(plus.x < pencil.x && pencil.x < more.x);
+    assert_eq!(plus.y, pencil.y);
+    assert_eq!(pencil.y, more.y);
     click(&mut draw, "Plan  ▾");
+    assert_eq!(draw(vec![]).iter().filter(|w| w.text == "Rename").count(), 1);
+    draw(app_window::test_support::press(egui::Key::Escape));
+    draw(vec![]);
     click(&mut draw, "Rename");
     assert!(egui::Popup::is_any_open(window.context()));
     let initial = find(&draw(vec![]), "Cancel").rect;
     for _ in 0..60 {
         assert_eq!(find(&draw(vec![]), "Cancel").rect, initial);
     }
+    draw(app_window::test_support::press(egui::Key::ArrowLeft));
+    draw(vec![Event::Text("!".into())]);
+    draw(app_window::test_support::press(egui::Key::Home));
+    draw(app_window::test_support::press(egui::Key::Escape));
+    click(&mut draw, "Rename");
+    draw(vec![]);
     draw(vec![Event::Text(" IDE".into())]);
     draw(app_window::test_support::press(egui::Key::Enter));
     assert_eq!(app.notes.len(), 1);
     assert_eq!(app.notes[0].name, "Plan IDE");
+}
+
+#[test]
+fn picker_previews_in_orange_and_only_switches_on_enter_or_click() {
+    use app_design::theme::{Accent, Palette};
+    use app_window::test_support::press;
+    use egui::{Key, Shape, Theme};
+
+    for theme in [Theme::Light, Theme::Dark] {
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        window.set_theme(theme);
+        let ctx = window.context();
+        let mut app = Notes::open(ctx, None);
+        for i in (0..12).rev() {
+            app.add(String::new(), Some(format!("Plan {i}")));
+        }
+        let mut draw = |events| {
+            let output = window.run(events, |ui| app.show(ui, Language::English));
+            (output, app.active)
+        };
+        let title = find(&draw(vec![]).0.widgets, "Plan 0  ▾").rect.center();
+        draw(pointer(title, None));
+        let hover = draw(pointer(title, None)).0;
+        assert!(hover.shapes.iter().any(|item| matches!(&item.shape, Shape::Rect(r)
+            if r.rect.contains(title) && r.stroke.width == 0. && r.fill == Palette::for_theme(theme).control_hover)));
+        draw(pointer(title, Some(true)));
+        draw(pointer(title, Some(false)));
+        for _ in 0..12 {
+            draw(vec![]);
+        }
+        for (key, label) in [
+            (Key::ArrowUp, "Plan 11"),
+            (Key::ArrowDown, "Plan 0"),
+            (Key::ArrowDown, "Plan 1"),
+        ] {
+            assert_eq!(draw(press(key)).1, 0);
+            let output = draw(vec![]).0;
+            let center = find(&output.widgets, label).rect.center();
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape, Shape::Rect(r)
+                if item.clip_rect.contains(center) && r.rect.contains(center) && r.fill == Accent::Orange.color(theme))), "{label}");
+        }
+        assert_eq!(draw(press(Key::Escape)).1, 0);
+        assert!(!egui::Popup::is_any_open(ctx));
+        draw(press(Key::Enter));
+        draw(vec![]);
+        assert!(egui::Popup::is_any_open(ctx));
+        draw(press(Key::ArrowDown));
+        assert_eq!(draw(press(Key::Enter)).1, 1);
+        assert!(!egui::Popup::is_any_open(ctx));
+        let title = find(&draw(vec![]).0.widgets, "Plan 1  ▾").rect.center();
+        draw(pointer(title, Some(true)));
+        draw(pointer(title, Some(false)));
+        draw(vec![]);
+        let row = find(&draw(vec![]).0.widgets, "Plan 2").rect.center();
+        draw(pointer(row, Some(true)));
+        assert_eq!(draw(pointer(row, Some(false))).1, 2);
+        assert!(!egui::Popup::is_any_open(ctx));
+        assert!(app.notes.iter().all(|note| note.revision == 0));
+    }
 }
 
 #[test]

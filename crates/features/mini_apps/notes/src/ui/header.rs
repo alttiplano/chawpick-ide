@@ -1,11 +1,14 @@
 mod files;
-use super::{Action, Editor, sidebar, toolbar};
+mod picker;
+
+use super::{Action, Editor, toolbar};
 use crate::model::Note;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use egui::{
     Align, Button, CursorIcon, Frame, Key, Layout, Popup, PopupCloseBehavior, RectAlign, Stroke, TextEdit, Ui, vec2,
 };
+pub(super) use picker::Picker;
 
 const NAME_WIDTH: f32 = 250.;
 
@@ -47,50 +50,32 @@ impl Editor {
         ui.add(egui::Separator::default().spacing(12.).shrink(17.));
         let mut action = None;
         let note = &notes[active];
-        let mut rename = false;
         if !note.placeholder {
-            let title = note.title(lang.text(Text::NoteUntitled));
-            let width = (ui.available_width() - 204.).clamp(62., 270.);
-            let label = format!("{title}  ▾");
-            let natural = ui
-                .painter()
-                .layout_no_wrap(
-                    label.clone(),
-                    egui::TextStyle::Button.resolve(ui.style()),
-                    ui.visuals().text_color(),
-                )
-                .size()
-                .x
-                + 24.;
-            let response = ui
-                .add_sized(
-                    vec2(width.min(natural), 30.),
-                    Button::new(label).truncate().frame_when_inactive(false),
-                )
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(lang.text(Text::NoteList));
-            Popup::menu(&response).gap(6.).show(|ui| {
-                action = sidebar::list(ui, lang, notes, active);
-                ui.separator();
-                if ui
-                    .button(lang.text(Text::NoteRename))
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    rename = true;
-                    ui.close();
-                }
-            });
+            let width = (ui.available_width() - 234.).clamp(62., 270.);
+            action = self.picker.show(ui, lang, notes, active, width).map(Action::Select);
         }
         let new = toolbar::button(ui, lang, Text::NoteNew, false);
-        let mut popup = Popup::from_toggle_button_response(&new);
-        if rename || from_empty {
+        let pencil = (!note.placeholder).then(|| toolbar::button(ui, lang, Text::NoteRename, false));
+        if new.clicked() || from_empty {
+            self.renaming = false;
+        } else if pencil.as_ref().is_some_and(egui::Response::clicked) {
+            self.renaming = true;
+        }
+        let trigger = pencil.as_ref().filter(|_| self.renaming).unwrap_or(&new);
+        let mut popup = Popup::from_toggle_button_response(trigger);
+        if from_empty {
             popup = popup.open_memory(egui::SetOpenCommand::Bool(true));
         }
-        if rename || from_empty || new.clicked() {
-            if !popup.is_open() || rename {
-                self.renaming = rename;
-                self.draft = if rename { note.name.clone() } else { String::new() };
+        let name_id = popup.get_id().with("name");
+        if from_empty || trigger.clicked() {
+            if !popup.is_open() {
+                // A new draft must not inherit a previous name's cursor, selection or undo history.
+                TextEdit::store_state(ui.ctx(), name_id, Default::default());
+                self.draft = if self.renaming {
+                    note.name.clone()
+                } else {
+                    String::new()
+                };
             }
             self.focus_name = true;
         }
@@ -100,7 +85,7 @@ impl Editor {
         // Before the first note the trigger sits closer to the edge than half the form width.
         let frame = Frame::popup(ui.style()).stroke(Stroke::NONE);
         let width = NAME_WIDTH + frame.total_margin().sum().x;
-        let mut anchor = new.rect.center_bottom();
+        let mut anchor = trigger.rect.center_bottom();
         let inset = 14. + width * 0.5;
         let left = ui.max_rect().left() + inset;
         anchor.x = anchor.x.clamp(left, (ui.max_rect().right() - inset).max(left));
@@ -112,7 +97,7 @@ impl Editor {
             .width(width)
             .layout(Layout::top_down(Align::Min))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| self.name_form(ui, lang))
+            .show(|ui| self.name_form(ui, lang, name_id))
         {
             self.focus = false;
             action = form.inner;
@@ -137,7 +122,7 @@ impl Editor {
         action
     }
 
-    fn name_form(&mut self, ui: &mut Ui, lang: Language) -> Option<Action> {
+    fn name_form(&mut self, ui: &mut Ui, lang: Language, id: egui::Id) -> Option<Action> {
         const ROW_HEIGHT: f32 = 29.;
         let mut action = None;
         ui.set_width(NAME_WIDTH);
@@ -147,6 +132,7 @@ impl Editor {
         let field = ui.add_sized(
             [NAME_WIDTH, 33.],
             TextEdit::singleline(&mut self.draft)
+                .id(id)
                 .hint_text(lang.text(Text::NoteName))
                 .char_limit(100)
                 .frame(
@@ -161,6 +147,9 @@ impl Editor {
             self.focus_name = false;
         }
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if enter && self.draft.trim().is_empty() {
+            field.request_focus();
+        }
         ui.add_space(8.);
         // The popup remembers its previous height. Reserve only the action row on each pass.
         ui.allocate_ui_with_layout(
