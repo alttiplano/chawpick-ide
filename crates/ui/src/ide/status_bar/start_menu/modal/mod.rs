@@ -10,6 +10,7 @@ pub(in crate::ide) struct Dialog {
     app: MiniApp,
     opener: Id,
     restore_focus: bool,
+    icons: super::icons::Icons,
 }
 
 impl Dialog {
@@ -18,10 +19,11 @@ impl Dialog {
             app,
             opener,
             restore_focus: false,
+            icons: Default::default(),
         }
     }
 
-    pub(in crate::ide) fn show(&mut self, ctx: &Context, language: Language) -> bool {
+    pub(in crate::ide) fn show(&mut self, ctx: &Context, language: Language, notes: &mut app_notes::Notes) -> bool {
         // egui only accepts focus outside the modal on the next pass.
         if self.restore_focus {
             ctx.memory_mut(|memory| memory.request_focus(self.opener));
@@ -45,16 +47,30 @@ impl Dialog {
             .stroke((1., palette.muted.gamma_multiply(0.38)))
             .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
         let backdrop = if ctx.theme() == egui::Theme::Dark { 155 } else { 90 };
+        let escape = !egui::Popup::is_any_open(ctx)
+            && !notes.confirming_delete()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let modal = Modal::new(id)
             .area(area)
             .backdrop_color(Color32::from_black_alpha(backdrop))
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_min_size(size - frame.total_margin().sum());
-                close_button(ui, language)
+                let rect = ui.min_rect();
+                let close = close_button(ui, language);
+                self.icons.paint(
+                    ui,
+                    self.app,
+                    super::icons::Size::List,
+                    Rect::from_center_size(rect.left_top() + vec2(25., 26.), Vec2::splat(27.)),
+                );
+                let mut body = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                body.shrink_clip_rect(rect);
+                notes.show(&mut body, language);
+                close
             });
         let close = modal.inner;
-        if !close.clicked() {
+        if !close.clicked() && !escape {
             return false;
         }
         ctx.request_repaint();

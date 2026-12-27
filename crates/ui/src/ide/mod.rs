@@ -40,6 +40,7 @@ pub(super) struct Ide {
     panels: panels::Panels,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
+    notes: Option<app_notes::Notes>,
     pub(super) voice: crate::voice::Recovery,
     connectivity: crate::connectivity::ConnectivityTracker,
     started: bool,
@@ -154,7 +155,7 @@ impl Ide {
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
-            self.show_mini_apps(ui, language);
+            self.show_mini_apps(ui, language, Some(store));
             let view = app_settings::View {
                 language,
                 motion,
@@ -205,14 +206,18 @@ impl Ide {
         }
     }
 
-    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language) {
+    fn show_mini_apps(&mut self, ui: &egui::Ui, language: Language, store: Option<&PreferenceStore>) {
         if let Some((app, opener)) = self.status_bar.show_start_menu(ui, language) {
             self.mini_app = Some(status_bar::MiniAppDialog::open(app, opener));
         }
-        if let Some(dialog) = &mut self.mini_app
-            && dialog.show(ui.ctx(), language)
-        {
-            self.mini_app = None;
+        if let Some(dialog) = &mut self.mini_app {
+            let notes = self.notes.get_or_insert_with(|| {
+                app_notes::Notes::open(ui.ctx(), store.and_then(PreferenceStore::notes_directory))
+            });
+            if dialog.show(ui.ctx(), language, notes) {
+                notes.close();
+                self.mini_app = None;
+            }
         }
     }
 

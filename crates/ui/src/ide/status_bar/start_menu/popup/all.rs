@@ -41,6 +41,28 @@ pub(super) fn show(
                 let (_, row) = ui.allocate_space(vec2(ui.available_width(), 38.));
                 let name = app.name(language);
                 let rect = row.with_max_x(row.right() - 30.);
+                if !app.available() {
+                    let soon = language.text(Text::ComingSoon);
+                    let label = format!("{name} · {soon}");
+                    let disabled = ui.interact(row, ui.scope_id().with(app), Sense::hover());
+                    disabled.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, &label));
+                    icons.paint(
+                        ui,
+                        app,
+                        Size::List,
+                        Rect::from_center_size(row.left_center() + vec2(18., 0.), Vec2::splat(30.)),
+                    );
+                    for (text, y, size) in [(name, -8., 13.), (soon, 8., 11.)] {
+                        ui.painter().with_clip_rect(row).text(
+                            row.left_center() + vec2(40., y),
+                            Align2::LEFT_CENTER,
+                            text,
+                            FontId::proportional(size),
+                            palette.muted,
+                        );
+                    }
+                    continue;
+                }
                 let open = app_button(ui, ui.scope_id().with(app), rect, name);
                 if focus && app == MiniApp::ALL[0] {
                     open.request_focus();

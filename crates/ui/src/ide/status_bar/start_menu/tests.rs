@@ -73,7 +73,7 @@ impl Harness {
             };
             self.ide.handle_shortcuts(ui.ctx(), &self.controls, &mut menu);
             self.ide.status_bar.show(ui, None, language, None, menu);
-            self.ide.show_mini_apps(ui, language);
+            self.ide.show_mini_apps(ui, language, None);
         })
     }
 
@@ -92,17 +92,19 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
     let first = h.draw(&window, Language::English, vec![]);
     let logo = find(&first.widgets, "Mini Apps").rect.center();
     let opened = h.click(&window, logo);
-    let pin = find(&opened.widgets, "Pin PhotoPick").rect.center();
+    let pin = find(&opened.widgets, "Pin Notes").rect.center();
     let mut menu = h.click(&window, pin);
-    find(&menu.widgets, "Unpin PhotoPick");
+    find(&menu.widgets, "Unpin Notes");
     assert!(h.ide.mini_app.is_none());
-    for (name, occurrence) in [
-        ("Compare Code", 0),
-        ("PhotoPick", 1),
-        ("Compare Code", 1),
-        ("CordPick", 0),
-        ("Share Code", 0),
-    ] {
+    for app in MiniApp::ALL.into_iter().filter(|a| !a.available()) {
+        let name = app.name(Language::English);
+        let point = find(&menu.widgets, &format!("{name} · Coming soon")).rect.center();
+        menu = h.click(&window, point);
+        assert!(h.ide.mini_app.is_none());
+        assert!(h.ide.status_bar.start_menu_open());
+        assert!(!menu.widgets.iter().any(|w| w.text == format!("Pin {name}")));
+    }
+    for (name, occurrence) in [("Notes", 0), ("Notes", 1), ("Notes", 2)] {
         let target = menu
             .widgets
             .iter()
@@ -126,16 +128,8 @@ fn launch_from_list_pin_and_recent_returns_to_the_closed_start_menu() {
         menu = h.click(&window, logo);
     }
     let lists = &h.ide.status_bar.start_menu.lists;
-    assert_eq!(lists.pinned, [MiniApp::PhotoPick]);
-    assert_eq!(
-        lists.recent,
-        [
-            MiniApp::ShareCode,
-            MiniApp::CordPick,
-            MiniApp::CompareCode,
-            MiniApp::PhotoPick
-        ]
-    );
+    assert_eq!(lists.pinned, [MiniApp::Notes]);
+    assert_eq!(lists.recent, [MiniApp::Notes]);
     h.click(&window, pin);
     assert!(h.ide.status_bar.start_menu.lists.pinned.is_empty());
     assert!(h.ide.status_bar.start_menu_open());
@@ -172,8 +166,12 @@ fn start_menu_fits_and_tracks_the_status_bar_during_resize() {
                 assert!(window.screen().contains_rect(rect));
                 assert!((rect.left_bottom() - (window.screen().left_bottom() + vec2(8., -32.))).length() < 1.);
                 for app in MiniApp::ALL {
-                    let buttons: Vec<_> = output.widgets.iter().filter(|w| w.text == app.name(language)).collect();
-                    assert_eq!(buttons.len(), 3);
+                    let buttons: Vec<_> = output
+                        .widgets
+                        .iter()
+                        .filter(|w| w.text.starts_with(app.name(language)))
+                        .collect();
+                    assert_eq!(buttons.len(), if app.available() { 3 } else { 1 });
                     for button in buttons {
                         assert!(rect.contains_rect(button.rect), "{:?} {:?}", rect, button.rect);
                     }
@@ -223,9 +221,9 @@ fn physical_backquote_toggles_once_per_press_and_focuses_the_first_app() {
             }
             assert!(highlighted, "{name}");
         };
-        check_highlight(&held, "PhotoPick");
+        check_highlight(&held, "Notes");
         h.draw(&window, lang, press(Key::ArrowDown));
-        check_highlight(&h.draw(&window, lang, vec![]), "Compare Code");
+        assert!(h.ide.mini_app.is_none());
         assert!(h.ide.status_bar.start_menu_open());
         h.draw(&window, lang, vec![event(true), event(false)]);
         assert!(!h.ide.status_bar.start_menu_open());
@@ -269,16 +267,45 @@ fn start_menu_dismissal_and_keyboard_activation() {
         h.draw(&window, Language::English, press(key));
         h.draw(&window, Language::English, vec![])
     };
-    find(&key(Key::Enter).widgets, "PhotoPick");
+    find(&key(Key::Enter).widgets, "Notes");
     let closed = key(Key::Escape);
     assert!(!logo_has_ring(&closed, logo));
-    assert!(!closed.widgets.iter().any(|w| w.text == "PhotoPick"));
-    find(&key(Key::Enter).widgets, "PhotoPick");
+    assert!(!closed.widgets.iter().any(|w| w.text == "Notes"));
+    find(&key(Key::Enter).widgets, "Notes");
     let dialog = key(Key::Enter);
     assert!(find(&dialog.widgets, "Close").rect.center().x > 1000.);
-    key(Key::Tab);
-    key(Key::Enter);
+    key(Key::Escape);
     assert!(window.context().memory(|m| m.has_focus(opener)));
     assert!(h.ide.mini_app.is_none());
     assert!(!h.ide.status_bar.start_menu_open());
+}
+
+#[test]
+fn notes_accepts_typing_switches_notes_and_dismisses_inner_menus_first() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let lang = Language::English;
+    let initial = h.draw(&window, lang, vec![]);
+    let opened = h.click(&window, find(&initial.widgets, "Mini Apps").rect.center());
+    h.click(&window, find(&opened.widgets, "Notes").rect.center());
+    let written = h.draw(&window, lang, vec![Event::Text("# First".into())]);
+    find(&written.widgets, "First");
+    let second = h.click(&window, find(&written.widgets, "New note").rect.center());
+    let title = second
+        .widgets
+        .iter()
+        .find(|w| w.description.as_deref() == Some("My notes"))
+        .unwrap();
+    let list = h.click(&window, title.rect.center());
+    let original = h.click(&window, find(&list.widgets, "First").rect.center());
+    find(&original.widgets, "# First");
+    let actions = h.click(&window, find(&original.widgets, "File actions").rect.center());
+    find(&actions.widgets, "Delete note");
+    h.draw(&window, lang, press(Key::Escape));
+    let closed = h.draw(&window, lang, vec![]);
+    assert!(h.ide.mini_app.is_some());
+    assert!(!closed.widgets.iter().any(|w| w.text == "Delete note"));
+    h.draw(&window, lang, press(Key::Escape));
+    h.draw(&window, lang, vec![]);
+    assert!(h.ide.mini_app.is_none());
 }

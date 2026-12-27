@@ -7,12 +7,13 @@ use egui::{Sense, Theme};
 fn modal_tracks_the_viewport_blocks_input_without_focusing_the_opener_on_pointer_close() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let opener = Id::unique("launcher");
-    let mut dialog = Dialog::open(MiniApp::CompareCode, opener);
+    let mut dialog = Dialog::open(MiniApp::Notes, opener);
+    let mut notes = app_notes::Notes::open(window.context(), None);
     let mut closed = false;
     let mut draw = |window: &Window, language: Language, events| {
         window.run(events, |ui| {
             assert!(!ui.interact(window.screen(), opener, Sense::click()).clicked());
-            closed |= dialog.show(ui.ctx(), language);
+            closed |= dialog.show(ui.ctx(), language, &mut notes);
         })
     };
     draw(&window, Language::English, vec![]);
