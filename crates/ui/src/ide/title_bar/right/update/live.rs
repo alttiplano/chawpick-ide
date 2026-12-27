@@ -128,16 +128,22 @@ impl Updates {
         }
     }
 
-    pub(crate) fn live(format: Option<Format>, ctx: &Context) -> Self {
-        let wake = ctx.clone();
+    pub(crate) fn live(format: Option<Format>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             restart: Restart {
                 format,
                 ..Default::default()
             },
-            client: Some(Client::new(format, move || wake.request_repaint())),
+            client: Some(Client::new(format, wake)),
             ..Self::with_panel(Preview::default())
         }
+    }
+
+    pub(crate) fn window_changed(&mut self) {
+        self.dismiss();
+        self.icon = None;
+        self.notice_fade = None;
+        self.preview.notice_until = None;
     }
 
     pub(crate) fn dismiss(&mut self) {
@@ -283,7 +289,7 @@ mod tests {
             for theme in [Theme::Light, Theme::Dark] {
                 let window = Window::new(vec2(640., 400.), 1., 1.);
                 window.set_theme(theme);
-                let mut updates = Updates::live(None, &Context::default());
+                let mut updates = Updates::live(None, || {});
                 updates.restart.confirmed.store(true, Ordering::Release);
                 let mut render = |now| window.run_at(now, vec![], |ui| updates.usable_frame(ui.ctx(), language));
                 render(1.);

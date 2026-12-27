@@ -15,4 +15,4 @@ pub use frame::NATIVE_TITLE_BAR;
 pub use portal::SystemAppearance;
 #[cfg(not(target_os = "linux"))]
 pub use reduced_motion::SystemAppearance;
-pub use state::{INITIAL_SIZE, MIN_SIZE, WindowState};
+pub use state::{INITIAL_SIZE, MIN_SIZE, SetupWindow, WindowState};

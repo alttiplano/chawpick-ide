@@ -5,7 +5,7 @@ use app_window::frame;
 use eframe::egui;
 
 impl App {
-    fn apply_profile(&mut self, ctx: &egui::Context) {
+    pub(super) fn apply_profile(&mut self, ctx: &egui::Context) {
         let saved = self.preference_store.preferences();
         self.language = saved.language.unwrap_or_else(Language::detect);
         ctx.set_theme(theme_preference(saved.theme));

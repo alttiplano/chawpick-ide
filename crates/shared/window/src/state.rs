@@ -7,6 +7,13 @@ const MAIN_LAYOUT_KEY: &str = "editor_before_onboarding";
 const MAIN_POSITION_KEY: &str = "editor_position_before_onboarding";
 const RESTORE_GRACE_SECONDS: f64 = 0.5;
 
+#[derive(Debug, PartialEq)]
+pub enum SetupWindow {
+    Current,
+    AwaitRestore,
+    Reopen(Vec2),
+}
+
 #[derive(Default)]
 pub struct WindowState {
     // eframe persists the visible window. Keep the main layout while a temporary view is active.
@@ -14,6 +21,7 @@ pub struct WindowState {
     normal_size: Option<Vec2>,
     normal_position: Option<Pos2>,
     temporary_active: bool,
+    editor_visible: bool,
     awaiting_unmaximize: bool,
     maximize_after_frame: Option<u64>,
     retry_minimum_until: f64,
@@ -49,8 +57,21 @@ impl WindowState {
         }
     }
 
-    /// Temporarily disable maximization and center the window once on entry.
-    pub fn apply_temporary_layout(&mut self, ctx: &Context, frame: &eframe::Frame) {
+    /// Preserve the editor layout and choose how to present onboarding on this desktop.
+    pub fn apply_temporary_layout(&mut self, ctx: &Context, frame: &eframe::Frame) -> SetupWindow {
+        #[cfg(target_os = "linux")]
+        let wayland = {
+            use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle};
+            frame
+                .window_handle()
+                .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let wayland = false;
+        self.temporary_layout(ctx, frame, wayland)
+    }
+
+    fn temporary_layout(&mut self, ctx: &Context, frame: &eframe::Frame, wayland: bool) -> SetupWindow {
         let (size, maximized, minimized, monitor, now) = ctx.input(|i| {
             let v = i.viewport();
             (
@@ -62,7 +83,7 @@ impl WindowState {
             )
         });
         if minimized {
-            return;
+            return SetupWindow::AwaitRestore;
         }
         let entering = !self.temporary_active;
         if entering {
@@ -75,17 +96,27 @@ impl WindowState {
             };
             self.saved_main.get_or_insert((normal, restore_maximized));
             self.temporary_active = true;
+        }
+
+        // Only a fresh Wayland surface gets the compositor's initial placement.
+        // If launched maximized, first let the compositor reveal the normal editor size.
+        let replace = wayland && self.editor_visible && !ctx.input(|i| i.viewport().close_requested());
+        if entering && !replace {
             buttons(ctx, false);
         }
 
         // Some compositors ignore size requests until the unmaximize has taken effect.
-        if maximized {
+        if maximized && (!replace || self.normal_size.is_none()) {
             if !self.awaiting_unmaximize {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
                 ctx.request_repaint();
                 self.awaiting_unmaximize = true;
             }
-            return;
+            return if replace {
+                SetupWindow::AwaitRestore
+            } else {
+                SetupWindow::Current
+            };
         }
 
         // When the IDE launched maximized, this is our first chance to see its normal geometry.
@@ -98,6 +129,13 @@ impl WindowState {
             self.normal_position = ctx.input(|i| outer_position(i.viewport().outer_rect));
         }
 
+        self.editor_visible = false;
+        if replace {
+            self.temporary_active = false;
+            self.awaiting_unmaximize = false;
+            return SetupWindow::Reopen(temporary_size(monitor));
+        }
+
         let initial_placement = entering || self.awaiting_unmaximize;
         if initial_placement {
             self.retry_minimum_until = now + RESTORE_GRACE_SECONDS;
@@ -105,14 +143,14 @@ impl WindowState {
         } else {
             // Some compositors restore the minimum late. Retry once, before any manual resize.
             if now >= self.retry_minimum_until {
-                return;
+                return SetupWindow::Current;
             }
             if ctx.input(|i| i.pointer.any_pressed()) {
                 self.retry_minimum_until = 0.0;
-                return;
+                return SetupWindow::Current;
             }
             if (size - MIN_SIZE).length() > 1.0 {
-                return;
+                return SetupWindow::Current;
             }
             self.retry_minimum_until = 0.0;
         }
@@ -123,10 +161,12 @@ impl WindowState {
             Placement::Keep
         };
         apply_layout(ctx, frame, temporary_size(monitor), placement);
+        SetupWindow::Current
     }
 
     /// Restore the main layout on return and track subsequent moves and resizes.
     pub fn apply_main_layout(&mut self, ctx: &Context, frame: &eframe::Frame) {
+        self.editor_visible = true;
         if let Some(resized) = self.maximize_after_frame {
             if ctx.cumulative_frame_nr() > resized {
                 self.maximize_after_frame = None;
@@ -281,6 +321,78 @@ mod tests {
                 }
             })
             .commands
+    }
+
+    fn wayland_setup(window: &Window, state: &mut WindowState) -> SetupWindow {
+        let mut placement = SetupWindow::Current;
+        window.run(vec![], |ui| {
+            placement = state.temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest(), true);
+        });
+        placement
+    }
+
+    #[test]
+    fn wayland_replaces_only_on_return_from_the_editor_and_preserves_manual_changes() {
+        let mut state = WindowState::default();
+        let mut window = Window::new(INITIAL_SIZE, 1., 1.);
+        assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Current);
+        draw(&window, &mut state, true);
+        let normal = vec2(1050., 690.);
+        window.resize(normal, 1., 1.);
+        draw(&window, &mut state, true);
+        for maximized in [false, true] {
+            window.set_maximized(maximized);
+            if maximized {
+                window.resize(vec2(1920., 1048.), 1., 1.);
+            }
+            draw(&window, &mut state, true);
+            assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Reopen(INITIAL_SIZE));
+            assert_eq!(state.saved_main, Some((normal, maximized)));
+
+            window = Window::new(INITIAL_SIZE, 1., 1.);
+            assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Current);
+            window.resize(vec2(830., 540.), 1., 1.);
+            assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Current);
+            assert_eq!(state.saved_main, Some((normal, maximized)));
+            assert!(draw(&window, &mut state, true).contains(&InnerSize(normal)));
+            window.resize(normal, 1., 1.);
+            assert_eq!(draw(&window, &mut state, true).contains(&Maximized(true)), maximized);
+        }
+    }
+
+    #[test]
+    fn wayland_waits_for_normal_geometry_when_started_maximized() {
+        let mut state = WindowState::default();
+        let mut window = Window::new(vec2(1920., 1048.), 1., 1.);
+        window.set_maximized(true);
+        draw(&window, &mut state, true);
+        assert_eq!(wayland_setup(&window, &mut state), SetupWindow::AwaitRestore);
+        let normal = vec2(950., 610.);
+        window.resize(normal, 1., 1.);
+        window.set_maximized(false);
+        assert_eq!(wayland_setup(&window, &mut state), SetupWindow::Reopen(INITIAL_SIZE));
+        assert_eq!(state.saved_main, Some((normal, true)));
+    }
+
+    #[test]
+    fn closing_at_sign_out_never_opens_a_replacement_window() {
+        let mut state = WindowState::default();
+        let window = Window::new(INITIAL_SIZE, 1., 1.);
+        draw(&window, &mut state, true);
+        window.run(vec![], |ui| {
+            ui.ctx().input_mut(|i| {
+                i.raw
+                    .viewports
+                    .get_mut(&eframe::egui::ViewportId::ROOT)
+                    .unwrap()
+                    .events
+                    .push(eframe::egui::ViewportEvent::Close)
+            });
+            assert_eq!(
+                state.temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest(), true),
+                SetupWindow::Current
+            );
+        });
     }
 
     #[test]
@@ -452,7 +564,7 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         window.run(vec![press], |ui| {
-            state.apply_temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest())
+            state.apply_temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest());
         });
         window.resize(MIN_SIZE, 1., 1.);
         assert!(draw(&window, &mut state, false).is_empty());
@@ -469,7 +581,7 @@ mod tests {
         draw(&window, &mut state, false);
         window.resize(MIN_SIZE, 1., 1.);
         let output = window.run_at(2.0, Vec::new(), |ui| {
-            state.apply_temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest())
+            state.apply_temporary_layout(ui.ctx(), &eframe::Frame::_new_kittest());
         });
         assert!(output.commands.is_empty());
     }

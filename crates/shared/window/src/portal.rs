@@ -45,13 +45,12 @@ pub struct SystemAppearance {
 }
 
 impl SystemAppearance {
-    pub fn follow(ctx: &egui::Context) -> Self {
+    pub fn follow(ctx: &egui::Context, repaint: impl Fn() + Send + 'static) -> Self {
         let (sender, updates) = mpsc::channel();
-        let repaint = ctx.clone();
         let spawned = thread::Builder::new()
             .name("system appearance".to_owned())
             .spawn(move || {
-                let _ = listen(&sender, &|| repaint.request_repaint());
+                let _ = listen(&sender, &repaint);
             })
             .is_ok();
         let mut appearance = Self {

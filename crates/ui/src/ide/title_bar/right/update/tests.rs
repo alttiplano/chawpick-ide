@@ -399,7 +399,7 @@ fn keyboard_can_reach_notes_and_the_primary_action() {
 #[test]
 fn live_panel_never_simulates_an_update_for_an_unsupported_installation() {
     let ctx = egui::Context::default();
-    let mut updates = Updates::live(None, &ctx);
+    let mut updates = Updates::live(None, || {});
     updates.poll_live(&ctx);
     updates.poll_live(&ctx);
     assert!(!updates.is_open());
@@ -419,7 +419,7 @@ fn manual_appimage_offer_shows_the_reason_and_download_in_both_themes() {
         for theme in [Theme::Dark, Theme::Light] {
             let window = Window::new(vec2(640., 400.), 1., 1.);
             window.set_theme(theme);
-            let mut updates = Updates::live(Some(app_update::Format::AppImage), &egui::Context::default());
+            let mut updates = Updates::live(Some(app_update::Format::AppImage), || {});
             updates.preview.step = Step::ManualDownload(Text::AppImageMount);
             updates.preview.open = true;
             assert_eq!(updates.preview.title_action(), Some(Text::Update));
@@ -453,7 +453,7 @@ fn live_offer_uses_the_same_primary_action_for_every_native_package() {
     use app_update::Format;
     for format in [Format::Deb, Format::AppImage, Format::Exe, Format::Dmg] {
         let window = Window::new(vec2(640., 400.), 1., 1.);
-        let mut updates = Updates::live(Some(format), &egui::Context::default());
+        let mut updates = Updates::live(Some(format), || {});
         updates.preview.step = Step::Available;
         updates.preview.open = true;
         let mut render = || {

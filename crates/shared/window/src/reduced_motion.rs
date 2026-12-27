@@ -26,15 +26,14 @@ pub struct SystemAppearance {
 
 #[cfg(not(target_os = "linux"))]
 impl SystemAppearance {
-    pub fn follow(ctx: &egui::Context) -> Self {
+    pub fn follow(_ctx: &egui::Context, repaint: impl Fn() + Send + 'static) -> Self {
         let (sender, answers) = mpsc::channel();
-        let repaint = ctx.clone();
         let spawned = thread::Builder::new()
             .name("reduced motion".to_owned())
             .spawn(move || {
                 let reduced = detect_reduced_motion();
                 if sender.send(reduced).is_ok() {
-                    repaint.request_repaint();
+                    repaint();
                 }
             })
             .is_ok();

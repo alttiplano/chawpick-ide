@@ -142,6 +142,11 @@ IDE/
 - The [settings sections](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/mod.rs) use the existing
   preferences store for saved choices. The dialog owns search, selection, shortcut capture
   and confirmation. It passes profile, sign-out and update requests back to the application.
+- [WindowState](crates/shared/window/src/state.rs) keeps the editor layout separate from onboarding.
+  When returning from the editor on Wayland, the [launcher](apps/chawpick-ide/src/main.rs) opens
+  a fresh window in the same process so the compositor can place it as it does at startup.
+  The application keeps its account state, preference writers and background services. Other
+  backends center the existing window and restore its position where supported.
 - [Account](crates/account/src/session.rs) owns credentials and session renewal. Each saved login
   has a random local ID that survives token rotation. A [per-origin record](crates/account/src/session/local.rs)
   in the OS state directory contains only this ID and the active or signed-out state. Existing
