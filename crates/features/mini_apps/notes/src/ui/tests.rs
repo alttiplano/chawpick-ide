@@ -714,40 +714,70 @@ fn check_note_switch(os: egui::os::OperatingSystem) {
 }
 
 #[test]
-fn local_save_feedback_is_stable_and_respects_reduced_motion() {
-    use crate::model::LocalSave;
+fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
+    use crate::model::{CloudSave, LocalSave};
     use std::time::Duration;
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         for lang in Language::ALL {
             let window = Window::new(vec2(574., 358.), 1., 1.);
             window.set_theme(theme);
             let mut note = Note::new("Test".into());
-            let mut draw = |state, animate| {
-                note.save = state;
+            note.changed();
+            let mut draw = |local, cloud, animate| {
+                note.save = local;
+                note.cloud = cloud;
                 window.run(vec![], |ui| {
                     let footer = ui.max_rect().with_min_y(330.);
-                    save::button(ui, footer, 230., lang, &note, animate);
+                    save::button(ui, footer, lang, &note, animate);
                 })
             };
-            let dirty = draw(LocalSave::Dirty, false);
+            let dirty = draw(LocalSave::Dirty, CloudSave::default(), false);
             let button = find(&dirty.widgets, lang.text(Text::NoteSave)).rect;
             assert!(window.screen().contains_rect(button));
-            let writing = draw(LocalSave::Writing, true);
+            for local in [LocalSave::Writing, LocalSave::Saved] {
+                let out = draw(local, CloudSave::default(), true);
+                assert_eq!(find(&out.widgets, lang.text(Text::NoteSave)).rect, button);
+            }
+            let uploading = || CloudSave {
+                uploading: true,
+                ..Default::default()
+            };
+            let writing = draw(LocalSave::Saved, uploading(), true);
             assert_eq!(find(&writing.widgets, lang.text(Text::NoteSaving)).rect, button);
             assert_eq!(writing.repaint_delay, Duration::ZERO);
             for _ in 0..4 {
-                draw(LocalSave::Writing, false);
+                draw(LocalSave::Saved, uploading(), false);
             }
-            assert!(draw(LocalSave::Writing, false).repaint_delay > Duration::from_secs(1));
-            let saved = draw(LocalSave::Saved(None), true);
-            assert_eq!(find(&saved.widgets, lang.text(Text::NoteOnDisk)).rect, button);
-            assert!(saved.repaint_delay > Duration::from_secs(1));
-            assert!(
-                !draw(LocalSave::Temporary, false)
-                    .widgets
-                    .iter()
-                    .any(|w| w.text == lang.text(Text::NoteOnDisk))
-            );
+            assert!(draw(LocalSave::Saved, uploading(), false).repaint_delay > Duration::from_secs(1));
+            for (state, key) in [
+                (
+                    CloudSave {
+                        confirmed: Some(1),
+                        ..Default::default()
+                    },
+                    Text::NoteCloudSaved,
+                ),
+                (
+                    CloudSave {
+                        confirmed: Some(0),
+                        ..Default::default()
+                    },
+                    Text::Update,
+                ),
+                (
+                    CloudSave {
+                        failed: true,
+                        ..Default::default()
+                    },
+                    Text::NoteCloudRetry,
+                ),
+            ] {
+                let out = draw(LocalSave::Saved, state, true);
+                assert_eq!(find(&out.widgets, lang.text(key)).rect, button);
+                assert!(out.repaint_delay > Duration::from_secs(1));
+            }
+            let temp = draw(LocalSave::Temporary, CloudSave::default(), false);
+            assert!(!temp.widgets.iter().any(|w| w.text == lang.text(Text::NoteSave)));
         }
     }
 }

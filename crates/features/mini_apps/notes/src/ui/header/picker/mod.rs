@@ -1,4 +1,4 @@
-use crate::model::{LocalSave, Note};
+use crate::model::Note;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use egui::{
@@ -78,7 +78,7 @@ impl Picker {
                 for (index, note) in notes.iter().enumerate() {
                     let title = note.title(lang.text(Text::NoteUntitled));
                     let selected = index == self.highlighted;
-                    let pending = matches!(note.save, LocalSave::Dirty | LocalSave::Writing);
+                    let pending = note.pending_upload();
                     let button = Button::selectable(selected, title).stroke(Stroke::NONE).truncate();
                     let row = ui
                         .add_sized([ui.available_width() - 14., 28.], button)
@@ -110,7 +110,7 @@ impl Picker {
 
 fn trigger(ui: &mut Ui, lang: Language, note: &Note, width: f32) -> Response {
     let title = note.title(lang.text(Text::NoteUntitled));
-    let pending = matches!(note.save, LocalSave::Dirty | LocalSave::Writing);
+    let pending = note.pending_upload();
     let padding = 48.;
     let label =
         WidgetText::from(title).into_galley(ui, Some(TextWrapMode::Truncate), width - padding, TextStyle::Button);

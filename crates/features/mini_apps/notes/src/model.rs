@@ -4,11 +4,21 @@ use crate::markdown::Parsed;
 pub(crate) enum LocalSave {
     Dirty,
     Writing,
-    Saved(Option<std::time::Instant>),
+    Saved,
     Temporary,
 }
 
+/// Only a cloud acknowledgement may advance the confirmed local revision.
+#[derive(Default)]
+pub(crate) struct CloudSave {
+    pub confirmed: Option<u64>,
+    pub confirmed_at: Option<std::time::Instant>,
+    pub uploading: bool,
+    pub failed: bool,
+}
+
 pub(crate) struct Note {
+    pub cloud: CloudSave,
     pub save: LocalSave,
     pub id: String,
     pub body: String,
@@ -37,12 +47,17 @@ impl Note {
             body,
             revision: 0,
             save: LocalSave::Dirty,
+            cloud: CloudSave::default(),
             cursor: None,
             scroll: 0.,
             preview_scroll: 0.,
             placeholder: false,
             failure: None,
         }
+    }
+
+    pub fn pending_upload(&self) -> bool {
+        self.save != LocalSave::Temporary && self.cloud.confirmed != Some(self.revision)
     }
 
     pub fn toggle_task(&mut self, at: usize, done: bool) {

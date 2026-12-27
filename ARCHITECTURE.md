@@ -148,8 +148,10 @@ IDE/
   for comparison under a file lock. It stages new directories, atomically replaces content
   and forks a copy on a concurrent edit. Edits queue after 500 ms idle or on navigation.
   A note's local revision advances on content and name edits. Older metadata defaults to
-  revision zero. Only a write acknowledgement for the current revision clears the pending
-  indicator. This counter is private to the local note and cannot order edits across devices.
+  revision zero. This counter is private to the local note and cannot order edits across devices.
+  Create and import save to disk automatically. Local writes never confirm a cloud save.
+  The orange dot and cloud button reflect the last local revision acknowledged by the server.
+  Until cloud storage is available, the button reports that limitation on activation.
   A successful deletion removes the local files and keeps the note in memory for recovery
   until the modal closes. The five-second undo action restores the latest deletion.
   The trash view can restore any entry with its ID and a unique name. Closing the modal also

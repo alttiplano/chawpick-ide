@@ -116,7 +116,7 @@ impl Files {
                     self.originals.insert(id.clone(), body.clone());
                     let mut note = Note::load(id, body.0);
                     note.revision = body.2;
-                    note.save = LocalSave::Saved(None);
+                    note.save = LocalSave::Saved;
                     if let Some(name) = body.1 {
                         note.name = name;
                     }

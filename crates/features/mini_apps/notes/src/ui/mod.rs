@@ -26,7 +26,7 @@ pub(crate) enum Action {
     Select(usize),
     Import,
     Export,
-    Save,
+    SaveToCloud,
     Retry,
     Dismiss,
 }
@@ -270,8 +270,8 @@ impl Editor {
                 x = rect.right();
             }
         }
-        if save::button(ui, footer, x, lang, note, self.animate) {
-            action = action.or(Some(Action::Save));
+        if save::button(ui, footer, lang, note, self.animate) {
+            action = action.or(Some(Action::SaveToCloud));
         }
         if undo && undo_notice(ui, body_bounds, lang) {
             action = action.or(Some(Action::Undo));

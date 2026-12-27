@@ -589,20 +589,52 @@ fn older_save_reply_keeps_newer_edits_dirty_and_revisions_survive_restart() {
     // A queued save is acknowledged after the editor already advanced.
     wait_until(|| {
         app.poll();
-        matches!(app.notes[0].save, LocalSave::Saved(_))
+        matches!(app.notes[0].save, LocalSave::Saved)
     });
     assert_eq!(app.notes[1].save, LocalSave::Dirty);
-    app.act(Action::Save, window.context());
+    app.flush();
     assert_eq!(app.notes[1].save, LocalSave::Writing);
     wait_until(|| {
         app.poll();
-        matches!(app.notes[1].save, LocalSave::Saved(Some(_)))
+        matches!(app.notes[1].save, LocalSave::Saved)
     });
     app.act(Action::Rename("After".into()), window.context());
     drop(app);
     let app = open(&window, tmp.path());
     let restored = app.notes.iter().find(|n| n.name == "After").unwrap();
     assert_eq!(restored.revision, 2);
-    assert_eq!(restored.save, LocalSave::Saved(None));
+    assert_eq!(restored.save, LocalSave::Saved);
     assert_eq!(restored.body, "Before!");
+}
+
+#[test]
+fn creating_and_reopening_a_local_note_never_reports_cloud_success() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(640., 380.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.act(Action::New("Example".into()), window.context());
+    wait_until(|| {
+        app.poll();
+        app.notes[0].save == LocalSave::Saved
+    });
+    let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, Language::English));
+    draw(&mut app, vec![]);
+    let pos = find(&draw(&mut app, vec![]), "Save").rect.center();
+    draw(&mut app, pointer(pos, Some(true)));
+    draw(&mut app, pointer(pos, Some(false)));
+    assert_eq!(app.notice, Some(Text::NoteCloudUnavailable));
+    assert!(app.notes[0].pending_upload());
+    assert_eq!(app.notes[0].save, LocalSave::Saved);
+    app.close();
+    drop(app);
+    let mut reopened = open(&window, tmp.path());
+    assert_eq!(reopened.notes[0].name, "Example");
+    assert!(reopened.notes[0].pending_upload());
+    let widgets = draw(&mut reopened, vec![]);
+    assert!(widgets.iter().any(|w| w.text == "Save"));
+    assert!(
+        !widgets
+            .iter()
+            .any(|w| matches!(w.text.as_str(), "Saved" | "Local only" | "Saving…"))
+    );
 }

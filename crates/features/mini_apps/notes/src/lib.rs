@@ -81,7 +81,7 @@ impl Notes {
         self.notes.insert(0, note);
         self.active = 0;
         self.editor.select();
-        self.save();
+        self.save_local();
     }
 
     fn remove(&mut self) {
@@ -109,10 +109,10 @@ impl Notes {
         self.active = index.min(self.notes.len());
         self.notes.insert(self.active, note);
         self.editor.select();
-        self.save();
+        self.save_local();
     }
 
-    fn save(&mut self) {
+    fn save_local(&mut self) {
         self.due = None;
         if let Some(store) = &self.store {
             let note = &mut self.notes[self.active];
@@ -130,7 +130,7 @@ impl Notes {
 
     fn flush(&mut self) {
         if self.due.is_some() {
-            self.save();
+            self.save_local();
         }
     }
 
@@ -168,7 +168,7 @@ impl Notes {
                     }
                     self.notes[self.active].name = name.to_owned();
                     self.notes[self.active].mark_edited();
-                    self.save();
+                    self.save_local();
                 }
             }
             Action::Select(index) => {
@@ -210,7 +210,10 @@ impl Notes {
                 });
                 self.transfer = Some(Transfer::start(ctx.clone(), export));
             }
-            Action::Save | Action::Retry => self.save(),
+            Action::SaveToCloud => {
+                self.notice.get_or_insert(Text::NoteCloudUnavailable);
+            }
+            Action::Retry => self.save_local(),
             Action::Dismiss => self.notice = None,
             _ => {}
         }
@@ -242,7 +245,7 @@ impl Notes {
                             note.save = if note.failure.is_some() {
                                 LocalSave::Dirty
                             } else {
-                                LocalSave::Saved(Some(Instant::now()))
+                                LocalSave::Saved
                             };
                         }
                     }
@@ -330,7 +333,7 @@ impl Notes {
         if let Some(due) = self.due {
             let remaining = due.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                self.save()
+                self.save_local()
             } else {
                 ui.ctx().request_repaint_after(remaining);
             }
