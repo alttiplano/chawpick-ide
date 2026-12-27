@@ -128,7 +128,6 @@ impl Editor {
             });
         }
         let range = match previous {
-            Some(r) if matches!(edit, Some(Edit::DeleteLine)) => r.primary.index.0..r.primary.index.0,
             Some(r) => {
                 let range = r.as_sorted_char_range();
                 range.start.0..range.end.0
@@ -270,7 +269,7 @@ impl Editor {
                             .galley
                             .pos_from_cursor(range.primary)
                             .translate(out.galley_pos.to_vec2());
-                        if matches!(edit, Some(Edit::LineBelow | Edit::DeleteLine)) {
+                        if matches!(edit, Some(Edit::LineBelow)) {
                             ui.scroll_to_rect_animation(caret, None, egui::style::ScrollAnimation::none());
                         }
                         let now = ui.input(|i| i.time);

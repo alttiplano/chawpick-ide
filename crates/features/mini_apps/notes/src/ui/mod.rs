@@ -54,8 +54,8 @@ pub(crate) struct Editor {
 
 fn code_color(theme: egui::Theme) -> egui::Color32 {
     match theme {
-        egui::Theme::Dark => egui::Color32::from_rgb(230, 169, 67),
-        egui::Theme::Light => egui::Color32::from_rgb(145, 85, 0),
+        egui::Theme::Dark => egui::Color32::from_rgb(174, 176, 182),
+        egui::Theme::Light => egui::Color32::from_rgb(98, 100, 106),
     }
 }
 

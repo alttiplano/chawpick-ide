@@ -55,6 +55,7 @@ fn headings_and_strong_text_use_bold_only_in_preview() {
         assert_eq!(at("Viaje").color, palette.success);
         assert_eq!(at("```sh").color, code_color(theme));
         assert_eq!(at("example").color, code_color(theme));
+        assert!(at("example").color.r().abs_diff(at("example").color.b()) <= 10);
         assert_eq!(at("---").color, palette.muted);
         for tag in ["<br>", "<br/>", "<br />"] {
             assert_eq!(at(tag).color, at("---").color);
@@ -310,27 +311,34 @@ fn confirmation_buttons_hold_their_bounds_on_hover() {
 }
 
 #[test]
-fn ctrl_backspace_and_delete_remove_the_caret_line_only() {
+fn ctrl_backspace_and_delete_remove_a_word_or_selection_without_wiping_the_line() {
     let window = Window::new(vec2(680., 400.), 1., 1.);
     let mut editor = Editor::default();
     editor.select();
-    let mut notes = [Note::new("Café\n中🙂 ejemplo\nfin".into())];
+    let mut notes = [Note::new("- [ ] salir de low\n- [ ] qweqweqw".into())];
     let mut draw = |events| {
         window.frame(events, |ui| {
             editor.show(ui, Language::English, &mut notes, 0, None, false);
         });
         (notes[0].body.clone(), editor.position)
     };
-    draw(vec![]);
-    draw(vec![]);
-    draw(press(Key::ArrowUp));
-    for (key, body, position) in [(Key::Backspace, "Café\nfin", (2, 1)), (Key::Delete, "Café", (1, 5))] {
+    let ctrl = |key| {
         let mut command = press(key);
         if let Event::Key { modifiers, .. } = &mut command[0] {
             *modifiers = egui::Modifiers::CTRL;
         }
-        assert_eq!(draw(command), (body.to_owned(), position));
-    }
+        command
+    };
+    draw(vec![]);
+    draw(vec![]);
+    // Ctrl+Backspace at the end of a task removes only the last word and keeps `- [ ] `.
+    assert_eq!(
+        draw(ctrl(Key::Backspace)),
+        ("- [ ] salir de low\n- [ ] ".to_owned(), (2, 7))
+    );
+    // On a multi-word task line, Ctrl+Delete removes only the next word.
+    draw(press(Key::ArrowUp));
+    assert_eq!(draw(ctrl(Key::Delete)), ("- [ ]  de low\n- [ ] ".to_owned(), (1, 7)));
 }
 
 #[test]

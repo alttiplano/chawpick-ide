@@ -6,7 +6,6 @@ pub(crate) enum Edit {
     Bold,
     Task,
     LineBelow,
-    DeleteLine,
     Continue,
 }
 
@@ -25,19 +24,6 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
         [b'-' | b'*' | b'+', b' ', b'[', b' ' | b'x' | b'X', b']', ..]
     );
     let (range, value, select) = match edit {
-        Edit::DeleteLine => {
-            if body.is_empty() {
-                return None;
-            }
-            let remove = if end < body.len() {
-                begin..end + 1
-            } else {
-                // The last line owns the preceding line break, including both bytes of CRLF.
-                let separator = if body[..begin].ends_with("\r\n") { 2 } else { 1 };
-                begin.saturating_sub(separator)..end
-            };
-            (remove, String::new(), 0)
-        }
         Edit::LineBelow => {
             let pos = selection.end + body[b..end].chars().count() + 1;
             body.insert(end, '\n');
@@ -134,23 +120,6 @@ fn line_below_preserves_the_whole_line_and_places_the_cursor_before_the_next_one
     assert_eq!(body, "árbol\n- [x] envío 中文\n\nfin");
     let next = "árbol\n- [x] envío 中文\n".chars().count();
     assert_eq!(pos, next..next);
-}
-
-#[test]
-fn delete_line_keeps_neighboring_text_and_moves_to_a_valid_character() {
-    for (input, at, expected, next) in [
-        ("Café\n中文", 2, "中文", 0),
-        ("é\r\n中🙂\r\nfin", 4, "é\r\nfin", 3),
-        ("é\r\n中🙂", 5, "é", 1),
-        ("a\n\nb", 2, "a\nb", 2),
-        ("x\n", 2, "x", 1),
-        ("🙂", 1, "", 0),
-    ] {
-        let mut body = input.to_owned();
-        assert_eq!(apply(&mut body, at..at, Edit::DeleteLine), Some(next..next));
-        assert_eq!(body, expected);
-    }
-    assert_eq!(apply(&mut String::new(), 0..0, Edit::DeleteLine), None);
 }
 
 #[test]
