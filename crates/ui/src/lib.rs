@@ -334,7 +334,7 @@ impl eframe::App for &mut App {
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             frame::resize_edges(ui);
         }
-        if (signed_in || self.account.needs_onboarding())
+        if self.account.can_confirm_startup()
             && let Some(updates) = &mut self.updates
         {
             updates.set_notice_blocked(signed_in && self.ide.notifications_open(), ui.ctx());

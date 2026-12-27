@@ -25,6 +25,19 @@ impl Icons {
             .is_none_or(|texture| texture.resolution()[0] != pixels)
         {
             let Some(image) = render(app, pixels) else { return };
+            let image = if app.available() {
+                image
+            } else {
+                let gray: Vec<_> = image
+                    .pixels()
+                    .iter()
+                    .map(|p| {
+                        let v = p.r() / 3 + p.g() / 3 + p.b() / 3;
+                        Color32::from_rgba_premultiplied(v, v, v, p.a()).gamma_multiply(0.65)
+                    })
+                    .collect();
+                ColorImage::new([pixels; 2], gray)
+            };
             self.textures.insert(
                 key,
                 ui.ctx().load_texture("mini_app", image, egui::TextureOptions::LINEAR),

@@ -96,7 +96,12 @@ impl Batch {
             Preferences::default()
         };
         for edit in &self.0 {
-            let (name, value) = edit.merged(&current)?.field();
+            let (name, mut value) = edit.merged(&current)?.field();
+            if name == "controls"
+                && let Some(raw) = fields.get(name)
+            {
+                super::shortcuts::preserve_extensions(raw, &mut value)?;
+            }
             fields.insert(name.to_owned(), value);
         }
         Ok(())
@@ -112,12 +117,10 @@ fn conflict() -> io::Error {
     io::Error::other("Incompatible edits to the same wheel")
 }
 
-fn index(wheels: &[Wheel], name: &str) -> Option<usize> {
-    wheels.iter().position(|w| w.name == name)
+fn index(wheels: &[Wheel], id: &str) -> Option<usize> {
+    wheels.iter().position(|w| w.id() == id)
 }
 
-// Names identify custom wheels in this format. Never apply an edit to an unrelated
-// wheel that moved into the same position after a deletion.
 fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result<Controls> {
     if base == current {
         return Ok(local.clone());
@@ -132,25 +135,18 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
     for binding in Binding::all(0) {
         record(binding, base.shortcut(binding), local.shortcut(binding));
     }
-    let same_count = base.wheels.len() == local.wheels.len();
-    if !same_count {
-        for old in &base.wheels {
-            if index(&local.wheels, &old.name).is_none()
-                && let Some(i) = index(&result.wheels, &old.name)
-            {
-                if &result.wheels[i] != old {
-                    return Err(conflict());
-                }
-                result.delete_wheel(i);
+    for old in &base.wheels {
+        if index(&local.wheels, old.id()).is_none()
+            && let Some(i) = index(&result.wheels, old.id())
+        {
+            if &result.wheels[i] != old {
+                return Err(conflict());
             }
+            result.delete_wheel(i);
         }
     }
-    for (i, wheel) in local.wheels.iter().enumerate() {
-        let old = if same_count {
-            base.wheels.get(i)
-        } else {
-            index(&base.wheels, &wheel.name).map(|i| &base.wheels[i])
-        };
+    for wheel in &local.wheels {
+        let old = base.wheels.iter().find(|w| w.id() == wheel.id());
         if old == Some(wheel) {
             continue;
         }
@@ -165,9 +161,14 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
             });
             continue;
         };
-        let target = index(&result.wheels, &old.name).ok_or_else(conflict)?;
+        let target = index(&result.wheels, old.id()).ok_or_else(conflict)?;
         let merged = &mut result.wheels[target];
-        merged.name.clone_from(&wheel.name);
+        if wheel.name != old.name {
+            if merged.name != old.name && merged.name != wheel.name {
+                return Err(conflict());
+            }
+            merged.name.clone_from(&wheel.name);
+        }
         for slot in 0..wheel.slots.len() {
             if old.slots[slot] != wheel.slots[slot] {
                 merged.slots[slot] = wheel.slots[slot];
@@ -186,6 +187,25 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
         if key.is_some() {
             result.set_shortcut(binding, key);
         }
+    }
+    // Apply order after key transfers so recorded indices stay valid. Keep concurrent additions.
+    let mut baseline: Vec<_> = base
+        .wheels
+        .iter()
+        .filter(|w| index(&local.wheels, w.id()).is_some())
+        .map(Wheel::id)
+        .collect();
+    baseline.extend(
+        local
+            .wheels
+            .iter()
+            .filter(|w| index(&base.wheels, w.id()).is_none())
+            .map(Wheel::id),
+    );
+    if baseline.into_iter().ne(local.wheels.iter().map(Wheel::id)) {
+        result
+            .wheels
+            .sort_by_key(|w| index(&local.wheels, w.id()).unwrap_or(usize::MAX));
     }
     result.valid().then_some(result).ok_or_else(conflict)
 }
@@ -243,6 +263,27 @@ mod tests {
         assert_eq!(merged.wheels[1].name, "B");
         assert_eq!(merged.wheels[1].slots[0], Some(WheelAction::GitCommit));
         b.wheels[1].slots[0] = Some(WheelAction::Settings);
+        assert!(controls(&base, &b, &a).is_err());
+    }
+    #[test]
+    fn rename_and_reorder_merge_with_an_edit_by_identity_even_if_a_name_is_reused() {
+        let mut base = Controls::default();
+        base.wheels.extend(["One", "Two"].map(|n| Wheel::empty(n.into())));
+        let mut a = base.clone();
+        let mut b = base.clone();
+        a.rename_wheel(1, "Three");
+        a.move_wheel(1, 2);
+        a.wheels.push(Wheel::empty("One".into()));
+        b.wheels[1].slots[4] = Some(WheelAction::Settings);
+        b.set_shortcut(Binding::Wheel(1), base.panels[0]);
+        for c in [controls(&base, &a, &b).unwrap(), controls(&base, &b, &a).unwrap()] {
+            assert_eq!(c.wheels[2].id(), base.wheels[1].id());
+            assert_eq!(c.wheels[2].name, "Three");
+            assert_eq!(c.wheels[2].shortcut, base.panels[0]);
+            assert_eq!(c.wheels[2].slots[4], Some(WheelAction::Settings));
+            assert_eq!(c.wheels[3], a.wheels[3]);
+        }
+        a.delete_wheel(2);
         assert!(controls(&base, &b, &a).is_err());
     }
 }

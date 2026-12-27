@@ -7,6 +7,15 @@ use eframe::egui::{
     ViewportInfo, accesskit,
 };
 
+pub const PRIMARY_MODIFIER: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers {
+        command: true,
+        ..Modifiers::MAC_CMD
+    }
+} else {
+    Modifiers::CTRL
+};
+
 pub struct Window {
     ctx: egui::Context,
     // Logical points after display scaling and zoom.

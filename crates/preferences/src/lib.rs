@@ -130,7 +130,15 @@ impl PreferenceStore {
     }
 
     pub fn set_controls(&mut self, value: Controls) {
-        if !value.valid() {
+        if !value.valid()
+            || self.preferences.controls.wheels.iter().any(|old| {
+                old.has_unavailable()
+                    && !value
+                        .wheels
+                        .iter()
+                        .any(|w| w.id() == old.id() && w.unknown == old.unknown)
+            })
+        {
             return;
         }
         self.change(Change::Controls(value));
@@ -625,7 +633,7 @@ mod editor_tests {
         let mut wheel = Wheel::empty("Preferences".into());
         wheel.slots = SettingsCategory::ALL.map(|category| {
             let action = WheelAction::OpenSettings(category);
-            assert!(!action.needs_project());
+            assert!(action.runnable());
             Some(action)
         });
         controls.wheels.push(wheel);
@@ -772,7 +780,10 @@ mod editor_tests {
         let mut controls = store.preferences().controls.clone();
         let key = controls.panels[0].unwrap();
         assert_eq!(key.key, '2');
-        assert_eq!(controls.wheels, [Wheel::default(), Wheel::empty("Web".into())]);
+        assert_eq!(controls.wheels[0], Wheel::default());
+        assert_eq!(controls.wheels[1].name, "Web");
+        assert_eq!(controls.wheels[1].slots, [None; 8]);
+        assert_eq!(controls.wheels[1].shortcut, None);
         controls.set_shortcut(Binding::Wheel(0), Some(key));
         store.set_controls(controls);
         drop(store);

@@ -20,7 +20,8 @@ pub(super) struct Triggered {
 }
 
 pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool) -> Option<Triggered> {
-    if ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some()) {
+    if eframe::egui::Popup::is_any_open(ctx) || ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some())
+    {
         return None;
     }
     ctx.input_mut(|input| {
@@ -87,21 +88,24 @@ mod tests {
                 })
                 .to_vec()
         };
-        window.frame(event(Modifiers::CTRL), |ui| {
+        window.frame(event(app_window::test_support::PRIMARY_MODIFIER), |ui| {
             assert_eq!(
                 pressed(ui.ctx(), &controls, false).unwrap().binding,
                 Binding::Panel(Panel::Left)
             );
         });
-        window.frame(event(Modifiers::CTRL), |ui| {
+        window.frame(event(app_window::test_support::PRIMARY_MODIFIER), |ui| {
             assert!(pressed(ui.ctx(), &controls, true).is_none());
             ui.text_edit_singleline(&mut String::new()).request_focus();
         });
-        window.frame(event(Modifiers::CTRL | Modifiers::ALT), |ui| {
-            assert!(ui.ctx().text_edit_focused());
-            assert!(pressed(ui.ctx(), &controls, false).is_none());
-            assert!(ui.input(|i| i.key_pressed(Key::Quote)));
-        });
+        window.frame(
+            event(app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT),
+            |ui| {
+                assert!(ui.ctx().text_edit_focused());
+                assert!(pressed(ui.ctx(), &controls, false).is_none());
+                assert!(ui.input(|i| i.key_pressed(Key::Quote)));
+            },
+        );
     }
 
     #[test]
@@ -134,7 +138,10 @@ mod tests {
         }
         assert_eq!(draw(Key::R, Modifiers::ALT), Some(Binding::Wheel(0)));
         assert_eq!(draw(Key::B, Modifiers::ALT), Some(Binding::Wheel(1)));
-        assert_eq!(draw(Key::C, Modifiers::CTRL | Modifiers::ALT), None);
+        assert_eq!(
+            draw(Key::C, app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT),
+            None
+        );
         assert_eq!(draw(Key::D, Modifiers::NONE), None);
     }
 }

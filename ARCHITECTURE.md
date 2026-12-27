@@ -32,7 +32,8 @@ IDE/
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
 │   │   ├── chat/                      # Conversations and their view.
 │   │   ├── git/                       # Repository operations and views.
-│   │   ├── mini_apps/                 # Reserved for independent application features.
+│   │   ├── mini_apps/                 # Independent Mini Apps.
+│   │   │   ├── notes/                 # Local Markdown editor and storage (app-notes).
 │   │   │   ├── photopick/             # Image editing.
 │   │   │   ├── compare_code/          # Source code comparison.
 │   │   │   ├── cordpick/              # Communication and screen sharing.
@@ -126,10 +127,27 @@ IDE/
 - The [Mini Apps launcher](crates/ui/src/ide/status_bar/start_menu/mod.rs) keeps pins and recent
   selections for the current IDE session. Selecting an app closes the launcher and passes its
   identity and the opener to `Ide`, which owns a single [modal](crates/ui/src/ide/status_bar/start_menu/modal/mod.rs).
-  The modal currently contains only a close button. The feature folders reserve future content.
+  Only Notes can be opened and pinned. The remaining catalog entries are disabled.
+  The modal owns the frame, app icon, dismissal and focus restoration.
   The [catalog](crates/ui/src/ide/status_bar/start_menu/catalog.rs) embeds the [logos](assets/icons/mini-apps-logos/)
   through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
+- [`app-notes`](crates/features/mini_apps/notes/src/lib.rs) owns the editor, preview, note list
+  and storage. `Ide` creates it on first launch with the current profile's Notes path.
+  Closing the modal flushes pending changes. Signing out drops the instance and drains
+  the writer. Temporary profiles keep notes in memory and offer explicit export.
+  Markdown is the source of truth. `pulldown-cmark` supplies text and task byte offsets.
+  Preview never fetches linked resources. `rfd` opens native Markdown import and export
+  dialogs on demand. Import creates a local copy and never writes back to the original.
+  Each entry under `notes/<id>/` contains versioned `metadata.json` and UTF-8 `content.md`.
+  The optional metadata name is independent of Markdown. Imported notes take their initial
+  name from the Markdown filename when available; legacy notes and unnamed imports derive
+  an initial name from the first nonempty line, stripping task syntax. The empty state
+  and header share one naming popup anchored to the header's create button.
+  One worker per open profile holds the last saved name and text
+  for comparison under a file lock. It stages new directories, atomically replaces content
+  and forks a copy on a concurrent edit. Edits queue after 500 ms idle or on navigation.
+  Notes stay on this device in plain text. There is no network client in this feature.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
@@ -186,6 +204,12 @@ IDE/
   and Mini Apps (Ctrl+Alt+Backquote) when those keys are free. Settings and the IDE use
   the physical Backquote key left of 1 across layouts. Text inputs, modal dialogs and open
   menus block global shortcuts, except that the start menu accepts its own toggle while open.
+  The stored primary modifier (`ctrl`) maps to Ctrl on Linux and Windows and Cmd on macOS.
+- The [controls format](crates/preferences/src/file/shortcuts.rs) reads legacy arrays and writes
+  version 2 on a controls edit. Missing bindings inherit Rust defaults and null clears a binding.
+  The Mini Apps key remains `controls.start_menu`. Ordered wheels own their shortcuts and eight
+  slots. Window merges use persistent IDs, including across rename and reorder. Unknown actions
+  retain their original JSON and slot, with execution and destructive edits disabled.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

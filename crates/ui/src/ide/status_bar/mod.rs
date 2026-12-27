@@ -26,6 +26,10 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
+    pub(super) fn radar_menu_open(&self) -> bool {
+        self.pins.is_open()
+    }
+
     pub(super) fn notifications_open(&self) -> bool {
         self.notifications.is_open()
     }

@@ -173,7 +173,7 @@ impl Sector {
         }
 
         let pos = center + self.offset * radius;
-        let ink = if action.needs_project() { p.muted } else { p.foreground };
+        let ink = if !action.runnable() { p.muted } else { p.foreground };
         paint_action_icon(
             painter,
             pos - vec2(0., radius * 0.067),
@@ -312,6 +312,10 @@ pub fn paint_action_icon(p: &Painter, center: Pos2, action: WheelAction, ink: Co
     let at = |x, y| center + vec2(x, y) * scale;
     let stroke = (1.7 * scale, ink);
     match action {
+        WheelAction::Unavailable => {
+            p.circle_stroke(center, 8. * scale, stroke);
+            p.line_segment([at(-5.6, 5.6), at(5.6, -5.6)], stroke);
+        }
         WheelAction::Panel(panel) => {
             // Match the 16-point title bar panel icons, including their half-point outer inset.
             let unit = size / 16.;

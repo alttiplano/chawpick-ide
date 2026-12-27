@@ -1,5 +1,6 @@
 mod merge;
 pub(crate) mod profile;
+mod shortcuts;
 use merge::Batch;
 pub(crate) use merge::Edit;
 
@@ -89,11 +90,7 @@ impl Change {
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
             Self::Radar(value) => ("radar", serde_json::json!(value)),
-            Self::Controls(value) => {
-                let mut data = serde_json::json!(value);
-                data["has_default_wheel"] = true.into();
-                ("controls", data)
-            }
+            Self::Controls(value) => ("controls", shortcuts::encode(value)),
             Self::AgentShortcuts(value) => ("agent_shortcuts", serde_json::json!(value)),
             Self::Pet(value) => ("pet", serde_json::json!(value)),
             Self::Typography(value) => ("typography", serde_json::json!(value)),
@@ -172,25 +169,7 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
             .get("radar")
             .and_then(|v| RadarPreferences::deserialize(v).ok())
             .unwrap_or_default(),
-        controls: fields
-            .get("controls")
-            .and_then(|v| {
-                let mut controls = Controls::deserialize(v).ok()?;
-                if v.get("has_default_wheel").is_none() {
-                    controls.migrate_wheels();
-                }
-                if v.get("modes").is_none() {
-                    // Keep existing panel and wheel assignments in older profiles.
-                    controls.modes =
-                        Controls::default_modes().map(|key| key.filter(|&key| controls.lookup(key).is_none()));
-                }
-                if v.get("start_menu").is_none() && controls.lookup(Controls::DEFAULT_START_MENU).is_none() {
-                    controls.start_menu = Some(Controls::DEFAULT_START_MENU);
-                }
-                Some(controls)
-            })
-            .filter(|value| value.valid())
-            .unwrap_or_default(),
+        controls: fields.get("controls").and_then(shortcuts::decode).unwrap_or_default(),
         agent_shortcuts: fields
             .get("agent_shortcuts")
             .and_then(|v| AgentShortcuts::deserialize(v).ok())

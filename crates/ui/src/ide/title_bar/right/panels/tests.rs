@@ -248,8 +248,16 @@ fn tooltips_follow_the_current_panel_bindings() {
     hover("Hide left panel", keys, "Hide left panel (Alt+Q)");
     hover("Show bottom panel", keys, "Show bottom panel (Alt+W)");
     hover("Hide right panel", keys, "Hide right panel (Alt+E)");
-    keys[2] = app_settings::shortcut(Key::B, None, egui::Modifiers::CTRL | egui::Modifiers::SHIFT);
-    hover("Hide right panel", keys, "Hide right panel (Ctrl+Shift+B)");
+    keys[2] = app_settings::shortcut(
+        Key::B,
+        None,
+        app_window::test_support::PRIMARY_MODIFIER | egui::Modifiers::SHIFT,
+    );
+    hover(
+        "Hide right panel",
+        keys,
+        &format!("Hide right panel ({}+Shift+B)", app_preferences::Shortcut::PRIMARY),
+    );
     keys[2] = None;
     hover("Hide right panel", keys, "Hide right panel");
 }
