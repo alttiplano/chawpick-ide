@@ -196,6 +196,8 @@ texts! {
     NoteExport,
     NoteFiles,
     NoteLocal,
+    NoteLocalLabel,
+    NoteCloudLabel,
     NoteTemp,
     NoteLoadError,
     NoteConflict,

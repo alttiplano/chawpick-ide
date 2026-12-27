@@ -67,9 +67,10 @@ impl Picker {
         ui.strong(lang.text(Text::NoteList));
         ui.separator();
         let theme = ui.ctx().theme();
+        let accent = Accent::current(ui.ctx());
         let selection = &mut ui.visuals_mut().selection;
-        selection.bg_fill = Accent::Orange.color(theme);
-        selection.stroke.color = Accent::Orange.on_color(theme);
+        selection.bg_fill = accent.color(theme);
+        selection.stroke.color = accent.on_color(theme);
         ScrollArea::vertical()
             .max_height(196.)
             .animated(false)
@@ -78,19 +79,11 @@ impl Picker {
                 for (index, note) in notes.iter().enumerate() {
                     let title = note.title(lang.text(Text::NoteUntitled));
                     let selected = index == self.highlighted;
-                    let pending = note.pending_upload();
                     let button = Button::selectable(selected, title).stroke(Stroke::NONE).truncate();
                     let row = ui
-                        .add_sized([ui.available_width() - 14., 28.], button)
+                        .add_sized([ui.available_width(), 28.], button)
                         .on_hover_cursor(CursorIcon::PointingHand)
                         .on_hover_text(title);
-                    if pending {
-                        ui.painter().circle_filled(
-                            row.rect.right_center() + vec2(7., 0.),
-                            3.,
-                            Accent::Orange.color(theme),
-                        );
-                    }
                     if selected && (opening || focus_row) {
                         row.scroll_to_me(None);
                         if focus_row {
@@ -110,8 +103,7 @@ impl Picker {
 
 fn trigger(ui: &mut Ui, lang: Language, note: &Note, width: f32) -> Response {
     let title = note.title(lang.text(Text::NoteUntitled));
-    let pending = note.pending_upload();
-    let padding = 48.;
+    let padding = 36.;
     let label =
         WidgetText::from(title).into_galley(ui, Some(TextWrapMode::Truncate), width - padding, TextStyle::Button);
     let size = vec2((label.size().x + padding).min(width), 30.);
@@ -130,13 +122,6 @@ fn trigger(ui: &mut Ui, lang: Language, note: &Note, width: f32) -> Response {
     };
     let position = rect.left_center() + vec2(12., -label.size().y * 0.5);
     painter.galley_with_override_text_color(position, label, ink);
-    if pending {
-        painter.circle_filled(
-            rect.right_center() - vec2(30., 0.),
-            3.,
-            Accent::Orange.color(ui.ctx().theme()),
-        );
-    }
     let arrow = rect.right_center() - vec2(15., 0.);
     painter.add(Shape::convex_polygon(
         vec![arrow + vec2(-3.5, -2.5), arrow + vec2(3.5, -2.5), arrow + vec2(0., 3.5)],

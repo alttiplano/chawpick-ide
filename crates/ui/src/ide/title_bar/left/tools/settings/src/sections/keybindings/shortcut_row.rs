@@ -72,26 +72,7 @@ pub(super) fn show(
         } else {
             gray.gamma_multiply(0.8)
         };
-        let at = |x, y| pen + vec2(x, y);
-        painter.add(Shape::convex_polygon(
-            vec![
-                at(-4.9, 1.9),
-                at(3.5, -6.5),
-                at(4.2, -6.8),
-                at(4.9, -6.5),
-                at(6.5, -4.9),
-                at(6.8, -4.2),
-                at(6.5, -3.5),
-                at(-1.9, 4.9),
-            ],
-            ink,
-            egui::Stroke::NONE,
-        ));
-        painter.add(Shape::convex_polygon(
-            vec![at(-7., 7.), at(-6., 3.), at(-3., 6.)],
-            ink,
-            egui::Stroke::NONE,
-        ));
+        app_design::components::paint_pencil_icon(painter, pen, ink);
     }
     let mut end = pen - vec2(23., 0.);
     if recording && customized {

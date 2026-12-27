@@ -150,7 +150,7 @@ IDE/
   A note's local revision advances on content and name edits. Older metadata defaults to
   revision zero. This counter is private to the local note and cannot order edits across devices.
   Create and import save to disk automatically. Local writes never confirm a cloud save.
-  The orange dot and cloud button reflect the last local revision acknowledged by the server.
+  The cloud button reflects the last local revision acknowledged by the server.
   Until cloud storage is available, the button reports that limitation on activation.
   A successful deletion removes the local files and keeps the note in memory for recovery
   until the modal closes. The five-second undo action restores the latest deletion.

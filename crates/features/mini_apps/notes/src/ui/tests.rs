@@ -728,9 +728,16 @@ fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
                 note.cloud = cloud;
                 window.run(vec![], |ui| {
                     let footer = ui.max_rect().with_min_y(330.);
-                    save::button(ui, footer, lang, &note, animate);
+                    save::button(ui, footer, footer.left(), lang, &note, animate);
                 })
             };
+            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+                accent.apply(window.context());
+                let out = draw(LocalSave::Saved, CloudSave::default(), false);
+                let center = find(&out.widgets, lang.text(Text::NoteSave)).rect.center();
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
+                    if r.rect.contains(center) && r.fill==accent.color(theme))));
+            }
             let dirty = draw(LocalSave::Dirty, CloudSave::default(), false);
             let button = find(&dirty.widgets, lang.text(Text::NoteSave)).rect;
             assert!(window.screen().contains_rect(button));
@@ -778,6 +785,56 @@ fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
             }
             let temp = draw(LocalSave::Temporary, CloudSave::default(), false);
             assert!(!temp.widgets.iter().any(|w| w.text == lang.text(Text::NoteSave)));
+        }
+    }
+}
+
+#[test]
+fn storage_labels_and_file_actions_fit_the_smallest_panel() {
+    for lang in Language::ALL {
+        let window = Window::new(vec2(574., 358.), 1., 1.);
+        let mut editor = Editor::default();
+        let mut notes = [Note::new("A".into())];
+        let mut draw = |events| {
+            window.run(events, |ui| {
+                editor.show(ui, lang, &mut notes, 0, None, false);
+            })
+        };
+        draw(vec![]);
+        let out = draw(vec![]);
+        let widget = |key| find(&out.widgets, lang.text(key)).rect;
+        assert!(widget(Text::Notes).right() <= widget(Text::NoteLocalLabel).left());
+        let text_rect = |label: &str| {
+            out.shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let cloud = text_rect(lang.text(Text::NoteCloudLabel));
+        assert!(cloud.right() < widget(Text::NoteSave).left());
+        if lang == Language::English {
+            assert!(text_rect("Ln: 1").right() < text_rect("Col: 1").left());
+        }
+        let trigger = widget(Text::NoteFiles).center();
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        draw(vec![]);
+        let menu = draw(vec![]);
+        let transfer = |key| find(&menu.widgets, &format!("{} .md", lang.text(key))).rect;
+        let import = transfer(Text::NoteImport);
+        let export = transfer(Text::NoteExport);
+        let trash = find(&menu.widgets, lang.text(Text::NoteTrash)).rect;
+        let delete = find(&menu.widgets, lang.text(Text::NoteDelete)).rect;
+        assert!(import.width() > 200. && import.bottom() <= export.top() && export.bottom() < trash.top());
+        assert_eq!(trash.center().y, delete.center().y);
+        assert!(trash.right() < delete.left());
+        for rect in [import, export, trash, delete] {
+            assert!(window.screen().contains_rect(rect), "{rect:?}");
         }
     }
 }

@@ -182,7 +182,7 @@ fn name_prompt_cancels_and_rename_opens_from_header() {
 }
 
 #[test]
-fn picker_previews_in_orange_and_only_switches_on_enter_or_click() {
+fn picker_previews_in_the_active_accent_and_only_switches_on_enter_or_click() {
     use app_design::theme::{Accent, Palette};
     use app_window::test_support::press;
     use egui::{Key, Shape, Theme};
@@ -217,8 +217,11 @@ fn picker_previews_in_orange_and_only_switches_on_enter_or_click() {
             assert_eq!(draw(press(key)).1, 0);
             let output = draw(vec![]).0;
             let center = find(&output.widgets, label).rect.center();
-            assert!(output.shapes.iter().any(|item| matches!(&item.shape, Shape::Rect(r)
-                if item.clip_rect.contains(center) && r.rect.contains(center) && r.fill == Accent::Orange.color(theme))), "{label}");
+            assert!(
+                output.shapes.iter().any(|item| matches!(&item.shape, Shape::Rect(r)
+                if item.clip_rect.contains(center) && r.rect.contains(center) && r.fill == Accent::of(ctx))),
+                "{label}"
+            );
         }
         assert_eq!(draw(press(Key::Escape)).1, 0);
         assert!(!egui::Popup::is_any_open(ctx));
@@ -303,8 +306,8 @@ fn header_actions_use_hand_cursor_and_borderless_controls() {
         ("Create", false),
         ("Cancel", true),
         ("File actions", true),
-        ("Import", false),
-        ("Export", false),
+        ("Import .md", false),
+        ("Export .md", false),
         ("Delete", true),
         ("Delete", false),
         ("Cancel", true),
