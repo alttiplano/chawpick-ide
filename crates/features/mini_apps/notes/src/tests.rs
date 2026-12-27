@@ -549,12 +549,13 @@ fn trash_is_reachable_from_empty_notes_and_escape_returns_to_the_editor() {
             let window = Window::new(vec2(574., 358.), 1., 1.);
             window.set_theme(theme);
             let mut app = Notes::open(window.context(), None);
-            app.add("First".into(), None);
+            let name = "A very long title ".repeat(5);
+            app.add("First".into(), Some(name.clone()));
             app.act(Action::Delete, window.context());
-            let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, lang));
+            let draw = |app: &mut Notes, events| window.run(events, |ui| app.show(ui, lang));
             let click = |app: &mut Notes, key| {
                 draw(app, vec![]);
-                let pos = find(&draw(app, vec![]), lang.text(key)).rect.center();
+                let pos = find(&draw(app, vec![]).widgets, lang.text(key)).rect.center();
                 assert!(window.screen().contains(pos));
                 draw(app, pointer(pos, Some(true)));
                 draw(app, pointer(pos, Some(false)));
@@ -562,16 +563,36 @@ fn trash_is_reachable_from_empty_notes_and_escape_returns_to_the_editor() {
             click(&mut app, Text::NoteFiles);
             click(&mut app, Text::NoteTrash);
             assert!(app.handles_escape());
-            let widgets = draw(&mut app, vec![]);
-            for key in [Text::NoteTrashInfo, Text::NoteRestore, Text::Back] {
-                assert!(window.screen().contains_rect(find(&widgets, lang.text(key)).rect));
-            }
+            let out = draw(&mut app, vec![]);
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.elided))
+            );
+            let label = format!("{} {}", lang.text(Text::NoteRestore), name.trim());
+            let row = find(&out.widgets, &label).rect;
+            assert!(row.width() <= 188. && window.screen().contains_rect(row));
+            assert!(out.widgets.iter().any(|w| w.text == lang.text(Text::NoteFiles)));
+            click(&mut app, Text::Back);
+            assert!(!app.trash_open && egui::Popup::is_any_open(window.context()));
+            click(&mut app, Text::NoteTrash);
             draw(&mut app, app_window::test_support::press(egui::Key::Escape));
             assert!(!app.trash_open && app.notes[0].placeholder);
             click(&mut app, Text::NoteFiles);
             click(&mut app, Text::NoteTrash);
-            click(&mut app, Text::NoteRestore);
+            draw(&mut app, vec![]);
+            let restore = find(&draw(&mut app, vec![]).widgets, &label).rect.right_center() - vec2(18., 0.);
+            draw(&mut app, pointer(restore, Some(true)));
+            draw(&mut app, pointer(restore, Some(false)));
             assert!(!app.trash_open && app.trash.is_empty());
+            assert!(!egui::Popup::is_any_open(window.context()));
+            click(&mut app, Text::NoteFiles);
+            click(&mut app, Text::NoteTrash);
+            let empty = draw(&mut app, vec![]);
+            assert!(empty.widgets.iter().any(|w| w.text == lang.text(Text::NoteTrashEmpty)));
+            draw(&mut app, pointer(egui::pos2(30., 230.), Some(true)));
+            draw(&mut app, pointer(egui::pos2(30., 230.), Some(false)));
+            assert!(!app.trash_open);
             assert_eq!(app.notes[0].body, "First");
             assert_eq!(app.notes[0].save, LocalSave::Temporary);
         }

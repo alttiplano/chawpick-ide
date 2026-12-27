@@ -2,7 +2,6 @@ use super::{Action, Language, Palette, Text, Ui, vec2};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Sense, Shape};
 
 pub(super) fn show(ui: &mut Ui, lang: Language, empty: bool) -> Option<Action> {
-    ui.set_width(188.);
     let width = ui.available_width();
     let mut action = None;
     if item(ui, lang, Text::NoteImport, width) {

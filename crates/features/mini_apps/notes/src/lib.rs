@@ -299,12 +299,6 @@ impl Notes {
         if self.deleting {
             ui.disable();
         }
-        if self.trash_open {
-            if let Some(action) = ui::trash::show(ui, lang, &self.trash) {
-                self.act(action, ui.ctx());
-            }
-            return;
-        }
         if let Some(until) = self.undo_until {
             let remaining = until.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -318,9 +312,17 @@ impl Notes {
             .failure
             .or(self.notice)
             .or(self.store.is_none().then_some(Text::NoteTemp));
-        let undo = !self.deleting && self.undo_until.is_some();
+        let overlay = if self.trash_open {
+            ui::Overlay::Trash(&self.trash)
+        } else if !self.deleting && self.undo_until.is_some() {
+            ui::Overlay::Undo
+        } else {
+            ui::Overlay::None
+        };
         let before = note.revision;
-        let action = self.editor.show(ui, lang, &mut self.notes, self.active, notice, undo);
+        let action = self
+            .editor
+            .show(ui, lang, &mut self.notes, self.active, notice, overlay);
         if self.deleting {
             return;
         }

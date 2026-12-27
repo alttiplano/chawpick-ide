@@ -5,7 +5,7 @@ mod header;
 mod preview;
 mod save;
 mod toolbar;
-pub(super) mod trash;
+mod trash;
 
 use crate::model::Note;
 use app_design::{
@@ -14,6 +14,12 @@ use app_design::{
 };
 use app_i18n::{Language, Text};
 use egui::{Align, Align2, FontId, Layout, Rect, Ui, UiBuilder, vec2};
+
+pub(super) enum Overlay<'a> {
+    None,
+    Undo,
+    Trash(&'a [(usize, Note)]),
+}
 
 pub(crate) enum Action {
     New(String),
@@ -121,8 +127,9 @@ impl Editor {
         notes: &mut [Note],
         active: usize,
         notice: Option<Text>,
-        undo: bool,
+        overlay: Overlay<'_>,
     ) -> Option<Action> {
+        let undo = matches!(overlay, Overlay::Undo);
         let bounds = ui.max_rect();
         let palette = Palette::of(ui.ctx());
         let line = (1., palette.muted.gamma_multiply(0.25));
@@ -157,7 +164,9 @@ impl Editor {
             "header",
             Layout::left_to_right(Align::Center),
         );
-        let mut action = self.header(&mut bar, lang, notes, active, from_empty).or(notice_action);
+        let mut action = self
+            .header(&mut bar, lang, notes, active, from_empty, overlay)
+            .or(notice_action);
         if self.confirm && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.confirm = false;
         }
