@@ -32,7 +32,7 @@ pub(super) fn row(
     }
     if let Some(key) = category {
         let icon = if active {
-            crate::components::accent_gradient(ui, rect, 6.);
+            crate::components::accent_gradient(ui, rect, 6., 0.15);
             let accent = Accent::of(ui.ctx());
             let marker = Rect::from_center_size(center + vec2(2.5, 0.), vec2(3., 18.));
             painter.rect_filled(marker, 2, if in_content { accent.gamma_multiply(0.4) } else { accent });

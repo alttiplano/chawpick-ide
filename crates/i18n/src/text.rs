@@ -250,6 +250,7 @@ texts! {
     Agents,
     GlobalKeys,
     ApplyToAllAgents,
+    AgentShortcutsFuture,
     AgentShortcutSlot,
     ShortcutModes,
     ShortcutPanels,

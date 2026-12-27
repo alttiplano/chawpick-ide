@@ -39,14 +39,14 @@ pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
 }
 
-pub(crate) fn accent_gradient(ui: &Ui, rect: Rect, radius: f32) {
+pub(crate) fn accent_gradient(ui: &Ui, rect: Rect, radius: f32, opacity: f32) {
     let accent = Accent::of(ui.ctx());
     let mut points = Vec::new();
     epaint::tessellator::path::rounded_rectangle(&mut points, epaint::RoundedRect::new(rect, radius));
     let mut mesh = Mesh::default();
     for point in points {
         let fade = (rect.right() - point.x) / rect.width();
-        mesh.colored_vertex(point, accent.gamma_multiply(0.15 * fade));
+        mesh.colored_vertex(point, accent.gamma_multiply(opacity * fade));
     }
     for i in 2..mesh.vertices.len() as u32 {
         mesh.add_triangle(0, i - 1, i);

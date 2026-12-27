@@ -177,6 +177,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Agents => "AI 智能体",
         Text::GlobalKeys => "全局",
         Text::ApplyToAllAgents => "应用于所有智能体",
+        Text::AgentShortcutsFuture => "（即将推出）",
         Text::AgentShortcutSlot => "快捷键 {number}",
         Text::ShortcutModes => "模式",
         Text::ShortcutPanels => "面板",

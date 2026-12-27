@@ -119,16 +119,25 @@ fn checkbox(ui: &Ui, area: Rect, lang: Language, checked: bool) -> bool {
     let palette = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     let label = lang.text(Text::ApplyToAllAgents);
+    let future = lang.text(Text::AgentShortcutsFuture);
     let painter = ui.painter();
-    let text = painter.layout(
-        label.to_owned(),
+    let mut job = egui::text::LayoutJob::simple(
+        format!("{label} "),
         FontId::proportional(14.),
         palette.foreground,
         area.width() - 24.,
     );
+    job.append(
+        future,
+        0.,
+        egui::TextFormat::simple(FontId::proportional(12.), palette.muted),
+    );
+    let text = painter.layout_job(job);
     let bounds = Rect::from_center_size(area.center(), vec2(text.size().x + 24., text.size().y.max(28.)));
     let button = ui.interact(bounds, ui.scope_id().with("share"), Sense::click());
     button.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, label));
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_description(future));
     let center = bounds.left_center() + vec2(8., 0.);
     let square = Rect::from_center_size(center, Vec2::splat(16.));
     let fill = if checked {

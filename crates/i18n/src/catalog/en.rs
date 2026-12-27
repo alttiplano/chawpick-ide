@@ -182,6 +182,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Agents => "AI agents",
         Text::GlobalKeys => "Global",
         Text::ApplyToAllAgents => "Apply to all agents",
+        Text::AgentShortcutsFuture => "(Future)",
         Text::AgentShortcutSlot => "Shortcut {number}",
         Text::ShortcutModes => "Modes",
         Text::ShortcutPanels => "Panels",

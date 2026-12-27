@@ -53,7 +53,7 @@ impl Agents {
                 }
                 return;
             }
-            crate::components::accent_gradient(ui, rect, 10.);
+            crate::components::accent_gradient(ui, rect, 10., 0.08);
             let left = rect.with_max_x(rect.left() + if compact { 116. } else { height });
             let right = rect.with_min_x(left.right()).shrink(if compact { 10. } else { 14. });
             let selected = store.preferences().agent_shortcuts.selected;
