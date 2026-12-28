@@ -1,9 +1,9 @@
 mod account;
 mod connectivity;
-mod control_sync;
 mod ide;
 mod onboarding;
 mod profile;
+mod sync;
 mod voice;
 
 #[cfg(test)]
@@ -20,17 +20,9 @@ use std::sync::{Arc, Mutex};
 use account::Account;
 use ide::{Clicked, Ide, Updates};
 use onboarding::Stage;
+use sync::SyncProgress;
 
 pub use app_window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SyncProgress {
-    Working,
-    Ready,
-    Failed,
-    Review,
-    Local,
-}
 
 pub struct App {
     launch: app_update::Launcher,
@@ -39,7 +31,8 @@ pub struct App {
     updates: Option<Updates>,
     account: Account,
     preference_store: PreferenceStore,
-    control_sync: control_sync::ControlSync,
+    control_sync: sync::ControlSync,
+    note_sync: sync::NoteSync,
     installed_fonts: Option<app_preferences::Typography>,
     language: Language,
     onboarding: Option<Stage>,
@@ -88,6 +81,7 @@ impl App {
             onboarding: None,
             preference_store,
             control_sync: Default::default(),
+            note_sync: Default::default(),
             installed_fonts: None,
             system,
             connectivity,
@@ -155,7 +149,7 @@ impl App {
         let before_save = self.preference_store.save_state();
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
-        match self.ide.show(
+        let clicked = self.ide.show(
             ui,
             self.account.session(),
             ide::Services {
@@ -166,7 +160,12 @@ impl App {
             self.language,
             motion,
             &mut self.preference_store,
-        ) {
+        );
+        if !matches!(clicked, Some(Clicked::SignOut)) {
+            self.update_notes(ui.ctx(), false);
+            self.ide.refresh_note_notices(ui.ctx());
+        }
+        match clicked {
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {
@@ -190,7 +189,7 @@ impl App {
             }
             Some(Clicked::RetryControls) => self.control_sync.retry(),
             Some(Clicked::RetryNotes) => {
-                self.ide.retry_notes();
+                self.retry_notes();
                 ui.ctx().request_repaint();
             }
             Some(Clicked::ReviewControls) => self.control_sync.open_review(),
@@ -328,7 +327,7 @@ impl eframe::App for &mut App {
                         self.control_sync.retry();
                     }
                     if waiting.workspace.notes == SyncProgress::Failed {
-                        self.ide.retry_notes();
+                        self.retry_notes();
                     }
                     if let Some(session) = self.account.session() {
                         session.retry_now();

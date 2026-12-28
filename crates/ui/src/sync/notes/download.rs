@@ -1,4 +1,4 @@
-use crate::SyncProgress;
+use super::SyncProgress;
 use app_account::{SyncClient, SyncError};
 use app_notes::{DownloadState, Notes, Remote};
 use eframe::egui;
@@ -44,6 +44,12 @@ impl Drop for Job {
 }
 
 impl Download {
+    pub(super) fn retry(&mut self) {
+        if matches!(self, Self::Failed) {
+            *self = Self::Pending;
+        }
+    }
+
     pub(super) fn update(
         &mut self,
         ctx: &egui::Context,
@@ -202,6 +208,19 @@ mod tests {
         job.update(&egui::Context::default(), notes, offline, editing, || {
             panic!("duplicate download")
         })
+    }
+
+    #[test]
+    fn retry_only_restarts_a_failed_download() {
+        let (tx, mut download) = running();
+        download.retry();
+        assert!(tx.send(Event::Finished(Ok(()))).is_ok());
+        download = Download::Ready;
+        download.retry();
+        assert!(matches!(download, Download::Ready));
+        download = Download::Failed;
+        download.retry();
+        assert!(matches!(download, Download::Pending));
     }
 
     #[test]

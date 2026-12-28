@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use app_design::components::notice::{NoticeIcon, NoticeTone};
 use app_i18n::{Language, Text};
 
-use crate::control_sync::Alert;
+use crate::sync::ControlAlert as Alert;
 use crate::voice::VoiceAlert;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
