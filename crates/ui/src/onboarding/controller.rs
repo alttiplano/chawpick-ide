@@ -45,7 +45,7 @@ impl Stage {
         }
         if let Some(choice) = outcome.theme {
             store.set_theme(choice);
-            ui.ctx().set_theme(crate::theme_preference(choice));
+            ui.ctx().set_theme(crate::app::theme_preference(choice));
             ui.ctx().request_repaint();
         }
         frame::resize_edges(ui);

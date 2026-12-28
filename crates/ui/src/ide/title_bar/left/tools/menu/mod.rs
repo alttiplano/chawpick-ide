@@ -172,7 +172,7 @@ fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> O
             (AccentChoice::Orange, Text::AccentOrange),
             (AccentChoice::Green, Text::AccentGreen),
         ] {
-            let accent = crate::accent(choice);
+            let accent = crate::app::accent(choice);
             let (rect, response) = ui.allocate_exact_size(vec2(30., style::ROW), Sense::click());
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
             let selected = current == accent;

@@ -31,7 +31,7 @@ pub(super) fn companion(
     }
     let center = bounds.right_bottom() - egui::vec2(52., 62.);
     let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(76.));
-    let color = crate::accent(pet.color).color(ui.ctx().theme());
+    let color = crate::app::accent(pet.color).color(ui.ctx().theme());
     sprite.paint(
         ui,
         rect,

@@ -1,5 +1,5 @@
 use super::Progress;
-use crate::voice::Transfer;
+use crate::app::voice::Transfer;
 use app_voice::{InstallError, VoiceInstall};
 
 // Each worker owns a dedicated receiver. Dropping it also discards any late result.

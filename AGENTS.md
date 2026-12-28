@@ -1,7 +1,7 @@
 # Working on Chawpick IDE
 
 This repository contains a native Rust desktop application using egui/eframe 0.38.1.
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for dependency direction and module ownership.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the module map and follow the architecture boundaries below.
 Check the actual code and Cargo manifests before assuming a planned module exists.
 
 ## Work with the owner
@@ -32,6 +32,13 @@ Check the actual code and Cargo manifests before assuming a planned module exist
   unless explicitly included. Use reference projects for ideas and respect asset licenses.
 - In Zen, discuss, research and plan. Wait for explicit approval before execution.
 
+## Architecture documentation
+
+- Edit `ARCHITECTURE.md` only when the owner explicitly requests it. If the map becomes
+  outdated, point out the affected paths and wait for approval before updating it.
+- Keep the title, short introduction and directory tree with brief responsibility comments.
+  Aim for about 120 lines. Leave out implementation details, workflows, reports and history.
+
 ## Place a change
 
 1. Find the closest existing owner. Keep a single-use widget inside its screen and a
@@ -46,7 +53,7 @@ Check the actual code and Cargo manifests before assuming a planned module exist
    features and declare versions in `[workspace.dependencies]`. Inherit workspace lints.
 5. Use `app_brand` for identity, version and web origin. Keep `MACHINE_NAME` consistent with
    the desktop entry, Wayland ID and icon filename. Use OS directories for user data.
-6. Update architecture when boundaries change. Remove obsolete code after checking its callers.
+6. Remove obsolete code after checking its callers.
    Keep ideas in plans. Avoid empty crates, speculative abstractions and commented-out code.
 7. Embed bundled artwork and audio through `app-assets` with paths relative to the asset
    category. Use `title_icon!` inside the title bar. See [asset conventions](crates/shared/README.md#bundled-assets).
@@ -64,13 +71,18 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 ## Architecture boundaries
 
+- Preserve the modular monolith. Reuse existing modules and ask the owner before adding
+  a top-level directory or changing established module boundaries.
+- Under `crates/ui/src/`, keep application lifetime and routing in `App` (`app/`), cloud
+  sync coordinators in `app/cloud_sync/`, panel composition and interactions in `Ide`
+  (`ide/`) and first-run screens in `onboarding/`. Keep feature logic and storage with their owners.
 - Keep egui in the desktop entry point, `crates/ui`, `crates/shared/design`,
   `crates/shared/window` and feature views. Keep engines and services free of UI dependencies.
-- Keep launch in `main.rs`, application lifetime and routing in `App`, and panel composition
-  in `Ide`. Keep native window behavior in `app-window` and saved choices in `app-preferences`.
-- Place independent IDE capabilities in `crates/features/<name>/`. For an agreed future
-  capability, mark empty leaf folders with `future.md`. Replace each marker when work on
-  that part begins.
+- Keep launch in `main.rs`, native window behavior in `app-window` and saved choices in
+  `app-preferences`. Place independent IDE capabilities in `crates/features/<name>/`.
+- For an agreed future capability, add a short `future.md` to each reserved leaf folder.
+  Explain its purpose, intended scope and any agreed boundaries. A marker does not
+  authorize implementation. Replace it when approved work on that part begins.
 - Route cross-feature requests through the application using public APIs. Keep services
   and shared crates independent of `app-ui` and feature implementations. Handle unavailable
   features gracefully. For example, chat must stay usable if a terminal request fails.
@@ -132,6 +144,14 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 - Preserve update verification and restart safeguards. When changing the update flow,
   test that a download continues after the popup closes.
 
+## Visual inspection and token efficiency
+
+- The owner handles routine visual inspection, including buttons, icons, colors, spacing,
+  typography, hover effects and simple animations. Prefer code review and automated tests.
+- Only generate, capture or inspect screenshots, recordings or rendered previews when
+  the owner requests it or a complex visual or interaction issue requires it. Use the
+  fewest images needed. Report any visual checks left to the owner.
+
 ## Validate from the workspace root
 
 ```sh
@@ -150,9 +170,9 @@ the maintainer can refresh the Linux dock entry with `scripts/linux/install-desk
 remove it with `scripts/linux/install-desktop.sh --remove`. For icon changes on macOS or Windows,
 regenerate the PNG from [the master SVG](assets/app-icon/app-icon.svg) with `scripts/assets/app-icon.sh`.
 
-Cover changed logic with focused tests. For UI work check light and dark, initial and minimum
-sizes, resize, keyboard navigation, pointer dismissal without lingering focus rings and repeated
-interactions. For stateful flows check restart, offline behavior, cancellation and retry.
+Cover changed logic with focused tests. For UI work use automated checks for light and dark,
+initial and minimum sizes, resize, keyboard navigation, pointer dismissal without lingering focus
+rings and repeated interactions. For stateful flows check restart, offline behavior, cancellation and retry.
 Distinguish automated checks from manual or live tests.
 
 For performance comparisons, use the same machine and workload. Report cold and warm
