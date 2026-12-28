@@ -3,11 +3,11 @@ use eframe::egui;
 const ITEMS: &[&str] = &["First item", "Second item", "Third item", "Fourth item"];
 
 #[derive(Default)]
-pub(super) struct LeftPanel {
+pub(super) struct AgentsPanel {
     selected: Option<usize>,
 }
 
-impl LeftPanel {
+impl AgentsPanel {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Left panel");
         ui.separator();

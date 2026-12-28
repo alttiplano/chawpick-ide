@@ -1,6 +1,6 @@
-mod bottom_panel;
-mod left_panel;
-mod right_panel;
+mod panel_agents;
+mod panel_bottom;
+mod panel_explorer;
 
 use app_i18n::Language;
 use eframe::egui;
@@ -24,7 +24,7 @@ impl Default for Visibility {
 #[derive(Default)]
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
-    left: left_panel::LeftPanel,
+    agents: panel_agents::AgentsPanel,
 }
 
 impl Panels {
@@ -34,21 +34,21 @@ impl Panels {
                 .resizable(true)
                 .default_size(240.0)
                 .min_size(160.0)
-                .show(ui, |ui| self.left.show(ui));
+                .show(ui, |ui| self.agents.show(ui));
         }
 
-        let selected = self.left.selected();
+        let selected = self.agents.selected();
 
         if self.visibility.right {
             egui::Panel::right("right_panel")
                 .resizable(true)
                 .default_size(240.0)
                 .min_size(160.0)
-                .show(ui, |ui| right_panel::show(ui, selected));
+                .show(ui, |ui| panel_explorer::show(ui, selected));
         }
 
         if self.visibility.bottom {
-            bottom_panel::show(ui, language);
+            panel_bottom::show(ui, language);
         }
 
         selected
