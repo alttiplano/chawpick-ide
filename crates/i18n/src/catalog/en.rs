@@ -166,7 +166,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteCloudCopy => "Cloud version kept. Save this local copy separately.",
         Text::NoteReceiptError => "Could not record the cloud result. Retry from the note.",
         Text::NoteUploadBusy => "Wait for the upload to finish before deleting.",
-        Text::NotePending => "Pending upload · {name}",
+        Text::NoteErrorTitle => "Note · {name}",
         Text::ReviewControls => "Review changes",
         Text::ChooseControls => "Choose which version to keep on both devices.",
         Text::UseLocalControls => "Use this device",

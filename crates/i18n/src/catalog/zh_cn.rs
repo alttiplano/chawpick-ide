@@ -161,7 +161,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteCloudCopy => "已保留云端版本。请单独上传本地副本。",
         Text::NoteReceiptError => "无法记录云端结果。请在笔记中重试。",
         Text::NoteUploadBusy => "请等待上传完成后再删除。",
-        Text::NotePending => "待上传 · {name}",
+        Text::NoteErrorTitle => "笔记 · {name}",
         Text::ReviewControls => "查看更改",
         Text::ChooseControls => "选择要在两台设备上保留的版本。",
         Text::UseLocalControls => "使用此设备",

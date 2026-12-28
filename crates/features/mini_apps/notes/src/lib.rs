@@ -425,7 +425,6 @@ impl Notes {
             return;
         }
         if before != self.notes[self.active].revision && self.store.is_some() {
-            self.alerts_changed = true;
             self.due = Some(Instant::now() + Duration::from_millis(500));
         }
         if let Some(action) = action {

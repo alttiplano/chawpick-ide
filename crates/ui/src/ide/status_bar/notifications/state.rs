@@ -13,7 +13,7 @@ pub(crate) enum NotificationId {
     VoiceDownload,
     VoiceError,
     SaveFailed,
-    Note(String, Option<Text>),
+    Note(String, Text),
     NotesDownload,
     ControlsPending,
     ControlsError,
@@ -27,7 +27,7 @@ pub(crate) enum NotificationId {
 pub(crate) enum NotificationContent {
     Text(Text),
     VoiceDownloading(u8),
-    PendingNote(String),
+    NoteError(String),
     #[cfg(test)]
     Custom(String),
 }
@@ -35,13 +35,13 @@ pub(crate) enum NotificationContent {
 impl NotificationContent {
     pub(crate) fn resolve(&self, language: Language) -> String {
         match self {
-            Self::PendingNote(name) => {
+            Self::NoteError(name) => {
                 let name = if name.is_empty() {
                     language.text(Text::NoteUntitled)
                 } else {
                     name
                 };
-                language.text_with(Text::NotePending, &[("name", name)])
+                language.text_with(Text::NoteErrorTitle, &[("name", name)])
             }
             Self::Text(key) => language.text(*key).to_owned(),
             Self::VoiceDownloading(0) => language.text(Text::VoiceDownloadingStart).to_owned(),
@@ -236,18 +236,13 @@ impl NotificationStore {
         self.entries.retain(|e| keep(&e.id));
         self.dismissed.retain(keep);
         for notice in notices {
-            let (tone, icon) = if notice.issue.is_some() {
-                (NoticeTone::Error, NoticeIcon::Error)
-            } else {
-                (NoticeTone::Info, NoticeIcon::Info)
-            };
             let mut entry = NotificationEntry::new(
                 NotificationId::Note(notice.id, notice.issue),
-                tone,
-                icon,
-                NotificationContent::PendingNote(notice.name),
+                NoticeTone::Error,
+                NoticeIcon::Error,
+                NotificationContent::NoteError(notice.name),
             );
-            entry.detail = notice.issue;
+            entry.detail = Some(notice.issue);
             self.upsert_incident(entry);
         }
     }
@@ -484,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_notes_are_scoped_to_their_id_issue_and_owner() {
+    fn note_errors_are_scoped_to_their_id_issue_and_owner() {
         let mut store = NotificationStore::default();
         store.sync_owner(Some("a"));
         let notice = |id: &str, issue| app_notes::Notice {
@@ -492,15 +487,21 @@ mod tests {
             name: "Same".into(),
             issue,
         };
-        store.sync_notes(vec![notice("a", None), notice("b", None)]);
+        let failed = Text::NoteSaveError;
+        store.sync_notes(vec![notice("a", failed), notice("b", failed)]);
         assert_eq!(store.visible_count(), 2);
-        store.dismiss(&NotificationId::Note("a".into(), None));
-        store.sync_notes(vec![notice("a", None)]);
+        let entry = &store.entries()[0];
+        assert_eq!(entry.tone, NoticeTone::Error);
+        assert_eq!(entry.content.resolve(Language::English), "Note · Same");
+        assert_eq!(entry.detail, Some(failed));
+        store.dismiss(&NotificationId::Note("a".into(), failed));
+        store.sync_notes(vec![notice("a", failed)]);
         assert_eq!(store.visible_count(), 0);
-        store.sync_notes(vec![notice("a", Some(Text::NoteCloudOffline))]);
+        store.sync_notes(vec![notice("a", Text::NoteCloudOffline)]);
         assert_eq!(store.entries()[0].detail, Some(Text::NoteCloudOffline));
         store.sync_notes(vec![]);
-        store.sync_notes(vec![notice("a", None)]);
+        assert_eq!(store.visible_count(), 0);
+        store.sync_notes(vec![notice("a", failed)]);
         assert_eq!(store.visible_count(), 1);
         store.sync_owner(Some("b"));
         assert_eq!(store.visible_count(), 0);

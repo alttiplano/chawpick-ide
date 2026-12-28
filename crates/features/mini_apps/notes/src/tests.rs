@@ -675,6 +675,74 @@ fn manual(app: &mut Notes, window: &Window) -> Upload {
 }
 
 #[test]
+fn local_notes_and_edits_after_upload_only_change_the_cloud_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("First".into(), Some("Shared".into()));
+    let upload = manual(&mut app, &window);
+    app.complete(upload, Outcome::Saved(1));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    let draw = |app: &mut Notes| window.frame(vec![], |ui| app.show(ui, Language::English));
+    find(&draw(&mut app), "Saved");
+    app.notes[0].body.push('\n');
+    app.notes[0].changed();
+    app.save_local();
+    find(&draw(&mut app), "Update");
+    app.add("Second".into(), Some("Local".into()));
+    wait_until(|| {
+        app.poll();
+        app.notes.iter().all(|note| note.save == LocalSave::Saved)
+    });
+    find(&draw(&mut app), "Save");
+    assert!(app.take_notices().unwrap().is_empty());
+    drop(app);
+
+    let mut app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 2);
+    assert!(app.notes.iter().all(Note::pending_upload));
+    assert!(app.take_notices().unwrap().is_empty());
+    assert!(app.take_upload().is_none());
+    let shared = app.notes.iter().position(|n| n.name == "Shared").unwrap();
+    app.act(Action::Select(shared), window.context());
+    assert_eq!(app.notes[shared].body, "First\n");
+    find(&draw(&mut app), "Update");
+}
+
+#[test]
+fn local_save_failure_clears_on_retry_even_when_the_note_is_local_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    // Block the writer without relying on platform-specific file permissions.
+    let lock = tmp.path().join(".lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    app.add("Draft".into(), None);
+    wait_until(|| {
+        app.poll();
+        app.notes[0].failure.is_some()
+    });
+    let notices = app.take_notices().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].id, app.notes[0].id);
+    assert_eq!(notices[0].issue, Text::NoteSaveError);
+
+    fs::remove_dir(lock).unwrap();
+    app.act(Action::Retry, window.context());
+    wait_until(|| {
+        app.poll();
+        app.notes[0].save == LocalSave::Saved
+    });
+    assert!(app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
+    assert!(app.take_upload().is_none());
+}
+
+#[test]
 fn manual_upload_only_acknowledges_the_clicked_revision_and_retries_are_explicit() {
     let tmp = tempfile::tempdir().unwrap();
     let window = Window::new(vec2(920., 480.), 1., 1.);
@@ -702,14 +770,16 @@ fn manual_upload_only_acknowledges_the_clicked_revision_and_retries_are_explicit
     drop(app);
     let mut app = open(&window, tmp.path());
     assert!(app.take_upload().is_none());
-    assert_eq!(app.take_notices().unwrap().len(), 1);
+    assert!(app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
     let upload = manual(&mut app, &window);
     assert_eq!(upload.base, 5);
     assert_eq!(upload.body, "First!");
     app.complete(upload, Outcome::Offline);
     assert!(app.take_upload().is_none());
-    assert_eq!(app.take_notices().unwrap()[0].issue, Some(Text::NoteCloudOffline));
+    assert_eq!(app.take_notices().unwrap()[0].issue, Text::NoteCloudOffline);
     let retry = manual(&mut app, &window);
+    assert!(app.take_notices().unwrap().is_empty());
     assert_eq!(retry.base, 5);
     app.complete(retry, Outcome::Saved(6));
     wait_until(|| {

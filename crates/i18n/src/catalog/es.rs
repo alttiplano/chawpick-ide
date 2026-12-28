@@ -171,7 +171,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoteCloudCopy => "Se conservó la versión en la nube. Sube esta copia por separado.",
         Text::NoteReceiptError => "No se pudo registrar el resultado. Reintenta desde la nota.",
         Text::NoteUploadBusy => "Espera a que termine la subida antes de borrar.",
-        Text::NotePending => "Pendiente de subir · {name}",
+        Text::NoteErrorTitle => "Nota · {name}",
         Text::ReviewControls => "Revisar cambios",
         Text::ChooseControls => "Elige qué versión conservar en ambos equipos.",
         Text::UseLocalControls => "Usar este equipo",

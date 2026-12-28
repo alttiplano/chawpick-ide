@@ -56,7 +56,7 @@ pub enum Outcome {
 pub struct Notice {
     pub id: String,
     pub name: String,
-    pub issue: Option<Text>,
+    pub issue: Text,
 }
 
 impl Notes {
@@ -126,6 +126,7 @@ impl Notes {
         }
     }
 
+    /// An empty snapshot clears resolved errors. Optional uploads never require a reminder.
     pub fn take_notices(&mut self) -> Option<Vec<Notice>> {
         if !std::mem::take(&mut self.alerts_changed) {
             return None;
@@ -133,13 +134,13 @@ impl Notes {
         Some(
             self.notes
                 .iter()
-                .filter(|n| {
-                    !n.placeholder && n.save != LocalSave::Temporary && n.pending_upload() && !n.cloud.uploading
-                })
-                .map(|n| Notice {
-                    id: n.id.clone(),
-                    name: n.name.clone(),
-                    issue: n.failure.or(n.cloud.issue),
+                .filter_map(|note| {
+                    let issue = note.failure.or(note.cloud.issue)?;
+                    Some(Notice {
+                        id: note.id.clone(),
+                        name: note.name.clone(),
+                        issue,
+                    })
                 })
                 .collect(),
         )

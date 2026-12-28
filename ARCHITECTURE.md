@@ -135,7 +135,8 @@ IDE/
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
 - [`app-notes`](crates/features/mini_apps/notes/src/lib.rs) owns the editor, preview, note list
   and storage. When a saved profile opens, its worker loads local notes in the background
-  so the bell can show pending uploads before the first visit to Notes. The active profile
+  to prepare the download index. The cloud button shows whether a note has local changes
+  available to upload. Only save and sync errors reach the bell from Notes. The active profile
   keeps these buffers in memory. A temporary profile opens the editor on demand.
   Closing the modal flushes pending changes. Signing out drops the instance and drains
   the writer. Temporary profiles keep notes in memory and offer explicit export.

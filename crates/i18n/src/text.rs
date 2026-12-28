@@ -232,7 +232,7 @@ texts! {
     NoteCloudCopy,
     NoteReceiptError,
     NoteUploadBusy,
-    NotePending,
+    NoteErrorTitle,
     ReviewControls,
     ChooseControls,
     UseLocalControls,
