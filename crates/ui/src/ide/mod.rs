@@ -298,7 +298,7 @@ impl Ide {
             notes.set_offline(self.status_bar.alerts.no_internet || self.status_bar.alerts.account_reconnecting);
             notes.set_motion(motion);
             if dialog.show(ui.ctx(), language, notes) {
-                notes.close();
+                notes.close(ui.ctx());
                 self.mini_app = None;
             }
         }

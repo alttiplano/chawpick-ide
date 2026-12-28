@@ -704,7 +704,7 @@ fn check_note_switch(os: egui::os::OperatingSystem) {
     draw(1, true, vec![]);
     assert_eq!(draw(1, false, vec![]), note1);
     // Closing and reopening in a different parent ID scope still restores cursor and scroll.
-    editor.close();
+    editor.close(window.context());
     window.frame(vec![], |ui| {
         ui.push_id("different_opener", |ui| {
             editor.show(ui, Language::English, &mut notes, 1, None, crate::ui::Overlay::None);
@@ -759,14 +759,15 @@ fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
             for (state, key) in [
                 (
                     CloudSave {
-                        confirmed: Some(1),
+                        matches_receipt: true,
+                        receipt: Some(crate::cloud::Receipt::new(1, 1, "Test", "Test")),
                         ..Default::default()
                     },
                     Text::NoteCloudSaved,
                 ),
                 (
                     CloudSave {
-                        confirmed: Some(0),
+                        receipt: Some(crate::cloud::Receipt::new(0, 1, "Test", "Before")),
                         ..Default::default()
                     },
                     Text::Update,

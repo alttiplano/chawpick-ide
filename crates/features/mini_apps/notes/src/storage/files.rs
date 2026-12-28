@@ -131,12 +131,12 @@ impl Files {
                         note.name = name;
                     }
                     if let Some(receipt) = body.1.cloud {
-                        note.cloud.confirmed = Some(receipt.local);
-                        if receipt.local == note.revision && !receipt.matches(&note.name, &note.body) {
+                        let same_revision = receipt.local == note.revision;
+                        note.set_receipt(receipt);
+                        if same_revision && note.pending_upload() {
                             // External changes or a crash between the two file replacements.
                             note.mark_edited();
                         }
-                        note.cloud.receipt = Some(receipt);
                     }
                     note
                 })
@@ -262,7 +262,7 @@ impl Files {
         Ok((copy, original))
     }
 
-    /// Recheck both the disk and the acknowledged revision under the same lock.
+    /// An undo can restore the acknowledged bytes at a later local revision.
     pub(super) fn download(&mut self, id: &str, expected: Option<u64>, remote: Remote) -> io::Result<Note> {
         let lock = self.lock()?;
         let exists = self.check(id)?;
@@ -271,10 +271,7 @@ impl Files {
             (true, Some(server)) if remote.server > server => {
                 let (body, meta) = &self.originals[id];
                 let receipt = meta.cloud.as_ref().ok_or(ErrorKind::InvalidData)?;
-                if receipt.server != server
-                    || receipt.local != meta.local_revision
-                    || !receipt.matches(meta.name.as_deref().unwrap_or_default(), body)
-                {
+                if receipt.server != server || !receipt.matches(meta.name.as_deref().unwrap_or_default(), body) {
                     return Err(ErrorKind::AlreadyExists.into());
                 }
                 meta.local_revision.checked_add(1).ok_or(ErrorKind::InvalidData)?
@@ -299,7 +296,7 @@ impl Files {
         original.name = remote.name;
         original.revision = local;
         original.save = LocalSave::Saved;
-        original.cloud.confirmed = Some(local);
+        original.cloud.matches_receipt = true;
         original.cloud.receipt = Some(receipt);
         Ok(original)
     }

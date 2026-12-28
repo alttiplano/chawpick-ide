@@ -138,8 +138,10 @@ IDE/
   to prepare the download index. The cloud button shows whether a note has local changes
   available to upload. Only save and sync errors reach the bell from Notes. The active profile
   keeps these buffers in memory. A temporary profile opens the editor on demand.
-  Closing the modal flushes pending changes. Signing out drops the instance and drains
-  the writer. Temporary profiles keep notes in memory and offer explicit export.
+  Closing the modal flushes pending changes and clears undo and redo for every Markdown
+  editor used since opening. Switching notes preserves their separate histories. Cursor
+  and scroll positions survive closing the modal. Signing out drops the instance and
+  drains the writer. Temporary profiles keep notes in memory and offer explicit export.
   Markdown is the source of truth. `pulldown-cmark` supplies text and task byte offsets.
   Preview never fetches linked resources. `rfd` opens native Markdown import and export
   dialogs on demand. Import creates a local copy and never writes back to the original.
@@ -159,7 +161,9 @@ IDE/
   hands it to the [session client](crates/account/src/session/notes.rs) for a conditional PUT.
   Closing the modal leaves the request running. Reconnection never submits or retries notes.
   The optional cloud receipt records the confirmed local and server revisions and a SHA-256
-  digest of the submitted name and Markdown. A later edit stays pending, including after restart.
+  digest of the submitted name and Markdown. Restoring both exactly clears the pending
+  upload even when the local revision has advanced. The editor caches this comparison
+  and the writer checks the on-disk content again before applying a newer download.
   On a conflict, the client reads that note again. If the content differs, the local writer
   saves the local buffer under a fresh ID before updating the original from the server.
   Queued edits and undo history follow the copy. Uploading it requires another button press.

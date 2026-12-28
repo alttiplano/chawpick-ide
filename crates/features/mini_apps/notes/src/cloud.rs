@@ -119,6 +119,7 @@ impl Notes {
 
     pub(super) fn finish_upload(&mut self, id: &str, issue: Option<Text>) {
         if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
+            let issue = issue.filter(|&reason| !note.cloud.matches_receipt || reason == Text::NoteReceiptError);
             note.cloud.uploading = false;
             note.cloud.failed = issue.is_some();
             note.cloud.issue = issue;

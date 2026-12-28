@@ -316,3 +316,102 @@ fn notes_accepts_typing_switches_notes_and_dismisses_inner_menus_first() {
     h.draw(&window, lang, vec![]);
     assert!(h.ide.mini_app.is_none());
 }
+
+#[test]
+fn closing_notes_by_pointer_or_escape_starts_a_new_undo_history() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let lang = Language::English;
+    let initial = h.draw(&window, lang, vec![]);
+    let logo = find(&initial.widgets, "Mini Apps").rect.center();
+    let open = |h: &mut Harness| {
+        let menu = h.click(&window, logo);
+        h.click(&window, find(&menu.widgets, "Notes").rect.center())
+    };
+    let empty = open(&mut h);
+    h.click(&window, find(&empty.widgets, "New note").rect.center());
+    h.draw(&window, lang, vec![Event::Text("Example".into())]);
+    h.draw(&window, lang, press(Key::Enter));
+    h.draw(&window, lang, vec![]);
+
+    for (escape, expected) in [(false, "a"), (true, "aa")] {
+        let edited = h.draw(&window, lang, vec![Event::Text("a".into())]);
+        find(&edited.widgets, expected);
+        if escape {
+            h.draw(&window, lang, press(Key::Escape));
+        } else {
+            h.click(&window, find(&edited.widgets, "Close").rect.center());
+        }
+        h.draw(&window, lang, vec![]);
+        assert!(h.ide.mini_app.is_none());
+        open(&mut h);
+        let mut undo = press(Key::Z);
+        if let Event::Key { modifiers, .. } = &mut undo[0] {
+            *modifiers = Modifiers::COMMAND;
+        }
+        h.draw(&window, lang, undo);
+        find(&h.draw(&window, lang, vec![]).widgets, expected);
+    }
+}
+
+#[test]
+fn reopening_notes_from_the_keyboard_does_not_edit_the_document() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let lang = Language::English;
+    let initial = h.draw(&window, lang, vec![]);
+    let logo = find(&initial.widgets, "Mini Apps").rect.center();
+    let menu = h.click(&window, logo);
+    let empty = h.click(&window, find(&menu.widgets, "Notes").rect.center());
+    h.click(&window, find(&empty.widgets, "New note").rect.center());
+    h.draw(&window, lang, vec![Event::Text("Example".into())]);
+    let release = |key| Event::Key {
+        key,
+        physical_key: None,
+        modifiers: Modifiers::NONE,
+        pressed: false,
+        repeat: false,
+    };
+    h.draw(&window, lang, press(Key::Enter));
+    h.draw(&window, lang, vec![release(Key::Enter)]);
+    h.draw(&window, lang, vec![]);
+    let body = "# Heading\nText";
+    h.draw(&window, lang, vec![Event::Text(body.into())]);
+    h.draw(&window, lang, press(Key::ArrowLeft));
+    let shortcut = |pressed| Event::Key {
+        key: Key::Backtick,
+        physical_key: Some(Key::Backtick),
+        modifiers: app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT,
+        pressed,
+        repeat: false,
+    };
+    for key in [Key::Enter, Key::Space, Key::Enter] {
+        let dialog = h.draw(&window, lang, vec![]);
+        h.click(&window, find(&dialog.widgets, "Close").rect.center());
+        assert!(h.ide.mini_app.is_none());
+        h.draw(&window, lang, vec![shortcut(true), shortcut(false)]);
+        h.draw(&window, lang, vec![]);
+        assert!(h.ide.status_bar.start_menu_open());
+        let mut activate = press(key);
+        if key == Key::Space {
+            activate.push(Event::Text(" ".into()));
+        }
+        h.draw(&window, lang, activate.clone());
+        assert!(h.ide.mini_app.is_some());
+        h.draw(&window, lang, activate);
+        let opened = h.draw(&window, lang, vec![release(key)]);
+        let editor = opened
+            .widgets
+            .iter()
+            .find(|w| w.role == egui::accesskit::Role::MultilineTextInput)
+            .unwrap();
+        assert_eq!(editor.text, body, "{key:?}");
+    }
+    let typed = h.draw(&window, lang, vec![Event::Text("!".into())]);
+    find(&typed.widgets, "# Heading\nTex!t");
+    h.draw(&window, lang, press(Key::Enter));
+    let mut space = press(Key::Space);
+    space.push(Event::Text(" ".into()));
+    let edited = h.draw(&window, lang, space);
+    find(&edited.widgets, "# Heading\nTex!\n t");
+}

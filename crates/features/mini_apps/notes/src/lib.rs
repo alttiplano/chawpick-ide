@@ -159,14 +159,14 @@ impl Notes {
         self.editor.animate = motion == app_design::motion::MotionPreference::Normal;
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&mut self, ctx: &Context) {
         self.trash.clear();
         self.undo_until = None;
         self.trash_open = false;
         // The writer can finish deleting after this modal has closed.
         self.discard_on_delete = self.deleting;
         self.flush();
-        self.editor.close();
+        self.editor.close(ctx);
     }
 
     pub fn handles_escape(&self) -> bool {
@@ -311,9 +311,8 @@ impl Notes {
                     if let Ok(receipt) = result
                         && let Some(note) = self.notes.iter_mut().find(|n| n.id == id)
                     {
-                        note.cloud.confirmed = Some(receipt.local);
+                        note.set_receipt(receipt);
                         note.cloud.confirmed_at = Some(Instant::now());
-                        note.cloud.receipt = Some(receipt);
                     }
                 }
                 Reply::Split(id, previous, result) => {
@@ -418,6 +417,7 @@ impl Notes {
             ui::Overlay::None
         };
         let before = note.revision;
+        let previous_issue = note.cloud.issue;
         let action = self
             .editor
             .show(ui, lang, &mut self.notes, self.active, notice, overlay);
@@ -425,6 +425,7 @@ impl Notes {
             return;
         }
         if before != self.notes[self.active].revision && self.store.is_some() {
+            self.alerts_changed |= previous_issue != self.notes[self.active].cloud.issue;
             self.due = Some(Instant::now() + Duration::from_millis(500));
         }
         if let Some(action) = action {
