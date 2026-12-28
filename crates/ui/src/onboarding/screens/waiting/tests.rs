@@ -89,14 +89,19 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
     let draw = |time| {
         let out = window.run_at(time, vec![], |ui| {
             let check = (((time - 1.0) as f32) / style::WAITING_CONFIRM).clamp(0.0, 1.0);
-            Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()));
+            Icon::Check(check).paint(
+                ui.painter(),
+                ui.max_rect().center(),
+                style::WAITING_ICON * 0.5,
+                Palette::of(ui.ctx()),
+            );
         });
         let mut counts = [0; 2];
         for shape in out.shapes {
             match shape.shape {
                 Shape::Path(_) => counts[0] += 1,
                 Shape::Mesh(mesh) => {
-                    assert_eq!(mesh.calc_bounds().size(), vec2(18., 18.));
+                    assert_eq!(mesh.calc_bounds().size(), vec2(17., 17.));
                     counts[1] += 1;
                 }
                 _ => {}
