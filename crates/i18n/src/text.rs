@@ -1,7 +1,7 @@
 macro_rules! texts {
     ($($(#[$attribute:meta])* $key:ident,)*) => {
         /// Stable message keys shared by all language catalogs.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Text {
             $($(#[$attribute])* $key,)*
         }
@@ -93,6 +93,16 @@ texts! {
     SessionPending,
     SessionReady,
     SetupVoice,
+    SetupControls,
+    SetupSyncing,
+    SetupSynced,
+    SetupNotesReady,
+    SetupSyncFailed,
+    SetupSyncReview,
+    SetupLocal,
+    SetupIncomplete,
+    NotesDownloadFailed,
+
     VoiceReady,
     VoiceDownloading,
     WithoutVoice,
@@ -217,6 +227,16 @@ texts! {
     NoteSaving,
     NoteCloudSaved,
     NoteCloudUnavailable,
+    NoteCloudOffline,
+    NoteCloudInvalid,
+    NoteCloudCopy,
+    NoteReceiptError,
+    NoteUploadBusy,
+    NoteErrorTitle,
+    ReviewControls,
+    ChooseControls,
+    UseLocalControls,
+    UseCloudControls,
     NoteCloudHint,
     NoteCloudRetry,
     NoteSaveError,

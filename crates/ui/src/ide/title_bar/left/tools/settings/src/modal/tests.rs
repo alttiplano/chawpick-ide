@@ -1919,6 +1919,74 @@ fn wheel_arrows_leave_name_edits_and_modified_keys_alone() {
 }
 
 #[test]
+fn held_modifiers_preview_without_rejecting_or_assigning_a_shortcut() {
+    use app_design::theme::Palette;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers};
+
+    let event = |key, pressed, modifiers| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        let left = Language::English.text(Text::ToggleLeft);
+        let original = h.store.preferences().controls.clone();
+        h.click("Global");
+        h.click(left);
+        h.press(Key::Q, PRIMARY_MODIFIER);
+        assert!(find(&h.draw(vec![]), left).description.is_some());
+        let muted = Palette::of(h.window.context()).muted;
+        for (key, mods) in [
+            (Key::AltLeft, Modifiers::ALT),
+            (Key::AltRight, Modifiers::ALT),
+            (Key::ControlLeft, Modifiers::CTRL),
+            (Key::ControlRight, Modifiers::CTRL),
+            (Key::ShiftLeft, Modifiers::SHIFT),
+            (Key::ShiftRight, Modifiers::SHIFT),
+            (Key::ShiftRight, Modifiers::CTRL | Modifiers::SHIFT),
+        ] {
+            let mut frame = |pressed, mods| {
+                h.window
+                    .run(vec![event(key, pressed, mods), Event::ModifiersChanged(mods)], |ui| {
+                        assert!(!h.dialog.show(ui.ctx(), view(&mut h.store, Language::English)));
+                    })
+            };
+            let held = frame(true, mods);
+            let released = frame(false, Modifiers::NONE);
+            let name = egui::ModifierNames::NAMES.format(&mods, cfg!(target_os = "macos"));
+            for (out, label) in [(&held, name.as_str()), (&released, "…")] {
+                let row = find(&out.widgets, left);
+                assert!(row.description.is_none());
+                assert!(
+                    out.shapes.iter().any(|s| matches!(&s.shape,
+                        Shape::Text(t) if row.rect.contains(t.pos) && t.galley.text() == label
+                            && t.galley.job.sections[0].format.color == muted
+                    )),
+                    "{key:?} {label}"
+                );
+            }
+            assert_eq!(h.store.preferences().controls, original);
+        }
+        h.draw(vec![
+            event(Key::AltLeft, true, Modifiers::NONE),
+            Event::ModifiersChanged(Modifiers::ALT),
+            event(Key::D, true, Modifiers::ALT),
+            event(Key::D, false, Modifiers::ALT),
+            event(Key::AltLeft, false, Modifiers::ALT),
+            Event::ModifiersChanged(Modifiers::NONE),
+        ]);
+        let saved = h.store.preferences().controls.panels[0].unwrap();
+        assert!(saved.alt && saved.key == 'D');
+        assert!(h.dialog.allows_start_menu(h.window.context()));
+    }
+}
+
+#[test]
 fn shortcut_warning_keeps_the_row_and_its_neighbor_in_place_until_the_next_attempt() {
     use app_preferences::Shortcut;
     use app_window::test_support::PRIMARY_MODIFIER;

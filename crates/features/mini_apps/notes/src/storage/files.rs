@@ -1,3 +1,4 @@
+use crate::cloud::{Receipt, Remote};
 use crate::model::{LocalSave, Note};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -7,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Metadata {
     #[serde(default)]
     name: Option<String>,
@@ -15,12 +16,16 @@ struct Metadata {
     #[serde(default)]
     local_revision: u64,
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cloud: Option<Receipt>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 
 pub(super) struct Files {
     root: PathBuf,
     // Compare under the profile lock so two IDE windows cannot overwrite divergent edits.
-    originals: HashMap<String, (String, Option<String>, u64)>,
+    originals: HashMap<String, (String, Metadata)>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -79,14 +84,19 @@ impl Files {
         Err(ErrorKind::WouldBlock.into())
     }
 
-    fn body(&self, id: &str) -> io::Result<(String, Option<String>, u64)> {
+    fn body(&self, id: &str) -> io::Result<(String, Metadata)> {
         let dir = self.root.join(id);
         directory(&dir)?;
         let meta: Metadata = serde_json::from_str(&read(&dir.join("metadata.json"))?)?;
-        if meta.version != 1 || meta.id != id {
+        if meta.version != 1
+            || meta.id != id
+            || meta.cloud.as_ref().is_some_and(|receipt| {
+                receipt.local > meta.local_revision || receipt.server == 0 || receipt.server >= (1u64 << 53)
+            })
+        {
             return Err(ErrorKind::InvalidData.into());
         }
-        Ok((read(&dir.join("content.md"))?, meta.name, meta.local_revision))
+        Ok((read(&dir.join("content.md"))?, meta))
     }
 
     pub(super) fn load(&mut self) -> io::Result<(Vec<Note>, bool)> {
@@ -115,10 +125,18 @@ impl Files {
                 .map(|(_, id, body)| {
                     self.originals.insert(id.clone(), body.clone());
                     let mut note = Note::load(id, body.0);
-                    note.revision = body.2;
+                    note.revision = body.1.local_revision;
                     note.save = LocalSave::Saved;
-                    if let Some(name) = body.1 {
+                    if let Some(name) = body.1.name {
                         note.name = name;
+                    }
+                    if let Some(receipt) = body.1.cloud {
+                        let same_revision = receipt.local == note.revision;
+                        note.set_receipt(receipt);
+                        if same_revision && note.pending_upload() {
+                            // External changes or a crash between the two file replacements.
+                            note.mark_edited();
+                        }
                     }
                     note
                 })
@@ -150,40 +168,53 @@ impl Files {
         body: String,
         name: String,
         revision: u64,
+        restored: Option<Receipt>,
     ) -> io::Result<Option<String>> {
         let _lock = self.lock()?;
         match self.check(id) {
             Ok(exists) => {
-                self.persist(id, body, name, revision, exists)?;
+                let cloud = if exists {
+                    self.originals[id].1.cloud.clone()
+                } else {
+                    restored
+                };
+                self.persist(id, body, name, revision, cloud)?;
                 Ok(None)
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists && self.originals.contains_key(id) => {
                 let new_id = Note::new(String::new()).id;
-                self.persist(&new_id, body, name, revision, false)?;
+                self.persist(&new_id, body, name, revision, None)?;
                 Ok(Some(new_id))
             }
             Err(e) => Err(e),
         }
     }
 
-    fn persist(&mut self, id: &str, body: String, name: String, revision: u64, exists: bool) -> io::Result<()> {
+    fn persist(
+        &mut self,
+        id: &str,
+        body: String,
+        name: String,
+        revision: u64,
+        cloud: Option<Receipt>,
+    ) -> io::Result<()> {
         let dir = self.root.join(id);
         let meta = Metadata {
             version: 1,
             local_revision: revision,
             id: id.to_owned(),
             name: Some(name),
+            cloud,
+            extra: self.originals.get(id).map(|(_, m)| m.extra.clone()).unwrap_or_default(),
         };
-        if exists {
-            let original = self.originals.get_mut(id).ok_or(ErrorKind::InvalidData)?;
+        if let Some(original) = self.originals.get_mut(id) {
             if original.0 != body {
                 write(&dir.join("content.md"), &body)?;
                 original.0 = body;
             }
-            if original.1 != meta.name || original.2 != revision {
+            if original.1 != meta {
                 write(&dir.join("metadata.json"), &serde_json::to_string(&meta)?)?;
-                original.1 = meta.name;
-                original.2 = revision;
+                original.1 = meta;
             }
         } else {
             // Publish both files together. A crash can only leave a hidden staging directory.
@@ -191,10 +222,83 @@ impl Files {
             write(&tmp.path().join("metadata.json"), &serde_json::to_string(&meta)?)?;
             write(&tmp.path().join("content.md"), &body)?;
             fs::rename(tmp.path(), dir)?;
-            self.originals
-                .insert(id.to_owned(), (body, meta.name, meta.local_revision));
+            self.originals.insert(id.to_owned(), (body, meta));
         }
         Ok(())
+    }
+
+    pub(super) fn confirm(&mut self, id: &str, receipt: Receipt) -> io::Result<()> {
+        let _lock = self.lock()?;
+        self.check(id)?;
+        let (_, meta) = self.originals.get_mut(id).ok_or(ErrorKind::InvalidData)?;
+        if receipt.local > meta.local_revision || meta.cloud.as_ref().is_some_and(|old| old.server >= receipt.server) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let next = Metadata {
+            cloud: Some(receipt),
+            ..meta.clone()
+        };
+        write(
+            &self.root.join(id).join("metadata.json"),
+            &serde_json::to_string(&next)?,
+        )?;
+        *meta = next;
+        Ok(())
+    }
+
+    pub(super) fn split(&mut self, id: &str, remote: Remote, name: String) -> io::Result<(String, Note)> {
+        let lock = self.lock()?;
+        self.check(id)?;
+        let (body, meta) = self.originals.get(id).ok_or(ErrorKind::InvalidData)?;
+        if meta.cloud.as_ref().is_some_and(|old| old.server >= remote.server) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let revision = meta.local_revision;
+        let local = revision.checked_add(1).ok_or(ErrorKind::InvalidData)?;
+        let copy = Note::new(String::new()).id;
+        // The local version must be durable before replacing the original.
+        self.persist(&copy, body.clone(), name, revision, None)?;
+        let original = self.install(id, remote, local, lock)?;
+        Ok((copy, original))
+    }
+
+    /// An undo can restore the acknowledged bytes at a later local revision.
+    pub(super) fn download(&mut self, id: &str, expected: Option<u64>, remote: Remote) -> io::Result<Note> {
+        let lock = self.lock()?;
+        let exists = self.check(id)?;
+        let local = match (exists, expected) {
+            (false, None) if remote.server > 0 => 1,
+            (true, Some(server)) if remote.server > server => {
+                let (body, meta) = &self.originals[id];
+                let receipt = meta.cloud.as_ref().ok_or(ErrorKind::InvalidData)?;
+                if receipt.server != server || !receipt.matches(meta.name.as_deref().unwrap_or_default(), body) {
+                    return Err(ErrorKind::AlreadyExists.into());
+                }
+                meta.local_revision.checked_add(1).ok_or(ErrorKind::InvalidData)?
+            }
+            _ => return Err(ErrorKind::AlreadyExists.into()),
+        };
+        self.install(id, remote, local, lock)
+    }
+
+    fn install(&mut self, id: &str, remote: Remote, local: u64, lock: File) -> io::Result<Note> {
+        let receipt = Receipt::new(local, remote.server, &remote.name, &remote.body);
+        self.persist(
+            id,
+            remote.body.clone(),
+            remote.name.clone(),
+            local,
+            Some(receipt.clone()),
+        )?;
+        // Parsing a large document must not stall autosaves in other windows.
+        drop(lock);
+        let mut original = Note::load(id.to_owned(), remote.body);
+        original.name = remote.name;
+        original.revision = local;
+        original.save = LocalSave::Saved;
+        original.cloud.matches_receipt = true;
+        original.cloud.receipt = Some(receipt);
+        Ok(original)
     }
 
     pub(super) fn delete(&mut self, id: &str) -> io::Result<()> {
@@ -222,11 +326,11 @@ mod tests {
         let mut first = Files::new(tmp.path().into());
         let mut second = Files::new(tmp.path().into());
         let id = Note::new(String::new()).id;
-        first.save_or_copy(&id, "one".into(), "Test".into(), 0).unwrap();
+        first.save_or_copy(&id, "one".into(), "Test".into(), 0, None).unwrap();
         second.load().unwrap();
-        first.save_or_copy(&id, "two".into(), "Test".into(), 0).unwrap();
+        first.save_or_copy(&id, "two".into(), "Test".into(), 0, None).unwrap();
         let copy = second
-            .save_or_copy(&id, "three".into(), "Test".into(), 0)
+            .save_or_copy(&id, "three".into(), "Test".into(), 0, None)
             .unwrap()
             .unwrap();
         assert_ne!(copy, id);
@@ -235,7 +339,7 @@ mod tests {
         assert_eq!(first.body(&id).unwrap().0, "two");
         first.delete(&id).unwrap();
         let recovered = second
-            .save_or_copy(&id, "stale".into(), "Test".into(), 0)
+            .save_or_copy(&id, "stale".into(), "Test".into(), 0, None)
             .unwrap()
             .unwrap();
         assert_ne!(recovered, id);
@@ -244,22 +348,51 @@ mod tests {
     }
 
     #[test]
+    fn changed_markdown_cannot_reuse_a_receipt_even_when_metadata_is_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut files = Files::new(tmp.path().into());
+        let id = Note::new(String::new()).id;
+        files.save_or_copy(&id, "one".into(), "Test".into(), 1, None).unwrap();
+        files.confirm(&id, Receipt::new(1, 4, "Test", "one")).unwrap();
+        assert!(!files.load().unwrap().0[0].pending_upload());
+        fs::write(tmp.path().join(&id).join("content.md"), "two").unwrap();
+        assert!(files.confirm(&id, Receipt::new(1, 5, "Test", "one")).is_err());
+        let (notes, partial) = files.load().unwrap();
+        assert!(!partial);
+        assert!(notes[0].pending_upload());
+        assert_eq!(notes[0].body, "two");
+        assert_eq!(notes[0].cloud.receipt.as_ref().unwrap().server, 4);
+    }
+
+    #[test]
     fn corrupt_note_does_not_block_healthy_notes_or_overwrite_unknown_data() {
         let tmp = tempfile::tempdir().unwrap();
         let mut files = Files::new(tmp.path().into());
         let id = Note::new(String::new()).id;
         let damaged = Note::new(String::new()).id;
-        files.save_or_copy(&id, "healthy".into(), "Test".into(), 0).unwrap();
-        files.save_or_copy(&damaged, "other".into(), "Test".into(), 0).unwrap();
+        files
+            .save_or_copy(&id, "healthy".into(), "Test".into(), 0, None)
+            .unwrap();
+        files
+            .save_or_copy(&damaged, "other".into(), "Test".into(), 0, None)
+            .unwrap();
         let meta = tmp.path().join(&damaged).join("metadata.json");
         fs::write(&meta, "{}").unwrap();
         let (loaded, partial) = files.load().unwrap();
         assert!(partial);
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].id, id);
-        assert!(files.save_or_copy(&damaged, "new".into(), "Test".into(), 0).is_err());
+        assert!(
+            files
+                .save_or_copy(&damaged, "new".into(), "Test".into(), 0, None)
+                .is_err()
+        );
         assert!(files.delete(&damaged).is_err());
         assert_eq!(fs::read_to_string(&meta).unwrap(), "{}");
-        assert!(files.save_or_copy("../other", "new".into(), "Test".into(), 0).is_err());
+        assert!(
+            files
+                .save_or_copy("../other", "new".into(), "Test".into(), 0, None)
+                .is_err()
+        );
     }
 }

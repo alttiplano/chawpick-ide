@@ -11,15 +11,6 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
-    pub(crate) fn restore_pending(saved: &app_preferences::Preferences, now: f64) -> Option<Self> {
-        if !saved.voice_pending {
-            return None;
-        }
-        let mut quiet = saved.clone();
-        quiet.music_paused = true;
-        Some(Self::Waiting(Box::new(Waiting::new(Onboarding::new(&quiet), now))))
-    }
-
     /// Called only when the account requests onboarding. Returning from the browser resumes Get Started.
     pub(crate) fn choose(
         slot: &mut Option<Stage>,

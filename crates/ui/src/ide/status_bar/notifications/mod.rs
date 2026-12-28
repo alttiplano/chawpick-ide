@@ -5,8 +5,7 @@ pub(crate) mod state;
 mod tests;
 
 use app_design::components::notice::{
-    NOTICE_CARD_WIDTH, NOTICE_GROUP_GAP, NOTICE_GROUP_INSET, NOTICE_OFFSET, NoticeCard, NoticeWidth, group_frame,
-    panel_close_button,
+    NOTICE_CARD_WIDTH, NOTICE_COMPACT_HEIGHT, NOTICE_GROUP_GAP, NOTICE_OFFSET, NoticeCard, group_frame,
 };
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
@@ -16,7 +15,9 @@ pub(crate) use floating::FloatingNotice;
 pub(crate) use state::{Alerts, NotificationAction, NotificationEntry, NotificationId, NotificationStore};
 
 const BELL: &str = app_assets::icon!("layout/icons-status-bar/bell.svg");
-const EMPTY_SIZE: egui::Vec2 = vec2(320.0, 144.0);
+const HEADER_HEIGHT: f32 = 26.0;
+const HEADER_GAP: f32 = 12.0;
+const LIST_HEIGHT: f32 = 2.0 * NOTICE_COMPACT_HEIGHT + NOTICE_GROUP_GAP;
 const BADGE_HEIGHT: f32 = 13.0;
 const BADGE_PILL_WIDTH: f32 = 18.0;
 
@@ -31,6 +32,10 @@ pub(super) struct Notifications {
 }
 
 impl Notifications {
+    pub(super) fn sync_notes(&mut self, notices: Vec<app_notes::Notice>) {
+        self.store.sync_notes(notices);
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
@@ -97,12 +102,7 @@ impl Notifications {
         // Pause any pending temporary toast while the notification center is open.
         self.floating.show(ui, language, true);
 
-        let visible_count = self.store.visible_count();
-        let outcome = match visible_count {
-            0 => self.show_empty(ui, id, area, language),
-            1 => self.show_single(ui, id, language),
-            _ => self.show_group(ui, id, language),
-        };
+        let outcome = self.show_panel(ui, id, language);
 
         let mut changed = false;
         let mut closed_last_by_keyboard = false;
@@ -119,7 +119,7 @@ impl Notifications {
         }
 
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
-        if escape || outcome.close_clicked {
+        if escape || outcome.close_clicked || outcome.action == Some(NotificationAction::ReviewControls) {
             self.open = false;
             let restore_focus = if outcome.close_clicked {
                 outcome.close_by_keyboard
@@ -154,141 +154,73 @@ impl Notifications {
         outcome.action
     }
 
-    fn show_empty(&mut self, ui: &Ui, id: egui::Id, area: Rect, language: Language) -> PanelOutcome {
-        let mut sizing_pass = false;
-        let popup = egui::Area::new(id.with("notifications_empty"))
+    fn show_panel(&mut self, ui: &Ui, id: egui::Id, language: Language) -> PanelOutcome {
+        let screen = ui.ctx().content_rect();
+        let frame = group_frame(ui);
+        let margin = frame.total_margin().sum();
+        let width = (screen.width() - 32.0 - margin.x).clamp(180.0, NOTICE_CARD_WIDTH);
+        let size = vec2(width, HEADER_HEIGHT + HEADER_GAP + LIST_HEIGHT);
+        let mut outcome = PanelOutcome::default();
+        let popup = egui::Area::new(id.with("notifications"))
             .pivot(Align2::RIGHT_BOTTOM)
-            .fixed_pos(area.right_top() - vec2(8.0, 6.0))
-            .default_size(EMPTY_SIZE)
+            .fixed_pos(screen.right_bottom() + NOTICE_OFFSET)
+            .default_size(size + margin)
             .order(egui::Order::Foreground)
             .sense(Sense::hover())
             .fade_in(false)
             .show(ui.ctx(), |ui| {
-                sizing_pass = ui.is_sizing_pass();
-                let palette = Palette::of(ui.ctx());
-                let frame = egui::Frame::popup(ui.style())
-                    .fill(palette.background)
-                    .corner_radius(7)
-                    .stroke((1.0, palette.muted.gamma_multiply(0.32)))
-                    .inner_margin(12);
+                if ui.is_sizing_pass() {
+                    ui.ctx().request_discard("notification panel sizing");
+                }
                 frame
                     .show(ui, |ui| {
-                        ui.set_min_size(EMPTY_SIZE - frame.total_margin().sum());
+                        ui.set_width(size.x);
+                        ui.set_height(size.y);
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         let close = header(ui, language);
-                        self.empty_state(ui, language);
+                        if self.store.visible_count() == 0 {
+                            self.empty_state(ui, language);
+                        } else {
+                            ui.add_space(HEADER_GAP);
+                            self.show_list(ui, language, &mut outcome);
+                        }
                         close
                     })
                     .inner
             });
-        if sizing_pass {
-            ui.ctx().request_discard("notification empty sizing");
-        }
-        PanelOutcome {
-            close_clicked: popup.inner.clicked(),
-            close_by_keyboard: popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary),
-            clicked_elsewhere: popup.response.clicked_elsewhere(),
-            initial_focus: Some(popup.inner.id),
-            ..Default::default()
-        }
-    }
-
-    fn show_single(&self, ui: &Ui, id: egui::Id, language: Language) -> PanelOutcome {
-        let entry = &self.store.entries()[0];
-        let screen = ui.ctx().content_rect();
-        let card_width = NOTICE_CARD_WIDTH.min((screen.width() - 32.0).max(180.0));
-        let anchor = screen.right_bottom() + NOTICE_OFFSET;
-        let area_id = id.with("notifications_single");
-        let prev_size = ui.ctx().memory(|m| m.area_rect(area_id)).map(|r| r.size());
-
-        let mut outcome = PanelOutcome::default();
-        let mut sizing_pass = false;
-        let popup = egui::Area::new(area_id)
-            .pivot(Align2::RIGHT_BOTTOM)
-            .fixed_pos(anchor)
-            .default_width(card_width)
-            .order(egui::Order::Foreground)
-            .sense(Sense::hover())
-            .fade_in(false)
-            .show(ui.ctx(), |ui| {
-                sizing_pass = ui.is_sizing_pass();
-                let resp = draw_entry(ui, entry, language, card_width);
-                if resp.dismissed {
-                    outcome.dismissed = Some(entry.id.clone());
-                    outcome.dismissed_widget_id = resp.dismiss_id;
-                    outcome.internal_interaction = true;
-                }
-                if resp.action_clicked {
-                    outcome.action = entry.action;
-                    outcome.internal_interaction = true;
-                }
-                outcome.initial_focus = resp.dismiss_id;
-            });
-        if sizing_pass || prev_size.is_some_and(|old| (old - popup.response.rect.size()).length() > 0.5) {
-            ui.ctx().request_discard("notification single layout");
-        }
-        outcome.clicked_elsewhere = popup.response.clicked_elsewhere();
-        outcome
-    }
-
-    fn show_group(&self, ui: &Ui, id: egui::Id, language: Language) -> PanelOutcome {
-        let screen = ui.ctx().content_rect();
-        let outer_max_w = (screen.width() - 32.0).max(204.0);
-        let card_width = NOTICE_CARD_WIDTH.min((outer_max_w - 2.0 * f32::from(NOTICE_GROUP_INSET)).max(180.0));
-        let max_list_height = (screen.height() - 140.0).clamp(96.0, 360.0);
-        let anchor = screen.right_bottom() + NOTICE_OFFSET;
-        let area_id = id.with("notifications_group");
-        let prev_size = ui.ctx().memory(|m| m.area_rect(area_id)).map(|r| r.size());
-
-        let mut outcome = PanelOutcome::default();
-        let mut sizing_pass = false;
-        let popup = egui::Area::new(area_id)
-            .pivot(Align2::RIGHT_BOTTOM)
-            .fixed_pos(anchor)
-            .default_width(card_width + 2.0 * f32::from(NOTICE_GROUP_INSET))
-            .order(egui::Order::Foreground)
-            .sense(Sense::hover())
-            .fade_in(false)
-            .show(ui.ctx(), |ui| {
-                sizing_pass = ui.is_sizing_pass();
-                group_frame(ui)
-                    .show(ui, |ui| {
-                        ui.set_width(card_width);
-                        let close = header(ui, language);
-                        ui.add_space(NOTICE_GROUP_GAP);
-                        egui::ScrollArea::vertical()
-                            .id_salt("notifications_list")
-                            .max_height(max_list_height)
-                            .min_scrolled_height(max_list_height)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = NOTICE_GROUP_GAP;
-                                let effective_width = card_width.min(ui.available_width()).max(180.0);
-                                for entry in self.store.entries() {
-                                    let resp = ui
-                                        .push_id(&entry.id, |ui| draw_entry(ui, entry, language, effective_width))
-                                        .inner;
-                                    if resp.dismissed {
-                                        outcome.dismissed = Some(entry.id.clone());
-                                        outcome.internal_interaction = true;
-                                    }
-                                    if resp.action_clicked {
-                                        outcome.action = entry.action;
-                                        outcome.internal_interaction = true;
-                                    }
-                                }
-                            });
-                        close
-                    })
-                    .inner
-            });
-        if sizing_pass || prev_size.is_some_and(|old| (old - popup.response.rect.size()).length() > 0.5) {
-            ui.ctx().request_discard("notification group layout");
-        }
         outcome.close_clicked = popup.inner.clicked();
         outcome.close_by_keyboard = popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary);
         outcome.initial_focus = Some(popup.inner.id);
         outcome.clicked_elsewhere = popup.response.clicked_elsewhere();
         outcome
+    }
+
+    fn show_list(&self, ui: &mut Ui, language: Language, outcome: &mut PanelOutcome) {
+        let scroll = &mut ui.spacing_mut().scroll;
+        scroll.floating = true;
+        scroll.floating_width = 2.0;
+        scroll.dormant_handle_opacity = 0.32;
+        egui::ScrollArea::vertical()
+            .id_salt("notifications_list")
+            .animated(false)
+            .max_height(LIST_HEIGHT)
+            .min_scrolled_height(LIST_HEIGHT)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = NOTICE_GROUP_GAP;
+                for entry in self.store.entries() {
+                    let resp = ui.push_id(&entry.id, |ui| draw_entry(ui, entry, language)).inner;
+                    if resp.dismissed {
+                        outcome.dismissed = Some(entry.id.clone());
+                        outcome.dismissed_widget_id = resp.dismiss_id;
+                        outcome.internal_interaction = true;
+                    }
+                    if resp.action_clicked {
+                        outcome.action = entry.action;
+                        outcome.internal_interaction = true;
+                    }
+                }
+            });
     }
 
     fn empty_state(&mut self, ui: &mut Ui, language: Language) {
@@ -338,7 +270,6 @@ fn draw_entry(
     ui: &mut Ui,
     entry: &NotificationEntry,
     language: Language,
-    width: f32,
 ) -> app_design::components::notice::NoticeResponse {
     let message = entry.content.resolve(language);
     let detail = entry.detail.map(|key| language.text(key));
@@ -347,10 +278,9 @@ fn draw_entry(
     NoticeCard::new(entry.tone, entry.icon, &message)
         .detail(detail)
         .action(action)
-        .dismiss_label(Some(&dismiss_label))
+        .dismiss_label((entry.id != NotificationId::ControlsConflict).then_some(dismiss_label.as_str()))
         .progress(entry.progress)
-        .width(NoticeWidth::Fixed(width))
-        .show(ui)
+        .show_compact(ui)
 }
 
 fn paint_active_indicator(ui: &Ui, area: Rect, icon: Rect, active: usize) {
@@ -390,14 +320,33 @@ fn paint_active_indicator(ui: &Ui, area: Rect, icon: Rect, active: usize) {
 
 fn header(ui: &mut Ui, language: Language) -> Response {
     ui.horizontal(|ui| {
-        ui.set_height(26.0);
+        ui.set_height(HEADER_HEIGHT);
         ui.strong(language.text(Text::Notifications));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            panel_close_button(ui, language.text(Text::Close))
+            escape_button(ui, language)
         })
         .inner
     })
     .inner
+}
+
+fn escape_button(ui: &mut Ui, language: Language) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(36., HEADER_HEIGHT), Sense::click());
+    let action = language.text(Text::Close);
+    let key = language.text(Text::MiniAppsEscape);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, action));
+    let ink = highlight(ui, &response, false);
+    let cap = Rect::from_center_size(rect.center(), vec2(32., 19.));
+    ui.painter()
+        .rect_stroke(cap, 4., (1., ink.gamma_multiply(0.46)), egui::StrokeKind::Inside);
+    ui.painter().text(
+        cap.center(),
+        Align2::CENTER_CENTER,
+        key,
+        FontId::proportional(11.5),
+        ink,
+    );
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(action)
 }
 
 fn highlight(ui: &Ui, button: &Response, active: bool) -> egui::Color32 {

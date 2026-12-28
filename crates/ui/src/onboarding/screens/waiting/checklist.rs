@@ -8,7 +8,8 @@ use eframe::egui::{
     Theme, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use super::{Progress, reveal, smooth};
+use super::{Progress, Workspace, reveal, smooth};
+use crate::SyncProgress;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
 use app_design::theme;
@@ -16,6 +17,7 @@ use app_design::theme;
 pub(super) struct Metrics {
     pub(super) top: f32,
     first_row: f32,
+    row_height: f32,
     center: f32,
     width: f32,
     pub(super) scale: f32,
@@ -23,17 +25,38 @@ pub(super) struct Metrics {
 }
 
 impl Metrics {
-    pub(super) fn new(column: Rect, expand: f32) -> Self {
+    pub(super) fn browser(column: Rect) -> Self {
         let logo = column.height() >= 228.0;
         let height = if logo { 330.0 } else { 246.0 };
         let scale = (column.width() / 530.0).min(column.height() / height).clamp(0.54, 1.0);
-        let list_gap = if logo { style::WAITING_LIST_GAP } else { 56.0 };
-        let gap = egui::lerp(style::WAITING_SPINNER_GAP..=list_gap, expand);
-        let offset = if logo { 16.0..=98.0 } else { 42.0..=111.0 };
-        let top = column.center().y - egui::lerp(offset, expand) * scale;
+        let top = column.center().y - if logo { 16.0 } else { 42.0 } * scale;
         Self {
             top,
-            first_row: top + (40.0 + gap) * scale,
+            first_row: top + (40.0 + style::WAITING_SPINNER_GAP) * scale,
+            row_height: style::WAITING_ROW * scale,
+            center: column.center().x,
+            width: (style::WAITING_WIDTH * scale).min(column.width()),
+            scale,
+            logo,
+        }
+    }
+
+    pub(super) fn checklist(column: Rect) -> Self {
+        // Reserve the recovery row up front so failed tasks don't shift the list.
+        let logo = column.height() >= 370.0;
+        let compact = column.height() < 220.;
+        let (height, offset, gap, row) = if compact {
+            (270., 117., 32., 28.)
+        } else {
+            let (height, offset) = if logo { (464., 150.) } else { (400., 176.) };
+            (height, offset, style::WAITING_LIST_GAP, style::WAITING_ROW)
+        };
+        let scale = (column.width() / 504.).min(column.height() / height).clamp(0.49, 1.);
+        let top = column.center().y - offset * scale;
+        Self {
+            top: if logo { top - 8. * scale } else { top },
+            first_row: top + (40. + gap) * scale,
+            row_height: row * scale,
             center: column.center().x,
             width: (style::WAITING_WIDTH * scale).min(column.width()),
             scale,
@@ -53,8 +76,8 @@ pub(super) struct Reopen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     None,
-    RetryVoice,
-    WithoutVoice,
+    Retry,
+    Continue,
     ReopenBrowser,
 }
 
@@ -63,7 +86,7 @@ pub(super) struct Status {
     pub(super) theme: ThemeChoice,
     pub(super) voice: &'static str,
     pub(super) progress: Progress,
-    pub(super) voice_check: f32,
+    pub(super) workspace: Workspace,
     pub(super) notice: bool,
     pub(super) reopen: Option<Reopen>,
 }
@@ -80,21 +103,26 @@ impl Status {
     ) -> Action {
         let mut action = Action::None;
         let text = |key| self.language.text(key);
-        let (title, subtitle, voice_percent) = match self.progress {
+        let voice_percent = match self.progress {
+            Progress::SignedIn { voice_percent } => voice_percent,
+            _ => None,
+        };
+        let (title, subtitle) = match self.progress {
             Progress::Failed(error) => match crate::voice::message(error) {
-                Text::VoiceFailed => (Text::PreparingWorkspace, Text::VoiceFailed, None),
-                reason => (Text::VoiceFailed, reason, None),
+                Text::VoiceFailed => (Text::PreparingWorkspace, Text::VoiceFailed),
+                reason => (Text::VoiceFailed, reason),
             },
-            Progress::Browser { .. } => (Text::WaitingForBrowser, Text::FinishInBrowser, None),
-            Progress::SignedIn {
-                voice_percent: Some(percent),
-            } => (Text::PreparingWorkspace, Text::EditorWillOpen, Some(percent)),
-            Progress::SignedIn { voice_percent: None } => (Text::SetupReady, Text::OpeningEditor, None),
+            Progress::Browser { .. } => (Text::WaitingForBrowser, Text::FinishInBrowser),
+            _ if self.workspace.failed() => (Text::PreparingWorkspace, Text::SetupIncomplete),
+            _ if self.workspace.working() || voice_percent.is_some() => {
+                (Text::PreparingWorkspace, Text::EditorWillOpen)
+            }
+            _ => (Text::SetupReady, Text::OpeningEditor),
         };
         let scale = m.scale;
         let mut painter = ui.painter().clone();
         let header_opacity = if self.progress.signed_in() {
-            reveal(elapsed, 0.14)
+            reveal(elapsed, 0.0)
         } else {
             smooth((elapsed - style::START_EXIT_WAITING_START) / 0.27)
         };
@@ -130,7 +158,12 @@ impl Status {
             let rect = Rect::from_center_size(pos2(m.center, m.first_row), vec2(width, galley.size().y));
             let spinner_opacity = smooth((elapsed - (style::START_EXIT_WAITING_START + 0.10)) / 0.25);
             painter.set_opacity(spinner_opacity);
-            Icon::Spinner(spin).paint(&painter, pos2(rect.left() + radius, m.first_row), radius, palette);
+            Icon::Spinner(spin, palette.base.muted).paint(
+                &painter,
+                pos2(rect.left() + radius, m.first_row),
+                radius,
+                palette,
+            );
             painter.galley(
                 rect.right_top() - vec2(galley.size().x, 0.0),
                 galley,
@@ -156,33 +189,47 @@ impl Status {
         });
         let check = |index: usize| {
             let age = elapsed - style::WAITING_REVEAL[index] - style::WAITING_CHECK_DELAY;
-            Icon::Check((age / style::WAITING_CHECK_DRAW).clamp(0.0, 1.0))
+            Icon::Check((age / style::WAITING_CONFIRM).clamp(0.0, 1.0))
         };
+        let sync = |label, state| {
+            let (value, icon) = match state {
+                SyncProgress::Working => (Text::SetupSyncing, Icon::Spinner(spin, palette.base.success)),
+                SyncProgress::Failed => (Text::SetupSyncFailed, Icon::Failed),
+                SyncProgress::Review => (Text::SetupSyncReview, Icon::Review),
+                SyncProgress::Local => (Text::SetupLocal, Icon::Review),
+                SyncProgress::Ready if label == Text::Notes => (Text::SetupNotesReady, Icon::Check(1.0)),
+                SyncProgress::Ready => (Text::SetupSynced, Icon::Check(1.0)),
+            };
+            (text(label), text(value), icon)
+        };
+        let voice_failed = matches!(self.progress, Progress::Failed(_));
         let rows = [
             (text(Text::SetupSession), text(Text::SessionReady), check(0)),
             (text(Text::SetupLanguage), text(Text::LanguageName), check(1)),
             (text(Text::SetupTheme), text(choice), check(2)),
-            (
-                voice.as_str(),
-                if matches!(self.progress, Progress::Failed(_)) {
-                    text(Text::TryAgain)
-                } else {
-                    transfer.as_deref().unwrap_or(text(Text::VoiceReady))
-                },
-                if transfer.is_some() {
-                    Icon::Spinner(spin)
-                } else {
-                    Icon::Check(self.voice_check)
-                },
-            ),
+            if voice_failed {
+                (voice.as_str(), text(Text::VoiceFailed), Icon::Failed)
+            } else {
+                (
+                    voice.as_str(),
+                    transfer.as_deref().unwrap_or(text(Text::VoiceReady)),
+                    if transfer.is_some() {
+                        Icon::Spinner(spin, palette.base.success)
+                    } else {
+                        Icon::Check(1.0)
+                    },
+                )
+            },
+            sync(Text::SetupControls, self.workspace.controls),
+            sync(Text::Notes, self.workspace.notes),
         ];
         let left = m.center - m.width / 2.0;
         let font = FontId::proportional(style::WAITING_TEXT * scale);
         for (i, (label, value, icon)) in rows.into_iter().enumerate() {
             let age = elapsed - style::WAITING_REVEAL[i];
             let progress = smooth(age / style::WAITING_ROW_FADE);
-            let y = m.first_row + i as f32 * style::WAITING_ROW * scale;
-            let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, style::WAITING_ROW * scale));
+            let y = m.first_row + i as f32 * m.row_height;
+            let rect = Rect::from_center_size(pos2(m.center, y), vec2(m.width, m.row_height));
             ui.interact(rect, ui.scope_id().with(("setup", i)), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} · {value}")));
             if progress <= 0.0 {
@@ -192,34 +239,7 @@ impl Status {
             row.set_opacity(progress);
             let y = y + (1.0 - progress) * style::WAITING_ROW_RISE * scale;
             let radius = style::WAITING_ICON * scale / 2.0;
-            let failed = i == 3 && matches!(self.progress, Progress::Failed(_));
-            if failed {
-                if progress >= 1.0 {
-                    for (x, width, caption, next) in [
-                        (left, 136., value, Action::RetryVoice),
-                        (
-                            left + 148. * scale,
-                            252.,
-                            text(Text::WithoutVoice),
-                            Action::WithoutVoice,
-                        ),
-                    ] {
-                        let button = Rect::from_min_size(pos2(x, y - 16. * scale), vec2(width * scale, 32. * scale));
-                        if ui
-                            .put(
-                                button,
-                                egui::Button::new(egui::RichText::new(caption).font(font.clone())),
-                            )
-                            .clicked()
-                        {
-                            action = next;
-                        }
-                    }
-                }
-                continue;
-            } else {
-                icon.paint(&row, pos2(left + radius, y), radius, palette);
-            }
+            icon.paint(&row, pos2(left + radius, y), radius, palette);
             for (text, anchor, x) in [
                 (label, Align2::LEFT_CENTER, left + 50.0 * scale),
                 (value, Align2::RIGHT_CENTER, rect.right()),
@@ -228,6 +248,30 @@ impl Status {
                 let origin = anchor.anchor_size(pos2(x, y), galley.size()).min;
                 let shape = TextShape::new(origin, galley, palette.base.foreground);
                 fade_text(ui.painter(), shape, progress, scale);
+            }
+        }
+        if voice_failed || self.workspace.failed() {
+            let y = m.first_row + 6.3 * m.row_height;
+            let proceed = if voice_failed {
+                Text::WithoutVoice
+            } else {
+                Text::Continue
+            };
+            for (x, width, caption, next) in [
+                (left, 136., Text::TryAgain, Action::Retry),
+                (left + 148. * scale, 252., proceed, Action::Continue),
+            ] {
+                let height = (32. * scale).max(ui.spacing().interact_size.y);
+                let button = Rect::from_min_size(pos2(x, y - height * 0.5), vec2(width * scale, height));
+                if ui
+                    .put(
+                        button,
+                        egui::Button::new(egui::RichText::new(text(caption)).font(font.clone())),
+                    )
+                    .clicked()
+                {
+                    action = next;
+                }
             }
         }
         action
@@ -535,7 +579,9 @@ fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {
 
 pub(super) enum Icon {
     Check(f32),
-    Spinner(f32),
+    Spinner(f32, Color32),
+    Failed,
+    Review,
 }
 
 impl Icon {
@@ -545,38 +591,78 @@ impl Icon {
         match self {
             Self::Check(draw) => {
                 let ring = smooth(draw / 0.6);
-                let stroke = Stroke::new(width, palette.base.success);
-                if ring >= 1.0 {
-                    painter.circle_stroke(center, radius, stroke);
-                } else if ring > 0.0 {
+                let fill = smooth((draw - 0.6) / 0.4);
+                if ring > 0.0 && fill < 1.0 {
                     let steps = (ring * 32.0).ceil() as usize;
                     let arc = (0..=steps)
                         .map(|i| {
                             let angle = (ring * i as f32 / steps as f32 - 0.25) * std::f32::consts::TAU;
-                            center + egui::Vec2::angled(angle) * radius
+                            center + Vec2::angled(angle) * radius
                         })
                         .collect();
-                    painter.add(Shape::line(arc, stroke));
+                    painter.add(Shape::line(
+                        arc,
+                        Stroke::new(width, palette.base.success.gamma_multiply(1. - fill)),
+                    ));
                 }
-                let progress = smooth((draw - 0.6) / 0.4);
-                if progress <= 0.0 {
-                    return;
-                }
-                let start = point(-0.51, 0.0);
-                let bend = point(-0.14, 0.36);
-                let end = point(0.55, -0.36);
-                painter.line_segment([start, start.lerp(bend, (progress * 3.0).min(1.0))], stroke);
-                if progress > 1.0 / 3.0 {
-                    painter.line_segment([bend, bend.lerp(end, (progress * 1.5 - 0.5).min(1.0))], stroke);
+                if fill > 0. {
+                    // Include the spinner's outer stroke and round outward to a full pixel.
+                    let ppp = painter.pixels_per_point();
+                    let diameter = ((2. * radius + width) * ppp).ceil();
+                    let rect = Rect::from_center_size(center, Vec2::splat(diameter / ppp));
+                    let pixels = diameter.clamp(1., 192.) as usize;
+                    let ctx = painter.ctx();
+                    let id = egui::Id::unique(("onboarding_check", pixels));
+                    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+                        let texture =
+                            ctx.load_texture("onboarding_check", check_mask(pixels), egui::TextureOptions::LINEAR);
+                        ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+                        texture
+                    });
+                    painter.image(
+                        texture.id(),
+                        rect,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        palette.base.success.gamma_multiply(fill),
+                    );
                 }
             }
-            Self::Spinner(angle) => {
+            Self::Failed | Self::Review => {
+                let color = if matches!(self, Self::Failed) {
+                    palette.base.danger
+                } else {
+                    palette.base.info
+                };
+                painter.circle_stroke(center, radius, Stroke::new(width, color));
+                painter.line_segment([point(0., -0.45), point(0., 0.10)], Stroke::new(width, color));
+                painter.circle_filled(point(0., 0.48), width * 0.65, color);
+            }
+            Self::Spinner(angle, color) => {
                 painter.circle_stroke(center, radius, Stroke::new(width, palette.base.control_pressed));
                 let points = (0..=24)
                     .map(|i| center + egui::Vec2::angled(angle + i as f32 * 0.18) * radius)
                     .collect();
-                painter.add(Shape::line(points, Stroke::new(width, palette.base.muted)));
+                painter.add(Shape::line(points, Stroke::new(width, color)));
             }
         }
     }
+}
+
+// Cut the tick out of the alpha mask so the animated background shows through it.
+pub(super) fn check_mask(side: usize) -> egui::ColorImage {
+    let radius = side as f32 / 2.;
+    let mut mask = egui::ColorImage::filled([side, side], Color32::TRANSPARENT);
+    for (i, pixel) in mask.pixels_mut().iter_mut().enumerate() {
+        let p = vec2((i % side) as f32, (i / side) as f32) + Vec2::splat(0.5 - radius);
+        let distance = |a: Vec2, b: Vec2| {
+            let v = b - a;
+            let u = p / radius - a;
+            (u - v * (u.dot(v) / v.length_sq()).clamp(0., 1.)).length()
+        };
+        let bend = vec2(-0.14, 0.33);
+        let tick = distance(vec2(-0.5, -0.03), bend).min(distance(bend, vec2(0.52, -0.35)));
+        let edge = (radius - p.length()).min((tick - 0.14) * radius);
+        *pixel = Color32::from_white_alpha(((edge + 0.5) * 255.) as u8);
+    }
+    mask
 }

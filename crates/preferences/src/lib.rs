@@ -12,7 +12,7 @@ use app_i18n::Language;
 
 pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction};
 use file::Change;
-pub use file::control_sync::{ControlsFile, ControlsSnapshot};
+pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};
 pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
 pub use profiles::ProfileState;
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};

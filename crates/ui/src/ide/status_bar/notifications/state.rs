@@ -13,8 +13,11 @@ pub(crate) enum NotificationId {
     VoiceDownload,
     VoiceError,
     SaveFailed,
+    Note(String, Text),
+    NotesDownload,
     ControlsPending,
     ControlsError,
+    ControlsConflict,
     /// Stable namespace for future features (Notes, Mini Apps, sync, agents) and tests.
     #[cfg(test)]
     Custom(String),
@@ -24,6 +27,7 @@ pub(crate) enum NotificationId {
 pub(crate) enum NotificationContent {
     Text(Text),
     VoiceDownloading(u8),
+    NoteError(String),
     #[cfg(test)]
     Custom(String),
 }
@@ -31,6 +35,14 @@ pub(crate) enum NotificationContent {
 impl NotificationContent {
     pub(crate) fn resolve(&self, language: Language) -> String {
         match self {
+            Self::NoteError(name) => {
+                let name = if name.is_empty() {
+                    language.text(Text::NoteUntitled)
+                } else {
+                    name
+                };
+                language.text_with(Text::NoteErrorTitle, &[("name", name)])
+            }
             Self::Text(key) => language.text(*key).to_owned(),
             Self::VoiceDownloading(0) => language.text(Text::VoiceDownloadingStart).to_owned(),
             Self::VoiceDownloading(percent) => {
@@ -46,12 +58,15 @@ impl NotificationContent {
 pub(crate) enum NotificationAction {
     RetrySave,
     RetryControls,
+    RetryNotes,
+    ReviewControls,
 }
 
 impl NotificationAction {
     pub(crate) fn label(self, language: Language) -> &'static str {
         match self {
-            Self::RetrySave | Self::RetryControls => language.text(Text::TryAgain),
+            Self::ReviewControls => language.text(Text::ReviewControls),
+            Self::RetrySave | Self::RetryNotes | Self::RetryControls => language.text(Text::TryAgain),
         }
     }
 }
@@ -87,6 +102,7 @@ pub(crate) struct Alerts {
     pub account_reconnecting: bool,
     pub save_failed: bool,
     pub controls: Option<Alert>,
+    pub notes_failed: bool,
     pub voice: Option<VoiceAlert>,
 }
 
@@ -195,13 +211,52 @@ impl NotificationStore {
             self.resolve_incident(&NotificationId::SaveFailed);
         }
 
+        if alerts.notes_failed && !alerts.no_internet && !alerts.account_reconnecting {
+            let mut entry = NotificationEntry::new(
+                NotificationId::NotesDownload,
+                NoticeTone::Error,
+                NoticeIcon::Error,
+                NotificationContent::Text(Text::NotesDownloadFailed),
+            );
+            entry.action = Some(NotificationAction::RetryNotes);
+            self.upsert_incident(entry);
+        } else {
+            self.resolve_incident(&NotificationId::NotesDownload);
+        }
         self.sync_controls(alerts);
         self.sync_voice(alerts.voice, alerts.no_internet);
     }
 
+    pub(super) fn sync_notes(&mut self, notices: Vec<app_notes::Notice>) {
+        let current: HashSet<_> = notices
+            .iter()
+            .map(|n| NotificationId::Note(n.id.clone(), n.issue))
+            .collect();
+        let keep = |id: &NotificationId| !matches!(id, NotificationId::Note(..)) || current.contains(id);
+        self.entries.retain(|e| keep(&e.id));
+        self.dismissed.retain(keep);
+        for notice in notices {
+            let mut entry = NotificationEntry::new(
+                NotificationId::Note(notice.id, notice.issue),
+                NoticeTone::Error,
+                NoticeIcon::Error,
+                NotificationContent::NoteError(notice.name),
+            );
+            entry.detail = Some(notice.issue);
+            self.upsert_incident(entry);
+        }
+    }
+
     fn sync_controls(&mut self, alerts: Alerts) {
         let pending = NotificationId::ControlsPending;
-        let error = NotificationId::ControlsError;
+        // A dismissed transient failure must never hide the only conflict review action.
+        let error = if alerts.controls == Some(Alert::Conflict) {
+            self.resolve_incident(&NotificationId::ControlsError);
+            NotificationId::ControlsConflict
+        } else {
+            self.resolve_incident(&NotificationId::ControlsConflict);
+            NotificationId::ControlsError
+        };
         let Some(alert) = alerts.controls else {
             self.resolve_incident(&pending);
             self.resolve_incident(&error);
@@ -236,7 +291,9 @@ impl NotificationStore {
             NoticeIcon::Error,
             NotificationContent::Text(text),
         );
-        if !matches!(alert, Alert::Conflict | Alert::Invalid) {
+        if alert == Alert::Conflict {
+            entry.action = Some(NotificationAction::ReviewControls);
+        } else if alert != Alert::Invalid {
             entry.action = Some(NotificationAction::RetryControls);
         }
         self.upsert_incident(entry);
@@ -422,6 +479,35 @@ mod tests {
     }
 
     #[test]
+    fn note_errors_are_scoped_to_their_id_issue_and_owner() {
+        let mut store = NotificationStore::default();
+        store.sync_owner(Some("a"));
+        let notice = |id: &str, issue| app_notes::Notice {
+            id: id.to_owned(),
+            name: "Same".into(),
+            issue,
+        };
+        let failed = Text::NoteSaveError;
+        store.sync_notes(vec![notice("a", failed), notice("b", failed)]);
+        assert_eq!(store.visible_count(), 2);
+        let entry = &store.entries()[0];
+        assert_eq!(entry.tone, NoticeTone::Error);
+        assert_eq!(entry.content.resolve(Language::English), "Note · Same");
+        assert_eq!(entry.detail, Some(failed));
+        store.dismiss(&NotificationId::Note("a".into(), failed));
+        store.sync_notes(vec![notice("a", failed)]);
+        assert_eq!(store.visible_count(), 0);
+        store.sync_notes(vec![notice("a", Text::NoteCloudOffline)]);
+        assert_eq!(store.entries()[0].detail, Some(Text::NoteCloudOffline));
+        store.sync_notes(vec![]);
+        assert_eq!(store.visible_count(), 0);
+        store.sync_notes(vec![notice("a", failed)]);
+        assert_eq!(store.visible_count(), 1);
+        store.sync_owner(Some("b"));
+        assert_eq!(store.visible_count(), 0);
+    }
+
+    #[test]
     fn controls_pending_and_errors_are_distinct_and_resolve_without_duplicates() {
         let mut store = NotificationStore::default();
         for (reason, id, retry) in [
@@ -429,7 +515,7 @@ mod tests {
             (Alert::Service, NotificationId::ControlsError, true),
             (Alert::Network, NotificationId::ControlsError, true),
             (Alert::Disk, NotificationId::ControlsError, true),
-            (Alert::Conflict, NotificationId::ControlsError, false),
+            (Alert::Conflict, NotificationId::ControlsConflict, false),
         ] {
             for _ in 0..2 {
                 store.sync_alerts(Alerts {
@@ -440,10 +526,29 @@ mod tests {
                 assert_eq!(store.entries()[0].id, id);
                 assert_eq!(
                     store.entries()[0].action,
-                    retry.then_some(NotificationAction::RetryControls)
+                    if reason == Alert::Conflict {
+                        Some(NotificationAction::ReviewControls)
+                    } else {
+                        retry.then_some(NotificationAction::RetryControls)
+                    }
                 );
             }
         }
+        store.sync_alerts(Alerts::default());
+        assert_eq!(store.visible_count(), 0);
+    }
+
+    #[test]
+    fn download_failure_has_an_independent_retry_and_never_requests_an_upload() {
+        let mut store = NotificationStore::default();
+        let alerts = Alerts {
+            notes_failed: true,
+            ..Default::default()
+        };
+        store.sync_alerts(alerts);
+        store.sync_alerts(alerts);
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.entries()[0].action, Some(NotificationAction::RetryNotes));
         store.sync_alerts(Alerts::default());
         assert_eq!(store.visible_count(), 0);
     }
@@ -455,6 +560,7 @@ mod tests {
             no_internet: true,
             account_reconnecting: true,
             save_failed: true,
+            notes_failed: true,
             controls: Some(Alert::Pending),
             voice: Some(VoiceAlert::Failed {
                 reason: Text::VoiceNetwork,
@@ -469,6 +575,7 @@ mod tests {
             no_internet: false,
             account_reconnecting: true,
             save_failed: true,
+            notes_failed: true,
             controls: Some(Alert::Pending),
             voice: None,
         });

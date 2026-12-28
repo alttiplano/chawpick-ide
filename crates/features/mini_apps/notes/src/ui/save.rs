@@ -17,7 +17,7 @@ pub(super) fn button(ui: &Ui, footer: Rect, stats_end: f32, lang: Language, note
         Text::NoteCloudSaved
     } else if cloud.failed {
         Text::NoteCloudRetry
-    } else if cloud.confirmed.is_some() {
+    } else if cloud.receipt.is_some() {
         Text::Update
     } else {
         Text::NoteSave

@@ -95,7 +95,7 @@ IDE/
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
 │           ├── status_bar/            # Accent logo, pinned readings and notification controls.
-│           │   ├── notifications/     # Bell badge, adaptive notification center, read state and floating notices.
+│           │   ├── notifications/     # Bell badge, notification center, read state and floating notices.
 │           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           │   └── start_menu/        # Mini Apps button, pins and recent applications.
 │           │       ├── catalog.rs     # Application identities, labels and artwork.
@@ -134,9 +134,14 @@ IDE/
   through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
 - [`app-notes`](crates/features/mini_apps/notes/src/lib.rs) owns the editor, preview, note list
-  and storage. `Ide` creates it on first launch with the current profile's Notes path.
-  Closing the modal flushes pending changes. Signing out drops the instance and drains
-  the writer. Temporary profiles keep notes in memory and offer explicit export.
+  and storage. When a saved profile opens, its worker loads local notes in the background
+  to prepare the download index. The cloud button shows whether a note has local changes
+  available to upload. Only save and sync errors reach the bell from Notes. The active profile
+  keeps these buffers in memory. A temporary profile opens the editor on demand.
+  Closing the modal flushes pending changes and clears undo and redo for every Markdown
+  editor used since opening. Switching notes preserves their separate histories. Cursor
+  and scroll positions survive closing the modal. Signing out drops the instance and
+  drains the writer. Temporary profiles keep notes in memory and offer explicit export.
   Markdown is the source of truth. `pulldown-cmark` supplies text and task byte offsets.
   Preview never fetches linked resources. `rfd` opens native Markdown import and export
   dialogs on demand. Import creates a local copy and never writes back to the original.
@@ -151,13 +156,30 @@ IDE/
   A note's local revision advances on content and name edits. Older metadata defaults to
   revision zero. This counter is private to the local note and cannot order edits across devices.
   Create and import save to disk automatically. Local writes never confirm a cloud save.
-  The cloud button reflects the last local revision acknowledged by the server.
-  Until cloud storage is available, the button reports that limitation on activation.
+  The [cloud button](crates/features/mini_apps/notes/src/cloud.rs) requests one immutable
+  snapshot. The writer verifies the local ID and saves it before [Ide](crates/ui/src/ide/note_sync.rs)
+  hands it to the [session client](crates/account/src/session/notes.rs) for a conditional PUT.
+  Closing the modal leaves the request running. Reconnection never submits or retries notes.
+  The optional cloud receipt records the confirmed local and server revisions and a SHA-256
+  digest of the submitted name and Markdown. Restoring both exactly clears the pending
+  upload even when the local revision has advanced. The editor caches this comparison
+  and the writer checks the on-disk content again before applying a newer download.
+  On a conflict, the client reads that note again. If the content differs, the local writer
+  saves the local buffer under a fresh ID before updating the original from the server.
+  Queued edits and undo history follow the copy. Uploading it requires another button press.
   A successful deletion removes the local files and keeps the note in memory for recovery
   until the modal closes. The five-second undo action restores the latest deletion.
   The trash view can restore any entry with its ID and a unique name. Closing the modal also
-  discards recovery for deletes still in flight. Notes stay on this device in plain text.
-  There is no network client in this feature.
+  discards recovery for deletes still in flight. Local files are plain text. Deletion
+  only affects this device. The feature never handles credentials or makes HTTP requests.
+- [Note downloads](crates/ui/src/ide/note_sync/download.rs) run on profile entry and
+  reconnection. The [session client](crates/account/src/session/notes.rs) validates each
+  page of up to 50 summaries, follows increasing cursors and fetches missing or newer
+  Markdown bodies. The receiver bounds the backlog and waits for each local write.
+  Replacements wait until the Notes dialog closes. IDs with unsent edits stay local until
+  the next manual upload can check for conflicts. The writer rechecks disk contents and
+  receipts under the profile lock. An empty page or a failed request never deletes files.
+  Retry uses the revisions already saved, and sign-out detaches the profile's receiver.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
@@ -197,6 +219,13 @@ IDE/
   the onboarding draft and built-in defaults, ignoring the old shared `settings.json`. Concurrent
   first logins for the same account open the first complete file without overwriting it.
   Storage failures offer retry, temporary use or sign-out.
+- An explicit sign-in always passes through the [workspace checklist](crates/ui/src/onboarding/screens/waiting/mod.rs).
+  The active profile starts controls and note downloads independently of voice installation.
+  The same workers continue in the editor. Each row reflects its own result. A fast response
+  can paint completed rows immediately. Reduced motion uses static indicators and event-driven
+  redraws. A failure offers targeted retry or entry with local data. Unresolved controls
+  remain available for review from the bell. Restoring a session skips the checklist and
+  resumes pending voice work and synchronization in the background.
 - The [preference writer](crates/preferences/src/file.rs) locks each destination and
   [merges](crates/preferences/src/file/merge.rs) edits against the latest on-disk values before
   replacing the file atomically. A shortcut transfer includes both bindings. Concurrent assignments
@@ -238,7 +267,7 @@ IDE/
 - [Control sync](crates/ui/src/control_sync.rs) belongs to App. It checks the active profile on
   entry and reconnection, and sends one snapshot after five quiet seconds or when Settings closes.
   The [session client](crates/account/src/session/controls.rs) uses the current desktop access token
-  for a single GET or conditional PUT to `/api/v1/settings/ide/controls`. Renewal and sign-out
+  for each GET or conditional PUT to `/api/v1/settings/ide/controls`. Renewal and sign-out
   remain independent of the network request. Signing out drops the receiver and cancels local
   application of the result. Corrections to the open editor wait until Settings and the held
   wheel have closed.
@@ -248,8 +277,13 @@ IDE/
   controls object without metadata counts as a pending first upload. A fresh profile reads
   the server first. A late acknowledgement records the submitted digest, leaving any newer edit
   pending. Downloads validate the entire snapshot and recheck the file under the writer lock.
-  Conflicts leave the edits intact and surface in the notification center. No network request
-  holds the file lock. Temporary profiles and the onboarding draft never participate.
+  When space permits, the file also stores the acknowledged JSON. On HTTP 409 the client
+  fetches the current remote version. [Reconciliation](crates/preferences/src/file/control_sync/reconcile.rs)
+  checks the baseline digest and merges independent bindings, wheel IDs and slots. Conflicting
+  assignments and missing baselines require [review](crates/ui/src/control_sync/review.rs) from
+  the notification center. The writer checks the local snapshot again before applying a choice.
+  Any differences from the fetched version still require a conditional upload. Network calls
+  run outside the file lock. Temporary profiles and the onboarding draft never participate.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.
@@ -263,10 +297,11 @@ IDE/
   IDE routes a destination to the first group in that category. The sidebar, editor and
   workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
-- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) adapts its layout to
-  zero, one or multiple visible notifications using shared [notice cards](crates/shared/design/src/components/notice.rs)
-  and semantic colors independent of the user's accent. The bell badge reflects active undismissed
-  notifications in the selected accent until each item is dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
+- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) keeps a fixed header and
+  space for two compact [notice cards](crates/shared/design/src/components/notice.rs). Additional
+  rows scroll vertically. Truncated text is available on hover and keyboard focus. The Esc button
+  and Escape key hide the panel and preserve its notifications. The bell badge uses the selected
+  accent and counts items until they are dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
   off the UI thread so confirmed general disconnections stay separate from individual service retries
   and local write failures. Temporary floating confirmations coordinate with [Updates](crates/ui/src/ide/title_bar/right/update/mod.rs)
   and postpone while the notification center is open. Settings and the editor keep their local-write retries.

@@ -41,7 +41,7 @@ fn offline_typing_autosaves_flushes_on_close_and_isolates_profiles() {
     });
     assert_eq!(fs::read_to_string(&content).unwrap(), "# Café");
     draw(vec![Event::Text(" 中文".into())]);
-    app.close();
+    app.close(window.context());
     drop(app);
     assert_eq!(fs::read_to_string(&content).unwrap(), "# Café 中文");
     let other = open(&window, &b);
@@ -506,7 +506,7 @@ fn trash_keeps_multiple_notes_after_undo_expires_and_discards_the_rest_on_close(
     assert_eq!(app.notes[app.active].name, "Second (2)");
     assert_eq!(app.notes[app.active].body, "Body Second");
     assert_eq!(app.trash.len(), 2);
-    app.close();
+    app.close(window.context());
     assert!(app.trash.is_empty() && !app.trash_open && app.undo_until.is_none());
     drop(app);
     let reopened = open(&window, tmp.path());
@@ -527,7 +527,7 @@ fn a_delete_reply_after_close_cannot_repopulate_the_trash() {
     app.add("Last".into(), None);
     app.act(Action::Delete, window.context());
     assert!(app.deleting);
-    app.close();
+    app.close(window.context());
     wait_until(|| {
         app.poll();
         !app.deleting
@@ -646,10 +646,11 @@ fn creating_and_reopening_a_local_note_never_reports_cloud_success() {
     let pos = find(&draw(&mut app, vec![]), "Save").rect.center();
     draw(&mut app, pointer(pos, Some(true)));
     draw(&mut app, pointer(pos, Some(false)));
-    assert_eq!(app.notice, Some(Text::NoteCloudUnavailable));
+    assert!(app.notes[0].cloud.uploading);
     assert!(app.notes[0].pending_upload());
+    wait_until(|| app.take_upload().is_some());
     assert_eq!(app.notes[0].save, LocalSave::Saved);
-    app.close();
+    app.close(window.context());
     drop(app);
     let mut reopened = open(&window, tmp.path());
     assert_eq!(reopened.notes[0].name, "Example");
@@ -661,4 +662,551 @@ fn creating_and_reopening_a_local_note_never_reports_cloud_success() {
             .iter()
             .any(|w| matches!(w.text.as_str(), "Saved" | "Local only" | "Saving…"))
     );
+}
+
+fn manual(app: &mut Notes, window: &Window) -> Upload {
+    app.act(Action::SaveToCloud, window.context());
+    let mut upload = None;
+    wait_until(|| {
+        upload = app.take_upload();
+        upload.is_some()
+    });
+    upload.unwrap()
+}
+
+fn history_key(key: egui::Key) -> Vec<Event> {
+    vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: app_window::test_support::PRIMARY_MODIFIER | egui::Modifiers::COMMAND,
+    }]
+}
+
+#[test]
+fn undo_steps_through_typed_words_and_redo_restores_exact_spacing() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add(String::new(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    let sentence = "yo escribo este texto ";
+    for ch in sentence.chars() {
+        draw(vec![Event::Text(ch.to_string())]);
+    }
+    for expected in ["yo escribo este", "yo escribo", "yo", ""] {
+        assert_eq!(draw(history_key(egui::Key::Z)), expected);
+    }
+    for expected in ["yo", "yo escribo", "yo escribo este", sentence] {
+        let mut redo = history_key(egui::Key::Z);
+        if let Event::Key { modifiers, .. } = &mut redo[0] {
+            *modifiers |= egui::Modifiers::SHIFT;
+        }
+        assert_eq!(draw(redo), expected);
+    }
+}
+
+#[test]
+fn word_undo_ignores_empty_ime_updates_between_keystrokes() {
+    use egui::{ImeEvent, Key};
+
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("- [ ] ".into(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    for ch in "yo escribo este texto ".chars() {
+        let text = ch.to_string();
+        let key = Key::from_name(&text).unwrap();
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(vec![event(true), Event::Text(text)]);
+        // Wayland can reply to each caret movement with an empty preedit.
+        draw(vec![
+            event(false),
+            Event::Ime(ImeEvent::Preedit {
+                text: String::new(),
+                active_range_chars: None,
+            }),
+        ]);
+    }
+    assert_eq!(draw(vec![]), "- [ ] yo escribo este texto ");
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo este");
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo");
+    assert_eq!(draw(history_key(Key::Y)), "- [ ] yo escribo este");
+    assert_eq!(draw(history_key(Key::Y)), "- [ ] yo escribo este texto ");
+
+    draw(vec![Event::Text("caf".into())]);
+    draw(vec![Event::Ime(ImeEvent::Commit("é".into()))]);
+    assert_eq!(
+        draw(vec![Event::Ime(ImeEvent::Commit(String::new()))]),
+        "- [ ] yo escribo este texto café"
+    );
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo este texto ");
+}
+
+#[test]
+fn pauses_do_not_split_a_word_or_create_extra_undo_steps_for_spaces() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("- [ ] ".into(), None);
+    let mut draw = |time, events| {
+        window.run_at(time, events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(0., vec![]);
+    draw(0.1, vec![Event::Text("escribir ".into())]);
+    draw(2., vec![]);
+    draw(2.1, vec![Event::Text("te".into())]);
+    draw(4., vec![]);
+    draw(4.1, vec![Event::Text("xto".into())]);
+    assert_eq!(draw(4.2, history_key(egui::Key::Z)), "- [ ] escribir");
+    assert_eq!(draw(4.3, history_key(egui::Key::Z)), "- [ ] ");
+}
+
+#[test]
+fn word_undo_preserves_the_surrounding_text_and_keeps_paste_atomic() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("Inicio\n☕ !".into(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    draw(app_window::test_support::press(egui::Key::ArrowLeft));
+    draw(vec![Event::Text("café  con".into()), Event::Text(" leche".into())]);
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café  con!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ !");
+    assert_eq!(draw(history_key(egui::Key::Y)), "Inicio\n☕ café!");
+    draw(vec![Event::Text(" frío".into())]);
+    assert_eq!(draw(history_key(egui::Key::Y)), "Inicio\n☕ café frío!");
+    draw(vec![Event::Paste(" y pan tostado".into())]);
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café frío!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café!");
+}
+
+#[test]
+fn undo_and_redo_compare_the_exact_name_and_markdown_against_the_cloud() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("Café".into(), Some("Example".into()));
+    let upload = manual(&mut app, &window);
+    let id = upload.id.clone();
+    app.complete(upload, Outcome::Saved(1));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, Language::English));
+    find(&draw(&mut app, vec![]), "Saved");
+    find(&draw(&mut app, vec![Event::Text(" ".into())]), "Update");
+    let undone = draw(&mut app, history_key(egui::Key::Z));
+    assert_eq!(app.notes[0].body, "Café");
+    assert!(!app.notes[0].pending_upload());
+    find(&undone, "Saved");
+    app.act(Action::SaveToCloud, window.context());
+    assert!(!app.notes[0].cloud.uploading);
+    find(&draw(&mut app, history_key(egui::Key::Y)), "Update");
+    assert_eq!(app.notes[0].body, "Café ");
+    draw(&mut app, history_key(egui::Key::Z));
+    app.act(Action::Rename("Other".into()), window.context());
+    assert!(app.notes[0].pending_upload());
+    app.act(Action::Rename("Example".into()), window.context());
+    assert!(!app.notes[0].pending_upload());
+    drop(app);
+
+    let mut app = open(&window, tmp.path());
+    assert!(app.notes[0].revision > 1);
+    assert_eq!(app.download_index().unwrap()[&id], Some(1));
+    assert!(app.take_upload().is_none());
+    app.receive(id, Some(1), downloaded(2, "Newer"));
+    drain_download(&mut app);
+    assert_eq!(app.notes[0].body, "Newer");
+}
+
+#[test]
+fn closing_notes_resets_undo_and_redo_for_every_visited_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, Language::English));
+    app.add("One".into(), None);
+    draw(&mut app, vec![]);
+    draw(&mut app, vec![Event::Text("!".into())]);
+    app.add("Two".into(), None);
+    draw(&mut app, vec![]);
+    draw(&mut app, vec![Event::Text("?".into())]);
+    app.act(Action::Select(1), window.context());
+    draw(&mut app, vec![]);
+    draw(&mut app, history_key(egui::Key::Z));
+    assert_eq!(app.notes[1].body, "One");
+    assert_eq!(app.notes[0].body, "Two?");
+    app.close(window.context());
+    draw(&mut app, vec![]);
+    draw(&mut app, history_key(egui::Key::Y));
+    assert_eq!(app.notes[1].body, "One");
+    app.act(Action::Select(0), window.context());
+    draw(&mut app, vec![]);
+    draw(&mut app, history_key(egui::Key::Z));
+    assert_eq!(app.notes[0].body, "Two?");
+    draw(&mut app, vec![Event::Text("!".into())]);
+    assert_eq!(app.notes[0].body, "Two?!");
+    draw(&mut app, history_key(egui::Key::Z));
+    assert_eq!(app.notes[0].body, "Two?");
+    drop(app);
+    let restored = open(&window, tmp.path());
+    assert!(restored.notes.iter().any(|n| n.body == "Two?"));
+}
+
+#[test]
+fn local_notes_and_edits_after_upload_only_change_the_cloud_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("First".into(), Some("Shared".into()));
+    let upload = manual(&mut app, &window);
+    app.complete(upload, Outcome::Saved(1));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    let draw = |app: &mut Notes| window.frame(vec![], |ui| app.show(ui, Language::English));
+    find(&draw(&mut app), "Saved");
+    app.notes[0].body.push('\n');
+    app.notes[0].changed();
+    app.save_local();
+    find(&draw(&mut app), "Update");
+    app.add("Second".into(), Some("Local".into()));
+    wait_until(|| {
+        app.poll();
+        app.notes.iter().all(|note| note.save == LocalSave::Saved)
+    });
+    find(&draw(&mut app), "Save");
+    assert!(app.take_notices().unwrap().is_empty());
+    drop(app);
+
+    let mut app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 2);
+    assert!(app.notes.iter().all(Note::pending_upload));
+    assert!(app.take_notices().unwrap().is_empty());
+    assert!(app.take_upload().is_none());
+    let shared = app.notes.iter().position(|n| n.name == "Shared").unwrap();
+    app.act(Action::Select(shared), window.context());
+    assert_eq!(app.notes[shared].body, "First\n");
+    find(&draw(&mut app), "Update");
+}
+
+#[test]
+fn local_save_failure_clears_on_retry_even_when_the_note_is_local_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    // Block the writer without relying on platform-specific file permissions.
+    let lock = tmp.path().join(".lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    app.add("Draft".into(), None);
+    wait_until(|| {
+        app.poll();
+        app.notes[0].failure.is_some()
+    });
+    let notices = app.take_notices().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].id, app.notes[0].id);
+    assert_eq!(notices[0].issue, Text::NoteSaveError);
+
+    fs::remove_dir(lock).unwrap();
+    app.act(Action::Retry, window.context());
+    wait_until(|| {
+        app.poll();
+        app.notes[0].save == LocalSave::Saved
+    });
+    assert!(app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
+    assert!(app.take_upload().is_none());
+}
+
+#[test]
+fn dismiss_clears_the_visible_notice_before_the_cloud_error() {
+    let ctx = Context::default();
+    let mut app = Notes::open(&ctx, None);
+    app.notice = Some(Text::NoteFileError);
+    app.notes[0].cloud.issue = Some(Text::NoteCloudOffline);
+
+    app.act(Action::Dismiss, &ctx);
+    assert!(app.notice.is_none());
+    assert_eq!(app.notes[0].cloud.issue, Some(Text::NoteCloudOffline));
+    assert!(app.take_notices().is_none());
+
+    app.act(Action::Dismiss, &ctx);
+    assert!(app.notes[0].cloud.issue.is_none());
+    assert!(app.take_notices().unwrap().is_empty());
+}
+
+#[test]
+fn manual_upload_only_acknowledges_the_clicked_revision_and_retries_are_explicit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("First".into(), Some("Test".into()));
+    app.set_offline(true);
+    app.act(Action::SaveToCloud, window.context());
+    app.set_offline(false);
+    assert!(!app.notes[0].cloud.uploading);
+    assert_eq!(app.notes[0].cloud.issue, Some(Text::NoteCloudOffline));
+    assert!(app.take_upload().is_none());
+    let upload = manual(&mut app, &window);
+    assert_eq!(upload.base, 0);
+    assert_eq!(upload.body, "First");
+    app.notes[0].body.push('!');
+    app.notes[0].changed();
+    app.save_local();
+    app.close(window.context());
+    app.complete(upload, Outcome::Saved(5));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    assert!(app.notes[0].pending_upload());
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert!(app.take_upload().is_none());
+    assert!(app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
+    let upload = manual(&mut app, &window);
+    assert_eq!(upload.base, 5);
+    assert_eq!(upload.body, "First!");
+    app.complete(upload, Outcome::Offline);
+    assert!(app.take_upload().is_none());
+    assert_eq!(app.take_notices().unwrap()[0].issue, Text::NoteCloudOffline);
+    let retry = manual(&mut app, &window);
+    assert!(app.take_notices().unwrap().is_empty());
+    assert_eq!(retry.base, 5);
+    app.complete(retry, Outcome::Saved(6));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert!(!app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
+    app.act(Action::Rename("Changed".into()), window.context());
+    let renamed = manual(&mut app, &window);
+    assert_eq!((renamed.base, renamed.name.as_str()), (6, "Changed"));
+}
+
+#[test]
+fn remote_conflict_keeps_both_versions_and_uploads_the_copy_under_its_own_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("Mine".into(), Some("Test".into()));
+    let first = manual(&mut app, &window);
+    let id = first.id.clone();
+    let buffer = app.notes[0].buffer_id;
+    app.complete(
+        first,
+        Outcome::Conflict(Remote {
+            server: 3,
+            name: "Test".into(),
+            body: "Theirs".into(),
+        }),
+    );
+    app.act(Action::Rename("Newer".into()), window.context());
+    app.notes[0].body.push('!');
+    app.notes[0].changed();
+    app.save_local();
+    wait_until(|| {
+        app.poll();
+        app.notes.len() == 2 && app.notes[0].save == LocalSave::Saved
+    });
+    assert_eq!(app.notes[0].buffer_id, buffer);
+    assert_ne!(app.notes[1].buffer_id, buffer);
+    assert_eq!(app.notes[1].id, id);
+    assert_eq!(app.notes[1].body, "Theirs");
+    assert!(!app.notes[1].pending_upload());
+    assert!(app.take_upload().is_none());
+    let copy = manual(&mut app, &window);
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.name, "Newer");
+    assert_eq!(copy.body, "Mine!");
+    assert_eq!(copy.base, 0);
+    let copy_id = copy.id.clone();
+    app.complete(copy, Outcome::Failed);
+    let retry = manual(&mut app, &window);
+    assert_eq!(retry.id, copy_id);
+    app.complete(retry, Outcome::Saved(1));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    drop(app);
+    let app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 2);
+    assert!(app.notes.iter().all(|n| !n.pending_upload()));
+    assert!(app.notes.iter().any(|n| n.id == copy_id && n.body == "Mine!"));
+    assert!(app.notes.iter().any(|n| n.id == id && n.body == "Theirs"));
+}
+
+#[test]
+fn local_conflict_rebinds_queued_writes_before_manual_upload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut a = open(&window, tmp.path());
+    a.add("Original".into(), Some("Name".into()));
+    let first = manual(&mut a, &window);
+    let id = first.id.clone();
+    a.complete(first, Outcome::Saved(1));
+    wait_until(|| {
+        a.poll();
+        !a.notes[0].pending_upload()
+    });
+    let mut b = open(&window, tmp.path());
+    a.act(Action::Rename("A".into()), window.context());
+    drop(a);
+    b.act(Action::Rename("B".into()), window.context());
+    b.act(Action::Rename("New B".into()), window.context());
+    let copy = manual(&mut b, &window);
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.id, b.notes[0].id);
+    assert_eq!(copy.name, "New B");
+    assert_eq!(copy.base, 0);
+}
+
+fn downloaded(server: u64, body: &str) -> Remote {
+    Remote {
+        server,
+        name: "Example".into(),
+        body: body.into(),
+    }
+}
+
+fn drain_download(app: &mut Notes) {
+    wait_until(|| {
+        app.poll();
+        matches!(app.download_state(), DownloadState::Idle | DownloadState::Failed)
+    });
+}
+
+#[test]
+fn downloaded_notes_keep_server_ids_and_revisions_across_restarts_without_an_upload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    assert!(app.download_index().unwrap().is_empty());
+    let id = "a".repeat(32);
+    app.receive(id.clone(), None, downloaded(3, "one"));
+    drain_download(&mut app);
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.download_index().unwrap()[&id], Some(3));
+    assert!(app.take_upload().is_none());
+    assert!(app.take_notices().unwrap().is_empty());
+    app.receive(id.clone(), Some(3), downloaded(4, "two"));
+    drain_download(&mut app);
+    app.receive(id.clone(), Some(3), downloaded(5, "late"));
+    assert_eq!(app.download_state(), DownloadState::Idle);
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.notes[0].id, id);
+    assert_eq!(app.notes[0].body, "two");
+    assert!(!app.notes[0].pending_upload());
+    app.act(Action::Rename("My edit".into()), window.context());
+    assert_eq!(manual(&mut app, &window).base, 4);
+}
+
+#[test]
+fn edits_and_deletion_during_a_download_protect_the_local_buffer_and_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    let id = "b".repeat(32);
+    app.receive(id.clone(), None, downloaded(1, "one"));
+    drain_download(&mut app);
+    app.act(Action::Rename("Local".into()), window.context());
+    app.receive(id.clone(), Some(1), downloaded(2, "remote"));
+    wait_until(|| {
+        app.poll();
+        app.notes[0].save == LocalSave::Saved
+    });
+    assert_eq!(app.download_index().unwrap()[&id], None);
+    assert_eq!(app.notes[0].name, "Local");
+    assert_eq!(app.notes[0].body, "one");
+    app.act(Action::Delete, window.context());
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    app.receive(id.clone(), Some(1), downloaded(3, "remote"));
+    assert!(app.notes[0].placeholder);
+    assert_eq!(app.download_index().unwrap()[&id], None);
+    app.close(window.context());
+    app.receive(id, Some(1), downloaded(3, "remote"));
+    assert_eq!(app.download_state(), DownloadState::Idle);
+    assert!(app.take_upload().is_none());
+}
+
+#[test]
+fn a_parallel_windows_edit_is_not_replaced_by_a_login_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    let id = "c".repeat(32);
+    app.receive(id.clone(), None, downloaded(1, "one"));
+    drain_download(&mut app);
+    let mut other = open(&window, tmp.path());
+    other.act(Action::Rename("Other".into()), window.context());
+    drop(other);
+    app.receive(id, Some(1), downloaded(2, "new"));
+    drain_download(&mut app);
+    assert_eq!(app.download_state(), DownloadState::Failed);
+    assert_eq!(app.notes[0].body, "one");
+    drop(app);
+    let restored = open(&window, tmp.path());
+    assert_eq!(restored.notes[0].name, "Other");
+    assert!(restored.notes[0].pending_upload());
+}
+
+#[test]
+fn undo_while_uploading_compares_with_the_version_that_actually_succeeds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.receive("d".repeat(32), None, downloaded(1, "First"));
+    drain_download(&mut app);
+    let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, Language::English));
+    draw(&mut app, vec![]);
+    draw(&mut app, vec![Event::Text("!".into())]);
+    let upload = manual(&mut app, &window);
+    assert_eq!(upload.body, "First!");
+    draw(&mut app, history_key(egui::Key::Z));
+    assert_eq!(app.notes[0].body, "First");
+    app.complete(upload, Outcome::Saved(2));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    find(&draw(&mut app, vec![]), "Update");
+    let retry = manual(&mut app, &window);
+    app.complete(retry, Outcome::Offline);
+    assert_eq!(app.take_notices().unwrap()[0].issue, Text::NoteCloudOffline);
+    find(&draw(&mut app, vec![Event::Text("!".into())]), "Saved");
+    assert!(app.take_notices().unwrap().is_empty());
+    assert!(app.take_upload().is_none());
 }

@@ -17,6 +17,7 @@ pub const NOTICE_ICON_SIZE: f32 = 18.0;
 pub const NOTICE_TINT: f32 = 0.16;
 pub const NOTICE_OFFSET: Vec2 = vec2(-16.0, -42.0);
 pub const NOTICE_CARD_WIDTH: f32 = 360.0;
+pub const NOTICE_COMPACT_HEIGHT: f32 = 46.0;
 pub const NOTICE_MIN_CONTENT_WIDTH: f32 = 220.0;
 pub const NOTICE_GROUP_INSET: i8 = 12;
 pub const NOTICE_GROUP_RADIUS: u8 = 14;
@@ -216,6 +217,67 @@ impl<'a> NoticeCard<'a> {
         }
     }
 
+    /// A fixed-height row for lists. Reserve space for actions before truncating text.
+    pub fn show_compact(self, ui: &mut Ui) -> NoticeResponse {
+        let palette = Palette::of(ui.ctx());
+        let color = self.tone.color(palette);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), NOTICE_COMPACT_HEIGHT), Sense::hover());
+        let slot = ui.painter().add(Shape::Noop);
+        paint_card_surface(ui, slot, rect, palette, color, fade_texture(ui.ctx()));
+
+        let row = rect.shrink2(vec2(f32::from(NOTICE_DISMISS_INSET.left), 0.0));
+        let mut body = row;
+        body.min.x += NOTICE_ICON_SIZE + ICON_GAP;
+        if self.dismiss_label.is_some() {
+            body.max.x -= DISMISS_GAP + DISMISS_SIZE;
+        }
+        let mut action_clicked = false;
+        let mut reveal = false;
+        if let Some(label) = self.action {
+            let mut actions = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(body)
+                    .layout(Layout::right_to_left(Align::Center)),
+            );
+            let action = notice_action_link(&mut actions, label, palette);
+            body.max.x = action.rect.left() - ACTION_GAP;
+            action_clicked = action.clicked();
+            reveal = action.gained_focus();
+        }
+        if let Some(progress) = self.progress {
+            let bar = Rect::from_min_size(
+                pos2(body.left(), body.bottom() - 6.0),
+                vec2(body.width(), PROGRESS_HEIGHT),
+            );
+            paint_progress(ui, bar, progress, palette, color);
+            body.max.y -= 6.0;
+        }
+        let mut text = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(body)
+                .layout(Layout::top_down(Align::LEFT)),
+        );
+        text.spacing_mut().item_spacing.y = 0.0;
+        let detail_height = self.detail.map_or(0.0, |_| text.text_style_height(&TextStyle::Small));
+        let height = text.text_style_height(&TextStyle::Body) + detail_height;
+        text.add_space(((body.height() - height) * 0.5).max(0.0));
+        reveal |= compact_label(&mut text, RichText::new(self.message).color(palette.foreground)).gained_focus();
+        if let Some(detail) = self.detail {
+            reveal |= compact_label(&mut text, RichText::new(detail).small().color(palette.muted)).gained_focus();
+        }
+
+        let dismiss = self.row_controls(ui, row, palette, color);
+        if reveal || dismiss.as_ref().is_some_and(Response::gained_focus) {
+            ui.scroll_to_rect(rect, None);
+        }
+        NoticeResponse {
+            action_clicked,
+            dismissed: dismiss.as_ref().is_some_and(Response::clicked),
+            dismiss_id: dismiss.map(|r| r.id),
+            rect,
+        }
+    }
+
     fn measure_single_row(&self, ui: &Ui, inset: Margin) -> f32 {
         let font = TextStyle::Body.resolve(ui.style());
         let msg_w = ui
@@ -354,29 +416,30 @@ impl<'a> NoticeCard<'a> {
             }
         }
         if let Some(progress) = self.progress {
-            let fraction = progress.clamp(0.0, 1.0);
             let (bar, _) = body_ui.allocate_exact_size(vec2(body_w, PROGRESS_HEIGHT), Sense::hover());
-            let radius = PROGRESS_HEIGHT * 0.5;
-            body_ui
-                .painter()
-                .rect_filled(bar, radius, palette.muted.gamma_multiply(0.24));
-            if fraction > 0.0 {
-                let filled = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height()));
-                body_ui.painter().rect_filled(filled, radius, tone_color);
-            }
+            paint_progress(&body_ui, bar, progress, palette, tone_color);
         }
 
         let used_h = (body_ui.min_rect().bottom() - origin.y).max(min_row_h);
         let row_rect = Rect::from_min_size(origin, vec2(inner_w, used_h));
         ui.advance_cursor_after_rect(row_rect);
 
+        let dismiss = self.row_controls(ui, row_rect, palette, tone_color);
+        (
+            action_clicked,
+            dismiss.as_ref().is_some_and(Response::clicked),
+            dismiss.map(|r| r.id),
+        )
+    }
+
+    fn row_controls(&self, ui: &Ui, row_rect: Rect, palette: &Palette, tone_color: Color32) -> Option<Response> {
         let icon_rect = Rect::from_center_size(
             pos2(row_rect.left() + NOTICE_ICON_SIZE * 0.5, row_rect.center().y),
             vec2(NOTICE_ICON_SIZE, NOTICE_ICON_SIZE),
         );
         paint_notice_icon(ui, self.icon, icon_rect, tone_color);
 
-        let (dismissed, dismiss_id) = if let Some(label) = self.dismiss_label {
+        if let Some(label) = self.dismiss_label {
             let btn_rect = Rect::from_center_size(
                 pos2(row_rect.right() - DISMISS_SIZE * 0.5, row_rect.center().y),
                 vec2(DISMISS_SIZE, DISMISS_SIZE),
@@ -384,18 +447,46 @@ impl<'a> NoticeCard<'a> {
             let id = ui.make_persistent_id(label).with("notice_dismiss");
             let resp = ui.interact(btn_rect, id, Sense::click());
             paint_dismiss_button(ui, btn_rect, &resp, label, palette);
-            (resp.clicked(), Some(resp.id))
+            Some(resp)
         } else {
-            (false, None)
-        };
+            None
+        }
+    }
+}
 
-        (action_clicked, dismissed, dismiss_id)
+fn compact_label(ui: &mut Ui, text: RichText) -> Response {
+    let galley = egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        ui.available_width(),
+        TextStyle::Body,
+    );
+    let elided = galley.elided;
+    let mut label = egui::Label::new(galley.clone());
+    if elided {
+        label = label.sense(Sense::focusable_noninteractive());
+    }
+    let response = ui.add(label);
+    if elided && response.has_focus() && !response.hovered() && ui.is_rect_visible(response.rect) {
+        response.show_tooltip_text(galley.text());
+    }
+    response
+}
+
+fn paint_progress(ui: &Ui, bar: Rect, progress: f32, palette: &Palette, tone_color: Color32) {
+    let fraction = progress.clamp(0.0, 1.0);
+    let radius = PROGRESS_HEIGHT * 0.5;
+    ui.painter()
+        .rect_filled(bar, radius, palette.muted.gamma_multiply(0.24));
+    if fraction > 0.0 {
+        let filled = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height()));
+        ui.painter().rect_filled(filled, radius, tone_color);
     }
 }
 
 // ----------------------------- MARK: Shared container and controls
 
-/// Outer container frame for Proposal A · Suave grouped notifications.
+/// Outer frame of the notification center.
 pub fn group_frame(ui: &Ui) -> Frame {
     let palette = Palette::of(ui.ctx());
     Frame::popup(ui.style())
@@ -403,14 +494,6 @@ pub fn group_frame(ui: &Ui) -> Frame {
         .corner_radius(NOTICE_GROUP_RADIUS)
         .stroke((1.0, palette.muted.gamma_multiply(NOTICE_GROUP_BORDER_ALPHA)))
         .inner_margin(NOTICE_GROUP_INSET)
-}
-
-/// Renders a header or panel close icon button with hover, pressed and focus states.
-pub fn panel_close_button(ui: &mut Ui, label: &str) -> Response {
-    let palette = Palette::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
-    paint_dismiss_button(ui, rect, &response, label, palette);
-    response
 }
 
 fn notice_action_link(ui: &mut Ui, label: &str, palette: &Palette) -> Response {

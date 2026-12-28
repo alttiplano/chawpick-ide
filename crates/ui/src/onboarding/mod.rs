@@ -16,7 +16,7 @@ use app_design::motion::MotionPreference;
 pub(super) use controller::Stage;
 use palette::Palette;
 use scene::Scene;
-pub(super) use screens::waiting::{Outcome as WaitingOutcome, Progress};
+pub(super) use screens::waiting::{Outcome as WaitingOutcome, Progress, Workspace};
 
 use flow::{Flow, Move, Screen, Step};
 use screens::voice::{Ask, Signals};

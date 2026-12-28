@@ -1,3 +1,5 @@
+mod typing;
+
 use super::{Editor, toolbar};
 use crate::{
     markdown::{self, Edit},
@@ -10,6 +12,7 @@ use egui::{
     text::{CCursor, CCursorRange, LayoutJob},
     vec2,
 };
+pub(super) use typing::History;
 
 fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::Parsed) -> LayoutJob {
     let mut job = LayoutJob::default();
@@ -111,7 +114,8 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
 
 impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
-        let id = ui.make_persistent_id(("markdown", &note.id));
+        let id = ui.make_persistent_id(("markdown", note.buffer_id));
+        let history = self.histories.entry(id).or_default();
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
         if self.restore_editor
             && let Some((primary, secondary)) = note.cursor
@@ -124,7 +128,8 @@ impl Editor {
             state.clone().store(ui.ctx(), id);
         }
         let previous = state.cursor.char_range();
-        if !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx()) {
+        let focused = !self.confirm && ui.memory(|m| m.has_focus(id)) && !egui::Popup::is_any_open(ui.ctx());
+        if focused {
             ui.input_mut(|i| {
                 if let Some(shortcut) = toolbar::shortcut(i) {
                     edit = Some(shortcut);
@@ -147,6 +152,9 @@ impl Editor {
                 end..end
             }
         };
+        if edit.is_some() || focused {
+            ui.input(|input| history.before_edit(input, &mut state, &note.body, edit.is_some()));
+        }
         if let Some(edit) = edit
             && let Some(next) = markdown::apply(&mut note.body, range, edit)
         {
@@ -179,7 +187,7 @@ impl Editor {
         }
         let scroll = scroll
             .auto_shrink([false, false])
-            .id_salt(("write", &note.id))
+            .id_salt(("write", note.buffer_id))
             .show(ui, |ui| {
                 ui.add_space(12.);
                 ui.horizontal_top(|ui| {

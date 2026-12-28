@@ -30,7 +30,11 @@ pub(super) fn show(
 ) -> (egui::Response, bool, bool) {
     let recording = capture.is_some();
     let rejected = capture.as_ref().and_then(|c| c.rejected);
-    let issue = rejected.map(|r| r.issue).or_else(|| value.and_then(Shortcut::issue));
+    let issue = if recording {
+        rejected.map(|r| r.issue)
+    } else {
+        value.and_then(Shortcut::issue)
+    };
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
@@ -117,16 +121,25 @@ pub(super) fn show(
         reset = restore.clicked();
         end.x = hit.left() - 10.;
     }
-    if let Some(r) = rejected {
+    let preview = if let Some(r) = rejected {
+        Some((r.label.clone(), warning_color, p.danger_colors(false).1))
+    } else if recording {
+        let pending = ui.input(|i| egui::ModifierNames::NAMES.format(&i.modifiers, cfg!(target_os = "macos")));
+        (!pending.is_empty()).then_some((pending, p.muted, p.control_hover))
+    } else {
+        None
+    };
+    let has_preview = preview.is_some();
+    if let Some((label, ink, fill)) = preview {
         let font = FontId::monospace(13.5);
-        let text = painter.layout_no_wrap(r.label.clone(), font, warning_color);
+        let text = painter.layout_no_wrap(label, font, ink);
         let width = (text.size().x + 14.).min((end.x - rect.left() - 8.).max(0.));
         let cap = Rect::from_center_size(end - vec2(width / 2., 0.), vec2(width, 26.));
-        painter.rect_filled(cap, 5, p.danger_colors(false).1);
+        painter.rect_filled(cap, 5, fill);
         painter.with_clip_rect(cap).galley(
             Align2::CENTER_CENTER.anchor_size(cap.center(), text.size()).min,
             text,
-            warning_color,
+            ink,
         );
         end.x -= width;
     } else if recording || value.is_none() {
@@ -140,11 +153,11 @@ pub(super) fn show(
     } else if let Some(key) = value {
         paint_keycaps(ui, key, end);
     }
-    // Keep the original row geometry even if the rejected chord has more modifiers.
+    // Keep the original row geometry even if the preview has more modifiers.
     let title_start = start + vec2(20., 0.);
     let title_end = if narrow {
         rect.right() - 8.
-    } else if rejected.is_some() {
+    } else if has_preview {
         end.x - 8.
     } else {
         rect.right() - shortcut_width

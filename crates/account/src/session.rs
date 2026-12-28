@@ -1,5 +1,6 @@
 pub(crate) mod controls;
 mod local;
+pub(crate) mod notes;
 mod sign_out;
 
 pub use local::RestoreError;
@@ -53,7 +54,7 @@ enum News {
 }
 
 enum Order {
-    Controls(Sender<String>),
+    Access(Sender<String>),
     SignOut,
     RetryNow,
 }
@@ -314,7 +315,7 @@ impl Keeper {
         loop {
             let mut access = None;
             match orders.recv_timeout(Duration::from_secs(due.saturating_sub(now())).min(NAP)) {
-                Ok(Order::Controls(reply)) => access = Some(reply),
+                Ok(Order::Access(reply)) => access = Some(reply),
                 Ok(Order::SignOut) => {
                     let _ = self.logout();
                     return;
@@ -619,6 +620,154 @@ mod tests {
     }
 
     #[test]
+    fn note_index_uses_authenticated_pages_and_rejects_partial_or_looping_results() {
+        let entries: Vec<_> = (1..=50)
+            .map(|n| {
+                serde_json::json!({
+                    "note_id":format!("{n:032x}"),"name":"Title","version":1,"revision":n
+                })
+            })
+            .collect();
+        let cursor = format!("{:032x}", 50);
+        let page = serde_json::json!({"notes":entries,"next":cursor}).to_string();
+        let broken = serde_json::json!({"notes":entries,"next":entries[0]["note_id"]}).to_string();
+        let (origin, server) = fake_web(&[
+            ("200 OK", &page),
+            ("200 OK", r#"{"notes":[],"next":null}"#),
+            ("200 OK", &page),
+            ("200 OK", &broken),
+            ("200 OK", r#"{"notes":[]}"#),
+            (
+                "200 OK",
+                r#"{"notes":[{"note_id":"../","name":"","version":1,"revision":1}],"next":null}"#,
+            ),
+            ("503 Unavailable", "{}"),
+        ]);
+        let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        let client = session.sync_client();
+        assert!(matches!(client.note_page(Some("../")), Err(crate::SyncError::Invalid)));
+        let first = client.note_page(None).unwrap();
+        assert_eq!(first.notes.len(), 50);
+        assert_eq!(first.next.as_deref(), Some(cursor.as_str()));
+        let last = client.note_page(first.next.as_deref()).unwrap();
+        assert!(last.notes.is_empty() && last.next.is_none());
+        for after in [Some(cursor.as_str()), None, None, None] {
+            assert!(matches!(client.note_page(after), Err(crate::SyncError::Invalid)));
+        }
+        assert!(matches!(client.note_page(None), Err(crate::SyncError::Unavailable)));
+        let calls = server.join().unwrap();
+        assert!(calls[0].starts_with("GET /api/v1/notes HTTP/1.1"));
+        assert!(calls[1].starts_with(&format!("GET /api/v1/notes?after={cursor} HTTP/1.1")));
+        assert!(calls.iter().all(|request| bearer(request) == "a1"));
+    }
+
+    #[test]
+    fn login_download_streams_changes_across_pages_skipping_current_and_dirty_notes() {
+        use std::sync::atomic::AtomicBool;
+        let entry = |n| serde_json::json!({"note_id":format!("{n:032x}"),"version":1,"name":"Example","revision":2});
+        let first = serde_json::json!({"notes":(1..=50).map(entry).collect::<Vec<_>>(),"next":format!("{:032x}",50)})
+            .to_string();
+        let second = serde_json::json!({"notes":[entry(51)],"next":null}).to_string();
+        let body = |n| {
+            let mut row = entry(n);
+            row["body"] = serde_json::json!("text");
+            row.to_string()
+        };
+        let (origin, server) = fake_web(&[
+            ("200 OK", &first),
+            ("200 OK", &body(50)),
+            ("200 OK", &second),
+            ("200 OK", &body(51)),
+            ("200 OK", &second),
+            ("503 Unavailable", "{}"),
+            ("200 OK", r#"{"notes":[],"next":null}"#),
+        ]);
+        let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        let client = session.sync_client();
+        let known = (1..=50)
+            .map(|n| {
+                (
+                    format!("{n:032x}"),
+                    match n {
+                        1 => None,
+                        50 => Some(1),
+                        _ => Some(2),
+                    },
+                )
+            })
+            .collect();
+        let mut received = Vec::new();
+        let stop = AtomicBool::new(false);
+        client
+            .download_notes(&known, &stop, |note, base| {
+                received.push((note.note_id, base));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            received,
+            [(format!("{:032x}", 50), Some(1)), (format!("{:032x}", 51), None)]
+        );
+        assert_eq!(
+            client.download_notes(&known, &stop, |_, _| panic!()),
+            Err(crate::SyncError::Unavailable)
+        );
+        assert!(client.download_notes(&known, &stop, |_, _| panic!()).is_ok());
+        assert!(
+            client
+                .download_notes(&known, &AtomicBool::new(true), |_, _| panic!())
+                .is_err()
+        );
+        let calls = server.join().unwrap();
+        assert_eq!(calls.len(), 7);
+        assert!(
+            calls
+                .iter()
+                .all(|request| request.starts_with("GET ") && bearer(request) == "a1")
+        );
+    }
+
+    #[test]
+    fn note_uploads_use_only_the_clicked_note_and_conditional_revision() {
+        use crate::SyncError;
+        let id = "0123456789abcdef0123456789abcdef";
+        let (origin, server) = fake_web(&[
+            ("200 OK", r#"{"revision":1}"#),
+            ("200 OK", r#"{"revision":2}"#),
+            ("409 Conflict", r#"{"error":"revision_conflict","revision":3}"#),
+            (
+                "200 OK",
+                r#"{"note_id":"0123456789abcdef0123456789abcdef","version":1,"name":"A","body":"Remote","revision":3}"#,
+            ),
+            ("503 Unavailable", "{}"),
+        ]);
+        let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        let client = session.sync_client();
+        assert_eq!(client.upload_note("../", 0, "A", ""), Err(SyncError::Invalid));
+        assert_eq!(
+            client.upload_note(id, 0, "A", &"\n".repeat(550_000)),
+            Err(SyncError::Invalid)
+        );
+        assert_eq!(client.upload_note(id, 0, "A", "One"), Ok(1));
+        assert_eq!(client.upload_note(id, 1, "A", "Two"), Ok(2));
+        assert_eq!(client.upload_note(id, 2, "A", "Three"), Err(SyncError::Conflict));
+        assert_eq!(client.download_note(id).unwrap().body, "Remote");
+        assert_eq!(client.upload_note(id, 2, "A", "Three"), Err(SyncError::Unavailable));
+        let requests = server.join().unwrap();
+        for (index, request) in requests.iter().enumerate() {
+            assert_eq!(bearer(request), "a1");
+            let method = if index == 3 { "GET" } else { "PUT" };
+            assert!(request.starts_with(&format!("{method} /api/v1/notes/{id} HTTP/1.1")));
+        }
+        let payload = |index: usize| serde_json::from_str::<serde_json::Value>(&body(&requests[index])).unwrap();
+        assert_eq!(payload(0), serde_json::json!({"version":1,"name":"A","body":"One"}));
+        assert_eq!(
+            payload(1),
+            serde_json::json!({"version":1,"name":"A","body":"Two","base_revision":1})
+        );
+    }
+
+    #[test]
     fn controls_on_restore_wait_for_the_rotated_access_token() {
         let (origin, web) = fake_web(&[
             ("200 OK", RENEWED),
@@ -626,7 +775,7 @@ mod tests {
         ]);
         store::save(&origin, &saved("r1")).unwrap();
         let session = Session::resume(&origin, saved("r1"), notifier().0);
-        assert_eq!(session.controls_client().download().unwrap().0, 3);
+        assert_eq!(session.sync_client().download().unwrap().0, 3);
         let requests = web.join().unwrap();
         assert_eq!(body(&requests[0]), REFRESH_R1);
         assert_eq!(bearer(&requests[1]), "a2");
@@ -642,13 +791,10 @@ mod tests {
         ]);
         let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
         let value = serde_json::json!({"version":2, "panel.left":null});
-        assert_eq!(session.controls_client().download(), Ok((0, serde_json::Value::Null)));
-        assert_eq!(session.controls_client().upload(0, &value), Ok(1));
-        assert_eq!(session.controls_client().upload(1, &value), Ok(2));
-        assert_eq!(
-            session.controls_client().upload(1, &value),
-            Err(crate::ControlsError::Conflict)
-        );
+        assert_eq!(session.sync_client().download(), Ok((0, serde_json::Value::Null)));
+        assert_eq!(session.sync_client().upload(0, &value), Ok(1));
+        assert_eq!(session.sync_client().upload(1, &value), Ok(2));
+        assert_eq!(session.sync_client().upload(1, &value), Err(crate::SyncError::Conflict));
         let requests = server.join().unwrap();
         for (i, request) in requests.iter().enumerate() {
             assert_eq!(bearer(request), "a1");
@@ -668,7 +814,7 @@ mod tests {
 
     #[test]
     fn controls_do_not_treat_errors_as_an_empty_account_or_end_the_session() {
-        use crate::ControlsError::{Invalid, Unavailable};
+        use crate::SyncError::{Invalid, Unavailable};
         let (origin, server) = fake_web(&[
             ("404 Not Found", ""),
             ("401 Unauthorized", ""),
@@ -678,12 +824,9 @@ mod tests {
         ]);
         let mut session = Session::begin(&origin, grant(now() + 3600), notifier().0);
         for reason in [Unavailable, Unavailable, Invalid, Invalid] {
-            assert_eq!(session.controls_client().download(), Err(reason));
+            assert_eq!(session.sync_client().download(), Err(reason));
         }
-        assert_eq!(
-            session.controls_client().upload(1, &serde_json::json!({})),
-            Err(Invalid)
-        );
+        assert_eq!(session.sync_client().upload(1, &serde_json::json!({})), Err(Invalid));
         assert!(!session.has_ended());
         assert!(!session.is_offline());
         server.join().unwrap();

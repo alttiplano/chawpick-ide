@@ -1,3 +1,4 @@
+mod note_sync;
 mod panels;
 mod radar;
 mod shortcuts;
@@ -26,6 +27,8 @@ pub(super) enum Clicked {
     RetryRadar,
     RetrySave,
     RetryControls,
+    RetryNotes,
+    ReviewControls,
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
@@ -42,6 +45,7 @@ pub(super) struct Ide {
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     notes: Option<app_notes::Notes>,
+    note_sync: note_sync::NoteSync,
     pub(super) voice: crate::voice::Recovery,
     connectivity: crate::connectivity::ConnectivityTracker,
     started: bool,
@@ -49,6 +53,42 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn retry_notes(&mut self) {
+        if let Some(notes) = &mut self.notes {
+            notes.retry_load();
+        }
+        self.note_sync.retry();
+    }
+
+    pub(super) fn update_notes(
+        &mut self,
+        ctx: &egui::Context,
+        store: &PreferenceStore,
+        session: &Session,
+        offline: bool,
+    ) -> crate::SyncProgress {
+        if self.notes.is_none()
+            && let Some(path) = store.notes_directory()
+        {
+            self.notes = Some(app_notes::Notes::open(ctx, Some(path)));
+        }
+        let Some(notes) = &mut self.notes else {
+            return crate::SyncProgress::Local;
+        };
+        if !notes.has_storage() {
+            return crate::SyncProgress::Local;
+        }
+        let progress = self
+            .note_sync
+            .update(ctx, notes, session, offline, self.mini_app.is_some());
+        let failed = progress == crate::SyncProgress::Failed && !offline && !session.is_offline();
+        if self.status_bar.alerts.notes_failed != failed {
+            self.status_bar.alerts.notes_failed = failed;
+            ctx.request_repaint();
+        }
+        progress
+    }
+
     pub(super) fn controls_context(&self) -> (bool, bool, bool) {
         (
             self.settings.is_some(),
@@ -169,6 +209,11 @@ impl Ide {
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             self.show_mini_apps(ui, language, Some(store), motion);
+            self.update_notes(ui.ctx(), store, session, self.status_bar.alerts.no_internet);
+            if let Some(notices) = self.notes.as_mut().and_then(app_notes::Notes::take_notices) {
+                self.status_bar.sync_notes(notices);
+                ui.ctx().request_repaint();
+            }
             let view = app_settings::View {
                 language,
                 motion,
@@ -250,9 +295,10 @@ impl Ide {
             let notes = self.notes.get_or_insert_with(|| {
                 app_notes::Notes::open(ui.ctx(), store.and_then(PreferenceStore::notes_directory))
             });
+            notes.set_offline(self.status_bar.alerts.no_internet || self.status_bar.alerts.account_reconnecting);
             notes.set_motion(motion);
             if dialog.show(ui.ctx(), language, notes) {
-                notes.close();
+                notes.close(ui.ctx());
                 self.mini_app = None;
             }
         }
@@ -330,6 +376,7 @@ impl Ide {
             account_reconnecting: session_offline,
             save_failed,
             controls: self.status_bar.alerts.controls,
+            notes_failed: self.status_bar.alerts.notes_failed,
             voice: self.voice.alert(),
         };
         retry_services

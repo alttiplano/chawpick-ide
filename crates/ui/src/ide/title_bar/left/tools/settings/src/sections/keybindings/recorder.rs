@@ -61,6 +61,13 @@ pub(crate) fn take_key(ctx: &Context) -> Option<(Key, Option<Key>, Modifiers)> {
     capture(ctx, false)
 }
 
+fn is_modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::ShiftLeft | Key::ShiftRight
+    ) || (cfg!(target_os = "macos") && matches!(key, Key::SuperLeft | Key::SuperRight))
+}
+
 fn capture(ctx: &Context, clipboard: bool) -> Option<(Key, Option<Key>, Modifiers)> {
     ctx.input_mut(|input| {
         let mut pressed = None;
@@ -72,7 +79,8 @@ fn capture(ctx: &Context, clipboard: bool) -> Option<(Key, Option<Key>, Modifier
                 repeat,
                 modifiers,
             } => {
-                if !repeat && pressed.is_none() {
+                // The modifier and the main key can arrive in the same frame.
+                if !repeat && !is_modifier(*key) && pressed.is_none() {
                     pressed = Some((*key, *physical_key, *modifiers));
                 }
                 false
@@ -126,6 +134,15 @@ impl Recorder {
     pub fn listen(&mut self, ctx: &Context, store: &mut PreferenceStore) {
         let Some(target) = self.target else { return };
         let now = ctx.input(|i| i.time);
+        if self.rejected.is_some()
+            && ctx.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, Event::Key { key, pressed: true, repeat: false, .. } if is_modifier(*key)))
+            })
+        {
+            self.rejected = None;
+        }
         if let Some((key, physical_key, mods)) = capture(ctx, true) {
             if key == Key::Escape {
                 self.cancel();

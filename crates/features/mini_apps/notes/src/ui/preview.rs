@@ -80,7 +80,7 @@ impl Editor {
         let bold = fonts::bold_family(ui, egui::FontFamily::Proportional);
         let mut toggle = None;
         let mut scroll = ScrollArea::vertical()
-            .id_salt(("read", &note.id))
+            .id_salt(("read", note.buffer_id))
             .auto_shrink([false, false]);
         if self.restore_preview {
             scroll = scroll.vertical_scroll_offset(note.preview_scroll);
@@ -95,7 +95,7 @@ impl Editor {
                     for (row_index, row) in note.parsed.rows.iter().enumerate() {
                         if let Some(index) = row.block {
                             let block = &note.parsed.blocks[index];
-                            let id = ui.make_persistent_id((&note.id, note.revision, index));
+                            let id = ui.make_persistent_id((note.buffer_id, note.revision, index));
                             code_block::show(ui, block, id, lang, &mut self.copied_block);
                             continue;
                         }

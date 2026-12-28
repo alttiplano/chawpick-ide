@@ -18,6 +18,7 @@ pub(super) struct StartMenu {
     logo: Option<egui::TextureHandle>,
     trigger: Option<Response>,
     focus_first: bool,
+    launch_key: Option<Key>,
     icons: icons::Icons,
     lists: Lists,
 }
@@ -91,6 +92,9 @@ impl StartMenu {
     }
 
     pub(super) fn popup(&mut self, ui: &Ui, language: Language) -> Option<(MiniApp, Id)> {
+        if self.launch_key.is_some() {
+            self.launch_key = ui.input_mut(|input| consume_launch_key(input, self.launch_key));
+        }
         let trigger = self.trigger.as_ref()?;
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let action = if escape {
@@ -105,6 +109,7 @@ impl StartMenu {
                 return None;
             }
             popup::Action::Open(app) => {
+                self.launch_key = ui.input_mut(|input| consume_launch_key(input, None));
                 self.lists.opened(app);
                 Some((app, trigger.id))
             }
@@ -118,6 +123,35 @@ impl StartMenu {
         ui.ctx().request_repaint();
         launch
     }
+}
+
+// egui activates the button without consuming the key. The dialog can focus an editor in the same frame.
+fn consume_launch_key(input: &mut egui::InputState, mut held: Option<Key>) -> Option<Key> {
+    let mut opening = held.is_none() && !input.pointer.primary_clicked();
+    let mut space = false;
+    input.events.retain(|event| {
+        // egui-winit emits a separate text event immediately after Space.
+        if std::mem::take(&mut space) && matches!(event, egui::Event::Text(text) if text == " ") {
+            return false;
+        }
+        if let egui::Event::Key {
+            key, pressed, repeat, ..
+        } = event
+        {
+            if *pressed && opening && matches!(key, Key::Enter | Key::Space) {
+                opening = false;
+                held = Some(*key);
+            } else if held == Some(*key) && !repeat {
+                held = None;
+            }
+            if held == Some(*key) && *pressed {
+                space = *key == Key::Space;
+                return false;
+            }
+        }
+        true
+    });
+    held.filter(|key| input.key_down(*key))
 }
 
 #[cfg(test)]

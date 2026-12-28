@@ -1,4 +1,5 @@
 use crate::markdown::Parsed;
+use app_i18n::Text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LocalSave {
@@ -8,10 +9,12 @@ pub(crate) enum LocalSave {
     Temporary,
 }
 
-/// Only a cloud acknowledgement may advance the confirmed local revision.
 #[derive(Default)]
 pub(crate) struct CloudSave {
-    pub confirmed: Option<u64>,
+    // Cached on edits and acknowledgements so drawing never hashes the document.
+    pub matches_receipt: bool,
+    pub receipt: Option<crate::cloud::Receipt>,
+    pub issue: Option<Text>,
     pub confirmed_at: Option<std::time::Instant>,
     pub uploading: bool,
     pub failed: bool,
@@ -21,11 +24,13 @@ pub(crate) struct Note {
     pub cloud: CloudSave,
     pub save: LocalSave,
     pub id: String,
+    // Undo history follows the open buffer when it becomes a conflict copy.
+    pub buffer_id: u64,
     pub body: String,
     pub name: String,
     pub revision: u64,
     pub placeholder: bool,
-    pub failure: Option<app_i18n::Text>,
+    pub failure: Option<Text>,
     pub parsed: Parsed,
     pub cursor: Option<(usize, usize)>,
     pub scroll: f32,
@@ -40,7 +45,10 @@ impl Note {
     }
 
     pub fn load(id: String, body: String) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         Self {
+            buffer_id: NEXT.fetch_add(1, Ordering::Relaxed),
             id,
             name: legacy_name(&body),
             parsed: Parsed::new(&body),
@@ -57,7 +65,25 @@ impl Note {
     }
 
     pub fn pending_upload(&self) -> bool {
-        self.save != LocalSave::Temporary && self.cloud.confirmed != Some(self.revision)
+        self.save != LocalSave::Temporary && (!self.cloud.matches_receipt || self.cloud.failed)
+    }
+
+    pub fn set_receipt(&mut self, receipt: crate::cloud::Receipt) {
+        self.cloud.receipt = Some(receipt);
+        self.refresh_cloud_match();
+    }
+
+    fn refresh_cloud_match(&mut self) {
+        self.cloud.matches_receipt = self
+            .cloud
+            .receipt
+            .as_ref()
+            .is_some_and(|r| r.matches(&self.name, &self.body));
+        // A failed receipt write leaves the server revision uncertain until retry.
+        if self.cloud.matches_receipt && self.cloud.issue != Some(Text::NoteReceiptError) {
+            self.cloud.issue = None;
+            self.cloud.failed = false;
+        }
     }
 
     pub fn toggle_task(&mut self, at: usize, done: bool) {
@@ -77,6 +103,7 @@ impl Note {
 
     pub fn mark_edited(&mut self) {
         self.revision = self.revision.wrapping_add(1);
+        self.refresh_cloud_match();
         if self.save != LocalSave::Temporary {
             self.save = LocalSave::Dirty;
         }
