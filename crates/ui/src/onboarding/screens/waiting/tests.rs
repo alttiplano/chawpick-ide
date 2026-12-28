@@ -96,7 +96,7 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
             match shape.shape {
                 Shape::Path(_) => counts[0] += 1,
                 Shape::Mesh(mesh) => {
-                    assert_eq!(mesh.calc_bounds().size(), vec2(16., 16.));
+                    assert_eq!(mesh.calc_bounds().size(), vec2(18., 18.));
                     counts[1] += 1;
                 }
                 _ => {}

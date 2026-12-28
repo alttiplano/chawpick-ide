@@ -597,7 +597,7 @@ impl Icon {
                     let arc = (0..=steps)
                         .map(|i| {
                             let angle = (ring * i as f32 / steps as f32 - 0.25) * std::f32::consts::TAU;
-                            center + Vec2::angled(angle) * (radius - width * 0.5)
+                            center + Vec2::angled(angle) * radius
                         })
                         .collect();
                     painter.add(Shape::line(
@@ -606,8 +606,11 @@ impl Icon {
                     ));
                 }
                 if fill > 0. {
-                    let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.));
-                    let pixels = (rect.width() * painter.pixels_per_point()).round().clamp(1., 192.) as usize;
+                    // Include the spinner's outer stroke and round outward to a full pixel.
+                    let ppp = painter.pixels_per_point();
+                    let diameter = ((2. * radius + width) * ppp).ceil();
+                    let rect = Rect::from_center_size(center, Vec2::splat(diameter / ppp));
+                    let pixels = diameter.clamp(1., 192.) as usize;
                     let ctx = painter.ctx();
                     let id = egui::Id::unique(("onboarding_check", pixels));
                     let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
