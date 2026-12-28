@@ -95,7 +95,7 @@ IDE/
 │           │       └── avatar/        # Profile picture, account menu and sign-out action.
 │           ├── radar.rs               # Metric labels, values, icons and popup frame for both bars.
 │           ├── status_bar/            # Accent logo, pinned readings and notification controls.
-│           │   ├── notifications/     # Bell badge, adaptive notification center, read state and floating notices.
+│           │   ├── notifications/     # Bell badge, notification center, read state and floating notices.
 │           │   ├── radar_pin/         # Pinned readings, unpin menu and overflow summary.
 │           │   └── start_menu/        # Mini Apps button, pins and recent applications.
 │           │       ├── catalog.rs     # Application identities, labels and artwork.
@@ -293,10 +293,11 @@ IDE/
   IDE routes a destination to the first group in that category. The sidebar, editor and
   workspace wheel share [category icons](crates/shared/design/src/components/settings_icon.rs).
   Project commands remain unavailable until the workspace has an execution context.
-- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) adapts its layout to
-  zero, one or multiple visible notifications using shared [notice cards](crates/shared/design/src/components/notice.rs)
-  and semantic colors independent of the user's accent. The bell badge reflects active undismissed
-  notifications in the selected accent until each item is dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
+- The [notification center](crates/ui/src/ide/status_bar/notifications/mod.rs) keeps a fixed header and
+  space for two compact [notice cards](crates/shared/design/src/components/notice.rs). Additional
+  rows scroll vertically. Truncated text is available on hover and keyboard focus. The Esc button
+  and Escape key hide the panel and preserve its notifications. The bell badge uses the selected
+  accent and counts items until they are dismissed or resolved. [SystemConnectivity](crates/shared/window/src/connectivity.rs) monitors OS signals
   off the UI thread so confirmed general disconnections stay separate from individual service retries
   and local write failures. Temporary floating confirmations coordinate with [Updates](crates/ui/src/ide/title_bar/right/update/mod.rs)
   and postpone while the notification center is open. Settings and the editor keep their local-write retries.

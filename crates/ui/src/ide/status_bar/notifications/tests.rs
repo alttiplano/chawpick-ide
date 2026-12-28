@@ -77,8 +77,8 @@ fn bell_toggles_and_only_outside_or_close_clicks_dismiss_the_panel() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut bar = StatusBar::default();
     let bell = window.screen().right_bottom() - vec2(13., 13.);
-    click(&window, &mut bar, Language::Spanish, window.screen().center());
-    for target in [bell, window.screen().center(), Pos2::ZERO] {
+    click(&window, &mut bar, Language::Spanish, pos2(60., 60.));
+    for target in [bell, pos2(60., 60.), Pos2::ZERO] {
         let out = click(&window, &mut bar, Language::Spanish, bell);
         let message = find(&out.widgets, "No hay notificaciones").rect;
         let close = find(&out.widgets, "Cerrar").rect;
@@ -118,7 +118,7 @@ fn pointer_close_leaves_neither_bell_nor_close_button_focused() {
     let bell = window.screen().right_bottom() - vec2(13., 13.);
     draw(&window, &mut bar, Language::English, vec![]);
 
-    // Empty state: click bell -> click × -> click bell again.
+    // Empty state: click bell -> click Esc -> click bell again.
     let out = click(&window, &mut bar, Language::English, bell);
     assert!(window.context().memory(|m| m.focused().is_none()));
     let close = find(&out.widgets, "Close").rect.center();
@@ -136,7 +136,7 @@ fn pointer_close_leaves_neither_bell_nor_close_button_focused() {
     assert!(!bar.notifications_open());
     assert!(window.context().memory(|m| m.focused().is_none()));
 
-    // Grouped state: click bell -> click general × -> bell stays unfocused.
+    // Grouped state: click bell -> click Esc -> bell stays unfocused.
     bar.alerts.no_internet = true;
     bar.alerts.save_failed = true;
     let out = click(&window, &mut bar, Language::English, bell);
@@ -168,8 +168,8 @@ fn empty_state_stays_anchored_across_scales_and_languages() {
                 window.resize(size * scale, scale, 1.);
                 draw(&window, &mut bar, language, vec![]);
                 let out = draw(&window, &mut bar, language, vec![]);
-                let bottom = window.screen().right_bottom() - vec2(8., 32.);
-                let bounds = Rect::from_min_max(bottom - EMPTY_SIZE, bottom);
+                let bottom = window.screen().right_bottom() + NOTICE_OFFSET;
+                let bounds = Rect::from_min_max(bottom - vec2(386., 164.), bottom);
                 let message = find(&out.widgets, language.text(Text::NoNotifications)).rect;
                 let close = find(&out.widgets, language.text(Text::Close)).rect;
                 assert!(bounds.contains_rect(message) && bounds.contains_rect(close));
@@ -192,125 +192,153 @@ fn empty_state_stays_anchored_across_scales_and_languages() {
     }
 }
 
-#[test]
-fn single_notification_renders_standalone_without_header_or_outer_container() {
-    for language in Language::ALL {
-        for theme in [Theme::Dark, Theme::Light] {
-            let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
-            window.set_theme(theme);
-            let mut bar = StatusBar::default();
-            bar.notifications.open = true;
-            bar.alerts.no_internet = true;
-            draw(&window, &mut bar, language, vec![]);
-            let out = draw(&window, &mut bar, language, vec![]);
+fn panel_bounds(out: &Output) -> Rect {
+    fn border(shape: &Shape) -> Option<Rect> {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().find_map(border),
+            Shape::Rect(r) if r.stroke.width == 1. && r.rect.height() > 100. => Some(r.rect),
+            _ => None,
+        }
+    }
+    out.shapes
+        .iter()
+        .find_map(|s| border(&s.shape))
+        .expect("notification panel border")
+}
 
-            let message = find(&out.widgets, language.text(Text::NoInternet));
-            assert!(window.screen().contains_rect(message.rect));
-            // Must NOT have a "Notifications" panel header (only the bell button has that label).
-            let headers: Vec<_> = out
-                .widgets
-                .iter()
-                .filter(|w| w.text == language.text(Text::Notifications))
-                .collect();
-            assert_eq!(headers.len(), 1);
-            assert!(headers[0].rect.bottom() >= window.screen().bottom() - 1.0);
-            // Must NOT have a general Close button; only the individual dismiss button.
-            assert!(!out.widgets.iter().any(|w| w.text == language.text(Text::Close)));
-            let dismiss_label = language.text_with(
-                Text::DismissNotification,
-                &[("notification", language.text(Text::NoInternet))],
-            );
-            let dismiss = find(&out.widgets, &dismiss_label);
-            assert!(window.screen().contains_rect(dismiss.rect));
-            assert!(message.rect.right() < dismiss.rect.left());
-            // Positioned at Update's bottom-right anchor above the status bar.
-            assert!(dismiss.rect.bottom() < window.screen().bottom() - 26.0);
+#[test]
+fn panel_keeps_two_rows_and_a_fixed_header_from_empty_to_three_notices() {
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut bar = StatusBar::default();
+    bar.notifications.open = true;
+    for theme in [Theme::Light, Theme::Dark] {
+        window.set_theme(theme);
+        for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5), (crate::MIN_SIZE, 2.)] {
+            window.resize(size * scale, scale, 1.);
+            let bottom = size.to_pos2() + NOTICE_OFFSET;
+            let mut close = None;
+            for count in [0, 1, 2, 3, 2, 1, 0] {
+                bar.alerts.no_internet = count > 0;
+                bar.alerts.save_failed = count > 1;
+                bar.alerts.voice = (count > 2).then_some(VoiceAlert::Downloading {
+                    percent: 40,
+                    auto_retry: false,
+                });
+                draw(&window, &mut bar, Language::English, vec![]);
+                let out = draw(&window, &mut bar, Language::English, vec![]);
+                let bounds = panel_bounds(&out);
+                assert!(bounds.max.distance(bottom) < 1., "{bounds:?}");
+                assert!((bounds.size() - vec2(386., 164.)).length() < 1., "{bounds:?}");
+                let current = find(&out.widgets, "Close").rect;
+                assert_eq!(*close.get_or_insert(current), current);
+                if count == 0 {
+                    find(&out.widgets, "No notifications");
+                } else {
+                    let first = find(&out.widgets, "Dismiss No internet connection").rect;
+                    assert!(bounds.contains_rect(first) && first.top() > current.bottom());
+                    if count >= 2 {
+                        let second = find(&out.widgets, "Dismiss Failed to save changes").rect;
+                        assert!(bounds.contains_rect(second));
+                        assert!((second.top() - first.top() - 54.).abs() < 1.);
+                    }
+                }
+            }
         }
     }
 }
 
 #[test]
-fn transitions_between_zero_one_two_and_three_notifications_grow_upward_and_preserve_card_width() {
-    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+fn long_text_is_elided_without_moving_actions_or_dismiss_buttons() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut bar = StatusBar::default();
     bar.notifications.open = true;
-
-    // 0 -> 1
-    bar.alerts.no_internet = true;
+    bar.notifications.store_mut().sync_owner(Some("user-1"));
+    let mut entry = synthetic(1);
+    let message = "A very long notification that should remain fully accessible even when the row runs out of space";
+    entry.content = NotificationContent::Custom(message.into());
+    entry.action = Some(NotificationAction::RetryNotes);
+    entry.detail = Some(Text::NoteSaveError);
+    bar.notifications.store_mut().upsert_incident(entry);
     draw(&window, &mut bar, Language::English, vec![]);
-    let one = draw(&window, &mut bar, Language::English, vec![]);
-    let single_msg = find(&one.widgets, "No internet connection").rect;
-    let single_dismiss = find(&one.widgets, "Dismiss No internet connection").rect;
-    assert!(!one.widgets.iter().any(|w| w.text == "Close"));
-
-    // 1 -> 2 (outer container + header appear, card width preserved)
-    bar.alerts.save_failed = true;
-    draw(&window, &mut bar, Language::English, vec![]);
-    let two = draw(&window, &mut bar, Language::English, vec![]);
-    let close_two = find(&two.widgets, "Close").rect;
-    let grouped_msg = find(&two.widgets, "No internet connection").rect;
-    let grouped_dismiss = find(&two.widgets, "Dismiss No internet connection").rect;
-    // Card usable width matches standalone card width.
-    let single_span = single_dismiss.right() - single_msg.left();
-    let grouped_span = grouped_dismiss.right() - grouped_msg.left();
+    let out = draw(&window, &mut bar, Language::English, vec![]);
+    let title = find(&out.widgets, message).rect;
+    let detail = find(&out.widgets, Language::English.text(Text::NoteSaveError)).rect;
+    let action = find(&out.widgets, "Try again").rect;
+    let dismiss = find(&out.widgets, &format!("Dismiss {message}")).rect;
     assert!(
-        (single_span - grouped_span).abs() <= 2.0,
-        "{single_span} vs {grouped_span}"
+        title.right().max(detail.right()) < action.left(),
+        "{title:?} {detail:?} {action:?}"
     );
-    // Panel grows upward: top moves higher while staying above status bar.
-    assert!(close_two.top() < single_msg.top());
-
-    // 2 -> 3 (grows upward further)
-    bar.alerts.voice = Some(VoiceAlert::Downloading {
-        percent: 40,
-        auto_retry: false,
-    });
-    draw(&window, &mut bar, Language::English, vec![]);
-    let three = draw(&window, &mut bar, Language::English, vec![]);
-    let close_three = find(&three.widgets, "Close").rect;
-    assert!(close_three.top() < close_two.top());
-
-    // 3 -> 2 (grouped container remains)
-    bar.alerts.voice = None;
-    draw(&window, &mut bar, Language::English, vec![]);
-    let back_two = draw(&window, &mut bar, Language::English, vec![]);
-    find(&back_two.widgets, "Close");
-
-    // 2 -> 1 via individual dismiss removes outer container & header
-    let dismiss_save = find(&back_two.widgets, "Dismiss Failed to save changes").rect.center();
-    let back_one = click(&window, &mut bar, Language::English, dismiss_save);
-    assert!(bar.notifications_open());
-    assert!(!back_one.widgets.iter().any(|w| w.text == "Close"));
-    find(&back_one.widgets, "No internet connection");
-    assert!(!back_one.widgets.iter().any(|w| w.text == "Failed to save changes"));
-
-    // 1 -> 0 via individual dismiss closes the panel instead of opening the empty state.
-    let dismiss_net = find(&back_one.widgets, "Dismiss No internet connection").rect.center();
-    let dismissed = click(&window, &mut bar, Language::English, dismiss_net);
-    assert!(!bar.notifications_open());
-    assert!(!dismissed.widgets.iter().any(|w| w.text == "No notifications"));
-
-    // Clicking the bell again with 0 active notifications opens the empty state.
-    let bell = window.screen().right_bottom() - vec2(13., 13.);
-    let empty = click(&window, &mut bar, Language::English, bell);
-    assert!(bar.notifications_open());
-    find(&empty.widgets, "No notifications");
+    assert!(action.right() < dismiss.left());
+    assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == message && t.galley.elided && t.galley.rows.len() == 1)));
 }
 
 #[test]
-fn general_close_only_closes_panel_without_dismissing_notifications() {
-    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+fn tab_reveals_the_third_row_and_its_full_message() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut bar = StatusBar::default();
-    bar.notifications.open = true;
-    bar.alerts.no_internet = true;
-    bar.alerts.save_failed = true;
-    draw(&window, &mut bar, Language::English, vec![]);
-    let out = draw(&window, &mut bar, Language::English, vec![]);
-    let general_close = find(&out.widgets, "Close").rect.center();
+    bar.notifications.store_mut().sync_owner(Some("user-1"));
+    let message = "A long third notification with additional information that needs a tooltip to read";
+    for i in 1..=3 {
+        let mut entry = synthetic(i);
+        if i == 3 {
+            entry.content = NotificationContent::Custom(message.into());
+        }
+        bar.notifications.store_mut().upsert_incident(entry);
+    }
+    let draw = |bar: &mut StatusBar, events| draw(&window, bar, Language::English, events);
+    draw(&mut bar, vec![]);
+    draw(&mut bar, press(Key::Tab));
+    draw(&mut bar, press(Key::Enter));
+    let initial = draw(&mut bar, vec![]);
+    let second = find(&initial.widgets, "Synthetic notice #2").rect;
+    for _ in 0..3 {
+        draw(&mut bar, press(Key::Tab));
+        draw(&mut bar, vec![]);
+    }
+    let after = draw(&mut bar, vec![]);
+    let positions: Vec<_> = after
+        .widgets
+        .iter()
+        .filter(|w| w.text == message)
+        .map(|w| w.rect)
+        .collect();
+    assert!(
+        positions.iter().any(|r| (r.top() - second.top()).abs() < 1.),
+        "{positions:?} {second:?}"
+    );
+    assert!(
+        after
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == message && !t.galley.elided))
+    );
+}
 
-    click(&window, &mut bar, Language::English, general_close);
-    assert!(!bar.notifications_open());
-    assert_eq!(bar.notifications.store().visible_count(), 2);
+#[test]
+fn escape_button_and_key_hide_the_panel_without_dismissing_notifications() {
+    for language in Language::ALL {
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let mut bar = StatusBar::default();
+        bar.alerts.no_internet = true;
+        bar.alerts.save_failed = true;
+        let bell = window.screen().right_bottom() - vec2(13., 13.);
+        draw(&window, &mut bar, language, vec![]);
+        for keyboard in [false, true] {
+            let out = click(&window, &mut bar, language, bell);
+            let button = find(&out.widgets, language.text(Text::Close)).rect;
+            assert!(out.shapes.iter().any(|s| matches!(&s.shape,
+                Shape::Text(t) if t.galley.text() == "Esc" && button.contains_rect(t.visual_bounding_rect())
+            )));
+            if keyboard {
+                draw(&window, &mut bar, language, press(Key::Escape));
+            } else {
+                click(&window, &mut bar, language, button.center());
+            }
+            assert!(!bar.notifications_open());
+            assert_eq!(bar.notifications.store().visible_count(), 2);
+        }
+    }
 }
 
 #[test]
@@ -659,13 +687,61 @@ fn changing_accent_updates_bell_indicator_immediately_and_panel_escape_or_outsid
     assert!(!bar.notifications_open());
     assert_eq!(bar.notifications.store().visible_count(), 2);
 
-    // Outside click closes standalone single card without dismissing it.
+    // Outside click closes the panel without dismissing its only item.
     bar.alerts.save_failed = false;
     bar.notifications.open = true;
     draw(&window, &mut bar, Language::English, vec![]);
-    click(&window, &mut bar, Language::English, window.screen().center());
+    click(&window, &mut bar, Language::English, pos2(60., 60.));
     assert!(!bar.notifications_open());
     assert_eq!(bar.notifications.store().visible_count(), 1);
+}
+
+#[test]
+fn third_notice_scrolls_into_the_second_slot_and_dismissal_resets_the_list() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut bar = StatusBar::default();
+    bar.notifications.store_mut().sync_owner(Some("user-1"));
+    for i in 1..=3 {
+        bar.notifications.store_mut().upsert_incident(synthetic(i));
+    }
+    bar.notifications.open = true;
+    let draw = |bar: &mut StatusBar, events| draw(&window, bar, Language::English, events);
+    draw(&mut bar, vec![]);
+    let before = draw(&mut bar, vec![]);
+    let first = find(&before.widgets, "Synthetic notice #1").rect;
+    let second = find(&before.widgets, "Synthetic notice #2").rect;
+    let shown = |out: &Output, message: &str| {
+        out.shapes.iter().any(|shape|
+        matches!(&shape.shape, Shape::Text(t) if t.galley.text() == message && shape.clip_rect.contains(t.pos)))
+    };
+    assert!(shown(&before, "Synthetic notice #2"));
+    assert!(!shown(&before, "Synthetic notice #3"));
+    draw(
+        &mut bar,
+        vec![
+            Event::PointerMoved(first.center()),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -120.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..12 {
+        draw(&mut bar, vec![]);
+    }
+    let after = draw(&mut bar, vec![]);
+    assert!(shown(&after, "Synthetic notice #3"));
+    assert!(!shown(&after, "Synthetic notice #1"));
+    assert_eq!(find(&after.widgets, "Synthetic notice #3").rect, second);
+    assert_eq!(find(&after.widgets, "Close").rect, find(&before.widgets, "Close").rect);
+    let dismiss = find(&after.widgets, "Dismiss Synthetic notice #3").rect.center();
+    click(&window, &mut bar, Language::English, dismiss);
+    let two = draw(&mut bar, vec![]);
+    assert_eq!(find(&two.widgets, "Synthetic notice #1").rect, first);
+    assert_eq!(bar.notifications.store().visible_count(), 2);
 }
 
 #[test]
