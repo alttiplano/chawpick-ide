@@ -48,7 +48,7 @@ enum Mode {
 pub(crate) struct Editor {
     pub(super) animate: bool,
     mode: Mode,
-    history_ids: egui::IdSet,
+    histories: egui::IdMap<editor::History>,
     pub(super) find: Option<find::Find>,
     restore_editor: bool,
     restore_preview: bool,
@@ -101,7 +101,7 @@ impl Editor {
     pub fn select(&mut self) {
         *self = Self {
             animate: self.animate,
-            history_ids: std::mem::take(&mut self.history_ids),
+            histories: std::mem::take(&mut self.histories),
             mode: if self.mode == Mode::Read {
                 Mode::Write
             } else {
@@ -116,7 +116,7 @@ impl Editor {
 
     pub fn close(&mut self, ctx: &egui::Context) {
         // egui retains the undo stacks even after the modal disappears.
-        for id in self.history_ids.drain() {
+        for (id, _) in self.histories.drain() {
             if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
                 state.clear_undoer();
                 state.store(ctx, id);

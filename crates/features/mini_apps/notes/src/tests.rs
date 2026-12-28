@@ -685,6 +685,121 @@ fn history_key(key: egui::Key) -> Vec<Event> {
 }
 
 #[test]
+fn undo_steps_through_typed_words_and_redo_restores_exact_spacing() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add(String::new(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    let sentence = "yo escribo este texto ";
+    for ch in sentence.chars() {
+        draw(vec![Event::Text(ch.to_string())]);
+    }
+    for expected in ["yo escribo este", "yo escribo", "yo", ""] {
+        assert_eq!(draw(history_key(egui::Key::Z)), expected);
+    }
+    for expected in ["yo", "yo escribo", "yo escribo este", sentence] {
+        let mut redo = history_key(egui::Key::Z);
+        if let Event::Key { modifiers, .. } = &mut redo[0] {
+            *modifiers |= egui::Modifiers::SHIFT;
+        }
+        assert_eq!(draw(redo), expected);
+    }
+}
+
+#[test]
+fn word_undo_ignores_empty_ime_updates_between_keystrokes() {
+    use egui::{ImeEvent, Key};
+
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("- [ ] ".into(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    for ch in "yo escribo este texto ".chars() {
+        let text = ch.to_string();
+        let key = Key::from_name(&text).unwrap();
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(vec![event(true), Event::Text(text)]);
+        // Wayland can reply to each caret movement with an empty preedit.
+        draw(vec![
+            event(false),
+            Event::Ime(ImeEvent::Preedit {
+                text: String::new(),
+                active_range_chars: None,
+            }),
+        ]);
+    }
+    assert_eq!(draw(vec![]), "- [ ] yo escribo este texto ");
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo este");
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo");
+    assert_eq!(draw(history_key(Key::Y)), "- [ ] yo escribo este");
+    assert_eq!(draw(history_key(Key::Y)), "- [ ] yo escribo este texto ");
+
+    draw(vec![Event::Text("caf".into())]);
+    draw(vec![Event::Ime(ImeEvent::Commit("é".into()))]);
+    assert_eq!(
+        draw(vec![Event::Ime(ImeEvent::Commit(String::new()))]),
+        "- [ ] yo escribo este texto café"
+    );
+    assert_eq!(draw(history_key(Key::Z)), "- [ ] yo escribo este texto ");
+}
+
+#[test]
+fn pauses_do_not_split_a_word_or_create_extra_undo_steps_for_spaces() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("- [ ] ".into(), None);
+    let mut draw = |time, events| {
+        window.run_at(time, events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(0., vec![]);
+    draw(0.1, vec![Event::Text("escribir ".into())]);
+    draw(2., vec![]);
+    draw(2.1, vec![Event::Text("te".into())]);
+    draw(4., vec![]);
+    draw(4.1, vec![Event::Text("xto".into())]);
+    assert_eq!(draw(4.2, history_key(egui::Key::Z)), "- [ ] escribir");
+    assert_eq!(draw(4.3, history_key(egui::Key::Z)), "- [ ] ");
+}
+
+#[test]
+fn word_undo_preserves_the_surrounding_text_and_keeps_paste_atomic() {
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = Notes::open(window.context(), None);
+    app.add("Inicio\n☕ !".into(), None);
+    let mut draw = |events| {
+        window.frame(events, |ui| app.show(ui, Language::English));
+        app.notes[0].body.clone()
+    };
+    draw(vec![]);
+    draw(app_window::test_support::press(egui::Key::ArrowLeft));
+    draw(vec![Event::Text("café  con".into()), Event::Text(" leche".into())]);
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café  con!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ !");
+    assert_eq!(draw(history_key(egui::Key::Y)), "Inicio\n☕ café!");
+    draw(vec![Event::Text(" frío".into())]);
+    assert_eq!(draw(history_key(egui::Key::Y)), "Inicio\n☕ café frío!");
+    draw(vec![Event::Paste(" y pan tostado".into())]);
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café frío!");
+    assert_eq!(draw(history_key(egui::Key::Z)), "Inicio\n☕ café!");
+}
+
+#[test]
 fn undo_and_redo_compare_the_exact_name_and_markdown_against_the_cloud() {
     let tmp = tempfile::tempdir().unwrap();
     let window = Window::new(vec2(920., 480.), 1., 1.);
