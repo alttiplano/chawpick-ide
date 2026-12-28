@@ -1,5 +1,7 @@
+mod reconcile;
 use super::{FORMAT, locked, read_text, replace, retry_contention, shortcuts};
 use crate::Controls;
+pub use reconcile::ControlsReview;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
@@ -15,6 +17,7 @@ pub struct ControlsSnapshot {
     revision: u64,
     pending: bool,
     raw: Value,
+    base: Option<Value>,
 }
 
 fn invalid() -> io::Error {
@@ -23,6 +26,13 @@ fn invalid() -> io::Error {
 
 fn fingerprint(raw: &Value) -> String {
     super::profile::hex(Sha256::digest(raw.to_string()).into())
+}
+
+fn stamp(fields: &mut Map<String, Value>, revision: u64, value: &Value) {
+    fields.insert(
+        "controls_sync".into(),
+        json!({"revision":revision, "sha256":fingerprint(value), "base":value}),
+    );
 }
 
 impl ControlsFile {
@@ -65,7 +75,13 @@ impl ControlsFile {
         } else {
             (0, !raw.is_null())
         };
+        let base = fields.get("controls_sync").and_then(|sync| {
+            let base = sync.get("base")?;
+            (base["version"] == 2 && sync["sha256"] == fingerprint(base) && shortcuts::decode(base).is_some())
+                .then(|| base.clone())
+        });
         Ok(ControlsSnapshot {
+            base,
             file: self.clone(),
             revision,
             pending,
@@ -111,14 +127,11 @@ impl ControlsSnapshot {
                 if current.revision != self.revision || (!self.pending && current.raw != self.raw) {
                     return Ok(None);
                 }
-                if revision > self.revision {
+                if revision > self.revision || (revision > 0 && self.base.is_none()) {
                     if !self.pending {
                         fields.insert("controls".into(), raw.clone());
                     }
-                    fields.insert(
-                        "controls_sync".into(),
-                        json!({"revision": revision, "sha256": fingerprint(raw)}),
-                    );
+                    stamp(&mut fields, revision, raw);
                     replace(path, &fields)?;
                 }
                 if self.pending && current.raw != self.raw {
@@ -149,6 +162,146 @@ mod tests {
     fn edit(file: &ControlsFile, value: &Controls) {
         let mut store = crate::PreferenceStore::load_from(file.0.clone());
         store.set_controls(value.clone());
+    }
+
+    fn key(controls: &mut Controls, panel: Panel, letter: char) {
+        controls.set_shortcut(
+            Binding::Panel(panel),
+            Some(crate::Shortcut {
+                key: letter,
+                ctrl: false,
+                alt: true,
+                shift: false,
+            }),
+        );
+    }
+
+    fn shared(file: &ControlsFile) -> Controls {
+        let base = Controls::default();
+        file.read()
+            .unwrap()
+            .downloaded(1, shortcuts::encode(&base))
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn independent_actions_and_wheel_slots_rebase_onto_the_actual_remote_revision() {
+        let (_dir, file) = profile();
+        let mut local = shared(&file);
+        let mut remote = local.clone();
+        key(&mut local, Panel::Left, 'J');
+        local.wheels[0].slots[1] = Some(crate::WheelAction::GitCommit);
+        edit(&file, &local);
+        key(&mut remote, Panel::Right, 'K');
+        remote.wheels[0].slots[3] = Some(crate::WheelAction::GitPull);
+        let mut raw = shortcuts::encode(&remote);
+        raw["wheels"][0]["future_icon"] = json!("new");
+        let review = file.read().unwrap().reconcile(3, raw.clone()).unwrap();
+        assert!(!review.needs_choice());
+        let (_, merged, pending) = review.resolve(true).unwrap().unwrap();
+        assert!(pending);
+        key(&mut local, Panel::Right, 'K');
+        local.wheels[0].slots[3] = Some(crate::WheelAction::GitPull);
+        assert_eq!(merged, local);
+        let next = file.read().unwrap();
+        assert_eq!(next.upload().unwrap().0, 3);
+        assert_eq!(next.upload().unwrap().1["wheels"][0]["future_icon"], "new");
+        assert_eq!(next.base, Some(raw));
+        assert_eq!(next.uploaded(4).unwrap(), Some(local));
+        assert!(file.read().unwrap().upload().is_none());
+    }
+
+    #[test]
+    fn inserting_a_wheel_keeps_its_position_when_another_device_renames_a_neighbor() {
+        let (_dir, file) = profile();
+        let mut remote = Controls::default();
+        remote.wheels.push(Wheel::empty("Work".into()));
+        file.read()
+            .unwrap()
+            .downloaded(1, shortcuts::encode(&remote))
+            .unwrap()
+            .unwrap();
+        let mut local = remote.clone();
+        local.wheels.insert(1, Wheel::empty("Home".into()));
+        edit(&file, &local);
+        remote.rename_wheel(1, "Tools");
+        let review = file.read().unwrap().reconcile(2, shortcuts::encode(&remote)).unwrap();
+        assert!(!review.needs_choice());
+        local.rename_wheel(2, "Tools");
+        assert_eq!(review.preview(true), &local);
+    }
+
+    #[test]
+    fn two_profiles_converge_after_concurrent_wheel_additions_and_a_slot_conflict() {
+        let (_a, a) = profile();
+        let (_b, b) = profile();
+        let mut mine = shared(&a);
+        let mut theirs = shared(&b);
+        mine.wheels.push(Wheel::empty("Work".into()));
+        theirs.wheels.push(Wheel::empty("Home".into()));
+        mine.wheels[0].slots[3] = Some(crate::WheelAction::GitPush);
+        theirs.wheels[0].slots[3] = Some(crate::WheelAction::GitPull);
+        edit(&a, &mine);
+        edit(&b, &theirs);
+        let sent = b.read().unwrap();
+        let remote = sent.upload().unwrap().1.clone();
+        sent.uploaded(2).unwrap().unwrap();
+        let review = a.read().unwrap().reconcile(2, remote).unwrap();
+        assert!(review.needs_choice());
+        assert_eq!(review.preview(false).wheels[0], theirs.wheels[0]);
+        let (_, merged, pending) = review.resolve(true).unwrap().unwrap();
+        assert!(pending);
+        assert_eq!(merged.wheels[0], mine.wheels[0]);
+        assert!(merged.wheels.contains(&mine.wheels[1]));
+        assert!(merged.wheels.contains(&theirs.wheels[1]));
+        let sent = a.read().unwrap();
+        let (base, raw) = sent.upload().unwrap();
+        assert_eq!(base, 2);
+        assert_eq!(b.read().unwrap().downloaded(3, raw.clone()).unwrap().unwrap(), merged);
+        assert_eq!(sent.uploaded(3).unwrap(), Some(merged));
+        assert_eq!(a.read().unwrap().raw, b.read().unwrap().raw);
+    }
+
+    #[test]
+    fn conflicting_assignments_keep_independent_edits_in_both_choices() {
+        for (panel, letter) in [(Panel::Left, 'K'), (Panel::Right, 'J')] {
+            let (_dir, file) = profile();
+            let mut local = shared(&file);
+            let mut remote = local.clone();
+            key(&mut local, Panel::Left, 'J');
+            key(&mut local, Panel::Bottom, 'M');
+            edit(&file, &local);
+            key(&mut remote, panel, letter);
+            let review = file.read().unwrap().reconcile(2, shortcuts::encode(&remote)).unwrap();
+            assert!(review.needs_choice());
+            assert_eq!(review.preview(true), &local);
+            key(&mut remote, Panel::Bottom, 'M');
+            assert_eq!(review.preview(false), &remote);
+            let (_, chosen, pending) = review.resolve(false).unwrap().unwrap();
+            assert_eq!(chosen, remote);
+            assert!(pending);
+        }
+    }
+
+    #[test]
+    fn old_profile_without_a_base_needs_a_choice_and_stale_review_cannot_overwrite_edits() {
+        let (_dir, file) = profile();
+        let mut local = Controls::default();
+        key(&mut local, Panel::Left, 'J');
+        edit(&file, &local);
+        let remote = shortcuts::encode(&Controls::default());
+        let review = file.read().unwrap().reconcile(2, remote.clone()).unwrap();
+        assert!(review.needs_choice());
+        key(&mut local, Panel::Right, 'K');
+        edit(&file, &local);
+        assert!(review.resolve(false).unwrap().is_none());
+        assert_eq!(file.read().unwrap().upload().unwrap().1, &shortcuts::encode(&local));
+        let review = file.read().unwrap().reconcile(2, remote).unwrap();
+        let (_, chosen, pending) = review.resolve(false).unwrap().unwrap();
+        assert_eq!(chosen, Controls::default());
+        assert!(!pending);
+        assert!(file.read().unwrap().upload().is_none());
     }
 
     #[test]

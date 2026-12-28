@@ -12,6 +12,8 @@ pub(crate) enum LocalSave {
 #[derive(Default)]
 pub(crate) struct CloudSave {
     pub confirmed: Option<u64>,
+    pub receipt: Option<crate::cloud::Receipt>,
+    pub issue: Option<app_i18n::Text>,
     pub confirmed_at: Option<std::time::Instant>,
     pub uploading: bool,
     pub failed: bool,
@@ -21,6 +23,8 @@ pub(crate) struct Note {
     pub cloud: CloudSave,
     pub save: LocalSave,
     pub id: String,
+    // Undo history follows the open buffer when it becomes a conflict copy.
+    pub buffer_id: u64,
     pub body: String,
     pub name: String,
     pub revision: u64,
@@ -40,7 +44,10 @@ impl Note {
     }
 
     pub fn load(id: String, body: String) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         Self {
+            buffer_id: NEXT.fetch_add(1, Ordering::Relaxed),
             id,
             name: legacy_name(&body),
             parsed: Parsed::new(&body),

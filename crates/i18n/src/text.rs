@@ -1,7 +1,7 @@
 macro_rules! texts {
     ($($(#[$attribute:meta])* $key:ident,)*) => {
         /// Stable message keys shared by all language catalogs.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Text {
             $($(#[$attribute])* $key,)*
         }
@@ -217,6 +217,16 @@ texts! {
     NoteSaving,
     NoteCloudSaved,
     NoteCloudUnavailable,
+    NoteCloudOffline,
+    NoteCloudInvalid,
+    NoteCloudCopy,
+    NoteReceiptError,
+    NoteUploadBusy,
+    NotePending,
+    ReviewControls,
+    ChooseControls,
+    UseLocalControls,
+    UseCloudControls,
     NoteCloudHint,
     NoteCloudRetry,
     NoteSaveError,

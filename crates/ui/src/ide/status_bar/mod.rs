@@ -26,6 +26,10 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
+    pub(super) fn sync_notes(&mut self, notices: Vec<app_notes::Notice>) {
+        self.notifications.sync_notes(notices);
+    }
+
     pub(super) fn radar_menu_open(&self) -> bool {
         self.pins.is_open()
     }
@@ -68,6 +72,7 @@ impl StatusBar {
                             .map(|action| match action {
                                 NotificationAction::RetrySave => Clicked::RetrySave,
                                 NotificationAction::RetryControls => Clicked::RetryControls,
+                                NotificationAction::ReviewControls => Clicked::ReviewControls,
                             });
                         let Some(view) = radar else {
                             self.pins = radar_pin::Pins::default();

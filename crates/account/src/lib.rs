@@ -11,7 +11,8 @@ mod test_support;
 use std::sync::Arc;
 
 pub use avatar::PHOTO_SIDE;
-pub use session::controls::{ControlsClient, ControlsError};
+pub use session::controls::{SyncClient, SyncError};
+pub use session::notes::RemoteNote;
 pub use session::{RenewalGuard, Restore, RestoreError, Session, SignOut};
 pub use sign_in::SignIn;
 

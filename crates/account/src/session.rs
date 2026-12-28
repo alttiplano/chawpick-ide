@@ -1,5 +1,6 @@
 pub(crate) mod controls;
 mod local;
+pub(crate) mod notes;
 mod sign_out;
 
 pub use local::RestoreError;
@@ -53,7 +54,7 @@ enum News {
 }
 
 enum Order {
-    Controls(Sender<String>),
+    Access(Sender<String>),
     SignOut,
     RetryNow,
 }
@@ -314,7 +315,7 @@ impl Keeper {
         loop {
             let mut access = None;
             match orders.recv_timeout(Duration::from_secs(due.saturating_sub(now())).min(NAP)) {
-                Ok(Order::Controls(reply)) => access = Some(reply),
+                Ok(Order::Access(reply)) => access = Some(reply),
                 Ok(Order::SignOut) => {
                     let _ = self.logout();
                     return;
@@ -619,6 +620,46 @@ mod tests {
     }
 
     #[test]
+    fn note_uploads_use_only_the_clicked_note_and_conditional_revision() {
+        use crate::SyncError;
+        let id = "0123456789abcdef0123456789abcdef";
+        let (origin, server) = fake_web(&[
+            ("200 OK", r#"{"revision":1}"#),
+            ("200 OK", r#"{"revision":2}"#),
+            ("409 Conflict", r#"{"error":"revision_conflict","revision":3}"#),
+            (
+                "200 OK",
+                r#"{"note_id":"0123456789abcdef0123456789abcdef","version":1,"name":"A","body":"Remote","revision":3}"#,
+            ),
+            ("503 Unavailable", "{}"),
+        ]);
+        let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
+        let client = session.sync_client();
+        assert_eq!(client.upload_note("../", 0, "A", ""), Err(SyncError::Invalid));
+        assert_eq!(
+            client.upload_note(id, 0, "A", &"\n".repeat(550_000)),
+            Err(SyncError::Invalid)
+        );
+        assert_eq!(client.upload_note(id, 0, "A", "One"), Ok(1));
+        assert_eq!(client.upload_note(id, 1, "A", "Two"), Ok(2));
+        assert_eq!(client.upload_note(id, 2, "A", "Three"), Err(SyncError::Conflict));
+        assert_eq!(client.download_note(id).unwrap().body, "Remote");
+        assert_eq!(client.upload_note(id, 2, "A", "Three"), Err(SyncError::Unavailable));
+        let requests = server.join().unwrap();
+        for (index, request) in requests.iter().enumerate() {
+            assert_eq!(bearer(request), "a1");
+            let method = if index == 3 { "GET" } else { "PUT" };
+            assert!(request.starts_with(&format!("{method} /api/v1/notes/{id} HTTP/1.1")));
+        }
+        let payload = |index: usize| serde_json::from_str::<serde_json::Value>(&body(&requests[index])).unwrap();
+        assert_eq!(payload(0), serde_json::json!({"version":1,"name":"A","body":"One"}));
+        assert_eq!(
+            payload(1),
+            serde_json::json!({"version":1,"name":"A","body":"Two","base_revision":1})
+        );
+    }
+
+    #[test]
     fn controls_on_restore_wait_for_the_rotated_access_token() {
         let (origin, web) = fake_web(&[
             ("200 OK", RENEWED),
@@ -626,7 +667,7 @@ mod tests {
         ]);
         store::save(&origin, &saved("r1")).unwrap();
         let session = Session::resume(&origin, saved("r1"), notifier().0);
-        assert_eq!(session.controls_client().download().unwrap().0, 3);
+        assert_eq!(session.sync_client().download().unwrap().0, 3);
         let requests = web.join().unwrap();
         assert_eq!(body(&requests[0]), REFRESH_R1);
         assert_eq!(bearer(&requests[1]), "a2");
@@ -642,13 +683,10 @@ mod tests {
         ]);
         let session = Session::begin(&origin, grant(now() + 3600), notifier().0);
         let value = serde_json::json!({"version":2, "panel.left":null});
-        assert_eq!(session.controls_client().download(), Ok((0, serde_json::Value::Null)));
-        assert_eq!(session.controls_client().upload(0, &value), Ok(1));
-        assert_eq!(session.controls_client().upload(1, &value), Ok(2));
-        assert_eq!(
-            session.controls_client().upload(1, &value),
-            Err(crate::ControlsError::Conflict)
-        );
+        assert_eq!(session.sync_client().download(), Ok((0, serde_json::Value::Null)));
+        assert_eq!(session.sync_client().upload(0, &value), Ok(1));
+        assert_eq!(session.sync_client().upload(1, &value), Ok(2));
+        assert_eq!(session.sync_client().upload(1, &value), Err(crate::SyncError::Conflict));
         let requests = server.join().unwrap();
         for (i, request) in requests.iter().enumerate() {
             assert_eq!(bearer(request), "a1");
@@ -668,7 +706,7 @@ mod tests {
 
     #[test]
     fn controls_do_not_treat_errors_as_an_empty_account_or_end_the_session() {
-        use crate::ControlsError::{Invalid, Unavailable};
+        use crate::SyncError::{Invalid, Unavailable};
         let (origin, server) = fake_web(&[
             ("404 Not Found", ""),
             ("401 Unauthorized", ""),
@@ -678,12 +716,9 @@ mod tests {
         ]);
         let mut session = Session::begin(&origin, grant(now() + 3600), notifier().0);
         for reason in [Unavailable, Unavailable, Invalid, Invalid] {
-            assert_eq!(session.controls_client().download(), Err(reason));
+            assert_eq!(session.sync_client().download(), Err(reason));
         }
-        assert_eq!(
-            session.controls_client().upload(1, &serde_json::json!({})),
-            Err(Invalid)
-        );
+        assert_eq!(session.sync_client().upload(1, &serde_json::json!({})), Err(Invalid));
         assert!(!session.has_ended());
         assert!(!session.is_offline());
         server.join().unwrap();

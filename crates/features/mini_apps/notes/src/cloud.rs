@@ -1,0 +1,147 @@
+use crate::{LocalSave, Notes, storage::Command};
+use app_i18n::Text;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct Receipt {
+    pub local: u64,
+    pub server: u64,
+    digest: [u8; 32],
+}
+
+impl Receipt {
+    pub fn new(local: u64, server: u64, name: &str, body: &str) -> Self {
+        let digest = Sha256::new()
+            .chain_update((name.len() as u64).to_be_bytes())
+            .chain_update(name)
+            .chain_update(body)
+            .finalize();
+        Self {
+            local,
+            server,
+            digest: digest.into(),
+        }
+    }
+
+    pub fn matches(&self, name: &str, body: &str) -> bool {
+        *self == Self::new(self.local, self.server, name, body)
+    }
+}
+
+/// An immutable snapshot of one explicit button press.
+#[derive(Clone)]
+pub struct Upload {
+    pub id: String,
+    pub name: String,
+    pub body: String,
+    pub base: u64,
+    pub(crate) local: u64,
+}
+
+pub struct Remote {
+    pub server: u64,
+    pub name: String,
+    pub body: String,
+}
+
+pub enum Outcome {
+    Saved(u64),
+    Conflict(Remote),
+    Offline,
+    Invalid,
+    Failed,
+}
+
+pub struct Notice {
+    pub id: String,
+    pub name: String,
+    pub issue: Option<Text>,
+}
+
+impl Notes {
+    pub fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
+    }
+
+    pub(super) fn request_upload(&mut self) {
+        let note = &mut self.notes[self.active];
+        if self.store.is_none() || note.placeholder || !note.pending_upload() || note.cloud.uploading {
+            return;
+        }
+        if self.offline {
+            note.cloud.failed = true;
+            note.cloud.issue = Some(Text::NoteCloudOffline);
+            self.alerts_changed = true;
+            self.flush();
+            return;
+        }
+        note.cloud.issue = None;
+        note.cloud.failed = false;
+        note.cloud.uploading = true;
+        self.notice = None;
+        self.alerts_changed = true;
+        // Always recheck the on-disk identity under the writer lock before dispatch.
+        self.write(true);
+    }
+
+    /// Drain even while the modal is closed. Neither a timer nor reconnection queues an upload.
+    pub fn take_upload(&mut self) -> Option<Upload> {
+        self.poll();
+        self.outbox.pop_front()
+    }
+
+    pub fn complete(&mut self, upload: Upload, result: Outcome) {
+        let Some(index) = self
+            .notes
+            .iter()
+            .position(|note| note.id == upload.id && note.cloud.uploading)
+        else {
+            return;
+        };
+        let Some(store) = &self.store else { return };
+        let issue = match result {
+            Outcome::Saved(server) if server > upload.base => {
+                store.send(Command::Confirm(upload, server));
+                return;
+            }
+            Outcome::Conflict(remote) if remote.server > upload.base => {
+                let name = crate::model::unique_name(&self.notes, &self.notes[index].name);
+                store.send(Command::Split(upload.id, remote, self.notes[index].name.clone(), name));
+                return;
+            }
+            Outcome::Offline => Text::NoteCloudOffline,
+            Outcome::Invalid => Text::NoteCloudInvalid,
+            _ => Text::NoteCloudUnavailable,
+        };
+        self.finish_upload(&upload.id, Some(issue));
+    }
+
+    pub(super) fn finish_upload(&mut self, id: &str, issue: Option<Text>) {
+        if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
+            note.cloud.uploading = false;
+            note.cloud.failed = issue.is_some();
+            note.cloud.issue = issue;
+            self.alerts_changed = true;
+        }
+    }
+
+    pub fn take_notices(&mut self) -> Option<Vec<Notice>> {
+        if !std::mem::take(&mut self.alerts_changed) {
+            return None;
+        }
+        Some(
+            self.notes
+                .iter()
+                .filter(|n| {
+                    !n.placeholder && n.save != LocalSave::Temporary && n.pending_upload() && !n.cloud.uploading
+                })
+                .map(|n| Notice {
+                    id: n.id.clone(),
+                    name: n.name.clone(),
+                    issue: n.failure.or(n.cloud.issue),
+                })
+                .collect(),
+        )
+    }
+}

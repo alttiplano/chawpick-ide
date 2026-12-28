@@ -646,8 +646,9 @@ fn creating_and_reopening_a_local_note_never_reports_cloud_success() {
     let pos = find(&draw(&mut app, vec![]), "Save").rect.center();
     draw(&mut app, pointer(pos, Some(true)));
     draw(&mut app, pointer(pos, Some(false)));
-    assert_eq!(app.notice, Some(Text::NoteCloudUnavailable));
+    assert!(app.notes[0].cloud.uploading);
     assert!(app.notes[0].pending_upload());
+    wait_until(|| app.take_upload().is_some());
     assert_eq!(app.notes[0].save, LocalSave::Saved);
     app.close();
     drop(app);
@@ -661,4 +662,143 @@ fn creating_and_reopening_a_local_note_never_reports_cloud_success() {
             .iter()
             .any(|w| matches!(w.text.as_str(), "Saved" | "Local only" | "Saving…"))
     );
+}
+
+fn manual(app: &mut Notes, window: &Window) -> Upload {
+    app.act(Action::SaveToCloud, window.context());
+    let mut upload = None;
+    wait_until(|| {
+        upload = app.take_upload();
+        upload.is_some()
+    });
+    upload.unwrap()
+}
+
+#[test]
+fn manual_upload_only_acknowledges_the_clicked_revision_and_retries_are_explicit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("First".into(), Some("Test".into()));
+    app.set_offline(true);
+    app.act(Action::SaveToCloud, window.context());
+    app.set_offline(false);
+    assert!(!app.notes[0].cloud.uploading);
+    assert_eq!(app.notes[0].cloud.issue, Some(Text::NoteCloudOffline));
+    assert!(app.take_upload().is_none());
+    let upload = manual(&mut app, &window);
+    assert_eq!(upload.base, 0);
+    assert_eq!(upload.body, "First");
+    app.notes[0].body.push('!');
+    app.notes[0].changed();
+    app.save_local();
+    app.close();
+    app.complete(upload, Outcome::Saved(5));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    assert!(app.notes[0].pending_upload());
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert!(app.take_upload().is_none());
+    assert_eq!(app.take_notices().unwrap().len(), 1);
+    let upload = manual(&mut app, &window);
+    assert_eq!(upload.base, 5);
+    assert_eq!(upload.body, "First!");
+    app.complete(upload, Outcome::Offline);
+    assert!(app.take_upload().is_none());
+    assert_eq!(app.take_notices().unwrap()[0].issue, Some(Text::NoteCloudOffline));
+    let retry = manual(&mut app, &window);
+    assert_eq!(retry.base, 5);
+    app.complete(retry, Outcome::Saved(6));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert!(!app.notes[0].pending_upload());
+    assert!(app.take_notices().unwrap().is_empty());
+    app.act(Action::Rename("Changed".into()), window.context());
+    let renamed = manual(&mut app, &window);
+    assert_eq!((renamed.base, renamed.name.as_str()), (6, "Changed"));
+}
+
+#[test]
+fn remote_conflict_keeps_both_versions_and_uploads_the_copy_under_its_own_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    app.add("Mine".into(), Some("Test".into()));
+    let first = manual(&mut app, &window);
+    let id = first.id.clone();
+    let buffer = app.notes[0].buffer_id;
+    app.complete(
+        first,
+        Outcome::Conflict(Remote {
+            server: 3,
+            name: "Test".into(),
+            body: "Theirs".into(),
+        }),
+    );
+    app.act(Action::Rename("Newer".into()), window.context());
+    app.notes[0].body.push('!');
+    app.notes[0].changed();
+    app.save_local();
+    wait_until(|| {
+        app.poll();
+        app.notes.len() == 2 && app.notes[0].save == LocalSave::Saved
+    });
+    assert_eq!(app.notes[0].buffer_id, buffer);
+    assert_ne!(app.notes[1].buffer_id, buffer);
+    assert_eq!(app.notes[1].id, id);
+    assert_eq!(app.notes[1].body, "Theirs");
+    assert!(!app.notes[1].pending_upload());
+    assert!(app.take_upload().is_none());
+    let copy = manual(&mut app, &window);
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.name, "Newer");
+    assert_eq!(copy.body, "Mine!");
+    assert_eq!(copy.base, 0);
+    let copy_id = copy.id.clone();
+    app.complete(copy, Outcome::Failed);
+    let retry = manual(&mut app, &window);
+    assert_eq!(retry.id, copy_id);
+    app.complete(retry, Outcome::Saved(1));
+    wait_until(|| {
+        app.poll();
+        !app.notes[0].cloud.uploading
+    });
+    drop(app);
+    let app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 2);
+    assert!(app.notes.iter().all(|n| !n.pending_upload()));
+    assert!(app.notes.iter().any(|n| n.id == copy_id && n.body == "Mine!"));
+    assert!(app.notes.iter().any(|n| n.id == id && n.body == "Theirs"));
+}
+
+#[test]
+fn local_conflict_rebinds_queued_writes_before_manual_upload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut a = open(&window, tmp.path());
+    a.add("Original".into(), Some("Name".into()));
+    let first = manual(&mut a, &window);
+    let id = first.id.clone();
+    a.complete(first, Outcome::Saved(1));
+    wait_until(|| {
+        a.poll();
+        !a.notes[0].pending_upload()
+    });
+    let mut b = open(&window, tmp.path());
+    a.act(Action::Rename("A".into()), window.context());
+    drop(a);
+    b.act(Action::Rename("B".into()), window.context());
+    b.act(Action::Rename("New B".into()), window.context());
+    let copy = manual(&mut b, &window);
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.id, b.notes[0].id);
+    assert_eq!(copy.name, "New B");
+    assert_eq!(copy.base, 0);
 }

@@ -1,9 +1,10 @@
+mod review;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use app_account::{ControlsClient, ControlsError};
-use app_preferences::{Controls, ControlsFile, SaveState};
+use app_account::{SyncClient, SyncError};
+use app_preferences::{Controls, ControlsFile, ControlsReview, SaveState};
 use eframe::egui;
 
 use crate::App;
@@ -26,6 +27,8 @@ pub(super) struct ControlSync {
     schedule: Schedule,
     running: Option<Job>,
     ready: Option<(ControlsFile, Controls)>,
+    review: Option<Box<ControlsReview>>,
+    reviewing: bool,
     checked_disk: bool,
     alert: Option<Alert>,
 }
@@ -48,6 +51,8 @@ struct Job {
 
 enum Outcome {
     Applied(ControlsFile, Controls),
+    Review(Box<ControlsReview>),
+    Rebased(ControlsFile, Controls),
     Changed,
     Offline,
 }
@@ -88,6 +93,10 @@ impl Schedule {
 }
 
 impl ControlSync {
+    pub(super) fn open_review(&mut self) {
+        self.reviewing = self.review.is_some();
+    }
+
     pub(super) fn retry(&mut self) {
         self.schedule.due = Some(Instant::now());
         self.schedule.attempts = 0;
@@ -109,6 +118,17 @@ impl ControlSync {
             Ok(Outcome::Applied(file, value)) => {
                 self.ready = Some((file, value));
                 self.alert = None;
+                self.schedule.attempts = 0;
+            }
+            Ok(Outcome::Review(review)) => {
+                self.review = Some(review);
+                self.alert = Some(Alert::Conflict);
+                self.schedule.due = None;
+            }
+            Ok(Outcome::Rebased(file, value)) => {
+                self.ready = Some((file, value));
+                self.alert = Some(Alert::Pending);
+                self.schedule.due = Some(now);
                 self.schedule.attempts = 0;
             }
             Ok(Outcome::Changed) => {
@@ -136,6 +156,8 @@ impl App {
         let paused = offline || session.is_offline();
         if sync.schedule.observe(now, generation, settings, paused) {
             sync.ready = None;
+            sync.review = None;
+            sync.reviewing = false;
             if let Some(job) = &sync.running {
                 job.edited.store(true, Ordering::Release);
             }
@@ -150,7 +172,24 @@ impl App {
             self.preference_store.apply_synced_controls(&file, generation, value);
             ctx.request_repaint();
         }
+        if sync.reviewing
+            && let Some(review) = &sync.review
+        {
+            match review::show(ctx, self.language, review) {
+                review::Action::Cancel => sync.reviewing = false,
+                review::Action::Choose(local) => {
+                    sync.reviewing = false;
+                    let decision = sync.review.take().unwrap();
+                    sync.running = Some(Job::start(ctx.clone(), generation, move |cancelled, edited| {
+                        resolve(*decision, local, cancelled, edited)
+                    }));
+                    sync.alert = Some(Alert::Pending);
+                }
+                review::Action::Wait => {}
+            }
+        }
         if sync.running.is_none()
+            && sync.review.is_none()
             && let Some(due) = sync.schedule.due
             && (!paused || !sync.checked_disk)
         {
@@ -165,8 +204,10 @@ impl App {
                     .preference_store
                     .controls_file(self.account.origin(), session.user_id())
                 {
-                    let client = (!paused).then(|| session.controls_client());
-                    sync.running = Some(Job::start(ctx.clone(), file, generation, client));
+                    let client = (!paused).then(|| session.sync_client());
+                    sync.running = Some(Job::start(ctx.clone(), generation, move |cancelled, edited| {
+                        exchange(file, client, cancelled, edited)
+                    }));
                 }
             }
         }
@@ -179,7 +220,11 @@ impl App {
 // ----------------------------- MARK: One background exchange per profile
 
 impl Job {
-    fn start(ctx: egui::Context, file: ControlsFile, generation: u64, client: Option<ControlsClient>) -> Self {
+    fn start(
+        ctx: egui::Context,
+        generation: u64,
+        task: impl FnOnce(&AtomicBool, &AtomicBool) -> Result<Outcome, Alert> + Send + 'static,
+    ) -> Self {
         let (send, result) = mpsc::channel();
         let job = Self {
             generation,
@@ -193,7 +238,7 @@ impl Job {
         if std::thread::Builder::new()
             .name("sync-controls".into())
             .spawn(move || {
-                let result = exchange(file, client, &cancelled, &edited);
+                let result = task(&cancelled, &edited);
                 if send.send(result).is_ok() {
                     wake.request_repaint();
                 }
@@ -208,7 +253,7 @@ impl Job {
 
 fn exchange(
     file: ControlsFile,
-    client: Option<ControlsClient>,
+    client: Option<SyncClient>,
     cancelled: &AtomicBool,
     edited: &AtomicBool,
 ) -> Result<Outcome, Alert> {
@@ -224,7 +269,21 @@ fn exchange(
         };
     };
     let saved = if let Some((base, controls)) = snapshot.upload() {
-        let revision = client.upload(base, controls).map_err(Alert::from)?;
+        let revision = match client.upload(base, controls) {
+            Ok(revision) => revision,
+            Err(SyncError::Conflict) => {
+                if cancelled.load(Ordering::Acquire) || edited.load(Ordering::Acquire) {
+                    return Ok(Outcome::Changed);
+                }
+                let (revision, remote) = client.download().map_err(Alert::from)?;
+                let review = snapshot.reconcile(revision, remote).map_err(|_| Alert::Invalid)?;
+                if review.needs_choice() {
+                    return Ok(Outcome::Review(Box::new(review)));
+                }
+                return resolve(review, true, cancelled, edited);
+            }
+            Err(error) => return Err(error.into()),
+        };
         if cancelled.load(Ordering::Acquire) {
             return Ok(Outcome::Changed);
         }
@@ -248,13 +307,24 @@ fn exchange(
     })
 }
 
-impl From<ControlsError> for Alert {
-    fn from(error: ControlsError) -> Self {
+fn resolve(review: ControlsReview, local: bool, cancelled: &AtomicBool, edited: &AtomicBool) -> Result<Outcome, Alert> {
+    if cancelled.load(Ordering::Acquire) || edited.load(Ordering::Acquire) {
+        return Ok(Outcome::Changed);
+    }
+    Ok(match review.resolve(local).map_err(|_| Alert::Disk)? {
+        None => Outcome::Changed,
+        Some((file, value, true)) => Outcome::Rebased(file, value),
+        Some((file, value, false)) => Outcome::Applied(file, value),
+    })
+}
+
+impl From<SyncError> for Alert {
+    fn from(error: SyncError) -> Self {
         match error {
-            ControlsError::Network => Self::Network,
-            ControlsError::Unavailable => Self::Service,
-            ControlsError::Conflict => Self::Conflict,
-            ControlsError::Invalid => Self::Invalid,
+            SyncError::Network => Self::Network,
+            SyncError::Unavailable => Self::Service,
+            SyncError::Conflict => Self::Conflict,
+            SyncError::Invalid => Self::Invalid,
         }
     }
 }

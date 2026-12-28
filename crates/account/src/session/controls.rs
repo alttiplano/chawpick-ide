@@ -5,34 +5,33 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, mpsc};
 use ureq::{Body, http::Response};
 
+const CONTROLS: &str = "/api/v1/settings/ide/controls";
 const LIMIT: u64 = 64 * 1024;
-const MAX_REVISION: u64 = (1 << 53) - 1;
+pub(super) const MAX_REVISION: u64 = (1 << 53) - 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ControlsError {
+pub enum SyncError {
     Network,
     Unavailable,
     Conflict,
     Invalid,
 }
 
-/// A single request bound to the same login and origin as the profile.
-pub struct ControlsClient {
+/// Each request obtains fresh access from the same login and origin.
+pub struct SyncClient {
     origin: String,
     login: Option<local::Login>,
     signed_out: Arc<Mutex<bool>>,
-    access: mpsc::Receiver<String>,
+    orders: mpsc::Sender<Order>,
 }
 
 impl Session {
-    pub fn controls_client(&self) -> ControlsClient {
-        let (reply, access) = mpsc::channel();
-        let _ = self.orders.send(Order::Controls(reply));
-        ControlsClient {
+    pub fn sync_client(&self) -> SyncClient {
+        SyncClient {
             origin: self.origin.clone(),
             login: self.login,
             signed_out: self.signed_out.clone(),
-            access,
+            orders: self.orders.clone(),
         }
     }
 }
@@ -44,32 +43,32 @@ struct Snapshot {
 }
 
 #[derive(Deserialize)]
-struct Saved {
-    revision: u64,
+pub(super) struct Saved {
+    pub(super) revision: u64,
 }
 
-impl ControlsClient {
+impl SyncClient {
     /// Blocking. The caller owns the worker, never the credentials.
-    pub fn download(self) -> Result<(u64, Value), ControlsError> {
-        let response: Snapshot = self.request(None)?;
+    pub fn download(&self) -> Result<(u64, Value), SyncError> {
+        let response: Snapshot = self.request(CONTROLS, None, LIMIT)?;
         match (response.revision, &response.controls) {
             (0, Value::Null) | (1..=MAX_REVISION, Value::Object(_)) => Ok((response.revision, response.controls)),
-            _ => Err(ControlsError::Invalid),
+            _ => Err(SyncError::Invalid),
         }
     }
 
-    pub fn upload(self, base: u64, controls: &Value) -> Result<u64, ControlsError> {
+    pub fn upload(&self, base: u64, controls: &Value) -> Result<u64, SyncError> {
         let mut payload = json!({"controls": controls});
         if base > 0 {
             payload["base_revision"] = base.into();
         }
-        let bytes = serde_json::to_vec(&payload).map_err(|_| ControlsError::Invalid)?;
+        let bytes = serde_json::to_vec(&payload).map_err(|_| SyncError::Invalid)?;
         if bytes.len() as u64 > LIMIT || base >= MAX_REVISION {
-            return Err(ControlsError::Invalid);
+            return Err(SyncError::Invalid);
         }
-        let saved: Saved = self.request(Some(bytes))?;
+        let saved: Saved = self.request(CONTROLS, Some(bytes), LIMIT)?;
         if saved.revision <= base || saved.revision > MAX_REVISION {
-            return Err(ControlsError::Invalid);
+            return Err(SyncError::Invalid);
         }
         Ok(saved.revision)
     }
@@ -78,12 +77,21 @@ impl ControlsClient {
         !*lock(&self.signed_out) && self.login.is_none_or(|id| local::current(&self.origin, id))
     }
 
-    fn request<T: serde::de::DeserializeOwned>(&self, body: Option<Vec<u8>>) -> Result<T, ControlsError> {
-        let token = self.access.recv().map_err(|_| ControlsError::Unavailable)?;
+    pub(super) fn request<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Option<Vec<u8>>,
+        limit: u64,
+    ) -> Result<T, SyncError> {
+        let (reply, access) = mpsc::channel();
+        self.orders
+            .send(Order::Access(reply))
+            .map_err(|_| SyncError::Unavailable)?;
+        let token = access.recv().map_err(|_| SyncError::Unavailable)?;
         if !self.active() {
-            return Err(ControlsError::Unavailable);
+            return Err(SyncError::Unavailable);
         }
-        let url = format!("{}/api/v1/settings/ide/controls", self.origin);
+        let url = format!("{}{path}", self.origin);
         let auth = format!("Bearer {token}");
         let agent = api::agent();
         let mut response: Response<Body> = match body {
@@ -94,27 +102,27 @@ impl ControlsClient {
                 .send(bytes),
             None => agent.get(url).header("Authorization", auth).call(),
         }
-        .map_err(|_| ControlsError::Network)?;
+        .map_err(|_| SyncError::Network)?;
         if !self.active() {
-            return Err(ControlsError::Unavailable);
+            return Err(SyncError::Unavailable);
         }
         match response.status().as_u16() {
             200 => response
                 .body_mut()
                 .with_config()
-                .limit(LIMIT + 1024)
+                .limit(limit + 1024)
                 .read_json()
-                .map_err(|_| ControlsError::Invalid),
+                .map_err(|_| SyncError::Invalid),
             409 => {
                 let error = response.body_mut().with_config().limit(1024).read_json::<Value>().ok();
                 if error.is_some_and(|v| v["error"] == "incompatible_controls") {
-                    Err(ControlsError::Invalid)
+                    Err(SyncError::Invalid)
                 } else {
-                    Err(ControlsError::Conflict)
+                    Err(SyncError::Conflict)
                 }
             }
-            400 | 413 => Err(ControlsError::Invalid),
-            _ => Err(ControlsError::Unavailable),
+            400 | 413 => Err(SyncError::Invalid),
+            _ => Err(SyncError::Unavailable),
         }
     }
 }

@@ -134,7 +134,9 @@ IDE/
   through `app-assets`. The launcher uses `resvg` for gradients, clipping and symbols, caching each
   logo at the list and tile resolutions on demand. Other IDE icons retain the monochrome renderer.
 - [`app-notes`](crates/features/mini_apps/notes/src/lib.rs) owns the editor, preview, note list
-  and storage. `Ide` creates it on first launch with the current profile's Notes path.
+  and storage. When a saved profile opens, its worker loads local notes in the background
+  so the bell can show pending uploads before the first visit to Notes. The active profile
+  keeps these buffers in memory. A temporary profile opens the editor on demand.
   Closing the modal flushes pending changes. Signing out drops the instance and drains
   the writer. Temporary profiles keep notes in memory and offer explicit export.
   Markdown is the source of truth. `pulldown-cmark` supplies text and task byte offsets.
@@ -151,13 +153,20 @@ IDE/
   A note's local revision advances on content and name edits. Older metadata defaults to
   revision zero. This counter is private to the local note and cannot order edits across devices.
   Create and import save to disk automatically. Local writes never confirm a cloud save.
-  The cloud button reflects the last local revision acknowledged by the server.
-  Until cloud storage is available, the button reports that limitation on activation.
+  The [cloud button](crates/features/mini_apps/notes/src/cloud.rs) requests one immutable
+  snapshot. The writer verifies the local ID and saves it before [Ide](crates/ui/src/ide/note_sync.rs)
+  hands it to the [session client](crates/account/src/session/notes.rs) for a conditional PUT.
+  Closing the modal leaves the request running. Reconnection never submits or retries notes.
+  The optional cloud receipt records the confirmed local and server revisions and a SHA-256
+  digest of the submitted name and Markdown. A later edit stays pending, including after restart.
+  On a conflict, the client reads that note again. If the content differs, the local writer
+  saves the local buffer under a fresh ID before updating the original from the server.
+  Queued edits and undo history follow the copy. Uploading it requires another button press.
   A successful deletion removes the local files and keeps the note in memory for recovery
   until the modal closes. The five-second undo action restores the latest deletion.
   The trash view can restore any entry with its ID and a unique name. Closing the modal also
-  discards recovery for deletes still in flight. Notes stay on this device in plain text.
-  There is no network client in this feature.
+  discards recovery for deletes still in flight. Local files are plain text. Deletion
+  only affects this device. The feature never handles credentials or makes HTTP requests.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
@@ -238,7 +247,7 @@ IDE/
 - [Control sync](crates/ui/src/control_sync.rs) belongs to App. It checks the active profile on
   entry and reconnection, and sends one snapshot after five quiet seconds or when Settings closes.
   The [session client](crates/account/src/session/controls.rs) uses the current desktop access token
-  for a single GET or conditional PUT to `/api/v1/settings/ide/controls`. Renewal and sign-out
+  for each GET or conditional PUT to `/api/v1/settings/ide/controls`. Renewal and sign-out
   remain independent of the network request. Signing out drops the receiver and cancels local
   application of the result. Corrections to the open editor wait until Settings and the held
   wheel have closed.
@@ -248,8 +257,13 @@ IDE/
   controls object without metadata counts as a pending first upload. A fresh profile reads
   the server first. A late acknowledgement records the submitted digest, leaving any newer edit
   pending. Downloads validate the entire snapshot and recheck the file under the writer lock.
-  Conflicts leave the edits intact and surface in the notification center. No network request
-  holds the file lock. Temporary profiles and the onboarding draft never participate.
+  When space permits, the file also stores the acknowledged JSON. On HTTP 409 the client
+  fetches the current remote version. [Reconciliation](crates/preferences/src/file/control_sync/reconcile.rs)
+  checks the baseline digest and merges independent bindings, wheel IDs and slots. Conflicting
+  assignments and missing baselines require [review](crates/ui/src/control_sync/review.rs) from
+  the notification center. The writer checks the local snapshot again before applying a choice.
+  Any differences from the fetched version still require a conditional upload. Network calls
+  run outside the file lock. Temporary profiles and the onboarding draft never participate.
 - The [agent card](crates/ui/src/ide/title_bar/left/tools/settings/src/sections/keybindings/agents/mod.rs) saves the
   selected agent and sharing preference through `app-preferences`. The view displays six
   fixed shortcut slots for every agent.

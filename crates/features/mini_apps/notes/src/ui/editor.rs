@@ -111,7 +111,7 @@ fn highlight(ui: &Ui, text: &str, width: f32, font: &FontId, parsed: &markdown::
 
 impl Editor {
     pub(super) fn source(&mut self, ui: &mut Ui, note: &mut Note, lang: Language, mut edit: Option<Edit>) {
-        let id = ui.make_persistent_id(("markdown", &note.id));
+        let id = ui.make_persistent_id(("markdown", note.buffer_id));
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
         if self.restore_editor
             && let Some((primary, secondary)) = note.cursor
@@ -179,7 +179,7 @@ impl Editor {
         }
         let scroll = scroll
             .auto_shrink([false, false])
-            .id_salt(("write", &note.id))
+            .id_salt(("write", note.buffer_id))
             .show(ui, |ui| {
                 ui.add_space(12.);
                 ui.horizontal_top(|ui| {

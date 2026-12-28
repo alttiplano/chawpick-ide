@@ -180,6 +180,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
             Some(Clicked::RetryControls) => self.control_sync.retry(),
+            Some(Clicked::ReviewControls) => self.control_sync.open_review(),
             Some(Clicked::RetrySave) => {
                 self.preference_store.retry_failed_save();
                 ui.ctx().request_repaint();

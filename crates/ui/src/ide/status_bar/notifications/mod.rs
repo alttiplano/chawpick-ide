@@ -31,6 +31,10 @@ pub(super) struct Notifications {
 }
 
 impl Notifications {
+    pub(super) fn sync_notes(&mut self, notices: Vec<app_notes::Notice>) {
+        self.store.sync_notes(notices);
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
@@ -119,7 +123,7 @@ impl Notifications {
         }
 
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
-        if escape || outcome.close_clicked {
+        if escape || outcome.close_clicked || outcome.action == Some(NotificationAction::ReviewControls) {
             self.open = false;
             let restore_focus = if outcome.close_clicked {
                 outcome.close_by_keyboard
@@ -347,7 +351,7 @@ fn draw_entry(
     NoticeCard::new(entry.tone, entry.icon, &message)
         .detail(detail)
         .action(action)
-        .dismiss_label(Some(&dismiss_label))
+        .dismiss_label((entry.id != NotificationId::ControlsConflict).then_some(dismiss_label.as_str()))
         .progress(entry.progress)
         .width(NoticeWidth::Fixed(width))
         .show(ui)

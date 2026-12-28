@@ -291,7 +291,13 @@ fn merge_and_replace(path: &Path, changes: &Batch) -> io::Result<()> {
 }
 
 fn replace(path: &Path, fields: &Map<String, Value>) -> io::Result<()> {
-    let saved = to_text(fields).map_err(io::Error::other)?;
+    let mut saved = to_text(fields).map_err(io::Error::other)?;
+    // A large legacy profile can still sync using its digest and explicit conflict resolution.
+    if saved.len() as u64 > MAX_BYTES && fields.get("controls_sync").and_then(|s| s.get("base")).is_some() {
+        let mut compact = fields.clone();
+        compact["controls_sync"].as_object_mut().unwrap().remove("base");
+        saved = to_text(&compact).map_err(io::Error::other)?;
+    }
     // Preserved fields and pretty-printing can push a valid file past the read limit.
     check_size(&saved)?;
     write_temp(path, saved.as_bytes())?.persist(path).map_err(|e| e.error)?;

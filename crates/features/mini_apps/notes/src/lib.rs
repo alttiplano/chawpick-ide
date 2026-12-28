@@ -1,9 +1,11 @@
+mod cloud;
 mod markdown;
 mod model;
 mod storage;
 mod ui;
 
 use app_i18n::{Language, Text};
+pub use cloud::{Notice, Outcome, Remote, Upload};
 use egui::{Context, Ui};
 use model::{LocalSave, Note};
 use std::{
@@ -16,6 +18,9 @@ use ui::{Action, Editor};
 /// One instance per signed-in profile. Closing the modal keeps the workspace and pending writes alive.
 pub struct Notes {
     notes: Vec<Note>,
+    outbox: std::collections::VecDeque<Upload>,
+    alerts_changed: bool,
+    offline: bool,
     active: usize,
     editor: Editor,
     store: Option<Store>,
@@ -36,6 +41,9 @@ impl Notes {
         let store = directory.map(|path| Store::open(path, ctx.clone()));
         let mut app = Self {
             notes: vec![],
+            outbox: Default::default(),
+            alerts_changed: false,
+            offline: false,
             active: 0,
             editor: Editor::default(),
             store,
@@ -85,6 +93,7 @@ impl Notes {
     }
 
     fn remove(&mut self) {
+        self.alerts_changed = true;
         let removed = self.notes.remove(self.active);
         if !self.discard_on_delete {
             self.trash.push((self.active, removed));
@@ -113,18 +122,28 @@ impl Notes {
     }
 
     fn save_local(&mut self) {
+        self.write(false);
+    }
+
+    fn write(&mut self, manual: bool) {
         self.due = None;
+        self.enqueue(self.active, manual);
+    }
+
+    fn enqueue(&mut self, index: usize, manual: bool) {
         if let Some(store) = &self.store {
-            let note = &mut self.notes[self.active];
+            let note = &mut self.notes[index];
             note.save = LocalSave::Writing;
-            store.send(Command::Save(
-                note.id.clone(),
-                note.body.clone(),
-                note.name.clone(),
-                note.revision,
-            ));
+            let snapshot = Upload {
+                id: note.id.clone(),
+                body: note.body.clone(),
+                name: note.name.clone(),
+                local: note.revision,
+                base: note.cloud.receipt.as_ref().map_or(0, |r| r.server),
+            };
+            store.send(Command::Save(snapshot, note.cloud.receipt.clone(), manual));
         } else {
-            self.notes[self.active].save = LocalSave::Temporary;
+            self.notes[index].save = LocalSave::Temporary;
         }
     }
 
@@ -176,6 +195,9 @@ impl Notes {
                 self.active = index;
                 self.editor.select();
             }
+            Action::Delete if self.notes[self.active].cloud.uploading => {
+                self.notice = Some(Text::NoteUploadBusy);
+            }
             Action::Delete => {
                 if self.notes[self.active].placeholder {
                     return;
@@ -210,11 +232,14 @@ impl Notes {
                 });
                 self.transfer = Some(Transfer::start(ctx.clone(), export));
             }
-            Action::SaveToCloud => {
-                self.notice.get_or_insert(Text::NoteCloudUnavailable);
-            }
+            Action::SaveToCloud => self.request_upload(),
             Action::Retry => self.save_local(),
-            Action::Dismiss => self.notice = None,
+            Action::Dismiss => {
+                if self.notice.take().is_none() {
+                    self.notes[self.active].cloud.issue = None;
+                    self.alerts_changed = true;
+                }
+            }
             _ => {}
         }
         ctx.request_repaint();
@@ -222,6 +247,7 @@ impl Notes {
 
     fn poll(&mut self) {
         while let Some(reply) = self.store.as_ref().and_then(Store::poll) {
+            self.alerts_changed = true;
             match reply {
                 Reply::Loaded(result) => {
                     self.loading = false;
@@ -234,19 +260,69 @@ impl Notes {
                         Err(_) => self.notice = Some(Text::NoteLoadError),
                     }
                 }
-                Reply::Saved(id, revision, result) => {
-                    if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
-                        if matches!(result, Ok(true)) {
-                            self.notice = Some(Text::NoteCopied);
+                Reply::Saved(mut data, manual, result) => {
+                    let Some(index) = self.notes.iter().position(|n| n.id == data.id) else {
+                        continue;
+                    };
+                    let note = &mut self.notes[index];
+                    if let Ok(Some(copy)) = &result {
+                        self.store.as_ref().unwrap().send(Command::Release(data.id.clone()));
+                        note.id.clone_from(copy);
+                        note.cloud = Default::default();
+                        self.notice = Some(Text::NoteCopied);
+                    }
+                    if note.revision == data.local {
+                        note.save = if result.is_ok() {
+                            LocalSave::Saved
+                        } else {
+                            LocalSave::Dirty
+                        };
+                        note.failure = None;
+                    }
+                    if manual {
+                        if result.is_ok() {
+                            note.cloud.uploading = true;
+                            data.id.clone_from(&note.id);
+                            data.base = note.cloud.receipt.as_ref().map_or(0, |r| r.server);
+                            self.outbox.push_back(data);
+                        } else {
+                            note.cloud.uploading = false;
                         }
-                        // A delayed acknowledgement must not clear a newer edit.
-                        if note.revision == revision {
-                            note.failure = result.err().map(storage::error_text);
-                            note.save = if note.failure.is_some() {
-                                LocalSave::Dirty
-                            } else {
-                                LocalSave::Saved
-                            };
+                    }
+                    if let Err(err) = result
+                        && self.notes[index].save == LocalSave::Dirty
+                    {
+                        self.notes[index].failure = Some(storage::error_text(err));
+                    }
+                }
+                Reply::Confirmed(id, result) => {
+                    self.finish_upload(&id, result.is_err().then_some(Text::NoteReceiptError));
+                    if let Ok(receipt) = result
+                        && let Some(note) = self.notes.iter_mut().find(|n| n.id == id)
+                    {
+                        note.cloud.confirmed = Some(receipt.local);
+                        note.cloud.confirmed_at = Some(Instant::now());
+                        note.cloud.receipt = Some(receipt);
+                    }
+                }
+                Reply::Split(id, previous, result) => {
+                    let Ok((copy, copy_name, original)) = result else {
+                        self.finish_upload(&id, Some(Text::NoteReceiptError));
+                        continue;
+                    };
+                    self.store.as_ref().unwrap().send(Command::Release(id.clone()));
+                    if let Some(index) = self.notes.iter().position(|n| n.id == id) {
+                        let note = &mut self.notes[index];
+                        note.id = copy;
+                        if note.name == previous {
+                            note.name.clone_from(&copy_name);
+                        }
+                        note.cloud = Default::default();
+                        self.notes.push(*original);
+                        self.enqueue(index, false);
+                        self.notice = Some(Text::NoteCloudCopy);
+                        if self.active == index {
+                            self.editor.select();
                         }
                     }
                 }
@@ -311,6 +387,7 @@ impl Notes {
         let notice = note
             .failure
             .or(self.notice)
+            .or(note.cloud.issue)
             .or(self.store.is_none().then_some(Text::NoteTemp));
         let overlay = if self.trash_open {
             ui::Overlay::Trash(&self.trash)
@@ -327,6 +404,7 @@ impl Notes {
             return;
         }
         if before != self.notes[self.active].revision && self.store.is_some() {
+            self.alerts_changed = true;
             self.due = Some(Instant::now() + Duration::from_millis(500));
         }
         if let Some(action) = action {

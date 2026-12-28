@@ -1,3 +1,4 @@
+mod note_sync;
 mod panels;
 mod radar;
 mod shortcuts;
@@ -26,6 +27,7 @@ pub(super) enum Clicked {
     RetryRadar,
     RetrySave,
     RetryControls,
+    ReviewControls,
     CheckForUpdates,
     SetLanguage(Language),
     SetVoice(&'static str),
@@ -42,6 +44,7 @@ pub(super) struct Ide {
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     notes: Option<app_notes::Notes>,
+    note_sync: note_sync::NoteSync,
     pub(super) voice: crate::voice::Recovery,
     connectivity: crate::connectivity::ConnectivityTracker,
     started: bool,
@@ -168,7 +171,21 @@ impl Ide {
             let bounds = self.show_workspace(ui, language);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
+            // Restore the bell from local storage even before the first visit to Notes.
+            if self.notes.is_none()
+                && let Some(path) = store.notes_directory()
+            {
+                self.notes = Some(app_notes::Notes::open(ui.ctx(), Some(path)));
+            }
             self.show_mini_apps(ui, language, Some(store), motion);
+            if let Some(notes) = &mut self.notes {
+                self.note_sync
+                    .update(ui.ctx(), notes, session, self.status_bar.alerts.no_internet);
+                if let Some(notices) = notes.take_notices() {
+                    self.status_bar.sync_notes(notices);
+                    ui.ctx().request_repaint();
+                }
+            }
             let view = app_settings::View {
                 language,
                 motion,
@@ -250,6 +267,7 @@ impl Ide {
             let notes = self.notes.get_or_insert_with(|| {
                 app_notes::Notes::open(ui.ctx(), store.and_then(PreferenceStore::notes_directory))
             });
+            notes.set_offline(self.status_bar.alerts.no_internet || self.status_bar.alerts.account_reconnecting);
             notes.set_motion(motion);
             if dialog.show(ui.ctx(), language, notes) {
                 notes.close();

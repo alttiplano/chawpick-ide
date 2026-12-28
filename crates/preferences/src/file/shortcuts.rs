@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Wire identifiers are independent of enum order, translations and UI modules.
-const GLOBAL: [(&str, Binding); 6] = [
+pub(super) const GLOBAL: [(&str, Binding); 6] = [
     ("mode.code", Binding::Mode(Mode::Code)),
     ("mode.zen", Binding::Mode(Mode::Zen)),
     ("panel.left", Binding::Panel(Panel::Left)),
