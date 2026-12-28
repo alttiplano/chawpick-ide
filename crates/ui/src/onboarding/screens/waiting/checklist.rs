@@ -158,7 +158,12 @@ impl Status {
             let rect = Rect::from_center_size(pos2(m.center, m.first_row), vec2(width, galley.size().y));
             let spinner_opacity = smooth((elapsed - (style::START_EXIT_WAITING_START + 0.10)) / 0.25);
             painter.set_opacity(spinner_opacity);
-            Icon::Spinner(spin).paint(&painter, pos2(rect.left() + radius, m.first_row), radius, palette);
+            Icon::Spinner(spin, palette.base.muted).paint(
+                &painter,
+                pos2(rect.left() + radius, m.first_row),
+                radius,
+                palette,
+            );
             painter.galley(
                 rect.right_top() - vec2(galley.size().x, 0.0),
                 galley,
@@ -188,7 +193,7 @@ impl Status {
         };
         let sync = |label, state| {
             let (value, icon) = match state {
-                SyncProgress::Working => (Text::SetupSyncing, Icon::Spinner(spin)),
+                SyncProgress::Working => (Text::SetupSyncing, Icon::Spinner(spin, palette.base.success)),
                 SyncProgress::Failed => (Text::SetupSyncFailed, Icon::Failed),
                 SyncProgress::Review => (Text::SetupSyncReview, Icon::Review),
                 SyncProgress::Local => (Text::SetupLocal, Icon::Review),
@@ -209,7 +214,7 @@ impl Status {
                     voice.as_str(),
                     transfer.as_deref().unwrap_or(text(Text::VoiceReady)),
                     if transfer.is_some() {
-                        Icon::Spinner(spin)
+                        Icon::Spinner(spin, palette.base.success)
                     } else {
                         Icon::Check(1.0)
                     },
@@ -574,7 +579,7 @@ fn fade_text(painter: &Painter, text: TextShape, progress: f32, scale: f32) {
 
 pub(super) enum Icon {
     Check(f32),
-    Spinner(f32),
+    Spinner(f32, Color32),
     Failed,
     Review,
 }
@@ -621,12 +626,12 @@ impl Icon {
                 painter.line_segment([point(0., -0.45), point(0., 0.10)], Stroke::new(width, color));
                 painter.circle_filled(point(0., 0.48), width * 0.65, color);
             }
-            Self::Spinner(angle) => {
+            Self::Spinner(angle, color) => {
                 painter.circle_stroke(center, radius, Stroke::new(width, palette.base.control_pressed));
                 let points = (0..=24)
                     .map(|i| center + egui::Vec2::angled(angle + i as f32 * 0.18) * radius)
                     .collect();
-                painter.add(Shape::line(points, Stroke::new(width, palette.base.success)));
+                painter.add(Shape::line(points, Stroke::new(width, color)));
             }
         }
     }

@@ -628,6 +628,26 @@ fn failed_download_keeps_the_editor_available_and_retry_only_targets_failed_task
 }
 
 #[test]
+fn browser_wait_uses_the_muted_spinner_in_both_themes() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let (mut waiting, saved) = setup(Language::English, true);
+        let output = window.run_at(1., vec![], |ui| {
+            waiting.show(
+                ui,
+                &saved,
+                MotionPreference::Reduced,
+                Progress::Browser { copied: false },
+            );
+        });
+        let muted = Palette::of(window.context()).base.muted;
+        assert!(output.shapes.iter().any(|item| matches!(&item.shape, Shape::Path(path)
+            if path.points.len()==25 && path.stroke.color==egui::epaint::ColorMode::Solid(muted))));
+    }
+}
+
+#[test]
 fn sync_uses_green_spinners_and_stops_animation_when_reduced_or_failed() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let (mut waiting, saved) = setup(Language::English, true);
