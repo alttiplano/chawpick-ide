@@ -6,6 +6,18 @@
 <!-- --- -->
 
 ---
+## [0.0.4] - 2026-12-28
+
+### Markdown notes, a customizable action wheel and Radar
+
+- **Mini Apps** — Open the launcher from the status bar and pin Notes for quick access. Write Markdown alongside a live preview, check off tasks in either pane, and import or export `.md` files.
+- **Note sync** — Saved profiles keep edits locally. Sign in to save a note to the cloud or update it from another computer. The IDE checks for changes when you sign in or reconnect and keeps conflicting edits in a separate copy.
+- **Action wheel** — Hold `Alt+R`, point at a command and release to run it. Start with Settings and the three panel toggles, then assign commands to the four empty slots.
+- **Keyboard shortcuts** — Switch between CODE and ZEN with `Alt+1` and `Alt+2`. Search for a command in Settings, record a new shortcut and check for conflicts. Your shortcuts and wheel layout sync with your account.
+- **Radar** — Track CPU and memory usage, pin readings to the status bar and adjust the chart refresh interval.
+- **Appearance and notifications** — Set separate font sizes for the interface and code. Open the bell in the status bar to review alerts, including save and sync errors.
+
+---
 ## [0.0.3] - 2026-12-22
 
 ### Interactive title bar and window restoration
