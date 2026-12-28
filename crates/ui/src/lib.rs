@@ -23,6 +23,15 @@ use onboarding::Stage;
 
 pub use app_window::{INITIAL_SIZE, MIN_SIZE, NATIVE_TITLE_BAR};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SyncProgress {
+    Working,
+    Ready,
+    Failed,
+    Review,
+    Local,
+}
+
 pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
@@ -180,6 +189,10 @@ impl App {
                 ui.ctx().request_repaint();
             }
             Some(Clicked::RetryControls) => self.control_sync.retry(),
+            Some(Clicked::RetryNotes) => {
+                self.ide.retry_notes();
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::ReviewControls) => self.control_sync.open_review(),
             Some(Clicked::RetrySave) => {
                 self.preference_store.retry_failed_save();
@@ -199,7 +212,7 @@ impl App {
             None => {}
         }
 
-        self.update_controls(ui.ctx());
+        self.update_controls(ui.ctx(), false);
 
         // A writer can finish after the last input event, including after Settings closes.
         let save = self.preference_store.save_state();
@@ -282,9 +295,6 @@ impl eframe::App for &mut App {
         } else {
             self.system.motion_preference()
         };
-        if signed_in && self.onboarding.is_none() && self.preference_store.preferences().voice_pending {
-            self.onboarding = Stage::restore_pending(self.preference_store.preferences(), ui.input(|i| i.time));
-        }
         let copied = self.account.waiting() && self.account.waiting_input(ui.ctx());
         let active = signed_in || self.account.waiting();
         if self.account.needs_onboarding() || matches!(self.onboarding, Some(Stage::Waiting(_))) {
@@ -301,11 +311,38 @@ impl eframe::App for &mut App {
         if !active && let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.interrupt();
         }
+        if signed_in && matches!(self.onboarding, Some(Stage::Waiting(_))) {
+            let workspace = self.prepare_workspace(ui.ctx(), os_connectivity);
+            if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
+                waiting.workspace = workspace;
+            }
+        }
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding
             && active
         {
             let progress = waiting.update(ui.ctx(), self.language, signed_in, copied);
             match waiting.show(ui, self.preference_store.preferences(), motion, progress) {
+                onboarding::WaitingOutcome::RetrySync => {
+                    if waiting.workspace.controls == SyncProgress::Failed {
+                        self.preference_store.retry_failed_save();
+                        self.control_sync.retry();
+                    }
+                    if waiting.workspace.notes == SyncProgress::Failed {
+                        self.ide.retry_notes();
+                    }
+                    if let Some(session) = self.account.session() {
+                        session.retry_now();
+                    }
+                    ui.ctx().request_repaint();
+                }
+                onboarding::WaitingOutcome::Continue => {
+                    if let Some(recovery) = waiting.take_voice(self.language) {
+                        self.ide.voice = recovery;
+                    }
+                    self.preference_store.set_voice_pending(false);
+                    self.onboarding = None;
+                    ui.ctx().request_repaint();
+                }
                 onboarding::WaitingOutcome::WithoutVoice(id, reason) if signed_in => {
                     self.ide.voice = voice::Recovery::failed(id, reason, 0, std::time::Instant::now());
                     self.preference_store.set_voice_pending(false);

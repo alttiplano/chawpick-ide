@@ -14,6 +14,7 @@ pub(crate) enum NotificationId {
     VoiceError,
     SaveFailed,
     Note(String, Option<Text>),
+    NotesDownload,
     ControlsPending,
     ControlsError,
     ControlsConflict,
@@ -57,6 +58,7 @@ impl NotificationContent {
 pub(crate) enum NotificationAction {
     RetrySave,
     RetryControls,
+    RetryNotes,
     ReviewControls,
 }
 
@@ -64,7 +66,7 @@ impl NotificationAction {
     pub(crate) fn label(self, language: Language) -> &'static str {
         match self {
             Self::ReviewControls => language.text(Text::ReviewControls),
-            Self::RetrySave | Self::RetryControls => language.text(Text::TryAgain),
+            Self::RetrySave | Self::RetryNotes | Self::RetryControls => language.text(Text::TryAgain),
         }
     }
 }
@@ -100,6 +102,7 @@ pub(crate) struct Alerts {
     pub account_reconnecting: bool,
     pub save_failed: bool,
     pub controls: Option<Alert>,
+    pub notes_failed: bool,
     pub voice: Option<VoiceAlert>,
 }
 
@@ -208,6 +211,18 @@ impl NotificationStore {
             self.resolve_incident(&NotificationId::SaveFailed);
         }
 
+        if alerts.notes_failed && !alerts.no_internet && !alerts.account_reconnecting {
+            let mut entry = NotificationEntry::new(
+                NotificationId::NotesDownload,
+                NoticeTone::Error,
+                NoticeIcon::Error,
+                NotificationContent::Text(Text::NotesDownloadFailed),
+            );
+            entry.action = Some(NotificationAction::RetryNotes);
+            self.upsert_incident(entry);
+        } else {
+            self.resolve_incident(&NotificationId::NotesDownload);
+        }
         self.sync_controls(alerts);
         self.sync_voice(alerts.voice, alerts.no_internet);
     }
@@ -523,12 +538,28 @@ mod tests {
     }
 
     #[test]
+    fn download_failure_has_an_independent_retry_and_never_requests_an_upload() {
+        let mut store = NotificationStore::default();
+        let alerts = Alerts {
+            notes_failed: true,
+            ..Default::default()
+        };
+        store.sync_alerts(alerts);
+        store.sync_alerts(alerts);
+        assert_eq!(store.visible_count(), 1);
+        assert_eq!(store.entries()[0].action, Some(NotificationAction::RetryNotes));
+        store.sync_alerts(Alerts::default());
+        assert_eq!(store.visible_count(), 0);
+    }
+
+    #[test]
     fn general_outage_suppresses_redundant_network_alerts_but_keeps_local_save_failures() {
         let mut store = NotificationStore::default();
         store.sync_alerts(Alerts {
             no_internet: true,
             account_reconnecting: true,
             save_failed: true,
+            notes_failed: true,
             controls: Some(Alert::Pending),
             voice: Some(VoiceAlert::Failed {
                 reason: Text::VoiceNetwork,
@@ -543,6 +574,7 @@ mod tests {
             no_internet: false,
             account_reconnecting: true,
             save_failed: true,
+            notes_failed: true,
             controls: Some(Alert::Pending),
             voice: None,
         });

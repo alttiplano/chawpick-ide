@@ -186,6 +186,21 @@ mod tests {
     }
 
     #[test]
+    fn only_an_explicitly_empty_account_without_local_changes_starts_with_defaults() {
+        let (_dir, file) = profile();
+        assert!(file.read().unwrap().downloaded(0, json!({})).is_err());
+        assert_eq!(
+            file.read().unwrap().downloaded(0, Value::Null).unwrap(),
+            Some(Controls::default())
+        );
+        let mut mine = Controls::default();
+        key(&mut mine, Panel::Left, 'J');
+        edit(&file, &mine);
+        assert!(file.read().unwrap().downloaded(0, Value::Null).is_err());
+        assert_eq!(file.read().unwrap().upload(), Some((0, &shortcuts::encode(&mine))));
+    }
+
+    #[test]
     fn independent_actions_and_wheel_slots_rebase_onto_the_actual_remote_revision() {
         let (_dir, file) = profile();
         let mut local = shared(&file);

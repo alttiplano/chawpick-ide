@@ -55,15 +55,15 @@ fn the_checklist_starts_at_sign_in_even_after_a_long_browser_wait() {
     assert!(pending.widgets.iter().all(|w| !w.text.contains('·')));
     assert!(samples(&pending, "Sesión").is_empty());
     assert!(pending.repaint_delay < Duration::from_millis(40));
-    let mut before = frame(10.0);
+    let before = frame(10.0);
     find(&before.widgets, "Preparando tu espacio");
-    for (i, label) in ["Sesión", "Idioma", "Tema", "Voz · Coral"].iter().enumerate() {
-        let start = 10.60 + 0.50 * i as f64;
+    let early_frame = frame(10.21);
+    let late_frame = frame(10.50);
+    for label in ["Sesión", "Idioma", "Tema", "Voz · Coral", "Atajos y ruedas", "Notes"] {
         assert!(samples(&before, label).is_empty());
-        let early = samples(&frame(start + 0.25), label);
-        before = frame(start + 0.50);
-        let late = samples(&before, label);
-        assert!(early.len() > 1);
+        let early = samples(&early_frame, label);
+        let late = samples(&late_frame, label);
+        assert!(early.len() > 1, "{label}");
         assert_eq!(late.len(), 1);
         assert!(early.last().unwrap().0 > late[0].0);
         assert!(early.iter().all(|&(_, opacity)| opacity < late[0].1));
@@ -101,33 +101,41 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
 }
 
 #[test]
-fn ready_opens_the_editor_in_the_same_frame_without_flashing_checks() {
+fn cached_voice_and_fast_replies_still_show_a_completed_checklist_without_a_minimum_wait() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
-    for copied in [false, true] {
-        let (mut waiting, saved) = setup(Language::Spanish, true);
-        window.run_at(1.0, vec![], |ui| {
-            assert_eq!(
-                waiting.show(ui, &saved, MotionPreference::Normal, Progress::Browser { copied }),
-                Outcome::Stay
-            );
-        });
-        let out = window.run_at(2.0, vec![], |ui| {
-            assert_eq!(
-                waiting.show(
-                    ui,
-                    &saved,
-                    MotionPreference::Normal,
-                    Progress::SignedIn { voice_percent: None }
-                ),
-                Outcome::Done
-            );
-        });
-        assert!(out.shapes.is_empty());
+    for motion in [MotionPreference::Normal, MotionPreference::Reduced] {
+        let (mut waiting, saved) = setup(Language::English, true);
+        waiting.workspace = Workspace {
+            controls: SyncProgress::Ready,
+            notes: SyncProgress::Ready,
+        };
+        let mut frame = |time, expected| {
+            window.run_at(time, vec![], |ui| {
+                assert_eq!(
+                    waiting.show(ui, &saved, motion, Progress::SignedIn { voice_percent: None }),
+                    expected
+                );
+            })
+        };
+        let ready = frame(1.0, Outcome::Stay);
+        for label in [
+            "All set",
+            "Shortcuts and wheels · Up to date",
+            "Notes · Download complete",
+        ] {
+            find(&ready.widgets, label);
+        }
+        let next = if motion == MotionPreference::Normal {
+            1.31
+        } else {
+            1.001
+        };
+        assert!(frame(next, Outcome::Done).shapes.is_empty());
     }
 }
 
 #[test]
-fn only_an_already_visible_download_gets_a_final_check() {
+fn voice_completion_does_not_move_rows_or_wait_for_the_intro() {
     let window = Window::new(vec2(1200.0, 760.0), 1.0, 1.0);
     for short in [true, false] {
         let (mut waiting, saved) = setup(Language::Spanish, true);
@@ -145,7 +153,8 @@ fn only_an_already_visible_download_gets_a_final_check() {
         };
         assert!(!frame(1.0, Some(12)).1);
         if short {
-            assert!(frame(1.5, None).1);
+            assert!(!frame(1.01, None).1);
+            assert!(frame(1.32, None).1);
             continue;
         }
         let (out, done) = frame(4.0, Some(95));
@@ -520,4 +529,147 @@ fn account_voice_replaces_a_different_completed_draft() {
     assert!(matches!(waiting.preparation, Preparation::Ready));
     waiting.use_profile_voice(Language::English, Some(app_voice::voices(Language::English)[0].id));
     assert!(matches!(waiting.preparation, Preparation::Idle));
+}
+
+#[test]
+fn each_cloud_task_can_finish_first_and_neither_can_be_bypassed_by_cached_voice() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let voice = Progress::SignedIn { voice_percent: None };
+    for controls_first in [false, true] {
+        let (mut waiting, saved) = setup(Language::English, true);
+        let mut draw = |time, controls, notes| {
+            waiting.workspace = Workspace { controls, notes };
+            let mut result = Outcome::Stay;
+            let output = window.run_at(time, vec![], |ui| {
+                result = waiting.show(ui, &saved, MotionPreference::Reduced, voice);
+            });
+            (result, output)
+        };
+        let working = SyncProgress::Working;
+        let ready = SyncProgress::Ready;
+        assert_eq!(draw(0., working, working).0, Outcome::Stay);
+        let (first, second) = if controls_first {
+            (ready, working)
+        } else {
+            (working, ready)
+        };
+        let (result, output) = draw(1., first, second);
+        assert_eq!(result, Outcome::Stay);
+        let (done, pending) = if controls_first {
+            ("Shortcuts and wheels · Up to date", "Notes")
+        } else {
+            ("Notes · Download complete", "Shortcuts and wheels")
+        };
+        find(&output.widgets, done);
+        find(&output.widgets, &format!("{pending} · Syncing…"));
+        assert!(!output.widgets.iter().any(|w| w.text == "All set"));
+        assert_eq!(draw(2., ready, ready).0, Outcome::Stay);
+        assert_eq!(draw(2.001, ready, ready).0, Outcome::Done);
+    }
+}
+
+#[test]
+fn failed_download_keeps_the_editor_available_and_retry_only_targets_failed_tasks() {
+    use app_window::test_support::pointer;
+    for language in Language::ALL {
+        for zoom in [1., 2.] {
+            for (button, expected) in [
+                (Text::TryAgain, Outcome::RetrySync),
+                (Text::Continue, Outcome::Continue),
+            ] {
+                let window = Window::new(crate::MIN_SIZE, 1., zoom);
+                let (mut waiting, saved) = setup(language, true);
+                waiting.preparation = Preparation::Ready;
+                waiting.workspace = Workspace {
+                    controls: SyncProgress::Ready,
+                    notes: SyncProgress::Failed,
+                };
+                let mut result = Outcome::Stay;
+                let mut draw = |events| {
+                    window.frame(events, |ui| {
+                        result = waiting.show(
+                            ui,
+                            &saved,
+                            MotionPreference::Reduced,
+                            Progress::SignedIn { voice_percent: None },
+                        );
+                    })
+                };
+                draw(vec![]);
+                let widgets = draw(vec![]);
+                let first = find(&widgets, language.text(Text::TryAgain)).rect;
+                let second = find(&widgets, language.text(Text::Continue)).rect;
+                assert!(!first.intersects(second));
+                let error = find(
+                    &widgets,
+                    &format!(
+                        "{} · {}",
+                        language.text(Text::Notes),
+                        language.text(Text::SetupSyncFailed)
+                    ),
+                )
+                .rect;
+                assert!(error.bottom() < first.top());
+                for widget in &widgets {
+                    assert!(
+                        window.screen().contains_rect(widget.rect),
+                        "{language:?}@{zoom}: {widget:?}"
+                    );
+                }
+                let center = find(&widgets, language.text(button)).rect.center();
+                draw(pointer(center, Some(true)));
+                draw(pointer(center, Some(false)));
+                assert_eq!(result, expected);
+                assert!(matches!(waiting.preparation, Preparation::Ready));
+                assert_eq!(waiting.workspace.controls, SyncProgress::Ready);
+            }
+        }
+    }
+}
+
+#[test]
+fn sync_uses_green_spinners_and_stops_animation_when_reduced_or_failed() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let (mut waiting, saved) = setup(Language::English, true);
+    let success = Palette::of(window.context()).base.success;
+    let mut frame = |time, motion, state| {
+        waiting.workspace = Workspace {
+            controls: state,
+            notes: state,
+        };
+        let out = window.run_at(time, vec![], |ui| {
+            assert_eq!(
+                waiting.show(ui, &saved, motion, Progress::SignedIn { voice_percent: None }),
+                Outcome::Stay
+            );
+        });
+        let arcs = out
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                Shape::Path(path)
+                    if path.points.len() == 25 && path.stroke.color == egui::epaint::ColorMode::Solid(success) =>
+                {
+                    Some(path.points[0])
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        (arcs, out.repaint_delay)
+    };
+    let working = SyncProgress::Working;
+    frame(0., MotionPreference::Normal, working);
+    let first = frame(1., MotionPreference::Normal, working);
+    let next = frame(1.2, MotionPreference::Normal, working);
+    assert_eq!(first.0.len(), 2);
+    assert_ne!(first.0, next.0);
+    let reduced = frame(2., MotionPreference::Reduced, working);
+    assert_eq!(reduced.0, frame(2.3, MotionPreference::Reduced, working).0);
+    assert_eq!(frame(3., MotionPreference::Reduced, working).1, Duration::MAX);
+    frame(4., MotionPreference::Normal, SyncProgress::Failed);
+    // Adding interactive recovery buttons requests an egui layout pass.
+    frame(4.1, MotionPreference::Normal, SyncProgress::Failed);
+    let stopped = frame(5., MotionPreference::Normal, SyncProgress::Failed);
+    assert!(stopped.0.is_empty());
+    assert_eq!(stopped.1, Duration::MAX);
 }

@@ -145,3 +145,86 @@ impl Notes {
         )
     }
 }
+
+// ----------------------------- MARK: Account downloads
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DownloadState {
+    Idle,
+    WaitingForStorage,
+    Adding,
+    Replacing,
+    Failed,
+}
+
+impl Notes {
+    pub fn has_storage(&self) -> bool {
+        self.store.is_some()
+    }
+
+    pub fn download_state(&self) -> DownloadState {
+        if self.loading || self.deleting {
+            DownloadState::WaitingForStorage
+        } else {
+            self.download
+        }
+    }
+
+    /// Omit the placeholder. A known ID with no revision is protected from replacement.
+    pub fn download_index(&mut self) -> Option<std::collections::HashMap<String, Option<u64>>> {
+        if !matches!(self.download_state(), DownloadState::Idle | DownloadState::Failed) || self.store.is_none() {
+            return None;
+        }
+        if self.notes.is_empty() {
+            self.download = DownloadState::Failed;
+            return None;
+        }
+        self.download = DownloadState::Idle;
+        let mut index = std::collections::HashMap::new();
+        for note in self.notes.iter().filter(|n| !n.placeholder) {
+            index.insert(note.id.clone(), note.download_base());
+        }
+        for (_, note) in &self.trash {
+            index.insert(note.id.clone(), None);
+        }
+        Some(index)
+    }
+
+    /// Revalidate after the GET. Local editing, uploading or deletion takes precedence.
+    pub fn receive(&mut self, id: String, expected: Option<u64>, remote: Remote) {
+        let Some(store) = &self.store else { return };
+        if self.download_state() != DownloadState::Idle || self.trash.iter().any(|(_, n)| n.id == id) {
+            return;
+        }
+        self.download = match (self.notes.iter().find(|n| n.id == id), expected) {
+            (None, None) => DownloadState::Adding,
+            (Some(note), Some(base)) if note.download_base() == Some(base) && remote.server > base => {
+                DownloadState::Replacing
+            }
+            _ => return,
+        };
+        store.send(Command::Download(id, expected, remote));
+    }
+
+    pub(super) fn apply_download(&mut self, note: crate::Note) {
+        if let Some(index) = self.notes.iter().position(|n| n.id == note.id || n.placeholder) {
+            let replacing = !self.notes[index].placeholder;
+            self.notes[index] = note;
+            // An empty editor may already hold an unfinished New Note name.
+            if replacing && index == self.active {
+                self.editor.select();
+            }
+        } else {
+            self.notes.push(note);
+        }
+    }
+}
+
+impl crate::Note {
+    fn download_base(&self) -> Option<u64> {
+        if self.save != LocalSave::Saved || self.pending_upload() || self.cloud.uploading {
+            return None;
+        }
+        self.cloud.receipt.as_ref().map(|r| r.server)
+    }
+}

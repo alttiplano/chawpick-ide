@@ -464,17 +464,22 @@ fn leaving_onboarding_drops_scene_and_stops_all_repaints() {
         panic!("expected browser sign-in")
     };
     assert!(store.preferences().voice_pending);
-    window.run_at(1.25, Vec::new(), |ui| {
-        assert_eq!(
-            waiting.show(
-                ui,
-                store.preferences(),
-                MotionPreference::Normal,
-                crate::onboarding::Progress::SignedIn { voice_percent: None }
-            ),
-            crate::onboarding::WaitingOutcome::Done
-        );
-    });
+    for (time, expected) in [
+        (1.25, crate::onboarding::WaitingOutcome::Stay),
+        (1.28, crate::onboarding::WaitingOutcome::Done),
+    ] {
+        window.run_at(time, Vec::new(), |ui| {
+            assert_eq!(
+                waiting.show(
+                    ui,
+                    store.preferences(),
+                    MotionPreference::Reduced,
+                    crate::onboarding::Progress::SignedIn { voice_percent: None }
+                ),
+                expected
+            );
+        });
+    }
     drop(waiting);
     assert!(onboarding.is_none());
 
@@ -531,21 +536,27 @@ fn cancellation_returns_to_get_started_and_allows_a_new_attempt() {
 }
 
 #[test]
-fn only_an_unfinished_install_restores_waiting() {
+fn restored_sessions_resume_only_unfinished_voice_work_in_the_background() {
     let profile = TempProfile::new();
     profile.write(r#"{"language":"es","voice":"es-3","onboarding_step":"get_started"}"#);
     let mut store = PreferenceStore::load_from(profile.file());
-    assert!(Stage::restore_pending(store.preferences(), 1.0).is_none());
+    assert!(crate::profile::pending_voice(store.preferences(), Language::Spanish).is_none());
     store.set_voice_pending(true);
     drop(store);
     let mut restored = PreferenceStore::load_from(profile.file());
     assert!(matches!(
-        Stage::restore_pending(restored.preferences(), 2.0),
-        Some(Stage::Waiting(_))
+        crate::profile::pending_voice(restored.preferences(), Language::Spanish),
+        Some("es-3")
     ));
     assert_eq!(restored.preferences().voice.as_deref(), Some("es-3"));
     assert!(!restored.preferences().music_paused);
     restored.set_voice_pending(false);
     drop(restored);
-    assert!(Stage::restore_pending(PreferenceStore::load_from(profile.file()).preferences(), 3.0).is_none());
+    assert!(
+        crate::profile::pending_voice(
+            PreferenceStore::load_from(profile.file()).preferences(),
+            Language::Spanish
+        )
+        .is_none()
+    );
 }

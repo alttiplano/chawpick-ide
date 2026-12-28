@@ -167,6 +167,14 @@ IDE/
   The trash view can restore any entry with its ID and a unique name. Closing the modal also
   discards recovery for deletes still in flight. Local files are plain text. Deletion
   only affects this device. The feature never handles credentials or makes HTTP requests.
+- [Note downloads](crates/ui/src/ide/note_sync/download.rs) run on profile entry and
+  reconnection. The [session client](crates/account/src/session/notes.rs) validates each
+  page of up to 50 summaries, follows increasing cursors and fetches missing or newer
+  Markdown bodies. The receiver bounds the backlog and waits for each local write.
+  Replacements wait until the Notes dialog closes. IDs with unsent edits stay local until
+  the next manual upload can check for conflicts. The writer rechecks disk contents and
+  receipts under the profile lock. An empty page or a failed request never deletes files.
+  Retry uses the revisions already saved, and sign-out detaches the profile's receiver.
 - `App` owns one [Radar monitor](crates/ui/src/ide/title_bar/left/tools/radar/engine/src/monitor.rs).
   `Ide` passes the same readings to the dropdown and the [status bar](crates/ui/src/ide/status_bar/radar_pin/mod.rs).
   While the workspace is visible, a worker samples all metrics with Radar open and only pinned metrics
@@ -206,6 +214,13 @@ IDE/
   the onboarding draft and built-in defaults, ignoring the old shared `settings.json`. Concurrent
   first logins for the same account open the first complete file without overwriting it.
   Storage failures offer retry, temporary use or sign-out.
+- An explicit sign-in always passes through the [workspace checklist](crates/ui/src/onboarding/screens/waiting/mod.rs).
+  The active profile starts controls and note downloads independently of voice installation.
+  The same workers continue in the editor. Each row reflects its own result. A fast response
+  can paint completed rows immediately. Reduced motion uses static indicators and event-driven
+  redraws. A failure offers targeted retry or entry with local data. Unresolved controls
+  remain available for review from the bell. Restoring a session skips the checklist and
+  resumes pending voice work and synchronization in the background.
 - The [preference writer](crates/preferences/src/file.rs) locks each destination and
   [merges](crates/preferences/src/file/merge.rs) edits against the latest on-disk values before
   replacing the file atomically. A shortcut transfer includes both bindings. Concurrent assignments

@@ -7,7 +7,7 @@ use app_account::{SyncClient, SyncError};
 use app_preferences::{Controls, ControlsFile, ControlsReview, SaveState};
 use eframe::egui;
 
-use crate::App;
+use crate::{App, SyncProgress};
 
 const QUIET: Duration = Duration::from_secs(5);
 const RETRIES: [u64; 4] = [10, 30, 120, 300];
@@ -102,6 +102,22 @@ impl ControlSync {
         self.schedule.attempts = 0;
     }
 
+    fn progress(&self, paused: bool, save: SaveState) -> SyncProgress {
+        if self.review.is_some() {
+            SyncProgress::Review
+        } else if paused || save == SaveState::Failed {
+            SyncProgress::Failed
+        } else if self.running.is_some() {
+            SyncProgress::Working
+        } else if self.alert.is_some_and(|alert| alert != Alert::Pending) {
+            SyncProgress::Failed
+        } else if self.schedule.due.is_some() || !self.checked_disk || self.ready.is_some() {
+            SyncProgress::Working
+        } else {
+            SyncProgress::Ready
+        }
+    }
+
     fn poll(&mut self, now: Instant, generation: u64) {
         let Some(job) = self.running.as_ref() else { return };
         let result = match job.result.try_recv() {
@@ -147,13 +163,15 @@ impl ControlSync {
 }
 
 impl App {
-    pub(super) fn update_controls(&mut self, ctx: &egui::Context) {
-        let Some(session) = self.account.session() else { return };
+    pub(super) fn update_controls(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
+        let Some(session) = self.account.session() else {
+            return SyncProgress::Local;
+        };
         let sync = &mut self.control_sync;
         let now = Instant::now();
         let generation = self.preference_store.controls_generation();
         let (settings, wheel, offline) = self.ide.controls_context();
-        let paused = offline || session.is_offline();
+        let paused = os_offline || offline || session.is_offline();
         if sync.schedule.observe(now, generation, settings, paused) {
             sync.ready = None;
             sync.review = None;
@@ -214,6 +232,7 @@ impl App {
         if self.ide.set_controls_alert(sync.alert) {
             ctx.request_repaint();
         }
+        sync.progress(paused, self.preference_store.save_state())
     }
 }
 
@@ -332,6 +351,34 @@ impl From<SyncError> for Alert {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation_distinguishes_a_pending_exchange_a_failure_and_an_applied_snapshot() {
+        let mut sync = ControlSync::default();
+        let now = Instant::now();
+        sync.schedule.observe(now, 0, false, false);
+        assert_eq!(sync.progress(false, SaveState::Pending), SyncProgress::Working);
+        assert_eq!(sync.progress(true, SaveState::Saved), SyncProgress::Failed);
+        assert_eq!(sync.progress(false, SaveState::Failed), SyncProgress::Failed);
+        let (send, result) = mpsc::channel();
+        sync.schedule.due = None;
+        sync.checked_disk = true;
+        sync.running = Some(Job {
+            result,
+            cancelled: Arc::default(),
+            edited: Arc::default(),
+            generation: 0,
+        });
+        assert_eq!(sync.progress(false, SaveState::Saved), SyncProgress::Working);
+        assert!(send.send(Err(Alert::Network)).is_ok());
+        sync.poll(now, 0);
+        assert_eq!(sync.progress(false, SaveState::Saved), SyncProgress::Failed);
+        sync.retry();
+        assert!(sync.schedule.due.is_some());
+        sync.schedule.due = None;
+        sync.alert = None;
+        assert_eq!(sync.progress(false, SaveState::Saved), SyncProgress::Ready);
+    }
 
     #[test]
     fn edits_wait_for_quiet_or_close_whichever_comes_first() {

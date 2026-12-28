@@ -247,7 +247,7 @@ impl Files {
     }
 
     pub(super) fn split(&mut self, id: &str, remote: Remote, name: String) -> io::Result<(String, Note)> {
-        let _lock = self.lock()?;
+        let lock = self.lock()?;
         self.check(id)?;
         let (body, meta) = self.originals.get(id).ok_or(ErrorKind::InvalidData)?;
         if meta.cloud.as_ref().is_some_and(|old| old.server >= remote.server) {
@@ -258,6 +258,33 @@ impl Files {
         let copy = Note::new(String::new()).id;
         // The local version must be durable before replacing the original.
         self.persist(&copy, body.clone(), name, revision, None)?;
+        let original = self.install(id, remote, local, lock)?;
+        Ok((copy, original))
+    }
+
+    /// Recheck both the disk and the acknowledged revision under the same lock.
+    pub(super) fn download(&mut self, id: &str, expected: Option<u64>, remote: Remote) -> io::Result<Note> {
+        let lock = self.lock()?;
+        let exists = self.check(id)?;
+        let local = match (exists, expected) {
+            (false, None) if remote.server > 0 => 1,
+            (true, Some(server)) if remote.server > server => {
+                let (body, meta) = &self.originals[id];
+                let receipt = meta.cloud.as_ref().ok_or(ErrorKind::InvalidData)?;
+                if receipt.server != server
+                    || receipt.local != meta.local_revision
+                    || !receipt.matches(meta.name.as_deref().unwrap_or_default(), body)
+                {
+                    return Err(ErrorKind::AlreadyExists.into());
+                }
+                meta.local_revision.checked_add(1).ok_or(ErrorKind::InvalidData)?
+            }
+            _ => return Err(ErrorKind::AlreadyExists.into()),
+        };
+        self.install(id, remote, local, lock)
+    }
+
+    fn install(&mut self, id: &str, remote: Remote, local: u64, lock: File) -> io::Result<Note> {
         let receipt = Receipt::new(local, remote.server, &remote.name, &remote.body);
         self.persist(
             id,
@@ -266,14 +293,15 @@ impl Files {
             local,
             Some(receipt.clone()),
         )?;
-        drop(_lock);
+        // Parsing a large document must not stall autosaves in other windows.
+        drop(lock);
         let mut original = Note::load(id.to_owned(), remote.body);
         original.name = remote.name;
         original.revision = local;
         original.save = LocalSave::Saved;
         original.cloud.confirmed = Some(local);
         original.cloud.receipt = Some(receipt);
-        Ok((copy, original))
+        Ok(original)
     }
 
     pub(super) fn delete(&mut self, id: &str) -> io::Result<()> {

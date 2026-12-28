@@ -5,7 +5,7 @@ mod storage;
 mod ui;
 
 use app_i18n::{Language, Text};
-pub use cloud::{Notice, Outcome, Remote, Upload};
+pub use cloud::{DownloadState, Notice, Outcome, Remote, Upload};
 use egui::{Context, Ui};
 use model::{LocalSave, Note};
 use std::{
@@ -28,6 +28,7 @@ pub struct Notes {
     due: Option<Instant>,
     notice: Option<Text>,
     loading: bool,
+    download: DownloadState,
     deleting: bool,
     trash: Vec<(usize, Note)>,
     trash_open: bool,
@@ -51,6 +52,7 @@ impl Notes {
             transfer: None,
             notice: None,
             loading,
+            download: DownloadState::Idle,
             deleting: false,
             trash: Vec::new(),
             trash_open: false,
@@ -249,6 +251,15 @@ impl Notes {
         while let Some(reply) = self.store.as_ref().and_then(Store::poll) {
             self.alerts_changed = true;
             match reply {
+                Reply::Downloaded(result) => {
+                    self.download = match result {
+                        Ok(note) => {
+                            self.apply_download(*note);
+                            DownloadState::Idle
+                        }
+                        Err(_) => DownloadState::Failed,
+                    };
+                }
                 Reply::Loaded(result) => {
                     self.loading = false;
                     match result {
@@ -352,21 +363,31 @@ impl Notes {
         }
     }
 
+    pub fn retry_load(&mut self) {
+        if self.notes.is_empty()
+            && !self.loading
+            && let Some(store) = &self.store
+        {
+            self.loading = true;
+            self.notice = None;
+            self.download = DownloadState::Idle;
+            store.send(Command::Load);
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, lang: Language) {
         self.poll();
-        if self.loading || self.notes.is_empty() {
+        // A login refresh can finish between opening the dialog and its first frame.
+        let loading = self.loading || self.download == DownloadState::Replacing;
+        if loading || self.notes.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.4);
-                if self.loading {
+                if loading {
                     ui.label(lang.text(Text::NoteLoading));
                 } else {
                     ui.label(lang.text(Text::NoteLoadError));
-                    if ui.button(lang.text(Text::TryAgain)).clicked()
-                        && let Some(store) = &self.store
-                    {
-                        self.loading = true;
-                        self.notice = None;
-                        store.send(Command::Load);
+                    if ui.button(lang.text(Text::TryAgain)).clicked() {
+                        self.retry_load();
                     }
                 }
             });

@@ -25,6 +25,24 @@ impl App {
         self.apply_profile(ctx);
     }
 
+    /// Use the same per-profile jobs before and after the transition to the editor.
+    pub(super) fn prepare_workspace(
+        &mut self,
+        ctx: &egui::Context,
+        network: app_window::OsConnectivity,
+    ) -> crate::onboarding::Workspace {
+        let Some(session) = self.account.session() else {
+            return crate::onboarding::Workspace::local();
+        };
+        let offline = network == app_window::OsConnectivity::Offline;
+        let notes = self.ide.update_notes(ctx, &self.preference_store, session, offline);
+        if notes == crate::SyncProgress::Local {
+            return crate::onboarding::Workspace::local();
+        }
+        let controls = self.update_controls(ctx, offline);
+        crate::onboarding::Workspace { controls, notes }
+    }
+
     pub(super) fn prepare_profile(&mut self, ui: &mut egui::Ui) -> bool {
         let store = &mut self.preference_store;
         let Some(session) = self.account.session() else {
@@ -67,9 +85,24 @@ impl App {
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.use_profile_voice(self.language, self.preference_store.preferences().voice.as_deref());
             self.preference_store.set_voice_pending(true);
+        } else if let Some(id) = pending_voice(self.preference_store.preferences(), self.language) {
+            // Restored sessions never need the browser or the blocking checklist.
+            self.ide.voice.update(ui.ctx(), Some(id));
+            self.preference_store.set_voice_pending(false);
         }
         state == ProfileState::Ready
     }
+}
+
+pub(crate) fn pending_voice(saved: &app_preferences::Preferences, language: Language) -> Option<&'static str> {
+    saved.voice_pending.then(|| {
+        saved
+            .voice
+            .as_deref()
+            .and_then(app_voice::find)
+            .unwrap_or(&app_voice::voices(language)[0])
+            .id
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

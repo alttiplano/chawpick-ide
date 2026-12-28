@@ -18,6 +18,7 @@ pub(super) use transfer::{Export, Transfer, export_file_name};
 
 pub(super) enum Command {
     Load,
+    Download(String, Option<u64>, Remote),
     Save(Upload, Option<Receipt>, bool),
     Confirm(Upload, u64),
     Split(String, Remote, String, String),
@@ -26,6 +27,7 @@ pub(super) enum Command {
 }
 
 pub(super) enum Reply {
+    Downloaded(io::Result<Box<Note>>),
     Loaded(io::Result<(Vec<Note>, bool)>),
     Saved(Upload, bool, io::Result<Option<String>>),
     Confirmed(String, io::Result<Receipt>),
@@ -65,6 +67,9 @@ impl Store {
             for job in queue {
                 let reply = match job {
                     Command::Load => Reply::Loaded(files.load()),
+                    Command::Download(id, expected, remote) => {
+                        Reply::Downloaded(files.download(&id, expected, remote).map(Box::new))
+                    }
                     Command::Save(mut data, receipt, manual) => {
                         if copies.contains_key(&data.id) {
                             data.base = 0;

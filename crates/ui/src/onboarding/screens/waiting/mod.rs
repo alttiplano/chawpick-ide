@@ -3,6 +3,7 @@ mod checklist;
 use checklist::{Action, Metrics, Reopen, Status};
 use std::time::Duration;
 
+use crate::SyncProgress;
 use crate::onboarding::preparation::Preparation;
 use app_i18n::Language;
 use app_preferences::Preferences;
@@ -17,6 +18,29 @@ use crate::onboarding::{
 };
 use app_design::motion::{MotionPreference, ease_out_cubic};
 use app_window::frame;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Workspace {
+    pub controls: SyncProgress,
+    pub notes: SyncProgress,
+}
+
+impl Workspace {
+    pub(crate) fn local() -> Self {
+        Self {
+            controls: SyncProgress::Local,
+            notes: SyncProgress::Local,
+        }
+    }
+
+    fn failed(self) -> bool {
+        [self.controls, self.notes].contains(&SyncProgress::Failed)
+    }
+
+    fn working(self) -> bool {
+        [self.controls, self.notes].contains(&SyncProgress::Working)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Progress {
@@ -35,6 +59,8 @@ impl Progress {
 pub(crate) enum Outcome {
     Stay,
     ReopenBrowser,
+    RetrySync,
+    Continue,
     Done,
     WithoutVoice(&'static str, app_voice::InstallError),
 }
@@ -56,6 +82,7 @@ pub(crate) struct Waiting {
     completed: Option<f64>,
     copied_until: f64,
     preparation: Preparation,
+    pub(crate) workspace: Workspace,
 }
 
 impl Waiting {
@@ -71,6 +98,7 @@ impl Waiting {
             completed: None,
             copied_until: 0.0,
             preparation: Preparation::default(),
+            workspace: Workspace::local(),
         }
     }
 
@@ -100,6 +128,19 @@ impl Waiting {
             let ctx = ctx.clone();
             app_voice::VoiceInstall::start(self.resume.voices.voice(language).id, move || ctx.request_repaint())
         })
+    }
+
+    /// Continuing after another service fails must not cancel an active voice download.
+    pub(crate) fn take_voice(&mut self, language: Language) -> Option<crate::voice::Recovery> {
+        if let Preparation::Running(job) = std::mem::take(&mut self.preparation) {
+            Some(crate::voice::Recovery::Running {
+                id: self.resume.voices.voice(language).id,
+                job,
+                attempt: 0,
+            })
+        } else {
+            None
+        }
     }
 
     pub(crate) fn resume(mut self, music_paused: bool) -> Onboarding {
@@ -147,7 +188,7 @@ impl Waiting {
             theme: saved.theme,
             voice: self.resume.voices.voice(language).name,
             progress,
-            voice_check: (exit / style::WAITING_CONFIRM).min(1.0),
+            workspace: self.workspace,
             notice,
             reopen,
         };
@@ -182,8 +223,11 @@ impl Waiting {
                                 .background
                                 .gamma_multiply(style::WAITING_OVERLAY_OPACITY * bg_reveal),
                         );
-                        let expand = if signed_in { reveal(elapsed, 0.0) } else { 0.0 };
-                        let metrics = Metrics::new(column, expand);
+                        let metrics = if signed_in {
+                            Metrics::checklist(column)
+                        } else {
+                            Metrics::browser(column)
+                        };
                         if let Some(logos) = &mut self.scene.artwork {
                             status.paint_departure(ui, frame, column, logos, &metrics, elapsed);
                         }
@@ -198,14 +242,18 @@ impl Waiting {
             });
         match action {
             Action::None => Outcome::Stay,
-            Action::WithoutVoice => match progress {
+            Action::Continue => match progress {
                 Progress::Failed(reason) => Outcome::WithoutVoice(self.resume.voices.voice(language).id, reason),
-                _ => Outcome::Stay,
+                _ => Outcome::Continue,
             },
-            Action::RetryVoice => {
+            Action::Retry => {
                 self.preparation.retry();
                 ui.ctx().request_repaint();
-                Outcome::Stay
+                if self.workspace.failed() {
+                    Outcome::RetrySync
+                } else {
+                    Outcome::Stay
+                }
             }
             Action::ReopenBrowser => {
                 self.reopen_clicked_at = Some(now);
@@ -221,29 +269,33 @@ impl Waiting {
 
     /// None lets the editor draw immediately, without an extra checklist frame.
     fn advance(&mut self, ui: &Ui, progress: Progress, now: f64, visible: bool, animate: bool) -> Option<Timing> {
-        if matches!(
-            progress,
-            Progress::SignedIn { voice_percent: Some(_) } | Progress::Failed(_)
-        ) && visible
-        {
+        if progress.signed_in() && visible {
             self.checklist_started.get_or_insert(now);
         }
-        let elapsed = if animate {
+        let finished = matches!(progress, Progress::SignedIn { voice_percent: None })
+            && !self.workspace.working()
+            && !self.workspace.failed();
+        let elapsed = if animate && !finished {
             (now - self.checklist_started.unwrap_or(self.started)) as f32
         } else {
             f32::INFINITY
         };
-        // Only finish a voice row the user has already seen. Never wait for the checklist to play.
-        let exit = if matches!(progress, Progress::SignedIn { voice_percent: None }) {
-            if !animate || self.checklist_started.is_none() || elapsed <= style::WAITING_REVEAL[3] {
+        // Always paint the signed-in checklist. Fast responses skip straight to the
+        // completed rows without waiting for any reveal animation or minimum timer.
+        let exit = if finished && self.checklist_started.is_some() {
+            if !animate && self.completed.is_some() {
                 return None;
             }
             let age = (now - *self.completed.get_or_insert(now)) as f32;
             if age >= style::WAITING_EXIT {
                 return None;
             }
+            if !animate {
+                ui.ctx().request_repaint();
+            }
             age
         } else {
+            self.completed = None;
             0.0
         };
         if matches!(progress, Progress::Browser { copied: true }) {
@@ -289,11 +341,16 @@ impl Waiting {
         };
         if animate {
             let intro_end = if progress.signed_in() {
-                style::WAITING_REVEAL[3] + style::WAITING_ROW_FADE
+                style::WAITING_REVEAL[5] + style::WAITING_ROW_FADE
             } else {
                 style::START_EXIT_WAITING_END
             };
-            if matches!(progress, Progress::Failed(_)) && elapsed >= intro_end {
+            if progress.signed_in()
+                && !self.workspace.working()
+                && !matches!(progress, Progress::SignedIn { voice_percent: Some(_) })
+                && !finished
+                && elapsed >= intro_end
+            {
                 return Some(Timing {
                     elapsed,
                     exit,

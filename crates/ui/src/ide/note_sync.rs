@@ -1,15 +1,33 @@
+mod download;
+
+use crate::SyncProgress;
 use app_account::{Session, SyncClient, SyncError};
 use app_notes::{Notes, Outcome, Remote, Upload};
+use download::Download;
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Default)]
 pub(super) struct NoteSync {
+    download: Download,
     jobs: Vec<(std::sync::Arc<Upload>, Receiver<Outcome>)>,
 }
 
 impl NoteSync {
-    pub(super) fn update(&mut self, ctx: &egui::Context, notes: &mut Notes, session: &Session, offline: bool) {
+    pub(super) fn retry(&mut self) {
+        if matches!(self.download, Download::Failed) {
+            self.download = Download::Pending;
+        }
+    }
+
+    pub(super) fn update(
+        &mut self,
+        ctx: &egui::Context,
+        notes: &mut Notes,
+        session: &Session,
+        offline: bool,
+        editing: bool,
+    ) -> SyncProgress {
         let mut i = 0;
         while i < self.jobs.len() {
             let outcome = match self.jobs[i].1.try_recv() {
@@ -49,6 +67,10 @@ impl NoteSync {
                 ctx.request_repaint();
             }
         }
+        self.download
+            .update(ctx, notes, offline || session.is_offline(), editing, || {
+                session.sync_client()
+            })
     }
 }
 

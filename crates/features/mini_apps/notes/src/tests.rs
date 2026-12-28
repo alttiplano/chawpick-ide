@@ -802,3 +802,97 @@ fn local_conflict_rebinds_queued_writes_before_manual_upload() {
     assert_eq!(copy.name, "New B");
     assert_eq!(copy.base, 0);
 }
+
+fn downloaded(server: u64, body: &str) -> Remote {
+    Remote {
+        server,
+        name: "Example".into(),
+        body: body.into(),
+    }
+}
+
+fn drain_download(app: &mut Notes) {
+    wait_until(|| {
+        app.poll();
+        matches!(app.download_state(), DownloadState::Idle | DownloadState::Failed)
+    });
+}
+
+#[test]
+fn downloaded_notes_keep_server_ids_and_revisions_across_restarts_without_an_upload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    assert!(app.download_index().unwrap().is_empty());
+    let id = "a".repeat(32);
+    app.receive(id.clone(), None, downloaded(3, "one"));
+    drain_download(&mut app);
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.download_index().unwrap()[&id], Some(3));
+    assert!(app.take_upload().is_none());
+    assert!(app.take_notices().unwrap().is_empty());
+    app.receive(id.clone(), Some(3), downloaded(4, "two"));
+    drain_download(&mut app);
+    app.receive(id.clone(), Some(3), downloaded(5, "late"));
+    assert_eq!(app.download_state(), DownloadState::Idle);
+    drop(app);
+    let mut app = open(&window, tmp.path());
+    assert_eq!(app.notes.len(), 1);
+    assert_eq!(app.notes[0].id, id);
+    assert_eq!(app.notes[0].body, "two");
+    assert!(!app.notes[0].pending_upload());
+    app.act(Action::Rename("My edit".into()), window.context());
+    assert_eq!(manual(&mut app, &window).base, 4);
+}
+
+#[test]
+fn edits_and_deletion_during_a_download_protect_the_local_buffer_and_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    let id = "b".repeat(32);
+    app.receive(id.clone(), None, downloaded(1, "one"));
+    drain_download(&mut app);
+    app.act(Action::Rename("Local".into()), window.context());
+    app.receive(id.clone(), Some(1), downloaded(2, "remote"));
+    wait_until(|| {
+        app.poll();
+        app.notes[0].save == LocalSave::Saved
+    });
+    assert_eq!(app.download_index().unwrap()[&id], None);
+    assert_eq!(app.notes[0].name, "Local");
+    assert_eq!(app.notes[0].body, "one");
+    app.act(Action::Delete, window.context());
+    wait_until(|| {
+        app.poll();
+        !app.deleting
+    });
+    app.receive(id.clone(), Some(1), downloaded(3, "remote"));
+    assert!(app.notes[0].placeholder);
+    assert_eq!(app.download_index().unwrap()[&id], None);
+    app.close();
+    app.receive(id, Some(1), downloaded(3, "remote"));
+    assert_eq!(app.download_state(), DownloadState::Idle);
+    assert!(app.take_upload().is_none());
+}
+
+#[test]
+fn a_parallel_windows_edit_is_not_replaced_by_a_login_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut app = open(&window, tmp.path());
+    let id = "c".repeat(32);
+    app.receive(id.clone(), None, downloaded(1, "one"));
+    drain_download(&mut app);
+    let mut other = open(&window, tmp.path());
+    other.act(Action::Rename("Other".into()), window.context());
+    drop(other);
+    app.receive(id, Some(1), downloaded(2, "new"));
+    drain_download(&mut app);
+    assert_eq!(app.download_state(), DownloadState::Failed);
+    assert_eq!(app.notes[0].body, "one");
+    drop(app);
+    let restored = open(&window, tmp.path());
+    assert_eq!(restored.notes[0].name, "Other");
+    assert!(restored.notes[0].pending_upload());
+}

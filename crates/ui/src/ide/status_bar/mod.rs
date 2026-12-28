@@ -72,6 +72,7 @@ impl StatusBar {
                             .map(|action| match action {
                                 NotificationAction::RetrySave => Clicked::RetrySave,
                                 NotificationAction::RetryControls => Clicked::RetryControls,
+                                NotificationAction::RetryNotes => Clicked::RetryNotes,
                                 NotificationAction::ReviewControls => Clicked::ReviewControls,
                             });
                         let Some(view) = radar else {
