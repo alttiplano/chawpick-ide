@@ -236,11 +236,9 @@ impl Notes {
             }
             Action::SaveToCloud => self.request_upload(),
             Action::Retry => self.save_local(),
-            Action::Dismiss => {
-                if self.notice.take().is_none() {
-                    self.notes[self.active].cloud.issue = None;
-                    self.alerts_changed = true;
-                }
+            Action::Dismiss if self.notice.take().is_none() => {
+                self.notes[self.active].cloud.issue = None;
+                self.alerts_changed = true;
             }
             _ => {}
         }

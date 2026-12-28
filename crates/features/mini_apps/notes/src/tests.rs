@@ -942,6 +942,23 @@ fn local_save_failure_clears_on_retry_even_when_the_note_is_local_only() {
 }
 
 #[test]
+fn dismiss_clears_the_visible_notice_before_the_cloud_error() {
+    let ctx = Context::default();
+    let mut app = Notes::open(&ctx, None);
+    app.notice = Some(Text::NoteFileError);
+    app.notes[0].cloud.issue = Some(Text::NoteCloudOffline);
+
+    app.act(Action::Dismiss, &ctx);
+    assert!(app.notice.is_none());
+    assert_eq!(app.notes[0].cloud.issue, Some(Text::NoteCloudOffline));
+    assert!(app.take_notices().is_none());
+
+    app.act(Action::Dismiss, &ctx);
+    assert!(app.notes[0].cloud.issue.is_none());
+    assert!(app.take_notices().unwrap().is_empty());
+}
+
+#[test]
 fn manual_upload_only_acknowledges_the_clicked_revision_and_retries_are_explicit() {
     let tmp = tempfile::tempdir().unwrap();
     let window = Window::new(vec2(920., 480.), 1., 1.);
