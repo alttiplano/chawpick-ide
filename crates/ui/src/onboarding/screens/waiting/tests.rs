@@ -75,6 +75,15 @@ fn the_checklist_starts_at_sign_in_even_after_a_long_browser_wait() {
 }
 
 #[test]
+fn completed_check_has_a_transparent_tick() {
+    let mask = checklist::check_mask(16);
+    assert_eq!(mask[(0, 0)].a(), 0);
+    assert_eq!(mask[(5, 2)].a(), 255);
+    assert_eq!(mask[(7, 10)].a(), 0);
+    assert_eq!(mask[(10, 6)].a(), 0);
+}
+
+#[test]
 fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
     let window = Window::new(vec2(640.0, 400.0), 1.0, 1.0);
     let draw = |time| {
@@ -82,22 +91,24 @@ fn the_circle_precedes_the_tick_and_late_confirmation_does_not_replay_it() {
             let check = (((time - 1.0) as f32) / style::WAITING_CONFIRM).clamp(0.0, 1.0);
             Icon::Check(check).paint(ui.painter(), ui.max_rect().center(), 8.0, Palette::of(ui.ctx()));
         });
-        let mut counts = [0; 3];
+        let mut counts = [0; 2];
         for shape in out.shapes {
             match shape.shape {
                 Shape::Path(_) => counts[0] += 1,
-                Shape::Circle(_) => counts[1] += 1,
-                Shape::LineSegment { .. } => counts[2] += 1,
+                Shape::Mesh(mesh) => {
+                    assert_eq!(mesh.calc_bounds().size(), vec2(16., 16.));
+                    counts[1] += 1;
+                }
                 _ => {}
             }
         }
         counts
     };
-    assert_eq!(draw(1.0), [0, 0, 0]);
-    assert_eq!(draw(1.06), [1, 0, 0]);
-    assert_eq!(draw(1.12), [0, 1, 1]);
-    assert_eq!(draw(1.20), [0, 1, 2]);
-    assert_eq!(draw(2.0), [0, 1, 2]);
+    assert_eq!(draw(1.0), [0, 0]);
+    assert_eq!(draw(1.06), [1, 0]);
+    assert_eq!(draw(1.12), [1, 1]);
+    assert_eq!(draw(1.20), [0, 1]);
+    assert_eq!(draw(2.0), [0, 1]);
 }
 
 #[test]

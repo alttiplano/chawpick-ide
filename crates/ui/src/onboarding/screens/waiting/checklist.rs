@@ -54,7 +54,7 @@ impl Metrics {
         let scale = (column.width() / 504.).min(column.height() / height).clamp(0.49, 1.);
         let top = column.center().y - offset * scale;
         Self {
-            top,
+            top: if logo { top - 8. * scale } else { top },
             first_row: top + (40. + gap) * scale,
             row_height: row * scale,
             center: column.center().x,
@@ -591,29 +591,37 @@ impl Icon {
         match self {
             Self::Check(draw) => {
                 let ring = smooth(draw / 0.6);
-                let stroke = Stroke::new(width, palette.base.success);
-                if ring >= 1.0 {
-                    painter.circle_stroke(center, radius, stroke);
-                } else if ring > 0.0 {
+                let fill = smooth((draw - 0.6) / 0.4);
+                if ring > 0.0 && fill < 1.0 {
                     let steps = (ring * 32.0).ceil() as usize;
                     let arc = (0..=steps)
                         .map(|i| {
                             let angle = (ring * i as f32 / steps as f32 - 0.25) * std::f32::consts::TAU;
-                            center + egui::Vec2::angled(angle) * radius
+                            center + Vec2::angled(angle) * (radius - width * 0.5)
                         })
                         .collect();
-                    painter.add(Shape::line(arc, stroke));
+                    painter.add(Shape::line(
+                        arc,
+                        Stroke::new(width, palette.base.success.gamma_multiply(1. - fill)),
+                    ));
                 }
-                let progress = smooth((draw - 0.6) / 0.4);
-                if progress <= 0.0 {
-                    return;
-                }
-                let start = point(-0.51, 0.0);
-                let bend = point(-0.14, 0.36);
-                let end = point(0.55, -0.36);
-                painter.line_segment([start, start.lerp(bend, (progress * 3.0).min(1.0))], stroke);
-                if progress > 1.0 / 3.0 {
-                    painter.line_segment([bend, bend.lerp(end, (progress * 1.5 - 0.5).min(1.0))], stroke);
+                if fill > 0. {
+                    let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.));
+                    let pixels = (rect.width() * painter.pixels_per_point()).round().clamp(1., 192.) as usize;
+                    let ctx = painter.ctx();
+                    let id = egui::Id::unique(("onboarding_check", pixels));
+                    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+                        let texture =
+                            ctx.load_texture("onboarding_check", check_mask(pixels), egui::TextureOptions::LINEAR);
+                        ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+                        texture
+                    });
+                    painter.image(
+                        texture.id(),
+                        rect,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        palette.base.success.gamma_multiply(fill),
+                    );
                 }
             }
             Self::Failed | Self::Review => {
@@ -635,4 +643,23 @@ impl Icon {
             }
         }
     }
+}
+
+// Cut the tick out of the alpha mask so the animated background shows through it.
+pub(super) fn check_mask(side: usize) -> egui::ColorImage {
+    let radius = side as f32 / 2.;
+    let mut mask = egui::ColorImage::filled([side, side], Color32::TRANSPARENT);
+    for (i, pixel) in mask.pixels_mut().iter_mut().enumerate() {
+        let p = vec2((i % side) as f32, (i / side) as f32) + Vec2::splat(0.5 - radius);
+        let distance = |a: Vec2, b: Vec2| {
+            let v = b - a;
+            let u = p / radius - a;
+            (u - v * (u.dot(v) / v.length_sq()).clamp(0., 1.)).length()
+        };
+        let bend = vec2(-0.14, 0.33);
+        let tick = distance(vec2(-0.5, -0.03), bend).min(distance(bend, vec2(0.52, -0.35)));
+        let edge = (radius - p.length()).min((tick - 0.14) * radius);
+        *pixel = Color32::from_white_alpha(((edge + 0.5) * 255.) as u8);
+    }
+    mask
 }
