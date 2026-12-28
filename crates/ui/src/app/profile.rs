@@ -1,4 +1,4 @@
-use crate::{App, Ide, Stage, accent, account::buttons, theme_preference};
+use super::{App, Ide, Stage, SyncProgress, accent, account::buttons, theme_preference};
 use app_i18n::{Language, Text};
 use app_preferences::ProfileState;
 use app_window::frame;
@@ -34,7 +34,7 @@ impl App {
     ) -> crate::onboarding::Workspace {
         let offline = network == app_window::OsConnectivity::Offline;
         let notes = self.update_notes(ctx, offline);
-        if notes == crate::SyncProgress::Local {
+        if notes == SyncProgress::Local {
             return crate::onboarding::Workspace::local();
         }
         let controls = self.update_controls(ctx, offline);

@@ -41,14 +41,16 @@ IDE/
 │   │   └── action_wheel/              # Workspace radial menu (app-action-wheel).
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
-│       ├── lib.rs                     # App lifetime, navigation and service coordination.
-│       ├── account.rs                 # Sign-in prompts and pending session states.
-│       ├── connectivity.rs            # Debounced connectivity tracking and recovery events per account.
-│       ├── profile.rs                 # Profile loading, workspace preparation and sign-out.
-│       ├── voice.rs                   # Voice errors and background recovery for the active account.
-│       ├── sync/                      # App coordinates background sync for the active profile.
-│       │   ├── controls/              # Shortcuts, action wheels and conflict review.
-│       │   └── notes/                 # Note uploads and downloads.
+│       ├── lib.rs                     # Public App and window exports.
+│       ├── app/                       # App lifetime, navigation and service coordination.
+│       │   ├── account.rs             # Sign-in prompts and pending session states.
+│       │   ├── connectivity.rs        # Connectivity tracking and recovery events per account.
+│       │   ├── profile.rs             # Profile loading, workspace preparation and sign-out.
+│       │   ├── voice.rs               # Voice errors and background recovery.
+│       │   └── cloud_sync/            # Background sync for the active profile.
+│       │       ├── controls_keymaps/  # Shortcuts, action wheels and conflict review.
+│       │       ├── notes/             # Note uploads and downloads.
+│       │       └── appearance/        # Planned appearance preferences across devices.
 │       ├── onboarding/                # First-run flow, screens, scenes and widgets.
 │       ├── test_support.rs            # UI test helpers and simulated audio.
 │       └── ide/                       # IDE layout and panel placement.

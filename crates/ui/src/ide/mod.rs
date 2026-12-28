@@ -44,8 +44,8 @@ pub(super) struct Ide {
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     pub(super) notes: Option<app_notes::Notes>,
-    pub(super) voice: crate::voice::Recovery,
-    connectivity: crate::connectivity::ConnectivityTracker,
+    pub(super) voice: crate::app::voice::Recovery,
+    connectivity: crate::app::connectivity::ConnectivityTracker,
     started: bool,
     wheel: Option<app_action_wheel::Session>,
 }
@@ -74,7 +74,7 @@ impl Ide {
         )
     }
 
-    pub(super) fn set_controls_alert(&mut self, alert: Option<crate::sync::ControlAlert>) -> bool {
+    pub(super) fn set_controls_alert(&mut self, alert: Option<crate::app::ControlAlert>) -> bool {
         std::mem::replace(&mut self.status_bar.alerts.controls, alert) != alert
     }
 

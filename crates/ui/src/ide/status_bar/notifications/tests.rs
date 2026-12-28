@@ -1,8 +1,8 @@
 use super::state::NotificationContent;
 use super::*;
+use crate::app::voice::VoiceAlert;
 use crate::ide::{Clicked, status_bar::StatusBar};
 use crate::test_support::{Output, Window, find, press};
-use crate::voice::VoiceAlert;
 use app_design::components::notice::{NoticeIcon, NoticeTone};
 use app_window::test_support::pointer;
 use egui::{Event, Pos2, Shape, Theme};

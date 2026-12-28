@@ -9,20 +9,20 @@ use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Default)]
-pub(crate) struct NoteSync {
+pub(in crate::app) struct NoteSync {
     download: Download,
     jobs: Vec<(std::sync::Arc<Upload>, Receiver<Outcome>)>,
 }
 
 impl App {
-    pub(crate) fn retry_notes(&mut self) {
+    pub(in crate::app) fn retry_notes(&mut self) {
         if let Some(notes) = &mut self.ide.notes {
             notes.retry_load();
         }
         self.note_sync.download.retry();
     }
 
-    pub(crate) fn update_notes(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
+    pub(in crate::app) fn update_notes(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
         let Some(session) = self.account.session() else {
             return SyncProgress::Local;
         };

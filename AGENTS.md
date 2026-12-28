@@ -73,15 +73,16 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 
 - Preserve the modular monolith. Reuse existing modules and ask the owner before adding
   a top-level directory or changing established module boundaries.
-- Keep application-level sync coordinators in `crates/ui/src/sync/` and IDE composition
-  and interactions in `crates/ui/src/ide/`. Keep feature logic and storage with their owners.
+- Under `crates/ui/src/`, keep application lifetime and routing in `App` (`app/`), cloud
+  sync coordinators in `app/cloud_sync/`, panel composition and interactions in `Ide`
+  (`ide/`) and first-run screens in `onboarding/`. Keep feature logic and storage with their owners.
 - Keep egui in the desktop entry point, `crates/ui`, `crates/shared/design`,
   `crates/shared/window` and feature views. Keep engines and services free of UI dependencies.
-- Keep launch in `main.rs`, application lifetime and routing in `App`, and panel composition
-  in `Ide`. Keep native window behavior in `app-window` and saved choices in `app-preferences`.
-- Place independent IDE capabilities in `crates/features/<name>/`. For an agreed future
-  capability, mark empty leaf folders with `future.md`. Replace each marker when work on
-  that part begins.
+- Keep launch in `main.rs`, native window behavior in `app-window` and saved choices in
+  `app-preferences`. Place independent IDE capabilities in `crates/features/<name>/`.
+- For an agreed future capability, add a short `future.md` to each reserved leaf folder.
+  Explain its purpose, intended scope and any agreed boundaries. A marker does not
+  authorize implementation. Replace it when approved work on that part begins.
 - Route cross-feature requests through the application using public APIs. Keep services
   and shared crates independent of `app-ui` and feature implementations. Handle unavailable
   features gracefully. For example, chat must stay usable if a terminal request fails.

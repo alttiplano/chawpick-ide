@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use app_design::components::notice::{NoticeIcon, NoticeTone};
 use app_i18n::{Language, Text};
 
-use crate::sync::ControlAlert as Alert;
-use crate::voice::VoiceAlert;
+use crate::app::ControlAlert as Alert;
+use crate::app::voice::VoiceAlert;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum NotificationId {

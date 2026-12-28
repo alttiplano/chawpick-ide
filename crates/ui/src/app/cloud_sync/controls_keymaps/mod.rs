@@ -25,7 +25,7 @@ pub(crate) enum Alert {
 }
 
 #[derive(Default)]
-pub(crate) struct ControlSync {
+pub(in crate::app) struct ControlSync {
     schedule: Schedule,
     running: Option<Job>,
     ready: Option<(ControlsFile, Controls)>,
@@ -95,11 +95,11 @@ impl Schedule {
 }
 
 impl ControlSync {
-    pub(crate) fn open_review(&mut self) {
+    pub(in crate::app) fn open_review(&mut self) {
         self.reviewing = self.review.is_some();
     }
 
-    pub(crate) fn retry(&mut self) {
+    pub(in crate::app) fn retry(&mut self) {
         self.schedule.due = Some(Instant::now());
         self.schedule.attempts = 0;
     }
@@ -165,7 +165,7 @@ impl ControlSync {
 }
 
 impl App {
-    pub(crate) fn update_controls(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
+    pub(in crate::app) fn update_controls(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
         let Some(session) = self.account.session() else {
             return SyncProgress::Local;
         };

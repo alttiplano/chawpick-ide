@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 
 use super::{Progress, Workspace, reveal, smooth};
-use crate::SyncProgress;
+use crate::app::SyncProgress;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
 use app_design::theme;
@@ -108,7 +108,7 @@ impl Status {
             _ => None,
         };
         let (title, subtitle) = match self.progress {
-            Progress::Failed(error) => match crate::voice::message(error) {
+            Progress::Failed(error) => match crate::app::voice::message(error) {
                 Text::VoiceFailed => (Text::PreparingWorkspace, Text::VoiceFailed),
                 reason => (Text::VoiceFailed, reason),
             },
