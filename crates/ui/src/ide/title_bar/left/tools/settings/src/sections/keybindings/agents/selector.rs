@@ -31,13 +31,15 @@ pub(super) fn trigger(ui: &Ui, logos: &mut Logos, left: Rect, index: usize) -> R
     let painter = ui.painter();
     let border = if button.has_focus() {
         accent
-    } else {
+    } else if open || button.hovered() {
         accent.gamma_multiply(0.65)
+    } else {
+        accent.gamma_multiply(0.32)
     };
     painter.rect_stroke(profile, 10, (1., border), StrokeKind::Inside);
     let caption = profile.with_min_y(profile.bottom() - if compact { 24. } else { 32. });
     let portrait = profile.with_max_y(caption.top());
-    let tile = Rect::from_center_size(portrait.center() + vec2(0., 3.), Vec2::splat(portrait.height()));
+    let tile = Rect::from_center_size(portrait.center() + vec2(0., 3.), Vec2::splat(portrait.height() * 0.8));
     image(ui, logos, index, tile);
 
     let text = if button.hovered() {
@@ -94,7 +96,7 @@ pub(super) fn popup(
         if trigger.clicked() {
             query.clear();
         }
-        let search = crate::components::search(ui, query, lang.text(Text::SearchAgents));
+        let search = crate::components::search(ui, query, lang, Text::SearchAgents);
         if trigger.clicked() {
             search.request_focus();
         }

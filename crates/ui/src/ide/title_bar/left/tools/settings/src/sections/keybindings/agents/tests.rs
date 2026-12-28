@@ -1,8 +1,8 @@
 use super::*;
-use app_design::theme::Accent;
+use app_design::theme::{Accent, Palette};
 use app_i18n::Text;
 use app_window::test_support::{Window, find, press};
-use egui::{Key, Shape, Theme};
+use egui::{Key, Rect, Shape, Theme};
 
 #[test]
 fn all_flat_logos_render_in_both_themes() {
@@ -28,6 +28,12 @@ fn profile_frame_contains_the_logo_name_and_arrow() {
             assert_eq!(profile.width(), profile.height());
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                 Shape::Rect(r) if r.rect == profile && !r.stroke.is_empty()
+            )));
+            let caption = if size.x < 128. { 24. } else { 32. };
+            let logo_side = (profile.height() - caption) * 0.8;
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+                    && (mesh.calc_bounds().size() - egui::Vec2::splat(logo_side)).length() < 1.
             )));
             for item in output.shapes {
                 let bounds = match item.shape {
@@ -65,7 +71,25 @@ fn six_slots_fit_and_stay_centered_above_the_checkbox() {
                     &lang.text_with(Text::AgentShortcutSlot, &[("number", "6")]),
                 )
                 .rect;
-                let checkbox = find(&output.widgets, lang.text(Text::ApplyToAllAgents)).rect;
+                let label = lang.text(Text::ApplyToAllAgents);
+                let future = lang.text(Text::AgentShortcutsFuture);
+                let share = find(&output.widgets, label);
+                assert_eq!(share.description.as_deref(), Some(future));
+                let checkbox = share.rect;
+                let caption = output
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        Shape::Text(t) if t.galley.text().starts_with(label) => Some(t),
+                        _ => None,
+                    })
+                    .unwrap();
+                assert_eq!(caption.galley.text(), format!("{label} {future}"));
+                let sections = &caption.galley.job.sections;
+                assert_eq!(sections[1].format.color, Palette::for_theme(theme).muted);
+                assert!(sections[1].format.font_id.size < sections[0].format.font_id.size);
+                assert!(caption.galley.rows.len() <= if width < 540. { 2 } else { 1 });
+                assert!(checkbox.expand(1.).contains_rect(caption.visual_bounding_rect()));
                 let slots: Vec<_> = output
                     .shapes
                     .iter()

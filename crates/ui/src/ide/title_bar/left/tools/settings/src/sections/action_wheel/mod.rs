@@ -16,9 +16,16 @@ enum Edit {
     Confirm,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Navigation {
+    Inactive,
+    FocusedOnly,
+    Active,
+    Enter,
+}
+
 pub(crate) struct Editor {
     index: usize,
-    reveal_tab: bool,
     slot: Option<Target>,
     edit: Option<Edit>,
     actions: Option<editor::Actions>,
@@ -28,7 +35,6 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             index: 0,
-            reveal_tab: false,
             slot: Some(Target::Slot(0)),
             edit: None,
             actions: None,
@@ -37,7 +43,14 @@ impl Default for Editor {
 }
 
 impl Editor {
-    pub fn show(&mut self, ui: &mut Ui, group: Text, view: &mut View<'_>, recorder: &mut Recorder) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        group: Text,
+        view: &mut View<'_>,
+        recorder: &mut Recorder,
+        navigation: Navigation,
+    ) {
         if group == Text::WheelKey {
             activation::show(ui, view, recorder);
             return;
@@ -51,7 +64,18 @@ impl Editor {
         self.index = self.index.min(count.saturating_sub(1));
         let wheel = &view.store.preferences().controls.wheels[self.index];
         let (wheel_rect, panel_rect) = layout(ui);
-        if let Some(pick) = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion) {
+        let enter = navigation == Navigation::Enter;
+        if enter {
+            if matches!(self.edit, Some(Edit::Confirm)) {
+                self.edit = None;
+            }
+            if self.slot.is_none() {
+                self.slot = Some(Target::Slot(0));
+                self.actions = None;
+            }
+        }
+        let pick = preview::show(ui, wheel_rect, wheel, self.slot, lang, view.motion);
+        if let Some(pick) = pick {
             recorder.cancel();
             if matches!(self.edit, Some(Edit::Confirm)) {
                 self.edit = None;
@@ -64,11 +88,32 @@ impl Editor {
         }
         let current = self.slot.and_then(|target| target.action(wheel));
         let actions = self.actions.get_or_insert_with(|| editor::Actions::new(current));
+        let enabled = self
+            .slot
+            .is_some_and(|target| !matches!(target, Target::Slot(i) if wheel.protected_slot(i)));
+        if let Some(slot) = self.slot
+            && enabled
+            && !matches!(self.edit, Some(Edit::Confirm))
+            && !recorder.is_recording()
+        {
+            if enter || (pick.is_some() && ui.input(|i| i.pointer.primary_clicked())) {
+                actions.focus(ui, panel_rect, current);
+            }
+            if enter || (navigation != Navigation::Inactive && ui.is_rect_visible(wheel_rect.union(panel_rect))) {
+                actions.navigate(
+                    ui,
+                    panel_rect,
+                    current,
+                    slot.button_id(ui.scope_id()),
+                    navigation == Navigation::Active && self.edit.is_none(),
+                );
+            }
+        }
         let selected = actions.show(
             ui,
             panel_rect,
             current,
-            self.slot.is_some(),
+            enabled,
             lang,
             view.store.preferences().typography.interface,
         );
@@ -79,7 +124,9 @@ impl Editor {
                 self.edit = None;
             }
             let mut changed = view.store.preferences().controls.clone();
-            if let Some(next_target) = target.apply(&mut changed.wheels[self.index].slots, value) {
+            let mut slots = wheel.slots;
+            if let Some(next_target) = target.apply(&mut slots, value) {
+                changed.wheels[self.index].edit_slots(slots);
                 self.slot = Some(next_target);
                 view.store.set_controls(changed);
                 ui.ctx().request_repaint();

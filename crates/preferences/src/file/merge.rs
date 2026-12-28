@@ -121,6 +121,34 @@ fn index(wheels: &[Wheel], id: &str) -> Option<usize> {
     wheels.iter().position(|w| w.id() == id)
 }
 
+fn merge_layout(old: &Wheel, local: &Wheel, merged: &mut Wheel) -> io::Result<()> {
+    if old.slots == local.slots && old.pinned_slots == local.pinned_slots {
+        return Ok(());
+    }
+    if !local.custom_layout() {
+        // A reset affects the entire layout. Do not discard a concurrent edit.
+        if merged.custom_layout() && (merged.slots != old.slots || merged.unknown != old.unknown) {
+            return Err(conflict());
+        }
+        merged.reset_layout();
+        return Ok(());
+    }
+    if old.custom_layout() && !merged.custom_layout() {
+        return Err(conflict());
+    }
+    let mut slots = merged.slots;
+    for (i, slot) in slots.iter_mut().enumerate() {
+        if old.slots[i] != local.slots[i] {
+            if old.unknown.get(&i) != merged.unknown.get(&i) {
+                return Err(conflict());
+            }
+            *slot = local.slots[i];
+        }
+    }
+    merged.edit_slots(slots);
+    Ok(())
+}
+
 fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result<Controls> {
     if base == current {
         return Ok(local.clone());
@@ -132,9 +160,6 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
             keys.push((binding, old, new));
         }
     };
-    for binding in Binding::all(0) {
-        record(binding, base.shortcut(binding), local.shortcut(binding));
-    }
     for old in &base.wheels {
         if index(&local.wheels, old.id()).is_none()
             && let Some(i) = index(&result.wheels, old.id())
@@ -151,7 +176,8 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
             continue;
         }
         let Some(old) = old else {
-            if !result.can_add_wheel(&wheel.name) {
+            // Validate names after the whole batch. A later rename may free this name.
+            if result.wheels.len() >= Controls::MAX_WHEELS {
                 return Err(conflict());
             }
             record(Binding::Wheel(result.wheels.len()), None, wheel.shortcut);
@@ -169,12 +195,21 @@ fn controls(base: &Controls, local: &Controls, current: &Controls) -> io::Result
             }
             merged.name.clone_from(&wheel.name);
         }
-        for slot in 0..wheel.slots.len() {
-            if old.slots[slot] != wheel.slots[slot] {
-                merged.slots[slot] = wheel.slots[slot];
-            }
+        merge_layout(old, wheel, merged)?;
+        if target != 0 {
+            record(Binding::Wheel(target), old.shortcut, wheel.shortcut);
         }
-        record(Binding::Wheel(target), old.shortcut, wheel.shortcut);
+    }
+    // A default becoming available is not a local edit. Conversely, resetting a
+    // saved choice can change its meaning even if the displayed key stays the same.
+    for binding in Binding::all(1) {
+        let before = base.is_customized(binding);
+        let after = local.is_customized(binding);
+        let old = base.shortcut(binding);
+        let new = local.shortcut(binding);
+        if before != after || (after && old != new) {
+            keys.push((binding, old, new));
+        }
     }
     // Clear only the old key we saw. A concurrent reassignment of that action
     // may already have freed it. Assignments then remove any live duplicate.
@@ -251,6 +286,40 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_survives_another_window_even_when_the_key_does_not_change() {
+        let mut base = Controls::default();
+        let wheel = Binding::Wheel(0);
+        base.resolve_defaults(&[wheel]);
+        assert!(base.is_customized(wheel));
+        let mut reset = base.clone();
+        reset.reset_shortcuts();
+        let mut other = base.clone();
+        other.set_shortcut(Binding::StartMenu, None);
+        for merged in [controls(&base, &reset, &other), controls(&base, &other, &reset)] {
+            let merged = merged.unwrap();
+            assert_eq!(merged.start_menu, None);
+            assert_eq!(merged.shortcut(wheel), wheel.default_shortcut());
+            assert!(!merged.is_customized(wheel));
+        }
+    }
+
+    #[test]
+    fn layout_reset_keeps_a_concurrent_shortcut_but_conflicts_with_another_slot_edit() {
+        let mut base = Controls::default();
+        base.wheels[0].slots[1] = Some(WheelAction::GitPull);
+        let mut reset = base.clone();
+        reset.reset_default_wheel();
+        let mut other = base.clone();
+        other.set_shortcut(Binding::Wheel(0), None);
+        let merged = controls(&base, &reset, &other).unwrap();
+        assert_eq!(merged.wheels[0].shortcut, None);
+        assert!(!merged.wheels[0].custom_layout());
+        other.wheels[0].slots[3] = Some(WheelAction::GitCommit);
+        assert!(controls(&base, &reset, &other).is_err());
+        assert!(controls(&base, &other, &reset).is_err());
+    }
+
+    #[test]
     fn a_removed_wheel_does_not_redirect_edits_to_its_neighbor() {
         let mut base = Controls::default();
         base.wheels.push(Wheel::empty("A".into()));
@@ -268,12 +337,12 @@ mod tests {
     #[test]
     fn rename_and_reorder_merge_with_an_edit_by_identity_even_if_a_name_is_reused() {
         let mut base = Controls::default();
-        base.wheels.extend(["One", "Two"].map(|n| Wheel::empty(n.into())));
+        base.wheels.push(Wheel::empty("One".into()));
         let mut a = base.clone();
         let mut b = base.clone();
         a.rename_wheel(1, "Three");
-        a.move_wheel(1, 2);
         a.wheels.push(Wheel::empty("One".into()));
+        a.move_wheel(1, 2);
         b.wheels[1].slots[4] = Some(WheelAction::Settings);
         b.set_shortcut(Binding::Wheel(1), base.panels[0]);
         for c in [controls(&base, &a, &b).unwrap(), controls(&base, &b, &a).unwrap()] {
@@ -281,7 +350,7 @@ mod tests {
             assert_eq!(c.wheels[2].name, "Three");
             assert_eq!(c.wheels[2].shortcut, base.panels[0]);
             assert_eq!(c.wheels[2].slots[4], Some(WheelAction::Settings));
-            assert_eq!(c.wheels[3], a.wheels[3]);
+            assert_eq!(c.wheels[1], a.wheels[1]);
         }
         a.delete_wheel(2);
         assert!(controls(&base, &b, &a).is_err());

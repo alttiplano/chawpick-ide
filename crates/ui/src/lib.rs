@@ -1,5 +1,6 @@
 mod account;
 mod connectivity;
+mod control_sync;
 mod ide;
 mod onboarding;
 mod profile;
@@ -29,6 +30,7 @@ pub struct App {
     updates: Option<Updates>,
     account: Account,
     preference_store: PreferenceStore,
+    control_sync: control_sync::ControlSync,
     installed_fonts: Option<app_preferences::Typography>,
     language: Language,
     onboarding: Option<Stage>,
@@ -76,6 +78,7 @@ impl App {
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             preference_store,
+            control_sync: Default::default(),
             installed_fonts: None,
             system,
             connectivity,
@@ -176,6 +179,7 @@ impl App {
                 self.radar.stop();
                 ui.ctx().request_repaint();
             }
+            Some(Clicked::RetryControls) => self.control_sync.retry(),
             Some(Clicked::RetrySave) => {
                 self.preference_store.retry_failed_save();
                 ui.ctx().request_repaint();
@@ -193,6 +197,8 @@ impl App {
             }
             None => {}
         }
+
+        self.update_controls(ui.ctx());
 
         // A writer can finish after the last input event, including after Settings closes.
         let save = self.preference_store.save_state();

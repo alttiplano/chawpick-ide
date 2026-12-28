@@ -7,11 +7,24 @@ use app_design::{
     theme::{Accent, Palette},
 };
 use app_i18n::{Language, Text};
-use egui::{RichText, ScrollArea, Ui};
+use egui::{Key, RichText, ScrollArea, Ui};
+
+const SIDEBAR_ORDER: [Category; Category::ALL.len()] = [
+    Category::Keys,
+    Category::Wheel,
+    Category::Appearance,
+    Category::Audio,
+    Category::Chat,
+    Category::Pet,
+    Category::General,
+    Category::Account,
+];
 
 pub(crate) struct Sidebar {
     pub category: Category,
     pub group: Text,
+    pub in_content: bool,
+    pub enter_content: bool,
     glow: crate::components::BottomGlow,
     query: String,
     expanded: bool,
@@ -23,6 +36,8 @@ impl Sidebar {
         Self {
             category,
             group: groups(category)[0],
+            in_content: false,
+            enter_content: false,
             glow: Default::default(),
             query: String::new(),
             expanded: true,
@@ -30,7 +45,50 @@ impl Sidebar {
         }
     }
 
+    pub fn return_to_sidebar(&mut self, ctx: &egui::Context) {
+        self.in_content = false;
+        self.reveal = true;
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
+    fn navigate(&mut self, ui: &Ui) -> Option<Text> {
+        self.enter_content = false;
+        if self.in_content || ui.ctx().text_edit_focused() || !self.query.trim().is_empty() {
+            return None;
+        }
+        let mut jump = None;
+        while let Some(key) = crate::components::take_arrow(ui) {
+            ui.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+            self.expanded = key != Key::ArrowLeft;
+            self.reveal = true;
+            if key == Key::ArrowRight {
+                self.in_content = true;
+                self.enter_content = true;
+                // Leave the rest of this frame's arrows for the destination pane.
+                break;
+            }
+            if matches!(key, Key::ArrowDown | Key::ArrowUp) {
+                let index = SIDEBAR_ORDER.iter().position(|&c| c == self.category)?;
+                let count = SIDEBAR_ORDER.len();
+                let step = if key == Key::ArrowDown { 1 } else { count - 1 };
+                self.category = SIDEBAR_ORDER[(index + step) % count];
+                self.group = groups(self.category)[0];
+                jump = Some(self.group);
+            }
+        }
+        jump
+    }
+
     pub fn show(&mut self, ui: &mut Ui, panel: egui::Rect, lang: Language, motion: MotionPreference) -> Option<Text> {
+        let jump = self.navigate(ui);
         let compact = ui.available_width() < 220.;
         ui.add_space(if compact { 9. } else { 17. });
         ui.label(
@@ -53,7 +111,7 @@ impl Sidebar {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
-                for category in Category::ALL {
+                for category in SIDEBAR_ORDER {
                     let title = category.title();
                     let label = lang.text(title);
                     let all = !searching || label.to_lowercase().contains(&query);
@@ -64,17 +122,21 @@ impl Sidebar {
                     let current = category == self.category;
                     let open = searching || current && self.expanded;
                     let start = ui.next_widget_position();
-                    if navigation::row(ui, label, Some(category), current, open) {
+                    if navigation::row(ui, label, Some(category), current, open, self.in_content) {
                         if current && !searching {
                             self.expanded = !self.expanded;
                         } else {
                             clicked = Some((category, target));
                         }
                     }
+                    if current && !open && self.reveal {
+                        ui.scroll_to_rect(egui::Rect::from_two_pos(start, ui.next_widget_position()), None);
+                        self.reveal = false;
+                    }
                     if open {
                         for group in groups {
                             let selected = current && self.group == group;
-                            if navigation::row(ui, lang.text(group), None, selected, false) {
+                            if navigation::row(ui, lang.text(group), None, selected, false, self.in_content) {
                                 clicked = Some((category, group));
                             }
                             if selected && self.reveal {
@@ -91,7 +153,10 @@ impl Sidebar {
             });
         self.glow.show(ui, panel.with_max_y(footer.top()), &output, motion);
         docs_link(ui, footer, lang);
-        let (category, group) = clicked.or(if enter { first } else { None })?;
+        let Some((category, group)) = clicked.or(if enter { first } else { None }) else {
+            return jump;
+        };
+        self.in_content = false;
         self.category = category;
         self.group = group;
         self.expanded = true;

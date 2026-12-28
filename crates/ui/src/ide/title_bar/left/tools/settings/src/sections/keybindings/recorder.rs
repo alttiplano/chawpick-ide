@@ -172,7 +172,7 @@ impl Recorder {
             label,
             title,
             value,
-            value != binding.default_shortcut(),
+            view.store.preferences().controls.is_customized(binding),
             if recording {
                 Some(super::shortcut_row::Capture {
                     rejected: self.rejected.as_ref(),

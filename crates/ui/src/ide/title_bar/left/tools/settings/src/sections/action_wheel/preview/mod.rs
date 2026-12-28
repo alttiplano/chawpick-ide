@@ -125,16 +125,22 @@ pub(super) fn show(
     }
 }
 
+impl Target {
+    pub(super) fn button_id(self, scope: Id) -> Id {
+        let id = scope.with("wheel_preview");
+        match self {
+            Self::Slot(i) => id.with(i),
+            Self::InsertAfter(after) => id.with(("insert", after)),
+        }
+    }
+}
+
 impl Canvas<'_> {
     fn empty_button(&self, ui: &Ui, slot: &EmptySlot, active: bool, hovered: bool) -> (bool, bool) {
         let pos = self.center + slot.offset() * self.radius;
-        let button_id = match slot.target {
-            Target::Slot(i) => self.id.with(i),
-            Target::InsertAfter(after) => self.id.with(("insert", after)),
-        };
         let button = ui.interact(
             Rect::from_center_size(pos, Vec2::splat(self.radius * self.layout.cutout_radius * 1.4)),
-            button_id,
+            slot.target.button_id(ui.scope_id()),
             Sense::click(),
         );
         let label = self
@@ -154,7 +160,7 @@ impl Canvas<'_> {
         let label = action.label(self.lang);
         let button = ui.interact(
             Rect::from_center_size(pos, Vec2::splat(self.radius * 0.21)),
-            self.id.with(sector.slot),
+            Target::Slot(sector.slot).button_id(ui.scope_id()),
             Sense::click(),
         );
         button.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
