@@ -63,6 +63,6 @@ impl ProjectView {
         }
         line.push(pos2(end, y));
         ui.painter()
-            .add(egui::Shape::line(line, Stroke::new(1.6, Accent::of(ui.ctx()))));
+            .add(egui::Shape::line(line, Stroke::new(1.3, Accent::of(ui.ctx()))));
     }
 }
