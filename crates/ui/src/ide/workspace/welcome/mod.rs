@@ -15,11 +15,17 @@ pub(in crate::ide) struct Welcome {
     wordmark: Option<egui::TextureHandle>,
     picker: picker::Picker,
     restore_focus: bool,
-    pub(in crate::ide) file_drop: bool,
-    pub(in crate::ide) drop_blocked: bool,
+    drops: app_window::FileDrops,
+    file_drop: bool,
+    drop_blocked: bool,
 }
 
 impl Welcome {
+    pub(in crate::ide) fn prepare_drop(&mut self, frame: &eframe::Frame, ctx: &egui::Context, blocked: bool) {
+        self.drop_blocked = blocked || matches!(self.picker, picker::Picker::Waiting(_));
+        self.file_drop = self.drops.update(frame, ctx, !self.drop_blocked);
+    }
+
     pub(in crate::ide) fn poll(&mut self) -> Option<ProjectAction> {
         let path = self.picker.poll()?;
         self.restore_focus = false;
@@ -49,7 +55,7 @@ impl Welcome {
                     ui.disable();
                 }
                 let (dragging, dropped) = if self.file_drop && !self.drop_blocked && ui.is_enabled() {
-                    drop_zone::input(ui)
+                    drop_zone::input(ui, self.drops.take())
                 } else {
                     (false, None)
                 };
@@ -61,6 +67,7 @@ impl Welcome {
                 }
                 if button.clicked() && dropped.is_none() && !dragging {
                     self.restore_focus = !button.clicked_by(egui::PointerButton::Primary);
+                    self.drops = app_window::FileDrops::default();
                     self.picker.start(ui.ctx(), pick);
                 }
                 let mut list = ui.available_rect_before_wrap();

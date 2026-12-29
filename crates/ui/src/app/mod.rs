@@ -154,7 +154,7 @@ impl App {
             self.account.session(),
             ide::Services {
                 project: &self.project,
-                file_drop: frame::supports_file_drop(frame),
+                frame,
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
                 connectivity,

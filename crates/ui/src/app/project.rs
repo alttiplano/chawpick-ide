@@ -14,6 +14,7 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
                 }
             });
         }
+        ProjectAction::RejectSelection(error) => project.reject_selection(error),
         ProjectAction::CancelOpen => project.cancel_open(),
         ProjectAction::Close => project.close(),
     }

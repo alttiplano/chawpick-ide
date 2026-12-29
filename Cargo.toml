@@ -21,6 +21,11 @@ members = [
 ]
 default-members = ["apps/chawpick-ide"]
 
+# GNOME delivers drops to one data device. Share egui-winit's clipboard device
+# until winit provides native Wayland file events (rust-windowing/winit#1881).
+[patch.crates-io]
+smithay-clipboard = { git = "https://github.com/sunsided/smithay-clipboard", rev = "f712b0c8d268b3e6b53ed544d62b65377c69db94" }
+
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
 [workspace.package]
 version = "0.0.4"
@@ -92,6 +97,8 @@ rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, owners
 # The desktop's light or dark mode on Linux (app-window), from the XDG portal. egui's accessibility and
 # the keychain already build zbus with these features.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+smithay-clipboard = "=0.7.3"
+percent-encoding = "2.3.2" # Decode Wayland file names as Unix bytes without URL path normalization
 
 # `cargo run`: our code lightly optimised, dependencies (egui) fully optimised so the UI is smooth.
 [profile.dev]

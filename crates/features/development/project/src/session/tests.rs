@@ -71,6 +71,28 @@ fn only_a_single_folder_is_accepted() {
 }
 
 #[test]
+fn rejected_transfer_discards_an_older_request_and_keeps_the_current_project() {
+    let current = tempdir().unwrap();
+    let other = tempdir().unwrap();
+    let mut session = Session::default();
+    open(&mut session, current.path());
+    let (release, done) = block_check(&mut session, other.path());
+    session.reject_selection(OpenError::Unavailable);
+    release.send(()).unwrap();
+    assert_eq!(done.recv_timeout(TIMEOUT), Err(mpsc::RecvTimeoutError::Disconnected));
+    session.poll();
+    assert_eq!(session.root(), Some(current.path()));
+    assert_eq!(session.recent(), &[current.path()]);
+    assert_eq!(
+        session.status(),
+        OpenStatus::Failed {
+            error: OpenError::Unavailable,
+            retry: None
+        }
+    );
+}
+
+#[test]
 fn new_request_can_finish_before_an_older_blocked_check() {
     let a = tempdir().unwrap();
     let b = tempdir().unwrap();

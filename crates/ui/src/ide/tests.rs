@@ -120,7 +120,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     None,
                     Services {
                         project: &app_project::Session::default(),
-                        file_drop: false,
+                        frame: &eframe::Frame::_new_kittest(),
                         updates: updates.as_mut(),
                         radar: &mut app_radar::Monitor::default(),
                         connectivity: app_window::OsConnectivity::Online,

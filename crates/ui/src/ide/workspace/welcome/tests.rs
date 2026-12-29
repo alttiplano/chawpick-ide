@@ -199,6 +199,29 @@ impl egui::DroppedFile for Dropped {
 }
 
 #[test]
+fn completed_transfers_route_paths_and_errors_without_a_hover_event() {
+    use app_project::OpenError;
+    use app_window::FileDrop;
+
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    window.frame(vec![], |ui| {
+        let path = PathBuf::from("Mi proyecto #图");
+        let (hover, action) = drop_zone::input(ui, Some(FileDrop::Path(path.clone())));
+        assert!(!hover);
+        assert!(matches!(action, Some(ProjectAction::Open(paths)) if paths == [path]));
+        for (transfer, expected) in [
+            (FileDrop::InvalidSelection, OpenError::ChooseOneFolder),
+            (FileDrop::TransferFailed, OpenError::Unavailable),
+        ] {
+            let (hover, action) = drop_zone::input(ui, Some(transfer));
+            assert!(!hover);
+            assert!(matches!(action, Some(ProjectAction::RejectSelection(error)) if error == expected));
+        }
+        assert!(drop_zone::input(ui, None).1.is_none());
+    });
+}
+
+#[test]
 fn external_drop_restores_recents_and_uses_the_project_validator() {
     use app_project::{OpenError, OpenStatus, Session};
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);

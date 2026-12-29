@@ -16,7 +16,7 @@ use eframe::egui;
 pub(super) use title_bar::Updates;
 
 pub(super) struct Services<'a> {
-    pub file_drop: bool,
+    pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
@@ -25,6 +25,7 @@ pub(super) struct Services<'a> {
 
 pub(super) enum ProjectAction {
     Open(Vec<std::path::PathBuf>),
+    RejectSelection(app_project::OpenError),
     CancelOpen,
     Close,
 }
@@ -104,7 +105,7 @@ impl Ide {
     ) -> Option<Clicked> {
         let Services {
             project,
-            file_drop,
+            frame,
             mut updates,
             radar,
             connectivity,
@@ -206,11 +207,12 @@ impl Ide {
             }
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
             self.workspace.has_companion = preferences.pet.companion != app_preferences::Companion::None;
-            self.workspace.welcome.file_drop = file_drop;
-            self.workspace.welcome.drop_blocked = project.root().is_some()
+            let drop_blocked = project.root().is_some()
+                || project.status() == app_project::OpenStatus::Opening
                 || self.project_input_blocked(ui.ctx())
                 || triggers.settings.is_some()
                 || updates.as_ref().is_some_and(|u| u.is_open());
+            self.workspace.welcome.prepare_drop(frame, ui.ctx(), drop_blocked);
             let (bounds, action) = self.show_workspace(ui, language, project);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);

@@ -424,6 +424,8 @@ dependencies = [
  "app-design",
  "app-i18n",
  "eframe",
+ "percent-encoding",
+ "smithay-clipboard",
  "zbus",
 ]
 
@@ -4192,10 +4194,10 @@ dependencies = [
 [[package]]
 name = "smithay-clipboard"
 version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226"
+source = "git+https://github.com/sunsided/smithay-clipboard?rev=f712b0c8d268b3e6b53ed544d62b65377c69db94#f712b0c8d268b3e6b53ed544d62b65377c69db94"
 dependencies = [
  "libc",
+ "raw-window-handle",
  "smithay-client-toolkit 0.20.0",
  "wayland-backend",
 ]

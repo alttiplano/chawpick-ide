@@ -1,9 +1,19 @@
 use super::{ProjectAction, button_font};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
+use app_project::OpenError;
+use app_window::FileDrop;
 use eframe::egui::{self, Sense, Shape, Ui, pos2, vec2};
 
-pub(super) fn input(ui: &Ui) -> (bool, Option<ProjectAction>) {
+pub(super) fn input(ui: &Ui, transfer: Option<FileDrop>) -> (bool, Option<ProjectAction>) {
+    if let Some(transfer) = transfer {
+        let action = match transfer {
+            FileDrop::Path(path) => ProjectAction::Open(vec![path]),
+            FileDrop::InvalidSelection => ProjectAction::RejectSelection(OpenError::ChooseOneFolder),
+            FileDrop::TransferFailed => ProjectAction::RejectSelection(OpenError::Unavailable),
+        };
+        return (false, Some(action));
+    }
     // Two paths suffice to reject any multi-item drop. Only the project worker inspects disk.
     ui.input(|i| {
         let files = &i.raw.dropped_files;

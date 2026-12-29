@@ -80,6 +80,12 @@ impl Session {
         self.open_with(paths, wake, validate_folder);
     }
 
+    /// Report a selection that could not be resolved to a local path.
+    pub fn reject_selection(&mut self, error: OpenError) {
+        self.cancel_open();
+        self.request = Request::Failed { error, retry: None };
+    }
+
     fn open_with(
         &mut self,
         paths: &[PathBuf],
@@ -87,12 +93,10 @@ impl Session {
         validate: impl FnOnce(&Path) -> Result<(), OpenError> + Send + 'static,
     ) {
         let [path] = paths else {
-            self.cancel_open();
-            if !paths.is_empty() {
-                self.request = Request::Failed {
-                    error: OpenError::ChooseOneFolder,
-                    retry: None,
-                };
+            if paths.is_empty() {
+                self.cancel_open();
+            } else {
+                self.reject_selection(OpenError::ChooseOneFolder);
             }
             return;
         };
