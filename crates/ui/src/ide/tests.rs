@@ -15,6 +15,32 @@ fn active_project() -> (tempfile::TempDir, app_project::Session) {
 }
 
 #[test]
+fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
+    let (_dir, mut project) = active_project();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut time = 0.;
+    let mut check_idle = |ide: &mut Ide, project: &mut app_project::Session| {
+        for frame in 0..8 {
+            time += 0.1;
+            let output = window.run_at(time, vec![], |ui| {
+                ide.show_workspace(ui, Language::English, project);
+                ide.save_project(project);
+            });
+            if frame >= 5 {
+                assert_eq!(output.repaint_delay, std::time::Duration::MAX);
+            }
+        }
+    };
+    check_idle(&mut ide, &mut project);
+    ide.panels.visibility.right = false;
+    check_idle(&mut ide, &mut project);
+    project.close();
+    ide.panels.visibility.right = true;
+    check_idle(&mut ide, &mut project);
+}
+
+#[test]
 fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
     let (_dir, project) = active_project();
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);

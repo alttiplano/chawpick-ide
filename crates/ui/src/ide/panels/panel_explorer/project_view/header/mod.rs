@@ -77,7 +77,8 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Act
 fn divider(ui: &mut Ui) {
     let egui::widget_style::SeparatorStyle { spacing, stroke } =
         ui.widget_style(ui.next_auto_id(), &Default::default());
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), spacing));
+    // Register the response that widget_style looks up on the next frame.
+    let (rect, _) = ui.allocate_at_least(vec2(ui.available_width(), spacing), egui::Sense::hover());
     let mut y = rect.center().y;
     stroke.round_center_to_pixel(ui.pixels_per_point(), &mut y);
     let fade = (rect.width() * 0.25).clamp(1., 64.);
