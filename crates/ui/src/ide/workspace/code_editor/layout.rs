@@ -59,13 +59,45 @@ impl Layout {
         let column = ((x / self.advance) as usize).min(doc.max_columns());
         let run = self.run(ui, doc, line, column..column + 2);
         let cursor = run.galley.cursor_from_pos(vec2(x - run.x, run.galley.size().y / 2.));
-        run.start + cursor.index.0
+        let at = run.start + cursor.index.0;
+        if at == 0 {
+            0
+        } else {
+            doc.boundary(doc.boundary(at, false), true)
+        }
     }
 
     pub(super) fn x(&self, ui: &Ui, doc: &Document, character: usize) -> f32 {
         let line = doc.char_to_line(character).unwrap_or(0);
         let column = doc.column_at(character).unwrap_or(0);
         self.run(ui, doc, line, column..column + 2).x_at(character)
+    }
+
+    pub(super) fn ime(&self, ui: &Ui, doc: &Document, area: Rect, viewport: Rect, caret: usize, text: &str) {
+        let line = doc.char_to_line(caret).unwrap_or_default();
+        let y = line as f32 * self.stride - viewport.top();
+        if y + self.stride < 0. || y > area.height() {
+            return;
+        }
+        let pos = area.min + vec2(self.gutter + self.x(ui, doc, caret) - viewport.left(), y);
+        let cursor_rect = Rect::from_min_size(pos, vec2(1., self.stride));
+        ui.ctx().output_mut(|o| {
+            o.ime = Some(egui::output::IMEOutput {
+                purpose: egui::IMEPurpose::Normal,
+                rect: area,
+                cursor_rect,
+                should_interrupt_composition: false,
+            })
+        });
+        if !text.is_empty() {
+            let palette = Palette::of(ui.ctx());
+            let painter = ui.painter_at(area.with_min_x(area.left() + self.gutter));
+            let galley = painter.layout_no_wrap(text.to_owned(), self.font.clone(), palette.foreground);
+            let rect = Rect::from_min_size(pos, galley.size());
+            painter.rect_filled(rect, 0., palette.background);
+            painter.galley(pos, galley, palette.foreground);
+            painter.hline(rect.x_range(), rect.bottom(), (1., Accent::of(ui.ctx())));
+        }
     }
 
     pub(super) fn paint(

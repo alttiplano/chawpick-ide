@@ -16,6 +16,10 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
+        self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    }
+
     pub(super) fn take_reveal(&mut self) -> Option<std::path::PathBuf> {
         self.reader.reveal.take()
     }
@@ -46,7 +50,7 @@ impl Workspace {
         editor: EditorView<'_>,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> (egui::Rect, Option<ProjectAction>) {
-        if project.root().is_none() || editor.documents.is_some_and(|s| s.active().is_none()) {
+        if project.root().is_none() || editor.documents.as_deref().is_some_and(|s| s.active().is_none()) {
             self.reader = Default::default();
         }
         let panel = egui::CentralPanel::default().show(ui, |ui| {
@@ -56,8 +60,8 @@ impl Workspace {
             match project.status() {
                 OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
                 OpenStatus::Idle => {
-                    let action = code_editor::notice(ui, language, editor);
-                    if editor.documents.and_then(|s| s.active()).is_some() {
+                    let action = code_editor::notice(ui, language, &editor);
+                    if editor.documents.as_deref().and_then(|s| s.active()).is_some() {
                         let tab = self.reader.panel(ui, language, editor, project.root()?, icons);
                         action.or(tab)
                     } else {

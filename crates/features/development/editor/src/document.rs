@@ -1,4 +1,6 @@
 mod columns;
+mod editing;
+pub use editing::Snapshot;
 
 use columns::Columns;
 use ropey::{Rope, RopeBuilder};
@@ -51,6 +53,8 @@ pub struct Document {
     buffer: Buffer,
     revision: u64,
     saved: Rope,
+    history: editing::History,
+    dirty: bool,
 }
 
 impl Document {
@@ -61,6 +65,8 @@ impl Document {
             path,
             revision: 0,
             saved: buffer.text.clone(),
+            history: Default::default(),
+            dirty: false,
             buffer,
         }
     }
@@ -82,7 +88,7 @@ impl Document {
     }
 
     pub fn is_saved(&self) -> bool {
-        self.saved.is_instance(&self.buffer.text) || self.saved == self.buffer.text
+        !self.dirty
     }
 
     pub fn line_count(&self) -> usize {

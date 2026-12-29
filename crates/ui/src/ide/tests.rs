@@ -737,3 +737,45 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
         }
     }
 }
+
+#[test]
+fn focused_code_keeps_the_project_close_chord_local() {
+    let (_dir, project) = active_project();
+    let path = project.root().unwrap().join("x.rs");
+    std::fs::write(&path, "x").unwrap();
+    let mut documents = app_editor::Session::default();
+    documents.open(
+        path.clone(),
+        app_editor::Buffer::build(["x"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    window.frame(vec![], |ui| {
+        ide.show_workspace(
+            ui,
+            Language::English,
+            &project,
+            EditorView {
+                documents: Some(&mut documents),
+                focus: true,
+                code_size: 14,
+                ..Default::default()
+            },
+        );
+    });
+    let key = if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    };
+    let mut chord = app_window::test_support::press(key);
+    if let Event::Key { modifiers, .. } = &mut chord[0] {
+        *modifiers = app_window::test_support::PRIMARY_MODIFIER;
+    }
+    window.frame(chord, |ui| {
+        assert!(ide.workspace.editor_focused(ui.ctx()));
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        assert!(ui.input(|input| input.key_pressed(key)));
+    });
+}

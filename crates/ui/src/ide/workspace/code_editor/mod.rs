@@ -11,7 +11,7 @@ use eframe::egui::{self, FontId, Key, Rect, Ui, Vec2, pos2, vec2};
 use layout::Layout;
 use selection::Selection;
 
-pub(super) fn notice(ui: &mut Ui, language: Language, view: EditorView<'_>) -> Option<ProjectAction> {
+pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> Option<ProjectAction> {
     let (message, color, retry) = if let Some((file, error, mode)) = view.failure {
         let text = match error {
             ReadError::NotFound => Text::FileNotFound,
@@ -52,6 +52,8 @@ pub(super) fn notice(ui: &mut Ui, language: Language, view: EditorView<'_>) -> O
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
+    pub(super) id: Option<egui::Id>,
+    input: Input,
     tabs: tabs::Tabs,
     positions: std::collections::HashMap<DocumentId, (Vec2, Selection)>,
     selection: Selection,
@@ -59,6 +61,12 @@ pub(super) struct Reader {
     blocked: bool,
     document: Option<DocumentId>,
     offset: Vec2,
+}
+
+#[derive(Default)]
+struct Input {
+    preedit: String,
+    save: Option<ProjectAction>,
 }
 
 impl Reader {
@@ -70,27 +78,48 @@ impl Reader {
         root: &std::path::Path,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
-        let document = view.documents?.active()?;
-        let action = self.tabs.show(ui, language, view, root, icons);
+        let action = self.tabs.show(ui, language, &view, root, icons);
+        let document = view.documents?.active_mut()?;
         self.reveal = breadcrumbs::show(ui, language, root, document.path(), icons);
         self.blocked = view.blocked;
         self.focus = view.focus && !view.blocked;
         self.show(ui, language, document, view.code_size);
         self.positions.retain(|id, _| self.tabs.contains(*id));
-        action
+        if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
+            ui.input_mut(|i| {
+                i.events.retain(|event| {
+                    if let egui::Event::Key {
+                        key: Key::S,
+                        pressed: true,
+                        repeat,
+                        modifiers,
+                        ..
+                    } = event
+                        && selection::primary(*modifiers)
+                    {
+                        if !repeat {
+                            self.input.save = Some(ProjectAction::SaveFile(document.snapshot(), modifiers.shift));
+                        }
+                        return false;
+                    }
+                    true
+                })
+            });
+        }
+        self.input.save.take().or(action)
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, document: &Document, size: u8) {
+    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, document: &mut Document, size: u8) {
         let area = ui.available_rect_before_wrap();
         if !area.is_positive() {
             return;
         }
-        let layout = Layout::new(ui, document, size);
+        let mut layout = Layout::new(ui, document, size);
         let response = ui
             .interact(area, ui.scope_id().with("reader"), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Text);
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Document, true, language.text(Text::ReadOnlyCode)));
+        self.id = Some(response.id);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Document, true, language.text(Text::CodeEditor)));
         if std::mem::take(&mut self.focus) || response.clicked_by(egui::PointerButton::Primary) {
             response.request_focus();
         }
@@ -101,6 +130,9 @@ impl Reader {
             .min_scrolled_height(0.)
             .auto_shrink(false)
             .animated(false);
+        if !response.has_focus() || self.blocked || self.document != Some(document.id()) {
+            self.input.preedit.clear();
+        }
         if self.document != Some(document.id()) {
             if let Some(previous) = self.document.replace(document.id()) {
                 self.positions.insert(previous, (self.offset, self.selection));
@@ -112,15 +144,30 @@ impl Reader {
             if let Some(offset) = self.selection.pointer(ui, &response, document, &layout, self.offset) {
                 scroll = scroll.scroll_offset(offset);
             }
+            let revision = document.revision();
             if response.has_focus()
-                && let Some(offset) = self.selection.keyboard(ui, &response, document, &layout, self.offset)
+                && let Some(offset) =
+                    self.selection
+                        .keyboard(ui, &response, document, &layout, self.offset, &mut self.input)
             {
                 scroll = scroll.scroll_offset(offset);
+            }
+            if document.revision() != revision {
+                layout = Layout::new(ui, document, size);
+                scroll = scroll.scroll_offset(
+                    self.selection
+                        .reveal(ui, &response, document, &layout, self.offset)
+                        .unwrap_or_default(),
+                );
+                ui.ctx().request_repaint();
             }
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
             ui.set_min_size(layout.extent);
             layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
+            if response.has_focus() && !self.blocked {
+                layout.ime(ui, document, area, viewport, self.selection.caret, &self.input.preedit);
+            }
         });
         self.offset = output.state.clamped_offset();
     }

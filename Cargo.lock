@@ -292,6 +292,7 @@ name = "app-editor"
 version = "0.0.4"
 dependencies = [
  "ropey",
+ "unicode-segmentation",
  "unicode-width",
 ]
 

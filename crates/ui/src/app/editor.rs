@@ -1,3 +1,6 @@
+mod closing;
+pub(super) use closing::Exit;
+mod saving;
 use crate::ide::OpenMode;
 use app_editor::{Buffer, DocumentId, Session};
 use app_project::{FileRequest, FileVersion, NodeId, ReadError};
@@ -18,6 +21,8 @@ struct Pending {
 
 pub(super) struct Editor {
     documents: Session<FileVersion>,
+    saves: saving::Saves,
+    closing: Option<closing::Closing>,
     project: Option<NodeId>,
     executor: Executor,
     pending: Vec<Pending>,
@@ -31,6 +36,8 @@ impl Editor {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             documents: Session::default(),
+            saves: Default::default(),
+            closing: None,
             project: None,
             executor: executor.clone(),
             pending: vec![],
@@ -42,13 +49,14 @@ impl Editor {
     }
 
     pub(super) fn view(&mut self, code_size: u8) -> crate::ide::EditorView<'_> {
+        let blocked = self.closing.is_some() || self.save_prompt();
         crate::ide::EditorView {
-            documents: Some(&self.documents),
+            documents: Some(&mut self.documents),
             preview: self.preview,
             focus: std::mem::take(&mut self.focus),
             loading: self.pending.iter().any(|p| p.foreground),
             failure: self.failed.as_ref().map(|(file, error, mode)| (file, *error, *mode)),
-            blocked: false,
+            blocked,
             code_size,
         }
     }
@@ -60,6 +68,8 @@ impl Editor {
         self.focus = false;
         self.project = None;
         self.documents.clear();
+        self.saves = Default::default();
+        self.closing = None;
     }
 
     pub(super) fn cancel(&mut self) {
@@ -130,7 +140,7 @@ impl Editor {
             }
             return;
         }
-        if self.pending.len() >= MAX_PENDING {
+        if self.pending.len() >= MAX_PENDING || self.reserved(file.path()) {
             self.failed = Some((file, ReadError::Unavailable, mode));
             return;
         }
@@ -161,6 +171,14 @@ impl Editor {
     }
 
     pub(super) fn poll(&mut self, project: &app_project::Session) {
+        if self
+            .preview
+            .and_then(|id| self.documents.get(id))
+            .is_some_and(|d| d.revision() != 0)
+        {
+            self.preview = None;
+        }
+        self.poll_saves();
         let root = project.tree().map(|tree| tree.root().id());
         if self.project != root {
             self.clear();

@@ -7,6 +7,10 @@ pub(super) struct Selection {
     goal_x: Option<f32>,
 }
 
+pub(super) fn primary(m: egui::Modifiers) -> bool {
+    !m.alt && (m.command || if cfg!(target_os = "macos") { m.mac_cmd } else { m.ctrl })
+}
+
 impl Selection {
     pub(super) fn range(&self) -> std::ops::Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -57,79 +61,164 @@ impl Selection {
         &mut self,
         ui: &Ui,
         focus: &egui::Response,
-        doc: &Document,
+        doc: &mut Document,
         layout: &Layout,
         offset: Vec2,
+        state: &mut super::Input,
     ) -> Option<Vec2> {
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
                 focus.id,
                 egui::EventFilter {
                     vertical_arrows: true,
+                    tab: true,
                     horizontal_arrows: true,
                     ..Default::default()
                 },
             )
         });
+        let preedit = &mut state.preedit;
+        use egui::{Event, ImeEvent};
         let mut actions = Vec::new();
         ui.input_mut(|input| {
-            input.events.retain(|event| {
-                if matches!(event, egui::Event::Copy) {
-                    actions.push((Key::C, egui::Modifiers::NONE));
-                    return false;
-                }
-                let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers: m,
-                    ..
-                } = event
-                else {
-                    return true;
+            input.events.retain_mut(|event| {
+                let take = match event {
+                    Event::Text(_) | Event::Paste(_) | Event::Copy | Event::Cut | Event::Ime(_) => true,
+                    Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers: m,
+                        ..
+                    } if !m.alt => {
+                        let command = primary(*m);
+                        match key {
+                            Key::A | Key::C | Key::X => command && !m.shift,
+                            Key::Z | Key::S => command,
+                            Key::Tab => !command && !m.shift,
+                            Key::Backspace
+                            | Key::Delete
+                            | Key::Enter
+                            | Key::ArrowUp
+                            | Key::ArrowDown
+                            | Key::ArrowLeft
+                            | Key::ArrowRight
+                            | Key::Home
+                            | Key::End
+                            | Key::PageUp
+                            | Key::PageDown => true,
+                            _ => false,
+                        }
+                    }
+                    _ => false,
                 };
-                if m.alt {
-                    return true;
+                if take {
+                    actions.push(std::mem::replace(event, Event::Copy));
                 }
-                let command = m.command || if cfg!(target_os = "macos") { m.mac_cmd } else { m.ctrl };
-                match key {
-                    Key::C | Key::A if command && !m.shift => actions.push((*key, *m)),
-                    Key::ArrowUp
-                    | Key::ArrowDown
-                    | Key::ArrowLeft
-                    | Key::ArrowRight
-                    | Key::Home
-                    | Key::End
-                    | Key::PageDown
-                    | Key::PageUp => actions.push((*key, *m)),
-                    _ => return true,
-                }
-                false
+                !take
             })
         });
-        let mut moved = false;
-        let mut copy = None;
         let page = ((focus.rect.height() / layout.stride) as usize)
             .saturating_sub(1)
             .max(1);
-        for (key, m) in actions {
-            if key == Key::C {
-                let range = self.range();
-                if !range.is_empty() {
-                    copy = Some(range);
+        let mut moved = false;
+        for event in actions {
+            let range = self.range();
+            let next = match event {
+                Event::Ime(ImeEvent::Preedit { text, .. }) => {
+                    *preedit = text;
+                    continue;
                 }
-                continue;
+                Event::Ime(ImeEvent::Commit(value)) => {
+                    preedit.clear();
+                    if value.is_empty() {
+                        continue;
+                    }
+                    doc.replace(range, &value)
+                }
+                Event::Ime(ImeEvent::DeleteSurrounding {
+                    before_chars,
+                    after_chars,
+                }) => doc.replace(
+                    self.caret.saturating_sub(before_chars)
+                        ..self.caret.saturating_add(after_chars).min(doc.char_count()),
+                    "",
+                ),
+                Event::Ime(_) => {
+                    preedit.clear();
+                    continue;
+                }
+                _ if !preedit.is_empty() => continue,
+                Event::Text(value) | Event::Paste(value) => doc.replace(range, &value),
+                Event::Copy
+                | Event::Cut
+                | Event::Key {
+                    key: Key::C | Key::X, ..
+                } => {
+                    if range.is_empty() {
+                        continue;
+                    }
+                    ui.ctx().copy_text(doc.text_range(range.clone())?);
+                    if matches!(event, Event::Copy | Event::Key { key: Key::C, .. }) {
+                        continue;
+                    }
+                    doc.replace(range, "")
+                }
+                Event::Key {
+                    key: Key::S,
+                    modifiers,
+                    repeat,
+                    ..
+                } => {
+                    if !repeat {
+                        state.save = Some(super::ProjectAction::SaveFile(doc.snapshot(), modifiers.shift));
+                    }
+                    continue;
+                }
+                Event::Key { key, modifiers: m, .. } => match key {
+                    Key::Z if m.shift => doc.redo(),
+                    Key::Z => doc.undo(),
+                    Key::Backspace | Key::Delete if !range.is_empty() => doc.replace(range, ""),
+                    Key::Backspace | Key::Delete => doc.delete(self.caret, key == Key::Delete),
+                    Key::Enter => {
+                        let line = doc.char_to_line(range.start)?;
+                        let end = doc.line_range(line)?.end;
+                        let crlf = doc.line_to_char(line + 1) == Some(end + 2)
+                            || (line > 0
+                                && line + 1 == doc.line_count()
+                                && doc.line_range(line - 1)?.end + 2 == doc.line_to_char(line)?);
+                        doc.replace(range, if crlf { "\r\n" } else { "\n" })
+                    }
+                    Key::Tab => doc.replace(range, "\t"),
+                    _ => {
+                        self.navigate(ui, doc, layout, key, m, page)?;
+                        moved = true;
+                        continue;
+                    }
+                },
+                _ => continue,
+            };
+            if let Some(at) = next {
+                self.caret = at;
+                self.anchor = at;
+                self.goal_x = None;
+                moved = true;
             }
-            moved = true;
-            self.navigate(ui, doc, layout, key, m, page)?;
-        }
-        if let Some(text) = copy.and_then(|range| doc.text_range(range)) {
-            ui.ctx().copy_text(text);
         }
         if !moved {
             return None;
         }
-
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        self.reveal(ui, focus, doc, layout, offset)
+    }
+
+    pub(super) fn reveal(
+        &self,
+        ui: &Ui,
+        focus: &egui::Response,
+        doc: &Document,
+        layout: &Layout,
+        offset: Vec2,
+    ) -> Option<Vec2> {
         let x = layout.x(ui, doc, self.caret);
         let y = doc.char_to_line(self.caret)? as f32 * layout.stride;
         let size = focus.rect.size();
@@ -174,8 +263,8 @@ impl Selection {
             Key::ArrowRight if !m.shift && !selection.is_empty() => selection.end,
             Key::ArrowLeft if self.caret == range.start => doc.line_range(line.saturating_sub(1))?.end.min(self.caret),
             Key::ArrowRight if self.caret == range.end => doc.line_to_char(line + 1).unwrap_or(doc.char_count()),
-            Key::ArrowLeft => self.caret - 1,
-            Key::ArrowRight => self.caret + 1,
+            Key::ArrowLeft => doc.boundary(self.caret, false),
+            Key::ArrowRight => doc.boundary(self.caret, true),
             _ => {
                 let x = goal.unwrap_or_else(|| layout.x(ui, doc, self.caret));
                 self.goal_x = Some(x);

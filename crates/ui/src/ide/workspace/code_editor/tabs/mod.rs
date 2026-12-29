@@ -12,6 +12,7 @@ const SLANT: f32 = 10.;
 struct Tab {
     id: DocumentId,
     path: PathBuf,
+    dirty: bool,
     label: String,
 }
 
@@ -29,7 +30,17 @@ impl Tabs {
     }
 
     fn sync<V>(&mut self, session: &app_editor::Session<V>, root: &Path, active: DocumentId) -> bool {
-        let changed = self.loaded.iter().copied().ne(session.iter().map(|doc| doc.id()));
+        let mut changed = self.loaded.iter().copied().ne(session.iter().map(|doc| doc.id()));
+        for tab in &mut self.order {
+            if let Some(doc) = session.get(tab.id) {
+                tab.dirty = !doc.is_saved();
+                let path = doc.path().strip_prefix(root).unwrap_or(doc.path());
+                if tab.path != path {
+                    tab.path = path.into();
+                    changed = true;
+                }
+            }
+        }
         if changed {
             self.loaded.clear();
             self.loaded.extend(session.iter().map(|d| d.id()));
@@ -39,6 +50,7 @@ impl Tabs {
                 if !self.order.iter().any(|tab| tab.id == doc.id()) {
                     self.order.push(Tab {
                         id: doc.id(),
+                        dirty: !doc.is_saved(),
                         path: doc.path().strip_prefix(root).unwrap_or(doc.path()).to_owned(),
                         label: String::new(),
                     });
@@ -75,9 +87,9 @@ impl Tabs {
                     ..
                 } = event
                     && !m.alt
-                    && !m.shift
-                    && ((*key == egui::Key::Tab && m.ctrl && !m.mac_cmd)
+                    && ((*key == egui::Key::Tab && !m.shift && m.ctrl && !m.mac_cmd)
                         || (*key == egui::Key::W
+                            && !m.shift
                             && if cfg!(target_os = "macos") {
                                 m.mac_cmd && !m.ctrl
                             } else {
@@ -108,11 +120,11 @@ impl Tabs {
         &mut self,
         ui: &mut Ui,
         language: Language,
-        view: EditorView<'_>,
+        view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
     ) -> Option<ProjectAction> {
-        let session = view.documents?;
+        let session = view.documents.as_deref()?;
         let active = session.active()?.id();
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
@@ -144,7 +156,7 @@ impl Tabs {
                             egui::TextStyle::Body.resolve(ui.style()),
                             color,
                         );
-                        job.sections[0].format.italics = view.preview == Some(id);
+                        job.sections[0].format.italics = !tab.dirty && view.preview == Some(id);
                         job.wrap = egui::text::TextWrapping::truncate_at_width(186.);
                         let text = ui.painter().layout_job(job);
                         let (_, rect) = ui.allocate_space(vec2((text.size().x + 68.).max(102.), HEIGHT));
@@ -156,8 +168,14 @@ impl Tabs {
                                 egui::Sense::click_and_drag(),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        button
-                            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, path.as_ref()));
+                        button.widget_info(|| {
+                            let label = if tab.dirty {
+                                language.text_with(Text::EditorDirty, &[("name", path.as_ref())])
+                            } else {
+                                path.to_string()
+                            };
+                            egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label)
+                        });
                         centers.push(rect.center().x);
                         if button.drag_started() {
                             action = Some(ProjectAction::ActivateTab(id, true));
@@ -224,12 +242,16 @@ impl Tabs {
                         if x.hovered() || x.has_focus() {
                             ui.painter().rect_filled(close, 4., palette.control_pressed);
                         }
-                        for dy in [3.5, -3.5] {
-                            let d = vec2(3.5, dy);
-                            ui.painter().line_segment(
-                                [close.center() - d, close.center() + d],
-                                (1.4, if x.has_focus() { accent } else { color }),
-                            );
+                        if tab.dirty && !x.hovered() && !x.has_focus() {
+                            ui.painter().circle_filled(close.center(), 3.5, color);
+                        } else {
+                            for dy in [3.5, -3.5] {
+                                let d = vec2(3.5, dy);
+                                ui.painter().line_segment(
+                                    [close.center() - d, close.center() + d],
+                                    (1.4, if x.has_focus() { accent } else { color }),
+                                );
+                            }
                         }
                         button.on_hover_text(path.as_ref());
                         x.on_hover_text(language.text(Text::Close));

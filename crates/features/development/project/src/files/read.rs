@@ -1,4 +1,5 @@
 use super::{FileContents, FileRequest, FileVersion, ReadError};
+use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path};
@@ -25,6 +26,7 @@ impl FileRequest {
         if version.bytes > MAX_BYTES {
             return Err(ReadError::TooLarge);
         }
+        let mut hash = Sha256::new();
         let mut remaining = version.bytes as usize;
         let mut blocks = Vec::with_capacity(remaining.div_ceil(BLOCK));
         let mut carry = Vec::new();
@@ -38,6 +40,7 @@ impl FileRequest {
             let mut bytes = std::mem::take(&mut carry);
             bytes.resize(start + count, 0);
             file.read_exact(&mut bytes[start..])?;
+            hash.update(&bytes[start..]);
             remaining -= count;
             if bytes.contains(&0) {
                 return Err(ReadError::Binary);
@@ -64,11 +67,15 @@ impl FileRequest {
         {
             return Err(ReadError::Changed);
         }
+        let version = FileVersion {
+            digest: hash.finalize().into(),
+            ..version
+        };
         Ok(FileContents { version, bom, blocks })
     }
 }
 
-fn version_of(file: &File) -> Result<FileVersion, ReadError> {
+pub(super) fn version_of(file: &File) -> Result<FileVersion, ReadError> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(ReadError::UnsafeTarget);
@@ -90,11 +97,12 @@ fn version_of(file: &File) -> Result<FileVersion, ReadError> {
         identity,
         bytes: meta.len(),
         modified: meta.modified()?,
+        digest: [0; 32],
     })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
+pub(super) fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
     use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
     let map = |error| match error {
         rustix::io::Errno::LOOP => ReadError::UnsafeTarget,
@@ -118,7 +126,7 @@ fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
 }
 
 #[cfg(windows)]
-fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
+pub(super) fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let mut path = root.to_owned();
@@ -133,6 +141,6 @@ fn open(root: &Path, relative: &Path) -> Result<File, ReadError> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn open(_: &Path, _: &Path) -> Result<File, ReadError> {
+pub(super) fn open(_: &Path, _: &Path) -> Result<File, ReadError> {
     Err(ReadError::Unavailable)
 }

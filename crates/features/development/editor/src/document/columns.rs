@@ -20,7 +20,38 @@ pub(super) struct Columns {
 }
 
 impl Columns {
+    fn checkpoint(&mut self) {
+        if self.character != 0 && self.character.is_multiple_of(STRIDE) {
+            // Keep even pathological sequences of zero-width marks bounded
+            // by the number of visible columns.
+            let previous = self
+                .checkpoints
+                .last()
+                .filter(|p| p.line == self.line)
+                .map_or(0, |p| p.column);
+            self.column = self.column.max(previous + STRIDE / 4);
+            self.checkpoints.push(Checkpoint {
+                line: self.line,
+                character: self.character,
+                column: self.column,
+            });
+        }
+    }
+
     pub(super) fn append(&mut self, text: &str) {
+        // Printable ASCII spans advance one column per byte, even across rope chunks.
+        if text.len() >= STRIDE && text.as_bytes().iter().all(|b| (b' '..=b'~').contains(b)) {
+            let end = self.character + text.len();
+            while self.character < end {
+                self.checkpoint();
+                let count = (STRIDE - self.character % STRIDE).min(end - self.character);
+                self.character += count;
+                self.column += count;
+            }
+            self.widest = self.widest.max(self.column);
+            return;
+        }
+
         for ch in text.chars() {
             if ch == '\n' {
                 self.line += 1;
@@ -28,25 +59,34 @@ impl Columns {
                 self.character = 0;
                 continue;
             }
-            if self.character != 0 && self.character.is_multiple_of(STRIDE) {
-                // Keep even pathological sequences of zero-width marks bounded
-                // by the number of visible columns.
-                let previous = self
-                    .checkpoints
-                    .last()
-                    .filter(|p| p.line == self.line)
-                    .map_or(0, |p| p.column);
-                self.column = self.column.max(previous + STRIDE / 4);
-                self.checkpoints.push(Checkpoint {
-                    line: self.line,
-                    character: self.character,
-                    column: self.column,
-                });
-            }
+            self.checkpoint();
             self.character += 1;
             self.column += Self::width(ch);
             self.widest = self.widest.max(self.column);
         }
+    }
+
+    // Only re-index the touched lines. Keep the scroll extent conservative after deletions.
+    pub(super) fn update(&mut self, text: &ropey::Rope, first: usize, old_last: usize, last: usize) {
+        let start = self.checkpoints.partition_point(|p| p.line < first);
+        let end = self.checkpoints.partition_point(|p| p.line <= old_last);
+        let mut changed = Self {
+            line: first,
+            ..Self::default()
+        };
+        for chunk in text
+            .slice(text.line_to_char(first)..text.line_to_char(last + 1))
+            .chunks()
+        {
+            changed.append(chunk);
+        }
+        if old_last != last {
+            for p in &mut self.checkpoints[end..] {
+                p.line = p.line - old_last + last;
+            }
+        }
+        self.checkpoints.splice(start..end, changed.checkpoints);
+        self.widest = self.widest.max(changed.widest);
     }
 
     pub(super) fn column(&self, line: usize, text: RopeSlice<'_>, character: usize) -> usize {
@@ -96,6 +136,23 @@ impl Columns {
 #[cfg(test)]
 mod tests {
     use crate::{Buffer, Document};
+
+    #[test]
+    fn fast_spans_match_scalar_checkpoints_after_unicode_and_tabs() {
+        let mut fast = super::Columns::default();
+        let mut scalar = super::Columns::default();
+        for part in ["中\t", &"a".repeat(510), &" ".repeat(512), "\n", &"x".repeat(1000)] {
+            fast.append(part);
+            for ch in part.chars() {
+                scalar.append(ch.encode_utf8(&mut [0; 4]));
+            }
+        }
+        assert_eq!(fast.widest, scalar.widest);
+        assert_eq!(fast.checkpoints.len(), scalar.checkpoints.len());
+        for (a, b) in fast.checkpoints.iter().zip(scalar.checkpoints) {
+            assert_eq!((a.line, a.character, a.column), (b.line, b.character, b.column));
+        }
+    }
 
     #[test]
     fn a_combining_mark_run_cannot_force_full_line_layout() {

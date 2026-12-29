@@ -26,8 +26,8 @@ fn session(text: &str) -> app_editor::Session<()> {
 #[test]
 fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
     let text = "first\n".to_owned() + &"中\tbody\n".repeat(10_000) + "last";
-    let session = session(&text);
-    let document = session.active().unwrap();
+    let mut session = session(&text);
+    let document = session.active_mut().unwrap();
     for (theme, scale) in [
         (egui::Theme::Light, 1.),
         (egui::Theme::Dark, 2.),
@@ -47,7 +47,7 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
                     })
                 };
                 let first = draw(vec![]);
-                let area = find(&first.widgets, language.text(Text::ReadOnlyCode)).rect;
+                let area = find(&first.widgets, language.text(Text::CodeEditor)).rect;
                 assert!(window.screen().contains_rect(area));
                 assert!(ink(&first).any(|(s, _)| s == "first"));
                 assert!(ink(&first).count() < 160);
@@ -73,8 +73,8 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
 
 #[test]
 fn horizontal_navigation_moves_only_the_bounded_text_run() {
-    let session = session(&"x".repeat(1024 * 1024));
-    let document = session.active().unwrap();
+    let mut session = session(&"x".repeat(1024 * 1024));
+    let document = session.active_mut().unwrap();
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader::default();
     let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
@@ -98,13 +98,13 @@ fn horizontal_navigation_moves_only_the_bounded_text_run() {
 
 #[test]
 fn wheel_scrolls_without_focus_and_new_documents_start_at_the_top() {
-    let first = session(&"body\n".repeat(500));
-    let other = session("top\nbottom");
+    let mut first = session(&"body\n".repeat(500));
+    let mut other = session("top\nbottom");
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader::default();
     let mut draw =
-        |document: &Document, events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
-    let doc = first.active().unwrap();
+        |document: &mut Document, events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
+    let doc = first.active_mut().unwrap();
     draw(doc, vec![]);
     draw(
         doc,
@@ -123,7 +123,7 @@ fn wheel_scrolls_without_focus_and_new_documents_start_at_the_top() {
         draw(doc, vec![]);
     }
     assert!(!ink(&draw(doc, vec![])).any(|(text, _)| text == "1"));
-    let output = draw(other.active().unwrap(), vec![]);
+    let output = draw(other.active_mut().unwrap(), vec![]);
     assert!(ink(&output).any(|(text, _)| text == "top"));
     assert_eq!(reader.offset, Vec2::ZERO);
     assert!(window.context().memory(|m| m.focused().is_none()));
@@ -153,7 +153,7 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
             let draw = |events| {
                 let mut action = None;
                 let widgets = window.frame(events, |ui| {
-                    action = action.take().or(notice(ui, language, view));
+                    action = action.take().or(notice(ui, language, &view));
                 });
                 (action, widgets)
             };
@@ -176,17 +176,17 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
 
 #[test]
 fn returning_to_a_document_restores_both_axes() {
-    let first = session(&("x".repeat(500) + "\n").repeat(500));
-    let other = session("short");
+    let mut first = session(&("x".repeat(500) + "\n").repeat(500));
+    let mut other = session("short");
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader::default();
-    let draw = |doc: &Document, reader: &mut Reader| {
+    let draw = |doc: &mut Document, reader: &mut Reader| {
         window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
     };
-    let doc = first.active().unwrap();
+    let doc = first.active_mut().unwrap();
     draw(doc, &mut reader);
     reader.offset = vec2(350., 1120.);
-    draw(other.active().unwrap(), &mut reader);
+    draw(other.active_mut().unwrap(), &mut reader);
     assert_eq!(reader.offset, Vec2::ZERO);
     draw(doc, &mut reader);
     assert_eq!(reader.offset, vec2(350., 1120.));
@@ -203,15 +203,15 @@ fn modified(key: Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
 #[test]
 fn drag_copy_and_restore_selection_across_tabs() {
     let text = "a\t中\r\n    body\nlast";
-    let first = session(text);
-    let other = session("short");
-    let doc = first.active().unwrap();
-    let second = other.active().unwrap();
+    let mut first = session(text);
+    let mut other = session("short");
+    let doc = first.active_mut().unwrap();
+    let second = other.active_mut().unwrap();
     for font in 12..=20 {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
         let mut reader = Reader::default();
-        let mut draw = |doc: &Document, events| {
+        let mut draw = |doc: &mut Document, events| {
             let mut copied = None;
             let output = window.run(events, |ui| {
                 reader.show(ui, Language::English, doc, font);
@@ -265,8 +265,8 @@ fn drag_copy_and_restore_selection_across_tabs() {
 
 #[test]
 fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
-    let first = session("abcd\r\nx\n\txyz");
-    let doc = first.active().unwrap();
+    let mut first = session("abcd\r\nx\n\txyz");
+    let doc = first.active_mut().unwrap();
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader {
         focus: true,
@@ -291,8 +291,8 @@ fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
 
 #[test]
 fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
-    let session = session("first\n\t\titem\n        item");
-    let doc = session.active().unwrap();
+    let mut session = session("first\n\t\titem\n        item");
+    let doc = session.active_mut().unwrap();
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         window.set_theme(theme);
@@ -340,4 +340,56 @@ fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spa
             previous = Some(guides[1]);
         }
     }
+}
+
+#[test]
+fn composition_is_temporary_and_ordered_input_survives_repeated_passes() {
+    use egui::{Event, ImeEvent};
+    let mut docs = session("x\r\n");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events, blocked| {
+        reader.blocked = blocked;
+        window.run(events, |ui| {
+            reader.show(ui, Language::English, doc, 14);
+            if !blocked {
+                ui.ctx()
+                    .output(|out| assert!(out.ime.as_ref().is_some_and(|ime| ime.rect.intersects(ime.cursor_rect))));
+            }
+            if ui.ctx().current_pass_index() == 0 {
+                ui.ctx().request_discard("repeat input test");
+            }
+        });
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![], false);
+    assert_eq!(
+        draw(
+            vec![Event::Ime(ImeEvent::Preedit {
+                text: "ni".into(),
+                active_range_chars: None
+            })],
+            false
+        ),
+        "x\r\n"
+    );
+    assert_eq!(draw(press(Key::Enter), false), "x\r\n");
+    assert_eq!(draw(vec![Event::Ime(ImeEvent::Commit("你".into()))], false), "你x\r\n");
+    let mut altgr = modified(Key::Z, egui::Modifiers::CTRL | egui::Modifiers::ALT);
+    altgr.push(Event::Text("@".into()));
+    altgr.push(Event::Paste("ab中".into()));
+    assert_eq!(draw(altgr, false), "你@ab中x\r\n");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER), false), "你@x\r\n");
+    assert_eq!(
+        draw(modified(Key::Z, PRIMARY_MODIFIER | egui::Modifiers::SHIFT), false),
+        "你@ab中x\r\n"
+    );
+    assert_eq!(draw(press(Key::Enter), false), "你@ab中\r\nx\r\n");
+    draw(modified(Key::A, PRIMARY_MODIFIER), false);
+    assert_eq!(draw(vec![Event::Cut], false), "");
+    assert_eq!(draw(vec![Event::Text("ignored".into())], true), "");
 }

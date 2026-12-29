@@ -1,4 +1,6 @@
 mod read;
+mod save;
+pub use save::{SaveError, inspect, save};
 
 use crate::{NodeId, NodeKind, Tree};
 use std::io;
@@ -35,6 +37,7 @@ pub struct FileVersion {
     identity: (u64, u64),
     bytes: u64,
     modified: SystemTime,
+    digest: [u8; 32],
 }
 
 pub struct FileContents {

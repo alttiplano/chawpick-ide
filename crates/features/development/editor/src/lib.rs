@@ -1,4 +1,5 @@
 mod document;
+pub use document::Snapshot;
 
 pub use document::{Buffer, Document, DocumentId, LineRun};
 use std::path::PathBuf;
@@ -25,6 +26,22 @@ impl<V> Session<V> {
 
     pub fn get(&self, id: DocumentId) -> Option<&Document> {
         self.iter().find(|d| d.id() == id)
+    }
+
+    pub fn active_mut(&mut self) -> Option<&mut Document> {
+        let id = self.active?;
+        self.documents.iter_mut().find(|(d, _)| d.id() == id).map(|(d, _)| d)
+    }
+
+    pub fn version(&self, id: DocumentId) -> Option<&V> {
+        self.documents.iter().find(|(d, _)| d.id() == id).map(|(_, v)| v)
+    }
+
+    pub fn confirm(&mut self, snapshot: Snapshot, path: PathBuf, version: V) {
+        if let Some((doc, v)) = self.documents.iter_mut().find(|(d, _)| d.id() == snapshot.id()) {
+            doc.confirm(snapshot, path);
+            *v = version;
+        }
     }
 
     pub fn active(&self) -> Option<&Document> {

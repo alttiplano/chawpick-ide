@@ -10,6 +10,23 @@ pub(super) fn handle(
     action: ProjectAction,
     repaint: &Arc<Mutex<egui::Context>>,
 ) {
+    if matches!(
+        action,
+        ProjectAction::Open(_) | ProjectAction::Close | ProjectAction::CloseTab(..) | ProjectAction::RecoverSession
+    ) && editor.protected()
+    {
+        editor.request_exit(super::editor::Exit::Project(action));
+        return;
+    }
+    dispatch(project, editor, action, repaint);
+}
+
+pub(super) fn dispatch(
+    project: &mut Session,
+    editor: &mut Editor,
+    action: ProjectAction,
+    repaint: &Arc<Mutex<egui::Context>>,
+) {
     let target = Arc::downgrade(repaint);
     let wake = move || {
         if let Some(target) = target.upgrade() {
@@ -28,6 +45,7 @@ pub(super) fn handle(
         ProjectAction::ActivateTab(id, pin) => editor.activate(id, pin),
         ProjectAction::CloseTab(id, next) => editor.close(id, next),
         ProjectAction::CancelFile => editor.cancel(),
+        ProjectAction::SaveFile(snapshot, as_new) => editor.enqueue(snapshot, as_new),
         ProjectAction::LoadChildren(id) => project.load_children(id, wake),
         ProjectAction::Edit { target, kind, name } => project.edit(target, kind, name, wake),
         ProjectAction::RejectSelection(error) => project.reject_selection(error),

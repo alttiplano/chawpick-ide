@@ -16,9 +16,9 @@ use eframe::egui;
 
 pub(super) use title_bar::Updates;
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 pub(super) struct EditorView<'a> {
-    pub documents: Option<&'a app_editor::Session<app_project::FileVersion>>,
+    pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
     pub focus: bool,
     pub blocked: bool,
@@ -55,6 +55,7 @@ pub(super) enum ProjectAction {
     ActivateTab(app_editor::DocumentId, bool),
     CloseTab(app_editor::DocumentId, Option<app_editor::DocumentId>),
     CancelFile,
+    SaveFile(app_editor::Snapshot, bool),
     Edit {
         target: app_project::NodeId,
         kind: app_project::EditKind,
@@ -165,7 +166,16 @@ impl Ide {
                 if project.root().is_some() && self.close_project_pressed(ui.ctx()) {
                     project_action = Some(ProjectAction::Close);
                 } else {
-                    self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
+                    let reserved = self.workspace.editor_focused(ui.ctx())
+                        && ui.input(|input| {
+                            input.events.iter().any(|event| {
+                                matches!(event, egui::Event::Key { key: egui::Key::S, pressed:true, modifiers, .. }
+                                if !modifiers.alt && (modifiers.command || modifiers.ctrl || modifiers.mac_cmd))
+                            })
+                        });
+                    if !reserved {
+                        self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
+                    }
                 }
             }
         }
@@ -257,7 +267,7 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             let editor = EditorView {
-                blocked: updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
+                blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
@@ -296,7 +306,7 @@ impl Ide {
     }
 
     fn close_project_pressed(&self, ctx: &egui::Context) -> bool {
-        !self.project_input_blocked(ctx) && shortcuts::close_project(ctx)
+        !self.workspace.editor_focused(ctx) && !self.project_input_blocked(ctx) && shortcuts::close_project(ctx)
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {

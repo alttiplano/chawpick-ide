@@ -178,7 +178,7 @@ fn tree_to_reader_retains_text_on_error_and_releases_it_on_close() {
             std::fs::remove_file(&path).unwrap();
         }
         let open = draw(vec![], &mut project, &mut editor);
-        find(&open.widgets, Language::English.text(Text::ReadOnlyCode));
+        find(&open.widgets, Language::English.text(Text::CodeEditor));
         assert!(
             open.shapes
                 .iter()
@@ -428,7 +428,7 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
         draw(&window, &mut editor, vec![]);
     }
     let narrow = draw(&window, &mut editor, vec![]);
-    let area = find(&narrow.widgets, "Code (read-only)").rect;
+    let area = find(&narrow.widgets, "Code editor").rect;
     let selected = narrow
         .widgets
         .iter()
@@ -441,4 +441,89 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
     }
     assert!(editor.documents.active().is_none());
     find(&draw(&window, &mut editor, vec![]).widgets, "No file open");
+}
+
+#[test]
+fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version() {
+    use crate::{
+        ide::Ide,
+        test_support::{Window, press},
+    };
+    use app_i18n::Language;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use eframe::egui::{self, Event, Key};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.rs");
+    std::fs::write(&path, "\u{feff}original\r\n").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let tree = project.tree().unwrap();
+    let file = tree.file_request(tree.find_path(&path).unwrap()).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::new(1), move || {
+        let _ = tx.send(());
+    });
+    editor.poll(&project);
+    editor.open(file.clone(), OpenMode::Preview);
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    assert!(editor.preview.is_some());
+    editor.focus = true;
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let context = Arc::new(std::sync::Mutex::new(window.context().clone()));
+    let mut draw = |editor: &mut Editor, events| {
+        editor.poll(&project);
+        let mut action = None;
+        let out = window.run(events, |ui| {
+            action = action
+                .take()
+                .or(ide.show_workspace(ui, Language::English, &project, editor.view(14)).1);
+        });
+        if let Some(a) = action {
+            super::super::project::handle(&mut project, editor, a, &context);
+        }
+        out
+    };
+    let chord = |key, shift| {
+        let mut events = press(key);
+        if let Event::Key { modifiers, .. } = &mut events[0] {
+            *modifiers = PRIMARY_MODIFIER;
+            modifiers.shift = shift;
+        }
+        events
+    };
+    draw(&mut editor, vec![]);
+    draw(&mut editor, vec![Event::Text("中".into())]);
+    let dirty = draw(&mut editor, vec![]);
+    assert!(editor.preview.is_none());
+    assert!(
+        dirty
+            .widgets
+            .iter()
+            .any(|w| w.role == egui::Role::Tab && w.text.contains("unsaved"))
+    );
+    let dot = |out: &crate::test_support::Output| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Circle(c) if c.radius == 3.5 => Some(c.center),
+            _ => None,
+        })
+    };
+    let center = dot(&dirty).unwrap();
+    assert!(dot(&draw(&mut editor, vec![Event::PointerMoved(center)])).is_none());
+    let mut events = chord(Key::S, false);
+    events.push(Event::Text("after".into()));
+    draw(&mut editor, events);
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    draw(&mut editor, vec![]);
+    assert!(!editor.documents.active().unwrap().is_saved());
+    draw(&mut editor, chord(Key::Z, false));
+    assert!(editor.documents.active().unwrap().is_saved());
+    assert_eq!(file.read(|| false).unwrap().blocks.concat(), "中original\r\n");
+    draw(&mut editor, vec![Event::Paste("next".into())]);
+    draw(&mut editor, chord(Key::Z, false));
+    assert!(editor.documents.active().unwrap().is_saved());
+    draw(&mut editor, chord(Key::Z, true));
+    assert!(!editor.documents.active().unwrap().is_saved());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{feff}中original\r\n");
 }

@@ -8,7 +8,10 @@ const HEIGHT: f32 = 24.;
 const GAP: f32 = 16.;
 
 pub(super) fn show(ui: &mut Ui, language: Language, root: &Path, path: &Path, icons: &mut Icons) -> Option<PathBuf> {
-    let relative = path.strip_prefix(root).ok()?;
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or_else(|_| Path::new(path.file_name().unwrap_or_default()));
+    let external = !path.starts_with(root);
     let palette = Palette::of(ui.ctx());
     let font = egui::TextStyle::Small.resolve(ui.style());
     let (_, row) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
@@ -46,25 +49,30 @@ pub(super) fn show(ui: &mut Ui, language: Language, root: &Path, path: &Path, ic
             x += GAP;
         }
         let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(width, HEIGHT));
-        let response = ui
-            .interact(rect, ui.scope_id().with(("breadcrumb", part)), egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                language.text_with(Text::RevealInExplorer, &[("path", &part.to_string_lossy())]),
-            )
-        });
-        if response.clicked() {
-            if response.clicked_by(egui::PointerButton::Primary) {
-                response.surrender_focus();
+        let focused = if external {
+            false
+        } else {
+            let response = ui
+                .interact(rect, ui.scope_id().with(("breadcrumb", part)), egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    language.text_with(Text::RevealInExplorer, &[("path", &part.to_string_lossy())]),
+                )
+            });
+            if response.clicked() {
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    response.surrender_focus();
+                }
+                reveal = Some(root.join(part));
             }
-            reveal = Some(root.join(part));
-        }
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect.shrink(1.), 3., palette.control_hover);
-        }
+            if response.hovered() || response.has_focus() {
+                painter.rect_filled(rect.shrink(1.), 3., palette.control_hover);
+            }
+            response.on_hover_text(part.to_string_lossy().as_ref()).has_focus()
+        };
         if icon > 0. {
             let target = Rect::from_center_size(rect.left_center() + vec2(3. + SIZE / 2., 0.), egui::Vec2::splat(SIZE));
             icons.paint(
@@ -78,13 +86,8 @@ pub(super) fn show(ui: &mut Ui, language: Language, root: &Path, path: &Path, ic
         painter.galley(
             rect.left_center() + vec2(3. + icon, -text.size().y / 2.),
             text,
-            if response.has_focus() {
-                Accent::of(ui.ctx())
-            } else {
-                color
-            },
+            if focused { Accent::of(ui.ctx()) } else { color },
         );
-        response.on_hover_text(part.to_string_lossy().as_ref());
         x += width;
     }
     reveal
