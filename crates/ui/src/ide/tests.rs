@@ -120,6 +120,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     None,
                     Services {
                         project: &app_project::Session::default(),
+                        file_drop: false,
                         updates: updates.as_mut(),
                         radar: &mut app_radar::Monitor::default(),
                         connectivity: app_window::OsConnectivity::Online,
@@ -612,4 +613,37 @@ fn offline_saved_session_startup_and_account_switch_isolation() {
     });
     find(&out.widgets, "No hay notificaciones");
     assert!(!out.widgets.iter().any(|w| w.text == "Conexión restablecida"));
+}
+
+#[test]
+fn close_project_ignores_repeats_and_preserves_the_text_editing_chord() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let ide = Ide::default();
+    let key = if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    };
+    let chord = |repeat| {
+        vec![Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat,
+            modifiers: app_window::test_support::PRIMARY_MODIFIER,
+        }]
+    };
+    window.frame(chord(false), |ui| {
+        assert!(ide.close_project_pressed(ui.ctx()));
+        assert!(!ui.input(|i| i.key_pressed(key)));
+    });
+    window.frame(chord(true), |ui| {
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        ui.text_edit_singleline(&mut String::new()).request_focus();
+    });
+    window.frame(chord(false), |ui| {
+        assert!(ui.ctx().text_edit_focused());
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        assert!(ui.input(|i| i.key_pressed(key)));
+    });
 }

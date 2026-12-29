@@ -184,3 +184,87 @@ fn keyboard_cancellation_returns_to_open_folder_and_tab_reaches_recents() {
     let action = draw(&mut welcome, press(egui::Key::Enter));
     assert!(matches!(action, Some(ProjectAction::Open(paths)) if paths == roots));
 }
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        panic!("dropping a path must not read file contents")
+    }
+}
+
+#[test]
+fn external_drop_restores_recents_and_uses_the_project_validator() {
+    use app_project::{OpenError, OpenStatus, Session};
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().to_owned();
+    let file = folder.join("example");
+    std::fs::write(&file, []).unwrap();
+    let mut welcome = Welcome::default();
+    let mut draw = |enabled, blocked, hover, paths: &[PathBuf]| {
+        welcome.file_drop = enabled;
+        welcome.drop_blocked = blocked;
+        let mut action = None;
+        let widgets = window.frame(vec![], |ui| {
+            ui.input_mut(|input| {
+                if hover {
+                    input.raw.hovered_files.push(egui::HoveredFile::default());
+                }
+                for path in paths {
+                    input.raw.dropped_files.push(std::sync::Arc::new(Dropped(path.clone())));
+                }
+            });
+            action = action.take().or(welcome.show(ui, Language::English, &[]));
+        });
+        (widgets, action)
+    };
+    let (unsupported, ignored) = draw(false, false, true, std::slice::from_ref(&folder));
+    find(&unsupported, "Open Folder");
+    assert!(!unsupported.iter().any(|w| w.text == "or drop a folder here"));
+    assert!(ignored.is_none());
+    let (blocked, ignored) = draw(true, true, true, std::slice::from_ref(&folder));
+    find(&blocked, "or drop a folder here");
+    find(&blocked, "Recent projects");
+    assert!(ignored.is_none());
+    let (hovered, pending) = draw(true, false, true, &[]);
+    assert!(pending.is_none());
+    find(&hovered, "Drop folder to open");
+    find(&hovered, "or drop a folder here");
+    assert!(!hovered.iter().any(|w| w.text == "Recent projects"));
+    let (cancelled, action) = draw(true, false, false, &[]);
+    find(&cancelled, "Recent projects");
+    assert!(action.is_none());
+    assert_eq!(find(&cancelled, "Open Folder").rect, find(&hovered, "Open Folder").rect);
+
+    let mut project = Session::default();
+    for paths in [vec![folder.clone(), folder.clone()], vec![file], vec![folder.clone()]] {
+        let Some(ProjectAction::Open(selection)) = draw(true, false, false, &paths).1 else {
+            panic!("missing drop")
+        };
+        let (send, ready) = std::sync::mpsc::channel();
+        project.open(&selection, move || send.send(()).unwrap());
+        if project.status() == OpenStatus::Opening {
+            ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            project.poll();
+        }
+        if paths.len() == 1 && paths[0] == folder {
+            assert_eq!(project.root(), Some(folder.as_path()));
+            assert_eq!(project.recent(), paths);
+        } else {
+            assert_eq!(
+                project.status(),
+                OpenStatus::Failed {
+                    error: OpenError::ChooseOneFolder,
+                    retry: None
+                }
+            );
+            assert!(project.recent().is_empty());
+        }
+    }
+}

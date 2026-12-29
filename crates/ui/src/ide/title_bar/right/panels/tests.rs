@@ -27,7 +27,7 @@ fn icons_show_the_correct_side_and_fill() {
 fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect) + '_ {
     let mut panels = WorkspacePanels::default();
     let project = app_project::Session::default();
-    let mut welcome = crate::ide::workspace::Welcome::default();
+    let mut workspace = crate::ide::workspace::Workspace::default();
     let mut controls = Panels::default();
     let mut status = crate::ide::status_bar::StatusBar::default();
     move |events| {
@@ -47,7 +47,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
             status.show(ui, None, Language::English, None, Default::default());
             panels.show(ui, Language::English, project.root());
             space = ui.available_rect_before_wrap();
-            crate::ide::workspace::show(ui, Language::English, &project, &mut welcome);
+            workspace.show(ui, Language::English, &project);
         });
         (widgets, space)
     }

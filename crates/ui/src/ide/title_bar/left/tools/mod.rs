@@ -188,6 +188,7 @@ mod tests {
                         true,
                         false,
                         MenuSelection {
+                            project_open: false,
                             voice: None,
                             explorer_side: Default::default(),
                         },

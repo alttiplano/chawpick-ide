@@ -415,3 +415,32 @@ fn reopening_notes_from_the_keyboard_does_not_edit_the_document() {
     let edited = h.draw(&window, lang, space);
     find(&edited.widgets, "# Heading\nTex!\n t");
 }
+
+#[test]
+fn ctrl_delete_reaches_notes_instead_of_closing_the_project() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut h = Harness::default();
+    let lang = Language::English;
+    let initial = h.draw(&window, lang, vec![]);
+    let opened = h.click(&window, find(&initial.widgets, "Mini Apps").rect.center());
+    let empty = h.click(&window, find(&opened.widgets, "Notes").rect.center());
+    h.click(&window, find(&empty.widgets, "New note").rect.center());
+    h.draw(&window, lang, vec![Event::Text("Example".into())]);
+    h.draw(&window, lang, press(Key::Enter));
+    h.draw(&window, lang, vec![]);
+    h.draw(&window, lang, vec![Event::Text("one two".into())]);
+    h.draw(&window, lang, press(Key::Home));
+    let mut delete = press(Key::Delete);
+    if let Event::Key { modifiers, .. } = &mut delete[0] {
+        *modifiers = Modifiers::CTRL;
+    }
+    window.frame(delete, |ui| {
+        assert!(!h.ide.close_project_pressed(ui.ctx()));
+        assert!(ui.input(|i| i.key_pressed(Key::Delete)));
+        h.ide
+            .show_mini_apps(ui, lang, None, app_design::motion::MotionPreference::Reduced);
+    });
+    let edited = h.draw(&window, lang, vec![]);
+    assert!(h.ide.mini_app.is_some());
+    find(&edited.widgets, " two");
+}

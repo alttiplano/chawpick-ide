@@ -1,39 +1,49 @@
+mod empty;
 mod welcome;
-
-pub(super) use welcome::Welcome;
 
 use super::ProjectAction;
 use app_i18n::{Language, Text};
 use app_project::{OpenError, OpenStatus, Session};
 use eframe::egui;
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    language: Language,
-    project: &Session,
-    welcome: &mut Welcome,
-) -> (egui::Rect, Option<ProjectAction>) {
-    let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
-        OpenStatus::Idle if project.root().is_none() => welcome.show(ui, language, project.recent()),
-        OpenStatus::Idle => {
-            ui.centered_and_justified(|ui| {
-                let message = egui::RichText::new(language.text(Text::NoFileOpen)).heading();
-                ui.add(egui::Label::new(message).selectable(false));
-            });
-            None
-        }
-        OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
-        OpenStatus::Failed { error, retry } => {
-            let message = match error {
-                OpenError::ChooseOneFolder => Text::ChooseOneFolder,
-                OpenError::NotFound => Text::FolderNotFound,
-                OpenError::PermissionDenied => Text::FolderAccessDenied,
-                OpenError::Unavailable => Text::FolderOpenFailed,
-            };
-            status(ui, language, message, retry)
-        }
-    });
-    (panel.response.rect, panel.inner)
+#[derive(Default)]
+pub(super) struct Workspace {
+    pub(super) welcome: welcome::Welcome,
+    pub(super) has_companion: bool,
+    empty: empty::Empty,
+}
+
+impl Workspace {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &Session,
+    ) -> (egui::Rect, Option<ProjectAction>) {
+        let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
+            OpenStatus::Idle if project.root().is_none() => self.welcome.show(ui, language, project.recent()),
+            OpenStatus::Idle => {
+                self.empty.show(ui, language, self.has_companion);
+                None
+            }
+            OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
+            OpenStatus::Failed { error, retry } => {
+                let message = match error {
+                    OpenError::ChooseOneFolder => Text::ChooseOneFolder,
+                    OpenError::NotFound => Text::FolderNotFound,
+                    OpenError::PermissionDenied => Text::FolderAccessDenied,
+                    OpenError::Unavailable => Text::FolderOpenFailed,
+                };
+                let action = status(ui, language, message, retry);
+                if project.root().is_none() {
+                    action.or_else(|| self.welcome.show(ui, language, project.recent()))
+                } else {
+                    action
+                }
+            }
+        });
+        (panel.response.rect, panel.inner)
+    }
 }
 
 fn status(
@@ -43,7 +53,11 @@ fn status(
     retry: Option<&std::path::Path>,
 ) -> Option<ProjectAction> {
     ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() * 0.4);
+        ui.add_space(if message == Text::OpeningFolder {
+            ui.available_height() * 0.4
+        } else {
+            6.
+        });
         ui.label(language.text(message));
         if let Some(path) = retry
             && ui.button(language.text(Text::TryAgain)).clicked()
@@ -120,7 +134,7 @@ mod tests {
                 let draw = |project: &Session, events| {
                     let mut action = None;
                     let widgets = window.frame(events, |ui| {
-                        action = action.take().or(show(ui, language, project, &mut Welcome::default()).1);
+                        action = action.take().or(Workspace::default().show(ui, language, project).1);
                     });
                     (widgets, action)
                 };

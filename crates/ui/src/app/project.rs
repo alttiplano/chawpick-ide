@@ -15,6 +15,7 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
             });
         }
         ProjectAction::CancelOpen => project.cancel_open(),
+        ProjectAction::Close => project.close(),
     }
     let ctx = repaint.lock().expect("window context").clone();
     ctx.request_repaint();
@@ -26,6 +27,25 @@ mod tests {
     use app_project::OpenStatus;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn explicit_close_keeps_history_and_invalidates_an_inflight_switch() {
+        let first = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let mut project = Session::default();
+        let ctx = egui::Context::default();
+        let repaint = Arc::new(Mutex::new(ctx));
+        let (send, ready) = mpsc::channel();
+        project.open(&[first.path().into()], move || send.send(()).unwrap());
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        project.poll();
+        handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
+        handle(&mut project, ProjectAction::Close, &repaint);
+        project.poll();
+        assert_eq!(project.status(), OpenStatus::Idle);
+        assert_eq!(project.root(), None);
+        assert_eq!(project.recent(), &[first.path()]);
+    }
 
     #[test]
     fn actions_switch_roots_and_clear_pending_work_when_leaving_the_profile() {

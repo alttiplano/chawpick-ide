@@ -9,6 +9,27 @@ use eframe::egui::{
     ViewportCommand, pos2,
 };
 
+/// winit 0.30 delivers external file events on X11 (including XWayland), but not native Wayland.
+pub fn supports_file_drop(frame: &eframe::Frame) -> bool {
+    use eframe::wgpu::rwh::HasWindowHandle;
+    frame
+        .window_handle()
+        .is_ok_and(|handle| file_drop_backend(handle.as_raw()))
+}
+
+fn file_drop_backend(handle: eframe::wgpu::rwh::RawWindowHandle) -> bool {
+    use eframe::wgpu::rwh::RawWindowHandle::*;
+    matches!(handle, Xlib(_) | Xcb(_) | Win32(_) | AppKit(_))
+}
+
+#[test]
+fn file_drop_distinguishes_x11_from_native_wayland() {
+    use eframe::wgpu::rwh::{RawWindowHandle, WaylandWindowHandle, XlibWindowHandle};
+    assert!(file_drop_backend(RawWindowHandle::Xlib(XlibWindowHandle::new(1))));
+    let wayland = WaylandWindowHandle::new(std::ptr::NonNull::from(&()).cast());
+    assert!(!file_drop_backend(RawWindowHandle::Wayland(wayland)));
+}
+
 pub const RESIZE_EDGE: f32 = 5.0;
 const RESIZE_CORNER: f32 = 12.0;
 const WINDOW_ICON: f32 = 10.0;

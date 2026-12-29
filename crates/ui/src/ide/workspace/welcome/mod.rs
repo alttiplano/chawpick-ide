@@ -1,3 +1,4 @@
+mod drop_zone;
 mod picker;
 mod recent_projects;
 
@@ -14,6 +15,8 @@ pub(in crate::ide) struct Welcome {
     wordmark: Option<egui::TextureHandle>,
     picker: picker::Picker,
     restore_focus: bool,
+    pub(in crate::ide) file_drop: bool,
+    pub(in crate::ide) drop_blocked: bool,
 }
 
 impl Welcome {
@@ -45,13 +48,18 @@ impl Welcome {
                 if matches!(self.picker, picker::Picker::Waiting(_)) {
                     ui.disable();
                 }
+                let (dragging, dropped) = if self.file_drop && !self.drop_blocked && ui.is_enabled() {
+                    drop_zone::input(ui)
+                } else {
+                    (false, None)
+                };
                 let area = ui.available_rect_before_wrap();
                 let width = content_width(area);
                 let button = self.header(ui, language);
                 if ui.is_enabled() && std::mem::take(&mut self.restore_focus) {
                     button.request_focus();
                 }
-                if button.clicked() {
+                if button.clicked() && dropped.is_none() && !dragging {
                     self.restore_focus = !button.clicked_by(egui::PointerButton::Primary);
                     self.picker.start(ui.ctx(), pick);
                 }
@@ -59,6 +67,10 @@ impl Welcome {
                 list.set_width(width);
                 list.set_center(pos2(area.center().x, list.center().y));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                    if dragging || dropped.is_some() {
+                        drop_zone::show(ui, language);
+                        return dropped;
+                    }
                     if matches!(self.picker, picker::Picker::Failed) {
                         ui.colored_label(Palette::of(ui.ctx()).danger, language.text(Text::FolderOpenFailed));
                     }
@@ -127,7 +139,23 @@ impl Welcome {
             response
         };
         ui.painter().galley(origin, text, palette.foreground);
-        let divider = top + height + 20.;
+        let mut divider = top + height + 20.;
+        if self.file_drop {
+            let label = language.text(Text::DropFolderHint);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::simple(label.into(), font, palette.muted, button.width());
+            job.halign = egui::Align::Center;
+            let hint = ui.painter().layout_job(job);
+            let origin = button.center_bottom() + vec2(0., 7.);
+            divider = divider.max(origin.y + hint.size().y + 18.);
+            ui.interact(
+                Rect::from_center_size(origin + vec2(0., hint.size().y / 2.), hint.size()),
+                ui.scope_id().with("drop_hint"),
+                Sense::hover(),
+            )
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+            ui.painter().galley(origin, hint, palette.muted);
+        }
         ui.painter()
             .hline(left..=left + width, divider, (1., palette.muted.gamma_multiply(0.5)));
         ui.add_space(divider - area.top() + 18.);
