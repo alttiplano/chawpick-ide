@@ -1,0 +1,148 @@
+use super::{Branch, Listing, Node, NodeId, NodeKind, Tree, sorting};
+use crate::watch::Batch;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+impl Tree {
+    /// Refresh remains available when native coverage is incomplete or the root disappeared.
+    pub fn stale(&self) -> bool {
+        self.stale
+    }
+
+    /// Resolve a native path only within the branches already loaded in this project.
+    pub fn find_path(&self, path: &Path) -> Option<NodeId> {
+        if path == self.root_path() {
+            return Some(self.root.id);
+        }
+        let parent = path.parent()?;
+        let name = path.file_name()?;
+        self.listings
+            .values()
+            .find(|l| l.directory == parent)?
+            .nodes
+            .iter()
+            .find(|n| n.name == name)
+            .map(Node::id)
+    }
+
+    pub fn external_revision(&self) -> u64 {
+        self.external
+    }
+
+    pub fn remap_path(&self, path: &Path) -> PathBuf {
+        remap(path, &self.moves)
+    }
+
+    pub(crate) fn reconcile(&mut self, batch: Batch) {
+        self.stale = batch.stale;
+        if batch.listings.is_empty() {
+            return;
+        }
+        let old: HashMap<_, _> = self
+            .requested_folders()
+            .map(|(id, path)| (remap(&path, &batch.moves), id))
+            .collect();
+        let mut changed = false;
+        for (path, result) in batch.listings {
+            let Some(&id) = old.get(&path) else { continue };
+            let branch = &self.branches[&id];
+            let replacement = match result {
+                Ok(listing) => {
+                    if let Branch::Loaded(key) = branch
+                        && self.listings[key].same_as(&listing)
+                    {
+                        continue;
+                    }
+                    let key = listing.id;
+                    self.listings.insert(key, listing);
+                    Branch::Loaded(key)
+                }
+                Err(_) if id == self.root.id => {
+                    self.stale = true;
+                    continue;
+                }
+                Err(error) => {
+                    if matches!(branch,Branch::Failed(previous) if *previous==error) {
+                        continue;
+                    }
+                    Branch::Failed(error)
+                }
+            };
+            if let Some(Branch::Loaded(key)) = self.branches.insert(id, replacement) {
+                self.listings.remove(&key);
+            }
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        // Changed listings have fresh IDs. Reattach cached descendants in parent-first order.
+        self.moves = batch.moves;
+        let mut paths: Vec<_> = old.into_iter().collect();
+        paths.sort_unstable_by_key(|(path, _)| path.as_os_str().len());
+        let mut parents = HashMap::new();
+        let mut branches = HashMap::new();
+        for (path, previous) in paths {
+            let Some(branch) = self.branches.remove(&previous) else {
+                continue;
+            };
+            let id = if previous == self.root.id {
+                Some(previous)
+            } else {
+                path.parent()
+                    .and_then(|parent| parents.get(parent))
+                    .and_then(|key| self.listings[key].folder(&path))
+            };
+            let Some(id) = id else { continue };
+            if let Branch::Loaded(key) = branch {
+                parents.insert(path, key);
+            }
+            branches.insert(id, branch);
+        }
+        let retained: std::collections::HashSet<_> = parents.into_values().collect();
+        self.listings.retain(|key, _| retained.contains(key));
+        self.branches = branches;
+        self.external += 1;
+        self.revision += 1;
+    }
+}
+
+fn remap(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
+    let mut result = path.to_owned();
+    for (from, to) in moves {
+        if let Ok(tail) = result.strip_prefix(from) {
+            result = to.join(tail);
+        }
+    }
+    result
+}
+
+impl Listing {
+    fn same_as(&self, new: &Self) -> bool {
+        self.directory == new.directory
+            && self.nodes.len() == new.nodes.len()
+            && self
+                .nodes
+                .iter()
+                .zip(&new.nodes)
+                .all(|(a, b)| a.name == b.name && a.kind == b.kind)
+    }
+
+    fn folder(&self, path: &Path) -> Option<NodeId> {
+        let target = Node {
+            id: NodeId {
+                listing: self.id,
+                index: 0,
+            },
+            name: path.file_name()?.to_owned(),
+            kind: NodeKind::Folder,
+        };
+        let index = self
+            .nodes
+            .binary_search_by(|node| sorting::compare(node, &target))
+            .ok()?;
+        Some(self.nodes[index].id)
+    }
+}

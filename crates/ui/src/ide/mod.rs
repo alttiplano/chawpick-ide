@@ -25,9 +25,21 @@ pub(super) struct Services<'a> {
 
 pub(super) enum ProjectAction {
     Open(Vec<std::path::PathBuf>),
+    RemoveRecent(std::path::PathBuf),
+    RetryHistory,
+    RetrySession,
+    RecoverSession,
     RejectSelection(app_project::OpenError),
     Refresh,
     LoadChildren(app_project::NodeId),
+    Edit {
+        target: app_project::NodeId,
+        kind: app_project::EditKind,
+        name: String,
+    },
+    Transfer(app_project::NodeId, app_project::Transfer),
+    CancelTransfer,
+    DismissTransfer,
     CancelOpen,
     Close,
 }
@@ -412,6 +424,10 @@ impl Ide {
             voice: self.voice.alert(),
         };
         retry_services
+    }
+
+    pub(super) fn save_project(&mut self, project: &mut app_project::Session) {
+        self.panels.explorer.save_state(project);
     }
 
     pub(super) fn picked_folder(&mut self) -> Option<ProjectAction> {

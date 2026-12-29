@@ -80,6 +80,7 @@ impl App {
                 return false;
             }
         }
+        self.project.start_profile(store.projects_directory());
         self.apply_profile(ui.ctx());
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.use_profile_voice(self.language, self.preference_store.preferences().voice.as_deref());

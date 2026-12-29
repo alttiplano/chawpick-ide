@@ -32,10 +32,47 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ExplorerActions => "Acciones del explorador",
         Text::RefreshExplorer => "Actualizar",
         Text::CollapseAll => "Contraer todo",
+        Text::InvalidEntryName => "Escribe un nombre válido.",
+        Text::EntryAlreadyExists => "Ese nombre ya está en uso.",
+        Text::EntryAccessDenied => "Sin permiso para hacer este cambio.",
+        Text::EntryUnavailable => "No se pudo guardar. Actualiza y reintenta.",
+        Text::EntryProtected => "No se puede modificar este elemento.",
+        Text::NewFile => "Nuevo archivo",
+        Text::NewFolder => "Nueva carpeta",
+        Text::OpenContainingFolder => "Abrir carpeta contenedora",
+        Text::ExplorerCut => "Cortar",
+        Text::ExplorerCopy => "Copiar",
+        Text::ExplorerPaste => "Pegar",
+        Text::CopyPath => "Copiar ruta",
+        Text::CopyRelativePath => "Copiar ruta relativa",
+        Text::ExplorerRename => "Cambiar nombre…",
+        Text::ExplorerDelete => "Eliminar",
+        Text::TransferProgress => "Transfiriendo… {bytes} bytes",
+        Text::TransferPartial => "Se copió el elemento, pero no se pudo enviar el original a la papelera.",
+        Text::TransferRefreshFailed => "Cambio guardado. Actualiza el explorador.",
+        Text::TransferFailed => "Falló la transferencia. Actualiza y vuelve a intentarlo.",
+        Text::TransferProtected => "Destino no válido o enlace no compatible.",
+        Text::ConfirmTrash => "¿Mover «{name}» a la papelera?",
+        Text::MoveToTrash => "Mover a la papelera",
+        Text::TrashFailed => {
+            "No se pudo mover el elemento a la papelera. Comprueba los permisos y la disponibilidad de la papelera."
+        }
+        Text::Trashing => "Moviendo a la papelera…",
+        Text::ExplorerStale => "Los archivos pueden estar desactualizados. Usa Actualizar para comprobar los cambios.",
+        Text::RemoveRecentProject => "Quitar de proyectos recientes",
+        Text::RecentHistoryFailed => {
+            "La lista de recientes puede estar desactualizada. Comprueba el almacenamiento local y vuelve a intentarlo."
+        }
+        Text::ExplorerPathError => "No se pudo copiar la ruta como texto.",
         Text::EmptyFolder => "Carpeta vacía",
         Text::ChooseOneFolder => "Elige una sola carpeta para abrir.",
         Text::FolderNotFound => "No se encontró la carpeta.",
         Text::FolderAccessDenied => "No tienes permiso para abrir esta carpeta.",
+        Text::ProjectSessionFailed => {
+            "No se pudo leer o guardar la sesión del proyecto. Revisa el almacenamiento local y vuelve a intentarlo."
+        }
+        Text::ProjectSessionDamaged => "La sesión del proyecto está dañada o usa un formato incompatible.",
+        Text::RecoverProjectSession => "Crear copia y restablecer",
         Text::FolderOpenFailed => "No se pudo abrir la carpeta.",
         Text::Radar => "Radar",
         Text::RadarPinned => "Fijados",

@@ -1,3 +1,5 @@
+mod changes;
+mod external;
 mod loading;
 mod sorting;
 
@@ -6,9 +8,9 @@ pub(crate) use loading::Listing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
-/// A position in an immutable directory listing. Never reused across project opens.
+/// A stable key within a directory listing. Never reused across project opens.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NodeId {
     listing: u64,
@@ -60,11 +62,19 @@ enum Branch {
 
 /// Only the direct children of the root and explicitly requested folders are retained.
 pub struct Tree {
+    pub(crate) explorer: Arc<crate::ExplorerState>,
     root: Node,
     path: PathBuf,
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
+    generation: u64,
+    pub(crate) stale: bool,
+    external: u64,
+    moves: Vec<(PathBuf, PathBuf)>,
+    pub(crate) progress: Option<std::sync::Arc<crate::operations::Progress>>,
+    pub(crate) transfer: Option<Result<crate::TransferResult, crate::TransferError>>,
+    edit_result: Option<(u64, Result<NodeId, crate::EditError>)>,
 }
 
 impl Tree {
@@ -78,6 +88,7 @@ impl Tree {
             index: usize::MAX,
         };
         Ok(Self {
+            explorer: Arc::default(),
             root: Node {
                 id,
                 name: path.file_name().unwrap_or(path.as_os_str()).to_owned(),
@@ -87,6 +98,13 @@ impl Tree {
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
+            generation: id.listing,
+            stale: false,
+            external: 0,
+            moves: Vec::new(),
+            progress: None,
+            transfer: None,
+            edit_result: None,
         })
     }
 
@@ -105,41 +123,86 @@ impl Tree {
         tree.branches.remove(&tree.root.id);
         tree.root.id = root;
         tree.branches.insert(root, Branch::Loaded(listing));
+        tree.load_folders(owner, listing, |path| folders.contains(path))?;
+        Ok(tree)
+    }
+
+    pub fn explorer_state(&self) -> &crate::ExplorerState {
+        &self.explorer
+    }
+
+    pub(crate) fn restore(&mut self, owner: &Weak<()>, state: Arc<crate::ExplorerState>) -> Result<(), OpenError> {
+        // A collapsed parent can still have expanded descendants. Load the path
+        // to them without changing which folders are visible.
+        let mut folders: Vec<_> = state
+            .expanded
+            .iter()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|path| self.path.join(path))
+            .collect();
+        if !folders.is_empty() {
+            folders.sort_unstable();
+            self.load_folders(owner, self.root.id.listing, |path| {
+                let index = folders.partition_point(|p| p.as_path() < path);
+                folders.get(index).is_some_and(|p| p.starts_with(path))
+            })?;
+        }
+        self.explorer = state;
+        Ok(())
+    }
+
+    fn load_folders(
+        &mut self,
+        owner: &Weak<()>,
+        listing: u64,
+        requested_folder: impl Fn(&Path) -> bool,
+    ) -> Result<(), OpenError> {
         let mut pending = vec![listing];
         while let Some(key) = pending.pop() {
             if owner.strong_count() == 0 {
                 return Err(OpenError::Unavailable);
             }
-            let listing = &tree.listings[&key];
+            let listing = &self.listings[&key];
             // Only descend through directories still present in their refreshed parent.
             let requested: Vec<_> = listing
                 .nodes
                 .iter()
                 .filter(|node| node.kind == NodeKind::Folder)
-                .filter(|node| folders.contains(&listing.directory.join(&node.name)))
+                .filter(|node| requested_folder(&listing.directory.join(&node.name)))
                 .map(Node::id)
                 .collect();
             for id in requested {
                 if owner.strong_count() == 0 {
                     return Err(OpenError::Unavailable);
                 }
-                let path = tree.begin(id).expect("new folder");
+                let path = self.begin(id).expect("new folder");
                 let result = Listing::branch(path, owner);
                 if let Ok(listing) = &result {
                     pending.push(listing.id);
                 }
-                tree.finish(id, result);
+                self.finish(id, result);
             }
         }
-        Ok(tree)
+        Ok(())
     }
 
     /// Changes when a manual refresh replaces the listings of the same project.
     pub fn generation(&self) -> u64 {
-        let Branch::Loaded(key) = self.branches[&self.root.id] else {
-            unreachable!()
-        };
-        key
+        self.generation
+    }
+
+    pub fn trashing(&self) -> bool {
+        self.progress.as_ref().is_some_and(|p| p.trashing)
+    }
+
+    pub fn transfer_progress(&self) -> Option<u64> {
+        self.progress
+            .as_ref()
+            .map(|p| p.bytes.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    pub fn transfer_result(&self) -> Option<Result<&crate::TransferResult, crate::TransferError>> {
+        self.transfer.as_ref().map(|r| r.as_ref().map_err(|e| *e))
     }
 
     pub fn root(&self) -> &Node {
@@ -159,7 +222,8 @@ impl Tree {
         if id == self.root.id {
             return Some(&self.root);
         }
-        self.listings.get(&id.listing)?.nodes.get(id.index)
+        let listing = self.listings.get(&id.listing)?;
+        listing.nodes.get(listing.position(id))
     }
 
     pub fn path(&self, id: NodeId) -> Option<PathBuf> {
@@ -167,7 +231,7 @@ impl Tree {
             return Some(self.path.clone());
         }
         let listing = self.listings.get(&id.listing)?;
-        Some(listing.directory.join(&listing.nodes.get(id.index)?.name))
+        Some(listing.directory.join(&self.node(id)?.name))
     }
 
     /// Files, links and IDs from another tree have no branch.
@@ -197,11 +261,16 @@ impl Tree {
     }
 
     pub(crate) fn finish(&mut self, id: NodeId, result: Result<Listing, OpenError>) {
+        let path = self.path(id);
         let Some(branch @ Branch::Loading) = self.branches.get_mut(&id) else {
             return;
         };
         *branch = match result {
-            Ok(listing) => {
+            Ok(mut listing) => {
+                // A parent may have been renamed while this read was queued.
+                if let Some(path) = path {
+                    listing.directory = path;
+                }
                 let key = listing.id;
                 self.listings.insert(key, listing);
                 Branch::Loaded(key)

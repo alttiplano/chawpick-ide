@@ -1,8 +1,11 @@
+mod context_menu;
 mod guides;
 mod header;
 mod icons;
+mod inline_edit;
 mod rows;
 mod selection;
+mod transfer;
 
 use crate::ide::ProjectAction;
 use app_design::theme::{Accent, Palette};
@@ -16,9 +19,19 @@ pub(super) struct ProjectView {
     root: Option<NodeId>,
     generation: Option<u64>,
     revision: u64,
+    external: u64,
+    rows_dirty: bool,
+    state_dirty: bool,
     expanded: HashMap<NodeId, PathBuf>,
     rows: Vec<Row>,
     icons: icons::Icons,
+    menu: context_menu::Menu,
+    clipboard: Option<transfer::Clipboard>,
+    confirmation: Option<transfer::Confirmation>,
+    restore_focus: bool,
+    edit: Option<inline_edit::Editor>,
+    submission: Option<ProjectAction>,
+    reveal_selection: bool,
     selected: Option<usize>,
     parent: Option<usize>,
     selection_path: Option<PathBuf>,
@@ -37,21 +50,33 @@ struct Row {
 
 impl ProjectView {
     pub(super) fn panel(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
-        let action = header::show(ui, language, tree.is_some());
+        let action = header::show(
+            ui,
+            language,
+            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none(),
+        );
         let tree = tree?;
+        if tree.stale() {
+            ui.colored_label(Palette::of(ui.ctx()).muted, language.text(Text::ExplorerStale));
+        }
+        self.menu.status(ui, language);
+        self.transfer_status(ui, language, tree);
         if matches!(action, Some(header::Action::Collapse)) {
             self.sync(tree);
             self.collapse_all(tree);
         }
-        let load = self.show(ui, language, tree);
+        let load = ui
+            .add_enabled_ui(tree.transfer_progress().is_none(), |ui| self.show(ui, language, tree))
+            .inner;
         if matches!(action, Some(header::Action::Refresh)) {
             Some(ProjectAction::Refresh)
         } else {
-            load.map(ProjectAction::LoadChildren)
+            self.submission.take().or_else(|| load.map(ProjectAction::LoadChildren))
         }
     }
 
     fn show(&mut self, ui: &mut Ui, language: Language, tree: &Tree) -> Option<NodeId> {
+        let previous_offset = self.offset;
         self.sync(tree);
         let height = ui
             .spacing()
@@ -60,7 +85,9 @@ impl ProjectView {
             .max(ui.text_style_height(&egui::TextStyle::Body) + 6.)
             .max(22.);
         let stride = height + ui.spacing().item_spacing.y;
-        if self.stride > 0. && stride != self.stride {
+        if self.stride == 0. {
+            self.restore_scroll(tree, stride);
+        } else if stride != self.stride {
             self.offset *= stride / self.stride;
         }
         self.stride = stride;
@@ -71,16 +98,71 @@ impl ProjectView {
             ui.scope_id().with(("tree", root)),
             egui::Sense::focusable_noninteractive(),
         );
-        let load = self.keyboard(ui, &focus, tree, stride);
+        // The modal still owns its layer during the closing pass.
+        if self.restore_focus && tree.transfer_progress().is_none() {
+            self.restore_focus = false;
+            if !ui.input(|i| i.pointer.any_down()) && ui.memory(|m| m.focused().is_none()) {
+                focus.request_focus();
+                ui.ctx().request_repaint();
+            }
+        }
+        let load = if self.confirmation.is_some() {
+            self.confirm_trash(tree, language, &focus);
+            None
+        } else if self.edit.is_none() {
+            self.keyboard(ui, &focus, tree, stride)
+        } else {
+            if self.edit.as_ref().is_some_and(|e| e.can_cancel())
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.edit = None;
+                focus.request_focus();
+            }
+            None
+        };
+        let slot = self.edit.as_ref().map(|e| e.slot);
+        if std::mem::take(&mut self.reveal_selection) {
+            if let Some(index) = slot.map(|s| s.index).or(self.selected) {
+                let top = index as f32 * stride;
+                let bottom = top
+                    + if slot.is_some_and(|s| s.error) {
+                        2. * stride
+                    } else {
+                        stride
+                    };
+                self.offset = self.offset.max(bottom - ui.available_height()).min(top);
+            }
+            if slot.is_none() {
+                focus.request_focus();
+            }
+        }
+        let count = self.rows.len() + slot.map_or(0, |s| s.extra());
+        let mut outcome = inline_edit::Outcome::Continue;
         self.icons.begin(ui);
         let mut clicked = None;
         let output = egui::ScrollArea::vertical()
             .id_salt(root)
             .auto_shrink(false)
             .vertical_scroll_offset(self.offset)
-            .show_rows(ui, height, self.rows.len(), |ui, visible| {
+            .show_rows(ui, height, count, |ui, visible| {
                 let first = visible.start;
-                for index in visible {
+                for visual in visible {
+                    let mut index = visual;
+                    if let Some(slot) = slot
+                        && visual >= slot.index
+                    {
+                        if visual == slot.index || (slot.error && visual == slot.index + 1) {
+                            let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+                            let edit = self.edit.as_mut().expect("active editor");
+                            if visual == slot.index {
+                                outcome = edit.field(ui, rect, &mut self.icons, tree);
+                            } else {
+                                edit.warning(ui, rect, language);
+                            }
+                            continue;
+                        }
+                        index -= slot.extra();
+                    }
                     let row = self.rows[index];
                     if row.status {
                         let retry = ui
@@ -100,13 +182,29 @@ impl ProjectView {
                     }
                     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
                     self.branches(ui, rect, index, stride);
-                    if self.node_row(ui, tree, index, rect) {
+                    if self.node_row(ui, tree, index, rect, focus.has_focus()) {
                         clicked = Some(index);
                     }
                 }
                 self.active_guide(ui, first, stride, height, tree);
             });
         self.offset = output.state.clamped_offset().y;
+        self.state_dirty |= self.offset != previous_offset;
+        if slot.is_some() {
+            match outcome {
+                inline_edit::Outcome::Continue => {}
+                inline_edit::Outcome::Cancel => self.edit = None,
+                inline_edit::Outcome::Submit(action) => self.submission = Some(action),
+            }
+            return None;
+        }
+        if let Some((id, key, keyboard)) = self.menu.show(tree, &focus, language, self.clipboard.is_some())
+            && let Some(index) = self.rows.iter().position(|r| !r.status && r.id == id)
+        {
+            self.command(tree, index, key, keyboard, &focus);
+            ui.ctx().request_repaint();
+            return None;
+        }
         if let Some(index) = clicked {
             ui.ctx().request_repaint();
             if self.rows[index].status {
@@ -118,11 +216,11 @@ impl ProjectView {
         load
     }
 
-    fn node_row(&mut self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect) -> bool {
+    fn node_row(&mut self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect, focused: bool) -> bool {
         let row = self.rows[index];
         let Some(node) = tree.node(row.id) else { return false };
         let name = node.name().to_string_lossy();
-        let selected = self.selected == Some(index);
+        let selected = self.edit.is_none() && self.selected == Some(index);
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
@@ -140,7 +238,7 @@ impl ProjectView {
                 },
             );
         }
-        let open = self.expanded.contains_key(&row.id);
+        let open = self.expanded.contains_key(&row.id) || self.edit.as_ref().is_some_and(|e| e.creating_in(row.id));
         let is_root = row.depth == 0;
         if !is_root {
             let icon = egui::Rect::from_center_size(
@@ -164,7 +262,7 @@ impl ProjectView {
         }
         let color = if is_root {
             Accent::Blue.color(ui.ctx().theme())
-        } else if self.parent == Some(index) {
+        } else if self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
             accent
         } else {
             palette.foreground
@@ -179,6 +277,9 @@ impl ProjectView {
         let truncated = text.elided;
         ui.painter()
             .galley(label.left_center() + vec2(5., -text.size().y * 0.5), text, color);
+        if self.edit.is_none() {
+            self.menu.trigger(&response, row.id, selected && focused);
+        }
         let clicked = response.clicked();
         if truncated {
             response.on_hover_ui(|ui| {

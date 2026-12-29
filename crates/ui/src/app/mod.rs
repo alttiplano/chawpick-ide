@@ -69,7 +69,7 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
-            project: app_project::Session::default(),
+            project: app_project::Session::with_notifications(wake()),
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
@@ -163,6 +163,7 @@ impl App {
             motion,
             &mut self.preference_store,
         );
+        self.ide.save_project(&mut self.project);
         if !matches!(clicked, Some(Clicked::SignOut)) {
             self.update_notes(ui.ctx(), false);
             self.ide.refresh_note_notices(ui.ctx());
@@ -281,7 +282,7 @@ impl eframe::App for &mut App {
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                self.preference_store.restart_save_state(),
+                project::restart_state(&self.project, self.preference_store.restart_save_state()),
                 self.launch,
             ) {
                 self.radar.stop();

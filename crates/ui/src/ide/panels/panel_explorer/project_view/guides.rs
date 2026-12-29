@@ -41,7 +41,13 @@ impl ProjectView {
     }
 
     pub(super) fn active_guide(&self, ui: &Ui, first: usize, stride: f32, height: f32, tree: &app_project::Tree) {
-        let (Some(parent), Some(selected)) = (self.parent, self.selected) else {
+        let (parent, selected, depth, folder) = if let Some(edit) = &self.edit {
+            let slot = edit.slot;
+            (slot.parent, slot.index, slot.depth, false)
+        } else if let (Some(parent), Some(selected)) = (self.parent, self.selected) {
+            let row = self.rows[selected];
+            (parent, selected, row.depth, tree.children(row.id).is_some())
+        } else {
             return;
         };
         let bounds = ui.max_rect();
@@ -52,9 +58,7 @@ impl ProjectView {
         }
         let x = bounds.left() + indent(bounds, self.rows[parent].depth) + 8.;
         let y = center(selected).min(clip.bottom() + 8.);
-        let row = self.rows[selected];
-        let folder = tree.children(row.id).is_some();
-        let end = bounds.left() + indent(bounds, row.depth) + if folder { 1. } else { 17. };
+        let end = bounds.left() + indent(bounds, depth) + if folder { 1. } else { 17. };
         let mut line = vec![pos2(x, (center(parent) + height * 0.48).max(clip.top() - 8.))];
         let corner = pos2(x + 6., y - 6.);
         for step in 0..=6 {

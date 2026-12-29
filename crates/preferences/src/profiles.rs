@@ -210,6 +210,12 @@ impl PreferenceStore {
         Some(account.path.as_ref()?.with_file_name("notes"))
     }
 
+    /// Local project data is unavailable when signed out or using a temporary profile.
+    pub fn projects_directory(&self) -> Option<PathBuf> {
+        let (account, _) = self.profiles.as_ref()?.active.as_ref()?;
+        Some(account.path.as_ref()?.with_file_name("projects"))
+    }
+
     pub fn close_profile(&mut self) {
         if let Some(profiles) = &mut self.profiles {
             profiles.loading = None;
@@ -451,6 +457,7 @@ mod tests {
         store.start_profile(WEB, A, || {});
         assert_eq!(await_state(&mut store), ProfileState::Failed);
         store.use_temporary_profile(WEB, A);
+        assert!(store.projects_directory().is_none());
         store.set_theme(ThemeChoice::Dark);
         assert_eq!(store.save_state(), SaveState::Failed);
         store.close_profile();
@@ -495,21 +502,28 @@ mod tests {
     }
 
     #[test]
-    fn notes_require_an_active_profile_and_never_share_a_directory() {
+    fn local_directories_require_an_active_profile_and_never_cross_accounts() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = PreferenceStore::device(Some(dir.path().join(profile::DEVICE)));
         assert_eq!(store.notes_directory(), None);
+        assert_eq!(store.projects_directory(), None);
         enter(&mut store, WEB, A);
         let a = store.notes_directory().unwrap();
+        let projects = store.projects_directory().unwrap();
+        assert_eq!(projects, a.with_file_name("projects"));
+        assert!(!projects.exists());
         assert!(a.starts_with(dir.path().join("profiles")));
         assert!(!a.exists());
         store.close_profile();
         assert_eq!(store.notes_directory(), None);
+        assert_eq!(store.projects_directory(), None);
         enter(&mut store, WEB, B);
         assert_ne!(store.notes_directory().unwrap(), a);
+        assert_ne!(store.projects_directory().unwrap(), projects);
         store.close_profile();
         enter(&mut store, WEB, A);
         assert_eq!(store.notes_directory().unwrap(), a);
+        assert_eq!(store.projects_directory().unwrap(), projects);
     }
 
     #[test]

@@ -261,4 +261,9 @@ fn history_follows_confirmed_opens_and_survives_project_close() {
     assert!(Session::default().recent().is_empty());
 }
 
+mod edits;
+mod external;
+mod history;
+mod restoration;
+mod transfers;
 mod tree;

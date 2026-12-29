@@ -60,6 +60,7 @@ def stage_app(app, info, binary):
     resources.mkdir()
     for license_file in ("LICENSE", "LICENSE-GPL"):
         shutil.copyfile(ROOT / license_file, resources / license_file)
+    shutil.copyfile(ROOT / "assets/icons/explorer-icons/LICENSE", resources / "LICENSE-Lynx-Theme-Pro")
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
 
 

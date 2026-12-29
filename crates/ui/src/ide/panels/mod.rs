@@ -35,7 +35,7 @@ pub(super) struct Panels {
     pub(super) explorer_anchor: Option<f32>,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
-    explorer: panel_explorer::Explorer,
+    pub(super) explorer: panel_explorer::Explorer,
 }
 
 impl Panels {
@@ -88,7 +88,7 @@ impl Panels {
             });
         }
 
-        self.explorer.set_root(tree.map(|tree| tree.root().id()));
+        self.explorer.track_project(tree);
         let mut panel_action = None;
         if explorer.visible(&self.visibility) {
             panel_action = Size {
