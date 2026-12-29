@@ -48,6 +48,7 @@ impl ProjectView {
                     id,
                     keyboard,
                     opening: true,
+                    show_focus: false,
                 });
             }
             Text::NewFile => self.start_edit(tree, index, EditKind::NewFile),
@@ -162,6 +163,7 @@ pub(super) struct Confirmation {
     id: NodeId,
     keyboard: bool,
     opening: bool,
+    show_focus: bool,
 }
 
 impl ProjectView {
@@ -172,6 +174,9 @@ impl ProjectView {
             return;
         };
         let ctx = &focus.ctx;
+        if ctx.input(|i| i.key_pressed(Key::Tab)) {
+            prompt.show_focus = true;
+        }
         let palette = Palette::of(ctx);
         let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
             .inner_margin(20)
@@ -223,7 +228,7 @@ impl ProjectView {
                 );
                 for (button, accepted) in [(cancel, false), (confirm, true)] {
                     let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if button.has_focus() && !button.clicked_by(egui::PointerButton::Primary) {
+                    if prompt.show_focus && button.has_focus() && !button.clicked_by(egui::PointerButton::Primary) {
                         ui.painter().rect_stroke(
                             button.rect.expand(theme::FOCUS_RING_OFFSET),
                             theme::BUTTON_RADIUS,
