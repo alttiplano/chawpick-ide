@@ -12,19 +12,21 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Act
     ui.horizontal(|ui| {
         let width = ui.available_width();
         let height = ui.text_style_height(&egui::TextStyle::Heading).max(27.);
-        ui.add_sized(
-            vec2((width - 28. - ui.spacing().item_spacing.x).max(1.), height),
-            egui::Label::new(egui::RichText::new(language.text(Text::Explorer)).heading())
-                .truncate()
-                .halign(egui::Align::Min),
-        );
+        let palette = Palette::of(ui.ctx());
+        let size = vec2((width - 28. - ui.spacing().item_spacing.x).max(1.), height);
+        ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(size);
+            let title = egui::RichText::new(language.text(Text::Explorer))
+                .text_style(egui::TextStyle::Body)
+                .color(palette.muted);
+            ui.add(egui::Label::new(title).truncate());
+        });
         let trigger = ui.add_enabled(enabled, egui::Button::new("").frame(false).min_size(vec2(28., height)));
         let label = language.text(Text::ExplorerActions);
         trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
         let trigger = trigger.on_hover_text(label);
         let popup = Popup::default_response_id(&trigger);
         let active = trigger.has_focus() || trigger.hovered() || Popup::is_id_open(ui.ctx(), popup);
-        let palette = Palette::of(ui.ctx());
         let color = if active {
             Accent::of(ui.ctx())
         } else if enabled {
