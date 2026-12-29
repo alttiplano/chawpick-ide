@@ -118,8 +118,20 @@ IDE/
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.
 │                   ├── empty/                   # Open project with no document selected.
 │                   └── code_editor/             # Planned document rendering and editing controls.
-├── assets/                                      # Application icons, artwork, fonts and bundled audio.
-│   └── icons/explorer-icons/                    # File and folder SVGs and association manifest.
+├── assets/                                      # Artwork, fonts and audio.
+│   ├── app-icon/                                # Native window, desktop and installer icons.
+│   ├── icons/                                   # Interface icons and explorer artwork.
+│   │   ├── explorer/                            # File and folder SVGs and association manifest.
+│   │   ├── layout/                              # Icons grouped by the component that displays them.
+│   │   │   ├── panels/                          # Controls for the agents, explorer and bottom panels.
+│   │   │   ├── status-bar/                      # Notification bell.
+│   │   │   └── title-bar/                       # Left-side tools and right-side panel toggles.
+│   │   ├── notifications/                       # Notice states and actions.
+│   │   └── reference/                           # Source font, glyph names and artwork references.
+│   └── logos/                                   # Product and agent branding.
+│       ├── ai/                                  # Agent SVGs and glass PNGs for onboarding.
+│       ├── chawpick/                            # Chawpick symbol (mark.svg) and name (wordmark.svg).
+│       └── mini-apps/                           # Mini App logos for the start menu.
 ├── public/                                      # Repository artwork and translated READMEs.
 ├── packaging/                                   # Package targets and platform metadata.
 ├── scripts/                                     # Asset generation, builds, release tooling and tests.
