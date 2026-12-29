@@ -39,6 +39,14 @@ pub(super) struct Panels {
 }
 
 impl Panels {
+    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+        match self.explorer_side {
+            ExplorerSide::Left => self.visibility.left = true,
+            ExplorerSide::Right => self.visibility.right = true,
+        }
+        self.explorer.reveal(path);
+    }
+
     pub(super) fn set_explorer_side(&mut self, side: ExplorerSide) {
         if self.explorer_side != side {
             std::mem::swap(&mut self.visibility.left, &mut self.visibility.right);
@@ -51,6 +59,7 @@ impl Panels {
         ui: &mut egui::Ui,
         language: Language,
         tree: Option<&app_project::Tree>,
+        icons: &mut super::file_icons::Icons,
     ) -> Option<super::ProjectAction> {
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
@@ -98,7 +107,7 @@ impl Panels {
                 max: (ui.available_width() - CENTER_MIN).max(0.),
             }
             .show(ui, Some(explorer), &mut self.sizes.explorer_width, |ui| {
-                self.explorer.show(ui, language, tree)
+                self.explorer.show(ui, language, tree, icons)
             });
         }
 

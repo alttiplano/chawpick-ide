@@ -3,10 +3,9 @@ mod catalog;
 mod contrast;
 mod resolver;
 
-use super::Row;
-use app_project::{Node, NodeKind, Tree};
 use eframe::egui::{self, Color32, Rect, Ui, emath::GuiRounding};
-use resolver::Kind;
+pub(super) use resolver::Kind;
+use std::{ffi::OsStr, path::Path};
 
 pub(super) const SIZE: f32 = 16.;
 
@@ -19,27 +18,11 @@ impl Icons {
         self.0.begin(ui.ctx(), pixels);
     }
 
-    pub(super) fn paint(&mut self, ui: &Ui, tree: &Tree, node: &Node, row: Row, open: bool, rect: Rect) {
+    pub(super) fn paint(&mut self, ui: &Ui, kind: Kind, name: &OsStr, relative: Option<&Path>, rect: Rect) {
         if !ui.is_rect_visible(rect) {
             return;
         }
-        let kind = match (row.depth, node.kind()) {
-            (0, _) => Kind::Root(open),
-            (_, NodeKind::Folder) => Kind::Folder(open),
-            _ => Kind::File,
-        };
-        // All path-specific associations in this theme are two components deep.
-        let path = (row.depth == 2)
-            .then(|| {
-                let path = tree.path(row.id)?;
-                let relative = path.strip_prefix(tree.root_path()).ok()?.to_str()?;
-                Some(relative.replace(std::path::MAIN_SEPARATOR, "/"))
-            })
-            .flatten();
-        let id = node.name().to_str().map_or_else(
-            || kind.fallback(),
-            |name| kind.resolve(name, path.as_deref(), None, ui.ctx().theme()),
-        );
+        let id = resolve(kind, name, relative, ui.ctx().theme());
         self.paint_icon(ui, kind, id, rect);
     }
 
@@ -60,6 +43,18 @@ impl Icons {
                 .image(texture, rect.round_to_pixels(ui.pixels_per_point()), uv, Color32::WHITE);
         }
     }
+}
+
+fn resolve(kind: Kind, name: &OsStr, relative: Option<&Path>, theme: egui::Theme) -> usize {
+    // This catalog only has path associations for two-component relative paths.
+    let path = relative
+        .filter(|p| p.components().count() == 2)
+        .and_then(Path::to_str)
+        .map(|path| path.replace(std::path::MAIN_SEPARATOR, "/"));
+    name.to_str().map_or_else(
+        || kind.fallback(),
+        |name| kind.resolve(name, path.as_deref(), None, theme),
+    )
 }
 
 #[cfg(test)]

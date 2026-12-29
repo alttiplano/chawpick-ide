@@ -14,6 +14,10 @@ pub(in crate::ide) struct Explorer {
 }
 
 impl Explorer {
+    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+        self.project.reveal_path = Some(path);
+    }
+
     pub(in crate::ide) fn save_state(&mut self, project: &mut app_project::Session) {
         if let Some(tree) = project.tree()
             && let Some(state) = self.project.take_state(tree)
@@ -29,8 +33,14 @@ impl Explorer {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        tree: Option<&Tree>,
+        icons: &mut crate::ide::file_icons::Icons,
+    ) -> Option<ProjectAction> {
         self.activity_bar.show(ui, language);
-        self.project.panel(ui, language, tree)
+        self.project.panel(ui, language, tree, icons)
     }
 }

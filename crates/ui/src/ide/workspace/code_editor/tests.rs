@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support::{Output, Window, find, press};
-use app_window::test_support::pointer;
+use app_window::test_support::{PRIMARY_MODIFIER, pointer};
 use std::time::Duration;
 
 fn ink(output: &Output) -> impl Iterator<Item = (&str, egui::Pos2)> {
@@ -56,10 +56,10 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
                 draw(pointer(area.center(), Some(false)));
                 let page = draw(press(Key::PageDown));
                 assert!(!ink(&page).any(|(s, _)| s == "first"));
-                let end = draw(press(Key::End));
+                let end = draw(modified(Key::End, PRIMARY_MODIFIER));
                 assert!(ink(&end).any(|(s, p)| s == "last" && area.contains(p)));
                 assert!(ink(&end).any(|(s, _)| s == "10002"));
-                draw(press(Key::Home));
+                draw(modified(Key::Home, PRIMARY_MODIFIER));
                 for _ in 0..8 {
                     draw(vec![]);
                 }
@@ -79,7 +79,7 @@ fn horizontal_navigation_moves_only_the_bounded_text_run() {
     let mut reader = Reader::default();
     let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
     let first = draw(vec![]);
-    let pos = window.screen().center();
+    let pos = window.screen().right_center() - vec2(10., 0.);
     draw(pointer(pos, Some(true)));
     draw(pointer(pos, Some(false)));
     let shifted = draw(press(Key::ArrowRight));
@@ -147,7 +147,7 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
             let window = Window::new(vec2(190., 300.), 1., 1.);
             let view = EditorView {
                 loading,
-                failure: (!loading).then_some((&file, ReadError::UnsafeTarget)),
+                failure: (!loading).then_some((&file, ReadError::UnsafeTarget, crate::ide::OpenMode::Preview)),
                 ..Default::default()
             };
             let draw = |events| {
@@ -165,9 +165,179 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
             if loading {
                 assert!(matches!(action, Some(ProjectAction::CancelFile)));
             } else {
-                assert!(matches!(action, Some(ProjectAction::OpenFile(request)) if request.path()==path));
+                assert!(
+                    matches!(action, Some(ProjectAction::OpenFile(request,crate::ide::OpenMode::Preview)) if request.path()==path)
+                );
             }
             assert!(window.context().memory(|m| m.focused().is_none()));
+        }
+    }
+}
+
+#[test]
+fn returning_to_a_document_restores_both_axes() {
+    let first = session(&("x".repeat(500) + "\n").repeat(500));
+    let other = session("short");
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let draw = |doc: &Document, reader: &mut Reader| {
+        window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    };
+    let doc = first.active().unwrap();
+    draw(doc, &mut reader);
+    reader.offset = vec2(350., 1120.);
+    draw(other.active().unwrap(), &mut reader);
+    assert_eq!(reader.offset, Vec2::ZERO);
+    draw(doc, &mut reader);
+    assert_eq!(reader.offset, vec2(350., 1120.));
+}
+
+fn modified(key: Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    let mut events = press(key);
+    if let egui::Event::Key { modifiers: m, .. } = &mut events[0] {
+        *m = modifiers;
+    }
+    events
+}
+
+#[test]
+fn drag_copy_and_restore_selection_across_tabs() {
+    let text = "a\t中\r\n    body\nlast";
+    let first = session(text);
+    let other = session("short");
+    let doc = first.active().unwrap();
+    let second = other.active().unwrap();
+    for font in 12..=20 {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+        let mut reader = Reader::default();
+        let mut draw = |doc: &Document, events| {
+            let mut copied = None;
+            let output = window.run(events, |ui| {
+                reader.show(ui, Language::English, doc, font);
+                copied = ui.ctx().output(|o| {
+                    o.commands.iter().find_map(|cmd| match cmd {
+                        egui::OutputCommand::CopyText(value) => Some(value.clone()),
+                        _ => None,
+                    })
+                });
+            });
+            (output, copied)
+        };
+        let (frame, _) = draw(doc, vec![]);
+        let point = |line: &str, i| {
+            frame
+                .shapes
+                .iter()
+                .find_map(|item| {
+                    if let egui::Shape::Text(t) = &item.shape
+                        && t.galley.text() == line
+                    {
+                        Some(t.pos + t.galley.pos_from_cursor(egui::text::CCursor::new(i)).center().to_vec2())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap()
+        };
+        let start = point("a\t中", 1);
+        let end = point("    body", 6);
+        draw(doc, pointer(start, Some(true)));
+        draw(doc, pointer(end, None));
+        draw(doc, pointer(end, Some(false)));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1.as_deref(), Some("\t中\r\n    bo"));
+        assert_eq!(draw(second, vec![egui::Event::Copy]).1, None);
+        assert_eq!(
+            draw(doc, modified(Key::C, PRIMARY_MODIFIER)).1.as_deref(),
+            Some("\t中\r\n    bo")
+        );
+        draw(doc, modified(Key::A, PRIMARY_MODIFIER));
+        let mut events = vec![egui::Event::Copy];
+        events.extend(press(Key::ArrowLeft));
+        assert_eq!(draw(doc, events).1.as_deref(), Some(text));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1, None);
+        draw(doc, pointer(start, Some(true)));
+        draw(doc, pointer(start, Some(false)));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1, None);
+        assert_eq!(reader.selection.range(), 1..1);
+    }
+}
+
+#[test]
+fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
+    let first = session("abcd\r\nx\n\txyz");
+    let doc = first.active().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.frame(events, |ui| reader.show(ui, Language::English, doc, 14));
+        reader.selection.range()
+    };
+    draw(vec![]);
+    assert_eq!(draw(press(Key::End)), 4..4);
+    assert_eq!(draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT)), 4..6);
+    assert_eq!(draw(press(Key::ArrowLeft)), 4..4);
+    assert_eq!(draw(press(Key::ArrowDown)), 7..7);
+    assert_eq!(draw(press(Key::ArrowDown)), 9..9);
+    assert_eq!(draw(modified(Key::ArrowUp, egui::Modifiers::SHIFT)), 7..9);
+    assert_eq!(draw(modified(Key::Home, egui::Modifiers::SHIFT)), 6..9);
+    assert_eq!(draw(press(Key::Home)), 6..6);
+    assert_eq!(draw(press(Key::ArrowLeft)), 4..4);
+    assert_eq!(draw(press(Key::ArrowRight)), 6..6);
+}
+
+#[test]
+fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
+    let session = session("first\n\t\titem\n        item");
+    let doc = session.active().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader {
+            focus: true,
+            ..Default::default()
+        };
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        draw(vec![]);
+        let mut previous: Option<f32> = None;
+        for line in ["\t\titem", "        item"] {
+            let frame = draw(press(Key::ArrowDown));
+            let accent = app_design::theme::Accent::of(window.context());
+            let rect = |color| {
+                frame
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let marker = rect(accent);
+            let row = rect(accent.gamma_multiply(0.10));
+            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
+            assert_eq!(row.y_range(), marker.y_range());
+            assert!(marker.right() < start.x && row.contains(start));
+            let guides: Vec<_> = frame
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if stroke.color != accent && points[0].y == row.top() && points[1].y == row.bottom() =>
+                    {
+                        Some(points[0].x)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(guides.len(), 2);
+            if let Some(x) = previous {
+                assert!((guides[1] - x).abs() <= 1.);
+            }
+            previous = Some(guides[1]);
         }
     }
 }

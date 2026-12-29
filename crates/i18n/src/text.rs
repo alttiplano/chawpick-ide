@@ -37,6 +37,8 @@ texts! {
     RecentProjects,
     NoRecentProjects,
     NoFileOpen,
+    RevealInExplorer,
+    CloseTab,
     ReadOnlyCode,
     ReadingFile,
     FileNotFound,

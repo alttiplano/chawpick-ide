@@ -1,37 +1,76 @@
 mod document;
 
-pub use document::{Buffer, Document, DocumentId};
+pub use document::{Buffer, Document, DocumentId, LineRun};
 use std::path::PathBuf;
 
 /// The host supplies the opaque disk version without coupling the two engines.
 pub struct Session<V> {
-    active: Option<(Document, V)>,
+    documents: Vec<(Document, V)>,
+    active: Option<DocumentId>,
 }
 
 impl<V> Default for Session<V> {
     fn default() -> Self {
-        Self { active: None }
+        Self {
+            documents: Vec::new(),
+            active: None,
+        }
     }
 }
 
 impl<V> Session<V> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Document> {
+        self.documents.iter().map(|(document, _)| document)
+    }
+
+    pub fn get(&self, id: DocumentId) -> Option<&Document> {
+        self.iter().find(|d| d.id() == id)
+    }
+
     pub fn active(&self) -> Option<&Document> {
-        self.active.as_ref().map(|(document, _)| document)
+        self.get(self.active?)
     }
 
     pub fn disk_version(&self) -> Option<&V> {
-        self.active.as_ref().map(|(_, version)| version)
+        let id = self.active?;
+        self.documents
+            .iter()
+            .find(|(d, _)| d.id() == id)
+            .map(|(_, version)| version)
     }
 
-    /// Only a successful load replaces the current document. Repeated activation
-    /// of the same path keeps its identity and view.
+    pub fn activate(&mut self, id: DocumentId) {
+        if self.get(id).is_some() {
+            self.active = Some(id);
+        }
+    }
+
     pub fn open(&mut self, path: PathBuf, buffer: Buffer, version: V) {
-        if self.active().is_none_or(|current| current.path() != path) {
-            self.active = Some((Document::new(path, buffer), version));
+        let id = self.insert(path, buffer, version);
+        self.active = Some(id);
+    }
+
+    /// A late result can join the session without changing an existing activation.
+    pub fn insert(&mut self, path: PathBuf, buffer: Buffer, version: V) -> DocumentId {
+        if let Some(existing) = self.iter().find(|d| d.path() == path) {
+            return existing.id();
+        }
+        let document = Document::new(path, buffer);
+        let id = document.id();
+        self.documents.push((document, version));
+        self.active.get_or_insert(id);
+        id
+    }
+
+    pub fn close(&mut self, id: DocumentId) {
+        self.documents.retain(|(document, _)| document.id() != id);
+        if self.active == Some(id) {
+            self.active = self.documents.last().map(|(d, _)| d.id());
         }
     }
 
     pub fn clear(&mut self) {
+        self.documents.clear();
         self.active = None;
     }
 }
@@ -52,6 +91,14 @@ mod tests {
         session.open("two/mod.rs".into(), buffer(), 3);
         assert_ne!(session.active().unwrap().id(), id);
         assert_eq!(session.disk_version(), Some(&3));
+        let active = session.active().unwrap().id();
+        assert_eq!(session.insert("one/mod.rs".into(), buffer(), 4), id);
+        assert_eq!(session.iter().len(), 2);
+        assert_eq!(session.active().unwrap().id(), active);
+        session.activate(id);
+        assert_eq!(session.disk_version(), Some(&1));
+        session.close(id);
+        assert_eq!(session.active().unwrap().id(), active);
         session.clear();
         assert!(session.active().is_none() && session.disk_version().is_none());
     }

@@ -1,0 +1,162 @@
+use super::{Document, FontId, Palette, Rect, Selection, Ui, Vec2, egui, pos2, vec2};
+use app_design::theme::Accent;
+use std::sync::Arc;
+
+struct Run {
+    start: usize,
+    x: f32,
+    galley: Arc<egui::Galley>,
+}
+
+impl Run {
+    fn x_at(&self, character: usize) -> f32 {
+        self.x
+            + self
+                .galley
+                .pos_from_cursor(egui::text::CCursor::new(character.saturating_sub(self.start)))
+                .left()
+    }
+}
+
+pub(super) struct Layout {
+    font: FontId,
+    advance: f32,
+    pub(super) stride: f32,
+    pub(super) gutter: f32,
+    pub(super) extent: Vec2,
+}
+
+impl Layout {
+    pub(super) fn new(ui: &Ui, document: &Document, size: u8) -> Self {
+        let font = FontId::monospace(size.into());
+        let (advance, height) = ui.fonts_mut(|fonts| (fonts.glyph_width(&font, '0').max(1.), fonts.row_height(&font)));
+        let stride = (height + 4.).ceil();
+        let lines = document.line_count();
+        let gutter = (lines.ilog10() + 1) as f32 * advance + 24.;
+        let width = gutter + document.max_columns() as f32 * advance + 16.;
+        Self {
+            font,
+            advance,
+            stride,
+            gutter,
+            extent: vec2(width, lines as f32 * stride),
+        }
+    }
+
+    fn run(&self, ui: &Ui, doc: &Document, line: usize, columns: std::ops::Range<usize>) -> Run {
+        let run = doc.line_run(line, columns).expect("existing line");
+        let galley = ui
+            .painter()
+            .layout_no_wrap(run.text, self.font.clone(), Palette::of(ui.ctx()).foreground);
+        Run {
+            start: run.start,
+            x: run.column as f32 * self.advance,
+            galley,
+        }
+    }
+
+    pub(super) fn hit(&self, ui: &Ui, doc: &Document, line: usize, x: f32) -> usize {
+        let column = ((x / self.advance) as usize).min(doc.max_columns());
+        let run = self.run(ui, doc, line, column..column + 2);
+        let cursor = run.galley.cursor_from_pos(vec2(x - run.x, run.galley.size().y / 2.));
+        run.start + cursor.index.0
+    }
+
+    pub(super) fn x(&self, ui: &Ui, doc: &Document, character: usize) -> f32 {
+        let line = doc.char_to_line(character).unwrap_or(0);
+        let column = doc.column_at(character).unwrap_or(0);
+        self.run(ui, doc, line, column..column + 2).x_at(character)
+    }
+
+    pub(super) fn paint(
+        &self,
+        ui: &Ui,
+        document: &Document,
+        origin: egui::Pos2,
+        viewport: Rect,
+        selection: Selection,
+        focus: bool,
+    ) {
+        let palette = Palette::of(ui.ctx());
+        let accent = Accent::of(ui.ctx());
+        let painter = ui.painter();
+        let left = origin.x + self.gutter;
+        let clip = ui.clip_rect().with_min_x(left.max(ui.clip_rect().left()));
+        let code = ui.painter_at(clip);
+        let active = document.char_to_line(selection.caret);
+        let selected = selection.range();
+        let top = viewport.top() as f64 / self.stride as f64;
+        let first = (top.floor() as usize).saturating_sub(1);
+        let end = (viewport.bottom() / self.stride).ceil() as usize + 1;
+        let start_col = (viewport.left() / self.advance) as usize;
+        let columns = start_col..start_col + (viewport.width() / self.advance).ceil() as usize + 2;
+        painter.vline(left - 6., clip.y_range(), (1., palette.control_pressed));
+        for index in first..end.min(document.line_count()) {
+            let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
+            let row = Rect::from_min_size(
+                pos2(left - 5., y - self.stride / 2.),
+                vec2(clip.width() + 5., self.stride),
+            );
+            let current = Some(index) == active;
+            if current {
+                code.rect_filled(row, 0., accent.gamma_multiply(0.10));
+                painter.rect_filled(row.with_max_x(left - 3.), 0., accent);
+            }
+            painter.text(
+                pos2(left - 12., y),
+                egui::Align2::RIGHT_CENTER,
+                index + 1,
+                self.font.clone(),
+                if current { accent } else { palette.muted },
+            );
+            let run = self.run(ui, document, index, columns.clone());
+            let x = left - viewport.left();
+            let line_start = document.line_to_char(index).unwrap_or(0);
+            let next = document.line_to_char(index + 1).unwrap_or(document.char_count());
+            if !selected.is_empty() && selected.start < next && selected.end > line_start {
+                let a = x + run.x_at(selected.start);
+                let b = x
+                    + run.x_at(selected.end)
+                    + if selected.end >= next && index + 1 < document.line_count() {
+                        self.advance
+                    } else {
+                        0.
+                    };
+                code.rect_filled(
+                    Rect::from_x_y_ranges(a..=b, row.y_range()),
+                    0.,
+                    accent.gamma_multiply(0.30),
+                );
+            }
+            if run.start == line_start {
+                let mut spaces = 0;
+                for (i, ch) in run.galley.text().chars().enumerate() {
+                    match ch {
+                        ' ' => spaces += 1,
+                        '\t' => spaces += 4,
+                        _ => break,
+                    }
+                    if spaces >= 4 {
+                        let guide = x + run.x_at(line_start + i + 1) - self.advance * 4.;
+                        code.vline(guide, row.y_range(), (1., palette.control_pressed));
+                        spaces %= 4;
+                    }
+                }
+            }
+            if current
+                && focus
+                && selected.is_empty()
+                && (run.start..=run.start + run.galley.text().chars().count()).contains(&selection.caret)
+            {
+                code.vline(x + run.x_at(selection.caret), row.shrink(2.).y_range(), (1.4, accent));
+            }
+            if !run.galley.is_empty() {
+                code.galley(
+                    pos2(x + run.x, y - run.galley.size().y * 0.5),
+                    run.galley,
+                    palette.foreground,
+                );
+            }
+        }
+    }
+}

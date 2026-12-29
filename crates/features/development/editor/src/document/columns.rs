@@ -44,17 +44,30 @@ impl Columns {
                 });
             }
             self.character += 1;
-            self.column += match ch {
-                '\t' => 4,
-                '\r' => 0,
-                ' '..='~' => 1,
-                _ => ch.width().unwrap_or(1),
-            };
+            self.column += Self::width(ch);
             self.widest = self.widest.max(self.column);
         }
     }
 
-    pub(super) fn window(&self, line: usize, text: RopeSlice<'_>, columns: Range<usize>) -> (usize, String) {
+    pub(super) fn column(&self, line: usize, text: RopeSlice<'_>, character: usize) -> usize {
+        let index = self
+            .checkpoints
+            .partition_point(|p| (p.line, p.character) <= (line, character));
+        let start = self.checkpoints[..index].last().filter(|p| p.line == line);
+        let (offset, column) = start.map_or((0, 0), |p| (p.character, p.column));
+        column + text.slice(offset..character).chars().map(Self::width).sum::<usize>()
+    }
+
+    fn width(ch: char) -> usize {
+        match ch {
+            '\t' => 4,
+            '\r' => 0,
+            ' '..='~' => 1,
+            _ => ch.width().unwrap_or(1),
+        }
+    }
+
+    pub(super) fn window(&self, line: usize, text: RopeSlice<'_>, columns: Range<usize>) -> super::LineRun {
         let index = self
             .checkpoints
             .partition_point(|p| (p.line, p.column) <= (line, columns.start));
@@ -72,7 +85,11 @@ impl Columns {
                 run.pop();
             }
         }
-        (column, run)
+        super::LineRun {
+            start: offset,
+            column,
+            text: run,
+        }
     }
 }
 

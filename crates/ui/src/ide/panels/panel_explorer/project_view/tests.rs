@@ -25,7 +25,7 @@ fn keyboard_expansion_and_retry_after_a_missing_folder() {
             let tree = session.tree().unwrap();
             let widgets = window.frame(events, |ui| {
                 view.set_root(Some(tree.root().id()));
-                load = load.or(view.show(ui, language, tree));
+                load = load.or(view.show(ui, language, tree, &mut Default::default()));
             });
             (widgets, load)
         };
@@ -179,7 +179,9 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
         let mut action = None;
         let output = window.run(events, |ui| {
             view.set_root(Some(tree.root().id()));
-            action = view.show(ui, Language::English, tree).or(action);
+            action = view
+                .show(ui, Language::English, tree, &mut Default::default())
+                .or(action);
         });
         (output, action)
     };
@@ -221,7 +223,9 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let draw = |panels: &mut Panels, window: &Window, session: &Session, events| {
         let mut load = None;
         let out = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) = panels.show(ui, Language::English, session.tree()) {
+            if let Some(ProjectAction::LoadChildren(id)) =
+                panels.show(ui, Language::English, session.tree(), &mut Default::default())
+            {
                 load = Some(id);
             }
         });
@@ -301,10 +305,11 @@ fn measure_explorer_scroll() {
     view.select(tree, 9990);
     let window = Window::new(vec2(293., 700.), 1., 1.);
     let mut bar = super::super::activity_bar::ActivityBar::default();
+    let mut icons = Default::default();
     let mut frame = |view: &mut ProjectView, time: f64| {
         let out = window.run_at(time, vec![], |ui| {
             bar.show(ui, Language::English);
-            view.panel(ui, Language::English, Some(tree));
+            view.panel(ui, Language::English, Some(tree), &mut icons);
         });
         assert!(out.widgets.len() < 60);
         std::hint::black_box(window.context().tessellate(out.shapes, 1.));
@@ -347,7 +352,7 @@ fn truncated_names_offer_the_full_name_and_native_path() {
     let window = Window::new(vec2(160., 320.), 1., 1.);
     let mut draw = |time, events| {
         window.run_at(time, events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     let initial = draw(0., vec![]);
@@ -391,7 +396,7 @@ fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
             for width in [160., 480.] {
                 window.resize(vec2(width, 320.) * scale, scale, 1.);
                 let out = window.run(press(egui::Key::Enter), |ui| {
-                    assert!(view.panel(ui, language, Some(tree)).is_none());
+                    assert!(view.panel(ui, language, Some(tree), &mut Default::default()).is_none());
                 });
                 let label = find(&out.widgets, name).rect;
                 let state = find(&out.widgets, status).rect;
@@ -425,7 +430,7 @@ fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
     finish(&mut session, None);
     let window = Window::new(vec2(320., 320.), 1., 1.);
     let widgets = window.frame(vec![], |ui| {
-        view.panel(ui, Language::Spanish, session.tree());
+        view.panel(ui, Language::Spanish, session.tree(), &mut Default::default());
     });
     find(&widgets, "new.txt");
     assert!(!widgets.iter().any(|w| w.text == "No disponible"));
@@ -445,7 +450,7 @@ fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
         view.set_root(Some(tree.root().id()));
         for expanded in [true, false, true] {
             let out = window.run(vec![], |ui| {
-                view.show(ui, Language::English, tree);
+                view.show(ui, Language::English, tree, &mut Default::default());
             });
             assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
             assert!(out.shapes.iter().any(|item| matches!(&item.shape,
@@ -471,9 +476,10 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
     let window = Window::new(vec2(240., 320.), 1., 1.);
     let mut view = ProjectView::default();
     view.set_root(Some(tree.root().id()));
-    let draw = |view: &mut ProjectView| {
+    let mut icons = Default::default();
+    let mut draw = |view: &mut ProjectView| {
         let out = window.run(vec![], |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut icons);
         });
         out.shapes
             .iter()
@@ -493,6 +499,7 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
     assert_ne!(closed[0], expanded[0]);
     assert_eq!(closed[1..], expanded[1..]);
     view.set_root(None);
+    drop(icons);
     assert!(
         closed
             .iter()
@@ -523,7 +530,7 @@ fn context_menu_targets_the_clicked_node_and_protects_the_root() {
     let mut draw = |events| {
         let mut copied = None;
         let widgets = window.frame(events, |ui| {
-            view.panel(ui, Language::English, Some(tree));
+            view.panel(ui, Language::English, Some(tree), &mut Default::default());
             ui.ctx().output(|o| {
                 for cmd in &o.commands {
                     if let egui::OutputCommand::CopyText(value) = cmd {
@@ -566,7 +573,9 @@ fn edit_frame(
 ) -> crate::test_support::Output {
     let mut action = None;
     let output = window.run(events, |ui| {
-        action = view.panel(ui, Language::English, session.tree()).or(action.take());
+        action = view
+            .panel(ui, Language::English, session.tree(), &mut Default::default())
+            .or(action.take());
     });
     if let Some(ProjectAction::Edit { target, kind, name }) = action {
         let (wake, ready) = mpsc::channel();
@@ -683,7 +692,7 @@ fn keyboard_menu_restores_tree_focus_and_root_cannot_be_renamed() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let draw = |view: &mut ProjectView, events| {
         window.frame(events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     draw(&mut view, vec![]);
@@ -723,7 +732,7 @@ fn keyboard_transfers_keep_the_destination_open_and_select_the_copy() {
         let mut view = ProjectView::default();
         let draw = |view: &mut ProjectView, session: &Session, events| {
             window.frame(events, |ui| {
-                view.show(ui, Language::English, session.tree().unwrap());
+                view.show(ui, Language::English, session.tree().unwrap(), &mut Default::default());
             })
         };
         draw(&mut view, &session, vec![]);
@@ -764,7 +773,7 @@ fn delete_requires_confirmation_and_restores_only_keyboard_focus() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let draw = |view: &mut ProjectView, events| {
         window.frame(events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     let focused = || window.context().memory(|m| m.focused());
@@ -868,7 +877,7 @@ fn trash_dialog_keeps_actions_aligned_below_long_names_after_resize() {
         let mut view = ProjectView::default();
         let mut draw = |window: &Window, events| {
             window.frame(events, |ui| {
-                view.show(ui, language, tree);
+                view.show(ui, language, tree, &mut Default::default());
             })
         };
         draw(&window, vec![]);
@@ -921,7 +930,9 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
     let draw = |panels: &mut Panels, session: &mut Session, window: &Window, events| {
         let mut load = None;
         let widgets = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) = panels.show(ui, Language::English, session.tree()) {
+            if let Some(ProjectAction::LoadChildren(id)) =
+                panels.show(ui, Language::English, session.tree(), &mut Default::default())
+            {
                 load = Some(id);
             }
         });
@@ -986,10 +997,10 @@ fn selecting_and_restoring_are_silent_but_click_and_enter_activate_native_paths(
     let draw = |view: &mut ProjectView, session: &Session, events| {
         let mut action = None;
         let widgets = window.frame(events, |ui| {
-            let submitted = view.panel(ui, Language::English, session.tree());
-            if let Some(ProjectAction::OpenFile(file)) = submitted {
+            let submitted = view.panel(ui, Language::English, session.tree(), &mut Default::default());
+            if let Some(ProjectAction::OpenFile(file, mode)) = submitted {
                 assert!(action.is_none());
-                action = Some(file.path().to_owned());
+                action = Some((file.path().to_owned(), mode));
             }
         });
         (widgets, action)
@@ -1000,14 +1011,14 @@ fn selecting_and_restoring_are_silent_but_click_and_enter_activate_native_paths(
     draw(&mut view, &session, pointer(pos, Some(true)));
     assert_eq!(
         draw(&mut view, &session, pointer(pos, Some(false))).1.as_ref(),
-        Some(&path)
+        Some(&(path.clone(), crate::ide::OpenMode::Preview))
     );
     for key in [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowRight] {
         assert!(draw(&mut view, &session, press(key)).1.is_none());
     }
     assert_eq!(
         draw(&mut view, &session, press(egui::Key::Enter)).1.as_ref(),
-        Some(&path)
+        Some(&(path.clone(), crate::ide::OpenMode::Pin))
     );
     let root = tree.root().id();
     let saved = view.take_state(tree).unwrap();
@@ -1016,4 +1027,53 @@ fn selecting_and_restoring_are_silent_but_click_and_enter_activate_native_paths(
     restored.set_root(Some(root));
     assert!(draw(&mut restored, &session, vec![]).1.is_none());
     assert_eq!(restored.selection_path.as_ref(), Some(&path));
+}
+
+#[test]
+fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() {
+    use crate::ide::panels::Panels;
+    use app_preferences::ExplorerSide;
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("src").join("项目");
+    std::fs::create_dir_all(&parent).unwrap();
+    let file = parent.join("mod.rs");
+    std::fs::write(&file, "").unwrap();
+    for side in [ExplorerSide::Left, ExplorerSide::Right] {
+        let mut project = open(dir.path());
+        let mut panels = Panels::default();
+        panels.set_explorer_side(side);
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut icons = Default::default();
+        let mut draw = |panels: &mut Panels, project: &Session| {
+            let mut load = None;
+            let widgets = window.frame(vec![], |ui| {
+                match panels.show(ui, Language::English, project.tree(), &mut icons) {
+                    Some(ProjectAction::LoadChildren(id)) => load = Some(id),
+                    None => {}
+                    _ => panic!("revealing a path must only load directories"),
+                }
+            });
+            (widgets, load)
+        };
+        draw(&mut panels, &project);
+        panels.visibility.left = false;
+        panels.visibility.right = false;
+        panels.explorer.project.collapse_all(project.tree().unwrap());
+        panels.reveal(file.clone());
+        for path in [dir.path().join("src"), parent.clone()] {
+            let request = draw(&mut panels, &project).1.unwrap();
+            assert_eq!(project.tree().unwrap().path(request).unwrap(), path);
+            finish(&mut project, Some(request));
+        }
+        let (widgets, load) = draw(&mut panels, &project);
+        assert!(load.is_none());
+        assert_eq!(panels.explorer.project.selection_path.as_ref(), Some(&file));
+        assert_eq!(
+            find(&widgets, "mod.rs").rect.center().x < window.screen().center().x,
+            side == ExplorerSide::Left
+        );
+        panels.reveal(parent.clone());
+        assert!(draw(&mut panels, &project).1.is_none());
+        assert_eq!(panels.explorer.project.selection_path.as_ref(), Some(&parent));
+    }
 }

@@ -38,6 +38,13 @@ impl Buffer {
     }
 }
 
+/// A horizontally bounded piece of a line, with an absolute character offset.
+pub struct LineRun {
+    pub start: usize,
+    pub column: usize,
+    pub text: String,
+}
+
 pub struct Document {
     id: DocumentId,
     path: PathBuf,
@@ -89,8 +96,46 @@ impl Document {
     /// Return a bounded run and its starting column. A little surrounding
     /// text keeps the same run reusable while scrolling within a block.
     pub fn line_window(&self, line: usize, columns: std::ops::Range<usize>) -> Option<(usize, String)> {
+        self.line_run(line, columns).map(|run| (run.column, run.text))
+    }
+
+    pub fn line_run(&self, line: usize, columns: std::ops::Range<usize>) -> Option<LineRun> {
         let text = self.buffer.text.get_line(line)?;
-        Some(self.buffer.columns.window(line, text, columns))
+        let mut run = self.buffer.columns.window(line, text, columns);
+        run.start += self.line_to_char(line)?;
+        Some(run)
+    }
+
+    pub fn char_count(&self) -> usize {
+        self.buffer.text.len_chars()
+    }
+
+    /// Character range excluding the line break. A CRLF is crossed in one step.
+    pub fn line_range(&self, line: usize) -> Option<std::ops::Range<usize>> {
+        let start = self.line_to_char(line)?;
+        let text = self.buffer.text.get_line(line)?;
+        let mut len = text.len_chars();
+        if len > 0 && text.char(len - 1) == '\n' {
+            len -= 1;
+            if len > 0 && text.char(len - 1) == '\r' {
+                len -= 1;
+            }
+        }
+        Some(start..start + len)
+    }
+
+    pub fn column_at(&self, character: usize) -> Option<usize> {
+        let line = self.char_to_line(character)?;
+        let text = self.buffer.text.get_line(line)?;
+        Some(
+            self.buffer
+                .columns
+                .column(line, text, character - self.line_to_char(line)?),
+        )
+    }
+
+    pub fn text_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.buffer.text.get_slice(range).map(|slice| slice.to_string())
     }
 
     pub fn byte_to_char(&self, byte: usize) -> Option<usize> {
@@ -139,5 +184,26 @@ mod tests {
         let buffer = Buffer::build(Vec::<String>::new(), false, || false).unwrap();
         assert_eq!(Document::new("empty".into(), buffer).line_count(), 1);
         assert!(Buffer::build(["unused"], false, || true).is_none());
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn selections_keep_unicode_and_line_endings_across_checkpoints() {
+        let line = "\t中a".repeat(1200);
+        let buffer = Buffer::build(["x\r", "\n", &line, "\n"], false, || false).unwrap();
+        let doc = Document::new("file".into(), buffer);
+        assert_eq!(doc.line_range(0), Some(0..1));
+        assert_eq!(doc.line_range(1), Some(3..3603));
+        assert_eq!(doc.line_range(2), Some(3604..3604));
+        assert_eq!(doc.text_range(0..6).unwrap(), "x\r\n\t中a");
+        assert_eq!(doc.column_at(3003), Some(7000));
+        let run = doc.line_run(1, 7000..7060).unwrap();
+        assert!(run.start <= 3003 && run.start > 2500);
+        assert_eq!(doc.column_at(run.start), Some(run.column));
+        assert_eq!(doc.column_at(3605), None);
     }
 }

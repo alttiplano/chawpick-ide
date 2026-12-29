@@ -45,9 +45,15 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 });
             });
             status.show(ui, None, Language::English, None, Default::default());
-            panels.show(ui, Language::English, project.tree());
+            panels.show(ui, Language::English, project.tree(), &mut Default::default());
             space = ui.available_rect_before_wrap();
-            workspace.show(ui, Language::English, &project, Default::default());
+            workspace.show(
+                ui,
+                Language::English,
+                &project,
+                Default::default(),
+                &mut Default::default(),
+            );
         });
         (widgets, space)
     }

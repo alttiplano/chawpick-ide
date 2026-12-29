@@ -23,6 +23,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::DropFolderToOpen => "松开以打开文件夹",
         Text::RecentProjects => "最近的项目",
         Text::NoRecentProjects => "暂无最近打开的项目。",
+        Text::RevealInExplorer => "在资源管理器中显示 {path}",
+        Text::CloseTab => "关闭标签页 {name}",
         Text::ReadOnlyCode => "代码（只读）",
         Text::ReadingFile => "正在读取文件…",
         Text::FileNotFound => "文件已不可用。",

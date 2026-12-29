@@ -23,6 +23,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::DropFolderToOpen => "Suelta la carpeta para abrirla",
         Text::RecentProjects => "Proyectos recientes",
         Text::NoRecentProjects => "Aún no hay proyectos recientes.",
+        Text::RevealInExplorer => "Mostrar {path} en el explorador",
+        Text::CloseTab => "Cerrar pestaña {name}",
         Text::ReadOnlyCode => "Código (solo lectura)",
         Text::ReadingFile => "Leyendo archivo…",
         Text::FileNotFound => "El archivo ya no está disponible.",

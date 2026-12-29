@@ -340,3 +340,32 @@ fn large_icons_finish_in_the_background_and_survive_a_scale_change() {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+#[test]
+fn tree_and_editor_share_path_associations_and_textures() {
+    let ctx = Context::default();
+    let mut icons = super::Icons::default();
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.set_theme(theme);
+        icons.0.begin(&ctx, 16);
+        for (relative, expected) in [
+            ("src/main.rs", "rust"),
+            ("未知.zzzz", "file"),
+            (".github/FUNDING.yml", "github-sponsors"),
+        ] {
+            let path = Path::new(relative);
+            let name = path.file_name().unwrap();
+            let row = super::resolve(
+                Kind::File,
+                name,
+                (path.components().count() == 2).then_some(path),
+                theme,
+            );
+            let tab = super::resolve(Kind::File, name, Some(path), theme);
+            assert_eq!(row, id(expected));
+            assert_eq!(tab, row);
+            let texture = icons.0.texture(&ctx, row).unwrap();
+            assert_eq!(icons.0.texture(&ctx, tab), Some(texture));
+        }
+    }
+}

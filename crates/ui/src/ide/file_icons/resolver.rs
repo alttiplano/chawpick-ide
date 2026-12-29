@@ -2,7 +2,7 @@ use super::catalog::{self, Entry};
 use eframe::egui::Theme;
 
 #[derive(Clone, Copy)]
-pub(super) enum Kind {
+pub(in crate::ide) enum Kind {
     Root(bool),
     Folder(bool),
     File,

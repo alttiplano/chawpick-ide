@@ -1,3 +1,4 @@
+mod file_icons;
 mod panels;
 mod radar;
 mod shortcuts;
@@ -17,8 +18,11 @@ pub(super) use title_bar::Updates;
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct EditorView<'a> {
-    pub document: Option<&'a app_editor::Document>,
-    pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError)>,
+    pub documents: Option<&'a app_editor::Session<app_project::FileVersion>>,
+    pub preview: Option<app_editor::DocumentId>,
+    pub focus: bool,
+    pub blocked: bool,
+    pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError, OpenMode)>,
     pub loading: bool,
     pub code_size: u8,
 }
@@ -32,6 +36,12 @@ pub(super) struct Services<'a> {
     pub connectivity: app_window::OsConnectivity,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OpenMode {
+    Preview,
+    Pin,
+}
+
 pub(super) enum ProjectAction {
     Open(Vec<std::path::PathBuf>),
     RemoveRecent(std::path::PathBuf),
@@ -41,7 +51,9 @@ pub(super) enum ProjectAction {
     RejectSelection(app_project::OpenError),
     Refresh,
     LoadChildren(app_project::NodeId),
-    OpenFile(app_project::FileRequest),
+    OpenFile(app_project::FileRequest, OpenMode),
+    ActivateTab(app_editor::DocumentId, bool),
+    CloseTab(app_editor::DocumentId, Option<app_editor::DocumentId>),
     CancelFile,
     Edit {
         target: app_project::NodeId,
@@ -77,6 +89,7 @@ pub(super) struct Ide {
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    file_icons: file_icons::Icons,
     workspace: workspace::Workspace,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
@@ -243,6 +256,10 @@ impl Ide {
                 .welcome
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
+            let editor = EditorView {
+                blocked: updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
+                ..editor
+            };
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);
@@ -453,17 +470,27 @@ impl Ide {
         project: &app_project::Session,
         editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
+        if project.tree().is_none() {
+            self.file_icons = Default::default();
+        }
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, project.tree())
-            .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(_)));
+            .show(ui, language, project.tree(), &mut self.file_icons)
+            .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(..)));
         let editor = if self.title_bar.in_code() {
-            editor
+            EditorView {
+                blocked: editor.blocked || self.project_input_blocked(ui.ctx()),
+                ..editor
+            }
         } else {
             EditorView::default()
         };
-        let (bounds, action) = self.workspace.show(ui, language, project, editor);
+        let (bounds, action) = self.workspace.show(ui, language, project, editor, &mut self.file_icons);
+        if let Some(path) = self.workspace.take_reveal() {
+            self.panels.reveal(path);
+            ui.ctx().request_repaint();
+        }
         (bounds, action.or(panel_action))
     }
 }
