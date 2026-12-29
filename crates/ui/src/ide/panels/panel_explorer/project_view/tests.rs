@@ -788,3 +788,44 @@ fn moving_expanded_folders_remaps_nested_branches_and_rejects_descendants() {
         Some(root.join("out/a/b/leaf"))
     );
 }
+
+#[test]
+fn trash_dialog_keeps_actions_aligned_below_long_names_after_resize() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("{}例.rs", "project-".repeat(20));
+    std::fs::write(dir.path().join(&name), []).unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    for language in Language::ALL {
+        let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let mut view = ProjectView::default();
+        let mut draw = |window: &Window, events| {
+            window.frame(events, |ui| {
+                view.show(ui, language, tree);
+            })
+        };
+        draw(&window, vec![]);
+        for key in [egui::Key::Tab, egui::Key::ArrowDown, egui::Key::Delete] {
+            draw(&window, press(key));
+        }
+        for (theme, size, scale) in [
+            (egui::Theme::Dark, crate::INITIAL_SIZE, 1.),
+            (egui::Theme::Light, crate::MIN_SIZE, 1.5),
+        ] {
+            window.set_theme(theme);
+            window.resize(size * scale, scale, 1.);
+            draw(&window, vec![]);
+            draw(&window, vec![]);
+            let widgets = draw(&window, vec![]);
+            let question = language.text_with(Text::ConfirmTrash, &[("name", &name)]);
+            let title = find(&widgets, &question).rect;
+            let cancel = find(&widgets, language.text(Text::Cancel)).rect;
+            let confirm = find(&widgets, language.text(Text::MoveToTrash)).rect;
+            assert!(window.screen().contains_rect(title.union(confirm)));
+            assert!(title.bottom() + 16. <= cancel.top());
+            assert_eq!(cancel.top(), confirm.top());
+            assert!(cancel.right() + 8. <= confirm.left());
+            assert!(confirm.height() >= app_design::theme::BUTTON_HEIGHT);
+        }
+    }
+}

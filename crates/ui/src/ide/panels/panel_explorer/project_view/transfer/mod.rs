@@ -1,5 +1,5 @@
 use super::{ProjectAction, ProjectView};
-use app_design::theme::Palette;
+use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use app_project::{EditError, EditKind, NodeId, NodeKind, Transfer, TransferError, Tree};
 use eframe::egui::{self, Key, Modifiers, Ui};
@@ -172,19 +172,65 @@ impl ProjectView {
             return;
         };
         let ctx = &focus.ctx;
-        let modal = egui::Modal::new(focus.id.with("trash")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 64.).clamp(200., 390.));
+        let palette = Palette::of(ctx);
+        let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
+            .inner_margin(20)
+            .corner_radius(12)
+            .fill(palette.background)
+            .stroke((1., palette.control_pressed));
+        let modal = egui::Modal::new(focus.id.with("trash")).frame(frame).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 72.).clamp(200., 344.));
             let name = node.name().to_string_lossy();
-            ui.heading(language.text_with(Text::ConfirmTrash, &[("name", &name)]));
-            ui.add_space(12.);
+            let question = language.text_with(Text::ConfirmTrash, &[("name", &name)]);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.;
+                trash_icon(ui, palette);
+                ui.add(egui::Label::new(egui::RichText::new(question).heading().color(palette.foreground)).wrap());
+            });
+            ui.add_space(20.);
             ui.horizontal_wrapped(|ui| {
-                let cancel = ui.button(language.text(Text::Cancel));
+                ui.spacing_mut().item_spacing.x = theme::BUTTON_GAP;
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let width = |key| {
+                    ui.painter()
+                        .layout_no_wrap(language.text(key).into(), font.clone(), palette.foreground)
+                        .size()
+                        .x
+                        .ceil()
+                        + 2. * theme::BUTTON_PADDING
+                };
+                let cancel_width = width(Text::Cancel);
+                let confirm_width = width(Text::MoveToTrash);
+                ui.add_space((ui.available_width() - cancel_width - confirm_width - theme::BUTTON_GAP - 1.).max(0.));
+                let cancel = ui.add(
+                    egui::Button::new(egui::RichText::new(language.text(Text::Cancel)).color(palette.foreground))
+                        .min_size(egui::vec2(cancel_width, theme::BUTTON_HEIGHT))
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(theme::BUTTON_RADIUS),
+                );
                 if prompt.opening && prompt.keyboard {
                     cancel.request_focus();
                 }
-                let confirm =
-                    ui.button(egui::RichText::new(language.text(Text::MoveToTrash)).color(Palette::of(ctx).danger));
+                let widgets = &mut ui.visuals_mut().widgets;
+                widgets.inactive.weak_bg_fill = palette.danger;
+                widgets.hovered.weak_bg_fill = palette.danger_pressed;
+                widgets.active.weak_bg_fill = palette.danger_pressed;
+                let confirm = ui.add(
+                    egui::Button::new(egui::RichText::new(language.text(Text::MoveToTrash)).color(palette.background))
+                        .min_size(egui::vec2(confirm_width, theme::BUTTON_HEIGHT))
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(theme::BUTTON_RADIUS),
+                );
                 for (button, accepted) in [(cancel, false), (confirm, true)] {
+                    let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if button.has_focus() && !button.clicked_by(egui::PointerButton::Primary) {
+                        ui.painter().rect_stroke(
+                            button.rect.expand(theme::FOCUS_RING_OFFSET),
+                            theme::BUTTON_RADIUS,
+                            (theme::FOCUS_RING, palette.foreground),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     if button.clicked() {
                         button.surrender_focus();
                         return Some((accepted, !button.clicked_by(egui::PointerButton::Primary)));
@@ -212,5 +258,25 @@ impl ProjectView {
             }
             ctx.request_repaint();
         }
+    }
+}
+
+fn trash_icon(ui: &mut Ui, palette: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.), egui::Sense::hover());
+    let painter = ui.painter();
+    let at = |x, y| rect.center() + egui::vec2(x, y);
+    let stroke = egui::Stroke::new(1.6, palette.danger);
+    painter.circle_filled(rect.center(), 18., palette.danger_colors(false).1);
+    painter.line_segment([at(-8., -5.), at(8., -5.)], stroke);
+    painter.add(egui::Shape::line(
+        vec![at(-3., -5.), at(-2., -8.), at(2., -8.), at(3., -5.)],
+        stroke,
+    ));
+    painter.add(egui::Shape::line(
+        vec![at(-6., -5.), at(-5., 8.), at(5., 8.), at(6., -5.)],
+        stroke,
+    ));
+    for x in [-2., 2.] {
+        painter.line_segment([at(x, -2.), at(x, 5.)], stroke);
     }
 }
