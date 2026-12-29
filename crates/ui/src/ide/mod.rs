@@ -117,6 +117,7 @@ impl Ide {
         let mut project_action = None;
         if session.is_some() {
             self.panels.set_explorer_side(preferences.explorer_side);
+            self.panels.sizes = preferences.panel_sizes;
             menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
@@ -216,10 +217,14 @@ impl Ide {
             self.workspace
                 .welcome
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
+            self.panels.explorer_anchor = triggers.panel_left;
             let (bounds, action) = self.show_workspace(ui, language, project);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
+            if self.panels.sizes != preferences.panel_sizes {
+                store.set_panel_sizes(self.panels.sizes);
+            }
             self.show_mini_apps(ui, language, Some(store), motion);
             let view = app_settings::View {
                 language,

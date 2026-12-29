@@ -1,10 +1,12 @@
 mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
+mod sizing;
 
 use app_i18n::{Language, Text};
-use app_preferences::ExplorerSide;
+use app_preferences::{ExplorerSide, PanelSizes};
 use eframe::egui;
+use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
 // Keep the original egui IDs so each panel carries its width across a swap.
 const AGENTS_ID: &str = "left_panel";
@@ -29,6 +31,8 @@ impl Default for Visibility {
 #[derive(Default)]
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
+    pub(super) sizes: PanelSizes,
+    pub(super) explorer_anchor: Option<f32>,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
     explorer: panel_explorer::Explorer,
@@ -52,25 +56,54 @@ impl Panels {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
         };
+        let area = ui.available_rect_before_wrap();
+        let budget = (area.width() - CENTER_MIN).max(0.);
+        // The native macOS title bar has no window buttons on the right.
+        let default_width = self
+            .explorer_anchor
+            .filter(|_| !app_window::frame::NATIVE_TITLE_BAR)
+            .map_or(294., |left| area.right() - left);
+        let explorer_width = self.sizes.explorer_width.map_or(default_width, f32::from).max(SIDE_MIN);
         if agents.visible(&self.visibility) {
-            agents
-                .panel(AGENTS_ID)
-                .show(ui, |ui| self.agents.show(ui, agents.heading(language)));
+            // At minimum width, make room for the aligned explorer before
+            // reducing the central workspace. Keep each default independent of drags.
+            let default = if explorer.visible(&self.visibility) {
+                (budget - default_width).min(240.)
+            } else {
+                240.
+            };
+            let reserved = if explorer.visible(&self.visibility) {
+                explorer_width.min(budget / 2.)
+            } else {
+                0.
+            };
+            Size {
+                id: AGENTS_ID,
+                default,
+                min: SIDE_MIN,
+                max: budget - reserved,
+            }
+            .show(ui, Some(agents), &mut self.sizes.agents_width, |ui| {
+                self.agents.show(ui, agents.heading(language));
+            });
         }
 
         self.explorer.set_root(tree.map(|tree| tree.root().id()));
         let mut load = None;
         if explorer.visible(&self.visibility) {
-            load = explorer
-                .panel(EXPLORER_ID)
-                .show(ui, |ui| {
-                    self.explorer.show(ui, explorer.heading(language), language, tree)
-                })
-                .inner;
+            load = Size {
+                id: EXPLORER_ID,
+                default: default_width,
+                min: SIDE_MIN,
+                max: (ui.available_width() - CENTER_MIN).max(0.),
+            }
+            .show(ui, Some(explorer), &mut self.sizes.explorer_width, |ui| {
+                self.explorer.show(ui, explorer.heading(language), language, tree)
+            });
         }
 
         if self.visibility.bottom {
-            panel_bottom::show(ui, language);
+            panel_bottom::show(ui, language, &mut self.sizes.bottom_height);
         }
         load
     }
@@ -102,9 +135,6 @@ impl Side {
             Self::Left => egui::Panel::left(id),
             Self::Right => egui::Panel::right(id),
         }
-        .resizable(true)
-        .default_size(240.0)
-        .min_size(160.0)
     }
 }
 
@@ -119,3 +149,6 @@ impl Visibility {
         *visible = !*visible;
     }
 }
+
+#[cfg(test)]
+mod tests;

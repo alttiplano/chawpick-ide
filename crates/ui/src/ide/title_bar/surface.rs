@@ -201,7 +201,8 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     }
 }
 
-pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
+/// Return the lower left corner of the painted bevel for alignment below the bar.
+pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) -> Pos2 {
     let rect = response.rect.shrink2(vec2(0., 1.));
     let skew = vec2(PANEL_SKEW, 0.);
     let points = [
@@ -212,6 +213,7 @@ pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
     ];
     let hover = transition(ui, response, response.hovered() || response.has_focus(), motion);
     face(ui, points, response, 0., hover);
+    points[3]
 }
 
 #[test]

@@ -158,3 +158,63 @@ fn texture_follows_the_account_photo_theme_and_scale() {
     assert_ne!(removed, replaced);
     assert_ne!(draw(&window, "b", None), removed);
 }
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn explorer_defaults_to_the_first_panel_buttons_lower_left_corner() {
+    use crate::ide::panels::Panels as WorkspacePanels;
+    use crate::ide::title_bar::{right::panels::Panels, separator};
+    use app_i18n::Language;
+
+    let mut avatar = Avatar::default();
+    let mut controls = Panels::default();
+    let mut panels = WorkspacePanels::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (size, scale) in [
+        (crate::INITIAL_SIZE, 1.),
+        (crate::MIN_SIZE, 1.5),
+        (egui::vec2(735., 600.), 1.5),
+        (crate::INITIAL_SIZE, 2.),
+    ] {
+        window.resize(size * scale, scale, 1.);
+        for theme in [Theme::Dark, Theme::Light] {
+            window.set_theme(theme);
+            let mut divider = 0.;
+            let output = window.run(vec![], |ui| {
+                app_window::frame::main_bar(ui, Language::English, |ui| {
+                    separator(ui, app_design::theme::BUTTON_GAP);
+                    avatar.draw(ui, "demo", None, "Demo", "demo");
+                    separator(ui, ui.spacing().item_spacing.x);
+                    panels.explorer_anchor = Some(controls.show(
+                        ui,
+                        Language::English,
+                        &mut panels.visibility,
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    ));
+                });
+                panels.show(ui, Language::English, None);
+                divider = ui.available_rect_before_wrap().right();
+            });
+            let first = crate::test_support::find(&output.widgets, "Hide left panel").rect;
+            let corner = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Path(path)
+                        if path.closed
+                            && path.points.len() == 4
+                            && first.contains(path.points[3])
+                            && path.points[3].y > first.center().y =>
+                    {
+                        Some(path.points[3].x)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!((divider - corner).abs() < 0.1, "{divider} vs {corner}");
+            assert!(size.x - divider > 240.);
+            assert_eq!(panels.sizes, app_preferences::PanelSizes::default());
+        }
+    }
+}

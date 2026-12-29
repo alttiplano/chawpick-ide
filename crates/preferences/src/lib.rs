@@ -14,7 +14,8 @@ pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, S
 use file::Change;
 pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};
 pub use preferences::{
-    AccentChoice, Agent, AgentShortcuts, Companion, ExplorerSide, OnboardingStep, Pet, Preferences, ThemeChoice,
+    AccentChoice, Agent, AgentShortcuts, Companion, ExplorerSide, OnboardingStep, PanelSizes, Pet, Preferences,
+    ThemeChoice,
 };
 pub use profiles::ProfileState;
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
@@ -116,6 +117,10 @@ impl PreferenceStore {
 
     pub fn set_explorer_side(&mut self, side: ExplorerSide) {
         self.change(Change::ExplorerSide(side));
+    }
+
+    pub fn set_panel_sizes(&mut self, sizes: PanelSizes) {
+        self.change(Change::PanelSizes(sizes));
     }
 
     pub fn set_theme(&mut self, theme: ThemeChoice) {
