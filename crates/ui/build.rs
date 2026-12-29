@@ -9,10 +9,18 @@ use std::{
 
 const MANIFEST: &str = "../../assets/icons/explorer-icons/manifest.json";
 
+fn is_kebab_case(name: &str) -> bool {
+    name.split('-')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+}
+
 fn main() {
     println!("cargo:rerun-if-changed={MANIFEST}");
     let theme: Value = serde_json::from_slice(&fs::read(MANIFEST).unwrap()).unwrap();
     let definitions = theme["iconDefinitions"].as_object().unwrap();
+    for id in definitions.keys() {
+        assert!(is_kebab_case(id), "Expected a kebab-case explorer icon ID: {id}");
+    }
     let paths: BTreeSet<_> = definitions.values().map(|v| v.as_str().unwrap()).collect();
     let indices: BTreeMap<_, _> = paths.iter().copied().enumerate().map(|(i, path)| (path, i)).collect();
     let index = |id: &Value| indices[definitions[id.as_str().unwrap()].as_str().unwrap()];
@@ -20,7 +28,8 @@ fn main() {
     let mut code = String::from("pub(super) static SVG: &[&str] = &[\n");
     for path in paths {
         assert!(
-            matches!(path.split_once('/'), Some(("files" | "folders", name)) if !name.contains(['/', '\\']) && name.ends_with(".svg"))
+            matches!(path.split_once('/'), Some(("files" | "folders", name)) if name.strip_suffix(".svg").is_some_and(is_kebab_case)),
+            "Invalid explorer icon path: {path}"
         );
         writeln!(code, "app_assets::icon!(\"explorer-icons/{path}\"),").unwrap();
     }

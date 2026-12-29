@@ -40,7 +40,7 @@ fn names_paths_and_compound_extensions_take_priority() {
     assert_eq!(Kind::File.resolve("main.rs", None, None, Theme::Light), id("rust"));
     assert_eq!(
         Kind::Folder(true).resolve("jinja", None, None, Theme::Light),
-        id("folder-jinja-open_light")
+        id("folder-jinja-open-light")
     );
 }
 
@@ -55,11 +55,11 @@ fn named_files_and_cursor_folders_keep_their_theme_variants() {
         ("qwik.config.ts", "qwik", "qwik"),
         ("rsbuild.config.mjs", "rstack", "rstack"),
         ("rspack.config.js", "rstack", "rstack"),
-        (".cursorrules", "cursor", "cursor_light"),
-        (".shellcheckrc", "shellcheck", "shellcheck_light"),
-        ("warp.toml", "warp", "warp_light"),
-        ("main.tofu", "opentofu", "opentofu_light"),
-        ("game.verse", "verse", "verse_light"),
+        (".cursorrules", "cursor", "cursor-light"),
+        (".shellcheckrc", "shellcheck", "shellcheck-light"),
+        ("warp.toml", "warp", "warp-light"),
+        ("main.tofu", "opentofu", "opentofu-light"),
+        ("game.verse", "verse", "verse-light"),
     ] {
         for (theme, expected) in [(Theme::Dark, dark), (Theme::Light, light)] {
             assert_eq!(Kind::File.resolve(name, None, None, theme), id(expected), "{name}");
@@ -71,7 +71,7 @@ fn named_files_and_cursor_folders_keep_their_theme_variants() {
             assert_eq!(folder.resolve(name, None, None, Theme::Dark), id(base));
             assert_eq!(
                 folder.resolve(name, None, None, Theme::Light),
-                id(&format!("{base}_light"))
+                id(&format!("{base}-light"))
             );
         }
     }
