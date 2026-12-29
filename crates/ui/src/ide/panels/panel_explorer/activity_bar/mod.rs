@@ -22,7 +22,8 @@ impl ActivityBar {
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
         let (x, y) = (tab.left(), tab.bottom());
-        let mut path = vec![bar.left_bottom()];
+        let fade = (bar.width() * 0.25).min(64.).min((x - 6. - bar.left()).max(1.));
+        let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, y)];
         for (cx, cy, start, turn) in [
             (x - 5., y - 5., 1., -1.),
             (x + 6., y - 27., 2., 1.),
@@ -35,8 +36,15 @@ impl ActivityBar {
                 path.push(pos2(cx, cy) + egui::Vec2::angled(angle) * radius);
             }
         }
-        path.push(bar.right_bottom());
-        painter.add(egui::Shape::line(path, ui.visuals().widgets.noninteractive.bg_stroke));
+        path.extend([pos2(bar.right() - fade, y), bar.right_bottom()]);
+        let border = ui.visuals().widgets.noninteractive.bg_stroke;
+        let outline = egui::epaint::PathStroke::new_uv(border.width, move |_, pos| {
+            let rise = ((tab.bottom() - pos.y) / tab.height()).clamp(0., 1.);
+            let color = border.color.lerp_to_gamma(accent, 0.55 * rise);
+            let edge = (pos.x - bar.left()).min(bar.right() - pos.x);
+            color.gamma_multiply((edge / fade).clamp(0., 1.))
+        });
+        painter.add(egui::Shape::line(path, outline));
 
         let files = ui
             .interact(tab, ui.scope_id().with("files"), Sense::click())

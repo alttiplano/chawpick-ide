@@ -70,8 +70,28 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Act
             trigger.request_focus();
         }
     });
-    ui.separator();
+    divider(ui);
     action
+}
+
+fn divider(ui: &mut Ui) {
+    let egui::widget_style::SeparatorStyle { spacing, stroke } =
+        ui.widget_style(ui.next_auto_id(), &Default::default());
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), spacing));
+    let mut y = rect.center().y;
+    stroke.round_center_to_pixel(ui.pixels_per_point(), &mut y);
+    let fade = (rect.width() * 0.25).clamp(1., 64.);
+    let path = vec![
+        egui::pos2(rect.left(), y),
+        egui::pos2(rect.left() + fade, y),
+        egui::pos2(rect.right() - fade, y),
+        egui::pos2(rect.right(), y),
+    ];
+    let line = egui::epaint::PathStroke::new_uv(stroke.width, move |_, pos| {
+        let edge = (pos.x - rect.left()).min(rect.right() - pos.x);
+        stroke.color.gamma_multiply(0.65 * (edge / fade).clamp(0., 1.))
+    });
+    ui.painter().add(egui::Shape::line(path, line));
 }
 
 #[cfg(test)]
@@ -79,6 +99,45 @@ mod tests {
     use super::*;
     use crate::test_support::{Window, find, press};
     use app_window::test_support::pointer;
+
+    #[test]
+    fn both_lines_fade_at_the_edges_and_only_the_tab_uses_the_accent() {
+        for (theme, width, scale, accent) in [
+            (egui::Theme::Light, 170., 1., Accent::Blue),
+            (egui::Theme::Dark, 293., 1.5, Accent::Green),
+            (egui::Theme::Dark, 480., 2., Accent::Orange),
+        ] {
+            let window = Window::new(vec2(width, 320.) * scale, scale, 1.);
+            window.set_theme(theme);
+            accent.apply(window.context());
+            let mut bar = super::super::super::activity_bar::ActivityBar::default();
+            let output = window.run_at(0., vec![], |ui| {
+                bar.show(ui, Language::English);
+                show(ui, Language::English, true);
+            });
+            let mut lines = 0;
+            for item in output.shapes {
+                let egui::Shape::Path(path) = item.shape else { continue };
+                let egui::epaint::ColorMode::UV(color) = path.stroke.color else {
+                    continue;
+                };
+                let points = &path.points;
+                let sample = |index: usize| color(item.clip_rect, points[index]);
+                assert_eq!(sample(0), egui::Color32::TRANSPARENT);
+                assert_eq!(sample(points.len() - 1), egui::Color32::TRANSPARENT);
+                assert!(sample(1).a() > 0);
+                assert_eq!(sample(1), sample(points.len() - 2));
+                if lines == 0 {
+                    assert_eq!(
+                        sample(points.len() / 2),
+                        sample(1).lerp_to_gamma(accent.color(theme), 0.55)
+                    );
+                }
+                lines += 1;
+            }
+            assert_eq!(lines, 2);
+        }
+    }
 
     #[test]
     fn actions_are_localized_and_pointer_dismissal_leaves_no_focus() {
