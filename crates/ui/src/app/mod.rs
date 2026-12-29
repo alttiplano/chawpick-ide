@@ -196,6 +196,10 @@ impl App {
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
             }
+            Some(Clicked::SetExplorerSide(side)) => {
+                self.preference_store.set_explorer_side(side);
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
                 self.leave_profile(ui.ctx());

@@ -34,8 +34,13 @@ pub(super) struct Triggers {
 pub(super) struct OverlayView<'a> {
     pub language: Language,
     pub motion: MotionPreference,
-    pub voice: Option<&'a str>,
+    pub menu: MenuSelection<'a>,
     pub radar: super::radar::RadarView<'a>,
+}
+
+pub(super) struct MenuSelection<'a> {
+    pub voice: Option<&'a str>,
+    pub explorer_side: app_preferences::ExplorerSide,
 }
 
 pub(super) struct PanelControls<'a> {
@@ -130,7 +135,7 @@ impl TitleBar {
         let OverlayView {
             language,
             motion,
-            voice,
+            menu: selection,
             radar: readings,
         } = view;
         let blocked = updates.is_some_and(Updates::is_open) || ui.memory(|m| m.top_modal_layer().is_some());
@@ -143,7 +148,7 @@ impl TitleBar {
             language,
             updates.is_some(),
             blocked || avatar_clicked || radar.is_open(),
-            voice,
+            selection,
             motion,
         );
         let clicked = account.and_then(|(session, trigger)| {

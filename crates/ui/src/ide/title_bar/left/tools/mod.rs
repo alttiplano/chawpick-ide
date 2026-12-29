@@ -157,6 +157,69 @@ mod tests {
     }
 
     #[test]
+    fn empty_workspace_keeps_the_arrow_outside_open_tools() {
+        use crate::ide::{Ide, radar::RadarView, title_bar::MenuSelection};
+        use crate::test_support::{Window, find};
+        use app_window::test_support::pointer;
+
+        let lang = Language::English;
+        for tool in [Text::Radar, Text::QuickMenu] {
+            let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+            let mut ide = Ide::default();
+            let mut draw = |events| {
+                window.run(events, |ui| {
+                    let tools = &mut ide.title_bar.left.tools;
+                    egui::Panel::top("tools").exact_size(32.).show(ui, |ui| {
+                        tools.show(ui, lang);
+                    });
+                    tools.radar.overlay(
+                        ui,
+                        lang,
+                        RadarView {
+                            preferences: &Default::default(),
+                            history: &Default::default(),
+                            failed: false,
+                        },
+                        false,
+                    );
+                    tools.menu.overlay(
+                        ui,
+                        lang,
+                        true,
+                        false,
+                        MenuSelection {
+                            voice: None,
+                            explorer_side: Default::default(),
+                        },
+                        app_design::motion::MotionPreference::Reduced,
+                    );
+                    ide.show_workspace(ui, lang);
+                })
+            };
+            let trigger = find(&draw(vec![]).widgets, lang.text(tool)).rect.center();
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let out = draw(vec![]);
+            assert_eq!(out.cursor, CursorIcon::PointingHand);
+            for x in [100., 400.] {
+                let point = egui::pos2(x, crate::INITIAL_SIZE.y - 50.);
+                assert_eq!(
+                    draw(pointer(point, None)).cursor,
+                    CursorIcon::Default,
+                    "{tool:?} at {point:?}"
+                );
+            }
+            if tool == Text::QuickMenu {
+                let label = find(&out.widgets, lang.text(Text::MenuAgents)).rect.center();
+                assert_eq!(draw(pointer(label, None)).cursor, CursorIcon::Default);
+                let button = find(&out.widgets, lang.text(Text::AgentsLeft)).rect.center();
+                assert_eq!(draw(pointer(button, None)).cursor, CursorIcon::PointingHand);
+            }
+            assert!(ide.title_bar.tools_open());
+        }
+    }
+
+    #[test]
     fn launcher_shortcut_replaces_each_left_tool_and_focuses_notes() {
         use crate::ide::{Ide, status_bar::MenuShortcut};
         use crate::test_support::{Window, find, press};

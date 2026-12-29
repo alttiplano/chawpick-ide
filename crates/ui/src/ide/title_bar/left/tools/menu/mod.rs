@@ -5,16 +5,20 @@ mod style;
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::{AccentChoice, ThemeChoice};
+use app_preferences::{AccentChoice, ExplorerSide, ThemeChoice};
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
-use crate::ide::{Clicked, title_bar::surface};
+use crate::ide::{
+    Clicked,
+    title_bar::{MenuSelection, surface},
+};
 
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Menu {
     trigger: Option<Response>,
     open: bool,
     picker: picker::Picker,
+    icons: AppearanceIcons,
     about: Option<about::About>,
 }
 
@@ -52,7 +56,7 @@ impl Menu {
         language: Language,
         updates: bool,
         blocked: bool,
-        selected: Option<&str>,
+        selected: MenuSelection<'_>,
         motion: MotionPreference,
     ) -> Option<Clicked> {
         let mut show_about = false;
@@ -76,7 +80,7 @@ impl Menu {
         language: Language,
         updates: bool,
         blocked: bool,
-        selected: Option<&str>,
+        selected: MenuSelection<'_>,
         show_about: &mut bool,
     ) -> Option<Clicked> {
         let trigger = self.trigger.take()?;
@@ -103,16 +107,18 @@ impl Menu {
             .fade_in(false)
             .sense(Sense::hover())
             .show(ctx, |ui| {
+                ui.style_mut().interaction.selectable_labels = false;
                 let frame = style::frame(ui);
                 frame
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(8);
-                        let mut action = appearance(ui, language, &mut buttons);
+                        let mut buttons = Vec::with_capacity(9);
+                        let mut action =
+                            appearance(ui, language, selected.explorer_side, &mut self.icons, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
-                        let row = self.picker.rows(ui, language, selected, &mut buttons);
+                        let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
                         ui.separator();
                         if updates {
                             let check = style::row(ui, language.text(Text::CheckForUpdates), 32.);
@@ -135,7 +141,9 @@ impl Menu {
             });
 
         let (action, row) = panel.inner;
-        let (selection, inside) = self.picker.overlay(ui, language, selected, &row, panel.response.rect);
+        let (selection, inside) = self
+            .picker
+            .overlay(ui, language, selected.voice, &row, panel.response.rect);
         if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
             self.open = false;
             surface::restore_menu_focus(&trigger);
@@ -150,14 +158,38 @@ impl Menu {
     }
 }
 
-fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> Option<Clicked> {
+#[derive(Default)]
+struct AppearanceIcons {
+    moon: Option<egui::TextureHandle>,
+    sun: Option<egui::TextureHandle>,
+    agents_left: Option<egui::TextureHandle>,
+    agents_right: Option<egui::TextureHandle>,
+}
+
+fn appearance(
+    ui: &mut Ui,
+    language: Language,
+    explorer_side: ExplorerSide,
+    icons: &mut AppearanceIcons,
+    buttons: &mut Vec<Response>,
+) -> Option<Clicked> {
     let theme = ui.ctx().theme();
-    let (key, next) = match theme {
-        egui::Theme::Dark => (Text::DarkTheme, ThemeChoice::Light),
-        egui::Theme::Light => (Text::LightTheme, ThemeChoice::Dark),
+    let (key, next, icon, source) = match theme {
+        egui::Theme::Dark => (
+            Text::DarkTheme,
+            ThemeChoice::Light,
+            &mut icons.moon,
+            title_icon!("i-title-bar-left/moon.svg"),
+        ),
+        egui::Theme::Light => (
+            Text::LightTheme,
+            ThemeChoice::Dark,
+            &mut icons.sun,
+            title_icon!("i-title-bar-left/sun.svg"),
+        ),
     };
     style::heading(ui, language.text(Text::MenuAppearance));
-    let button = style::theme_button(ui, language.text(Text::SetupTheme), language.text(key));
+    let button = style::value_button(ui, icon, source, language.text(Text::SetupTheme), language.text(key));
     let mut action = button.clicked().then_some(Clicked::SetTheme(next));
     buttons.push(button);
     let current = Accent::current(ui.ctx());
@@ -193,6 +225,33 @@ fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> O
             buttons.push(response);
         }
     });
+
+    let (value, hint, next, icon, source) = match explorer_side {
+        ExplorerSide::Right => (
+            Text::AgentsLeft,
+            Text::MoveAgentsRight,
+            ExplorerSide::Left,
+            &mut icons.agents_left,
+            title_icon!("i-title-bar-left/swap-panels.svg"),
+        ),
+        ExplorerSide::Left => (
+            Text::AgentsRight,
+            Text::MoveAgentsLeft,
+            ExplorerSide::Right,
+            &mut icons.agents_right,
+            title_icon!("i-title-bar-left/swap-panels-reversed.svg"),
+        ),
+    };
+    let swap = style::value_button(ui, icon, source, language.text(Text::MenuAgents), language.text(value));
+    ui.ctx()
+        .accesskit_node_builder(swap.id, |node| node.set_description(language.text(hint)));
+    if swap.clicked() {
+        if swap.clicked_by(egui::PointerButton::Primary) {
+            swap.surrender_focus();
+        }
+        action = Some(Clicked::SetExplorerSide(next));
+    }
+    buttons.push(swap);
     action
 }
 

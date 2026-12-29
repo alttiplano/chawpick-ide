@@ -43,9 +43,10 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 });
             });
             status.show(ui, None, Language::English, None, Default::default());
+            let side = panels.explorer_side();
             let selected = panels.show(ui, Language::English);
             space = ui.available_rect_before_wrap();
-            crate::ide::workspace::show(ui, selected);
+            crate::ide::workspace::show(ui, selected, Language::English, side);
         });
         (widgets, space)
     }

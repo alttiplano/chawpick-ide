@@ -1,7 +1,7 @@
 use eframe::egui;
 
-pub(super) fn show(ui: &mut egui::Ui, selected: Option<&str>) {
-    ui.heading("Right panel");
+pub(super) fn show(ui: &mut egui::Ui, heading: &str, selected: Option<&str>) {
+    ui.heading(heading);
     ui.separator();
 
     match selected {
