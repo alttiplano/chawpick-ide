@@ -1,5 +1,5 @@
-use super::{ProjectAction, button_font};
-use app_design::theme::{Accent, Palette};
+use super::ProjectAction;
+use app_design::theme::Accent;
 use app_i18n::{Language, Text};
 use app_project::OpenError;
 use app_window::FileDrop;
@@ -23,56 +23,51 @@ pub(super) fn input(ui: &Ui, transfer: Option<FileDrop>) -> (bool, Option<Projec
     })
 }
 
-pub(super) fn show(ui: &mut Ui, language: Language) {
+// The file manager can cover the center of the welcome screen during a drag.
+pub(super) fn show(ui: &Ui, language: Language, progress: f32) -> f32 {
+    let area = ui.available_rect_before_wrap();
+    let painter = ui.painter_at(area);
     let accent = Accent::of(ui.ctx());
-    let ink = Palette::of(ui.ctx()).foreground;
-    let label = language.text(Text::DropFolderToOpen);
-    let width = ui.available_width().max(1.);
-    let font = button_font(ui);
-    let mut job = egui::text::LayoutJob::simple(label.into(), font, ink, (width - 18.).max(1.));
-    job.halign = egui::Align::Center;
-    let text = ui.painter().layout_job(job);
-    let height = (width * 0.38).min(ui.available_height()).max(text.size().y + 94.);
-    let (bounds, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
-    let rect = bounds.shrink(2.);
-    if rect.width() < 60. || !ui.is_rect_visible(rect) {
-        return;
-    }
-    let painter = ui.painter();
-    painter.rect_filled(rect, 10., accent.gamma_multiply(0.08));
-    let mut border = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(&mut border, egui::epaint::RoundedRect::new(rect, 10.));
-    border.push(border[0]);
-    painter.extend(Shape::dashed_line(&border, (1.8, accent), 8., 6.));
-    let center = rect.center() - vec2(0., text.size().y * 0.5 + 6.);
-    let mut y = rect.top() + 12.;
-    while y < rect.bottom() - 6. {
-        let mut x = rect.left() + 12.;
-        while x < rect.right() - 6. {
-            painter.circle_filled(pos2(x, y), 0.9, accent.gamma_multiply(0.43));
-            x += 16.;
-        }
-        y += 16.;
-    }
-    let at = |x, y| center + vec2(x, y);
-    let outline = [
-        (-24., -19.),
-        (-7., -19.),
-        (-3., -13.),
-        (24., -13.),
-        (27., -10.),
-        (27., 18.),
-        (24., 21.),
-        (-24., 21.),
-        (-27., 18.),
-        (-27., -16.),
+    let center = area.center().x;
+    let width = area.width().max(1.);
+    let y = area.top() + 6.;
+    let bounds = area.with_max_y(y + 2.);
+    ui.interact(bounds, ui.scope_id().with("folder_banner"), Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, language.text(Text::DropFolderToOpen)));
+
+    let path = vec![pos2(area.left(), y), pos2(center, y), pos2(area.right(), y)];
+    let stroke = egui::epaint::PathStroke::new_uv(1.35, move |_, pos| {
+        let distance = (pos.x - center).abs();
+        let fade = (1. - distance / (width * 0.5)).clamp(0., 1.);
+        accent.gamma_multiply(progress * fade)
+    });
+    painter.add(glow(pos2(center, y), width * 0.5, accent.gamma_multiply(progress)));
+    painter.add(Shape::line(path, stroke));
+    bounds.bottom()
+}
+
+fn glow(center: egui::Pos2, half_width: f32, accent: egui::Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let columns = [
+        (-1., 0.),
+        (-0.7, 0.5),
+        (-0.25, 0.72),
+        (0., 1.),
+        (0.25, 0.72),
+        (0.7, 0.5),
+        (1., 0.),
     ];
-    painter.add(Shape::closed_line(
-        outline.map(|(x, y)| at(x, y)).to_vec(),
-        (3., accent),
-    ));
-    painter.line_segment([at(0., -4.), at(0., 11.)], (2.5, ink));
-    painter.add(Shape::line(vec![at(-7., 4.), at(0., 11.), at(7., 4.)], (2.5, ink)));
-    painter.galley(at(0., 34.), text, ink);
+    for (y, alpha) in [(0., 0.26), (8., 0.18), (34., 0.07), (88., 0.)] {
+        for (column, (x, strength)) in columns.into_iter().enumerate() {
+            let index = mesh.vertices.len() as u32;
+            let point = center + vec2(x * half_width, y);
+            mesh.colored_vertex(point, accent.gamma_multiply(alpha * strength));
+            if column > 0 && index >= columns.len() as u32 {
+                let above = index - columns.len() as u32;
+                mesh.add_triangle(above - 1, above, index);
+                mesh.add_triangle(above - 1, index, index - 1);
+            }
+        }
+    }
+    mesh
 }

@@ -1,5 +1,5 @@
-use super::{ProjectAction, button_font, control, folder, single_line};
-use app_design::theme::{Accent, Palette};
+use super::{ProjectAction, button_font, control, single_line};
+use app_design::theme::{self, Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Rect, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ pub(super) fn show(ui: &mut Ui, language: Language, recent: &[PathBuf]) -> Optio
                     action = Some(ProjectAction::Open(vec![path.clone()]));
                 }
                 if ui.is_rect_visible(rect) {
-                    row(ui, rect, path, stacked);
+                    row(ui, &response, rect, path, stacked);
                     response.on_hover_text(path.to_string_lossy());
                 }
             }
@@ -46,15 +46,33 @@ pub(super) fn show(ui: &mut Ui, language: Language, recent: &[PathBuf]) -> Optio
         .inner
 }
 
-fn row(ui: &Ui, rect: Rect, path: &Path, stacked: bool) {
+fn row(ui: &Ui, response: &egui::Response, rect: Rect, path: &Path, stacked: bool) {
+    let accent = Accent::of(ui.ctx());
+    if response.hovered() || response.has_focus() {
+        let alpha = if response.is_pointer_button_down_on() {
+            0.24
+        } else {
+            0.14
+        };
+        ui.painter()
+            .rect_filled(response.rect, theme::BUTTON_RADIUS, accent.gamma_multiply(alpha));
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            theme::BUTTON_RADIUS,
+            (theme::FOCUS_RING, accent),
+            egui::StrokeKind::Inside,
+        );
+    }
     let palette = Palette::of(ui.ctx());
     let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
     let parent = path.parent().unwrap_or(Path::new("")).to_string_lossy();
-    let left = rect.left() + 42.;
+    let left = rect.left() + 50.;
     let right = rect.right() - 14.;
     let width = (right - left).max(1.);
     let center = rect.center().y;
-    folder(ui, pos2(rect.left() + 23., center), Accent::of(ui.ctx()));
+    folder(ui, pos2(rect.left() + 25., center), accent);
     let name_font = button_font(ui);
     let offset = if stacked { (name_font.size + 5.) / 2. } else { 0. };
     let name = single_line(
@@ -80,4 +98,24 @@ fn row(ui: &Ui, rect: Rect, path: &Path, stacked: bool) {
     );
     ui.painter()
         .galley(pos2(x, center + offset - parent.size().y / 2.), parent, palette.muted);
+}
+
+fn folder(ui: &Ui, center: egui::Pos2, accent: egui::Color32) {
+    let painter = ui.painter();
+    let at = |x, y| center + vec2(x, y);
+    let back = accent.lerp_to_gamma(egui::Color32::BLACK, 0.24);
+    painter.rect_filled(Rect::from_min_max(at(-12., -9.), at(-2., -3.)), 1.5, back);
+    painter.rect_filled(Rect::from_min_max(at(-12., -6.), at(9., 9.)), 1.5, back);
+    let flap = vec![
+        at(-11.5, 8.),
+        at(-8., -3.),
+        at(-7., -4.),
+        at(12., -4.),
+        at(13., -3.),
+        at(9.5, 8.),
+        at(8., 9.),
+        at(-11., 9.),
+    ];
+    let front = accent.lerp_to_gamma(egui::Color32::WHITE, 0.12);
+    painter.add(egui::Shape::convex_polygon(flap, front, egui::Stroke::NONE));
 }

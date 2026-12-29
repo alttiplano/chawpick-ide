@@ -19,21 +19,30 @@ fn header_resizes_and_accepts_pointer_and_keyboard_activation() {
                 let mut draw = |events| {
                     let mut clicked = false;
                     let output = window.run(events, |ui| {
-                        clicked |= welcome.header(ui, language).clicked();
+                        clicked |= welcome.header(ui, language, None).clicked();
                     });
                     (output, clicked)
                 };
-                let (out, clicked) = draw(vec![]);
+                let (out, clicked) = draw(pointer(pos2(2., 2.), None));
                 assert!(!clicked);
                 let brand = find(&out.widgets, app_brand::DISPLAY_NAME).rect;
                 let button = find(&out.widgets, language.text(Text::OpenFolder)).rect;
                 assert!(window.screen().contains_rect(button) && window.screen().contains_rect(brand));
                 assert!(!button.intersects(brand));
-                assert!(
-                    out.shapes.iter().any(
-                        |item| matches!(&item.shape, egui::Shape::Rect(r) if r.stroke.color == accent.color(theme))
-                    )
-                );
+                let face = out
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        Shape::Path(path)
+                            if path.closed && path.points.len() == 8 && path.fill != Color32::TRANSPARENT =>
+                        {
+                            Some(path)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert_eq!(face.fill, accent.color(theme), "{theme:?} {language:?} {size:?}");
+                assert!(face.points[0].x > button.left() && face.points[1].x > face.points[4].x);
                 draw(pointer(button.center(), Some(true)));
                 assert!(draw(pointer(button.center(), Some(false))).1);
                 assert!(window.context().memory(|m| m.focused().is_none()));
@@ -258,7 +267,7 @@ fn external_drop_restores_recents_and_uses_the_project_validator() {
     let (hovered, pending) = draw(true, false, true, &[]);
     assert!(pending.is_none());
     find(&hovered, "Drop folder to open");
-    find(&hovered, "or drop a folder here");
+    assert!(!hovered.iter().any(|w| w.text == "or drop a folder here"));
     assert!(!hovered.iter().any(|w| w.text == "Recent projects"));
     let (cancelled, action) = draw(true, false, false, &[]);
     find(&cancelled, "Recent projects");
@@ -307,6 +316,7 @@ fn drag_feedback_tracks_hover_only_and_restores_the_header_and_history() {
                 (crate::INITIAL_SIZE, Accent::Orange),
                 (crate::MIN_SIZE, Accent::Blue),
                 (crate::INITIAL_SIZE, Accent::Green),
+                (vec2(160., 360.), Accent::Green),
             ] {
                 window.resize(size, 1., 1.);
                 accent.apply(window.context());
@@ -333,23 +343,54 @@ fn drag_feedback_tracks_hover_only_and_restores_the_header_and_history() {
                     });
                     assert_eq!(opened, drop);
                     let rect = find(&out.widgets, language.text(Text::OpenFolder)).rect;
-                    assert_eq!(*button.get_or_insert(rect), rect);
+                    assert_eq!(*button.get_or_insert(rect), rect, "{theme:?} {language:?} {size:?}");
                     let has = |label| out.widgets.iter().any(|w| w.text == language.text(label));
                     assert_eq!(has(Text::RecentProjects), !hover);
                     assert_eq!(out.widgets.iter().any(|w| w.text == "previous-project"), !hover);
                     assert_eq!(has(Text::DropFolderToOpen), hover);
-                    let dots = accent.color(theme).gamma_multiply(0.43);
+                    assert_eq!(has(Text::DropFolderHint), !hover);
+                    if hover {
+                        let banner = find(&out.widgets, language.text(Text::DropFolderToOpen)).rect;
+                        assert!(window.screen().contains_rect(banner));
+                        assert_eq!(banner.top(), window.screen().top());
+                        assert!(banner.bottom() <= find(&out.widgets, app_brand::DISPLAY_NAME).rect.top());
+                    }
+                    assert!(!out.shapes.iter().any(|item| {
+                        matches!(&item.shape, Shape::Text(text) if text.galley.text() == language.text(Text::DropFolderToOpen))
+                    }));
+                    let line = out.shapes.iter().find_map(|item| {
+                        let Shape::Path(path) = &item.shape else { return None };
+                        let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
+                            return None;
+                        };
+                        Some((&path.points, color))
+                    });
+                    assert_eq!(line.is_some(), hover);
+                    if let Some((points, color)) = line {
+                        let screen = window.screen();
+                        let middle = points[points.len() / 2];
+                        assert_eq!(middle.x, screen.center().x);
+                        assert!(points.iter().all(|point| point.y == middle.y));
+                        assert_eq!(color(screen, middle), accent.color(theme));
+                        assert_eq!(color(screen, points[0]), Color32::TRANSPARENT);
+                        assert_eq!(color(screen, *points.last().unwrap()), Color32::TRANSPARENT);
+                        let offset = vec2(screen.width() * 0.25, 0.);
+                        let side = color(screen, middle - offset);
+                        assert!(side.a() > 0 && side.a() < 255);
+                        assert_eq!(side, color(screen, middle + offset));
+                        assert!(out.shapes.iter().any(|item| {
+                            matches!(&item.shape, Shape::Mesh(m) if m.texture_id == egui::TextureId::default()
+                                && m.calc_bounds().top() == middle.y
+                                && m.vertices.iter().any(|v| v.pos.y > middle.y + 24. && v.color.a() > 0)
+                                && m.vertices.iter().all(|v| v.pos.y < m.calc_bounds().bottom() || v.color.a() == 0))
+                        }));
+                    }
+                    let flap = accent.color(theme).lerp_to_gamma(Color32::WHITE, 0.12);
                     assert_eq!(
                         out.shapes
                             .iter()
-                            .any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.fill == dots)),
-                        hover
-                    );
-                    assert_eq!(
-                        out.shapes.iter().any(
-                            |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == Color32::from_black_alpha(38))
-                        ),
-                        hover
+                            .any(|s| matches!(&s.shape, Shape::Path(p) if p.fill == flap)),
+                        !hover
                     );
                 }
             }
@@ -358,7 +399,7 @@ fn drag_feedback_tracks_hover_only_and_restores_the_header_and_history() {
 }
 
 #[test]
-fn normal_motion_dims_once_and_cancellation_clears_immediately() {
+fn normal_motion_fades_in_the_banner_once_and_cancellation_clears_immediately() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut welcome = Welcome {
         file_drop: true,
@@ -376,26 +417,22 @@ fn normal_motion_dims_once_and_cancellation_clears_immediately() {
             .shapes
             .iter()
             .find_map(|s| match &s.shape {
-                egui::Shape::Rect(r)
-                    if r.rect.width() > 900.
-                        && r.fill == Color32::from_black_alpha(r.fill.a())
-                        && r.fill.a() <= 38
-                        && r.fill.a() > 0 =>
-                {
-                    Some(r.fill.a())
+                Shape::Mesh(m) if m.texture_id == egui::TextureId::default() => {
+                    m.vertices.iter().map(|v| v.color.a()).max()
                 }
                 _ => None,
             })
             .unwrap_or(0);
         (alpha, out.repaint_delay)
     };
+    let full = Color32::WHITE.gamma_multiply(0.26).a();
     assert_eq!(draw(0., false).0, 0);
-    assert!((1..38).contains(&draw(0.02, true).0));
+    assert!((1..full).contains(&draw(0.02, true).0));
     for frame in 2..12 {
         draw(frame as f64 * 0.02, true);
     }
-    assert_eq!(draw(0.26, true), (38, std::time::Duration::MAX));
+    assert_eq!(draw(0.26, true), (full, std::time::Duration::MAX));
     assert_eq!(draw(0.28, false).0, 0);
-    assert!((1..38).contains(&draw(0.30, true).0));
+    assert!((1..full).contains(&draw(0.30, true).0));
     assert_eq!(draw(0.32, false).0, 0);
 }

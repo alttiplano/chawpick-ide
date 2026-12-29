@@ -5,7 +5,7 @@ mod recent_projects;
 use super::ProjectAction;
 use app_design::theme::{self, Accent, Palette, fonts};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, Sense, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 use std::path::PathBuf;
 
 const WORDMARK: &str = app_assets::icon!("layout/icons-title-bar/chawpick-txt.svg");
@@ -66,16 +66,10 @@ impl Welcome {
             (false, None)
         };
         let duration = if dragging && self.animate_drop { 0.12 } else { 0.0 };
-        let dim = ui
+        let progress = ui
             .ctx()
             .animate_bool_with_time(ui.scope_id().with("folder_hover"), dragging, duration);
-        if dragging {
-            ui.painter().rect_filled(
-                ui.available_rect_before_wrap(),
-                0.,
-                Color32::from_black_alpha((38. * dim).round() as u8),
-            );
-        }
+        let banner_bottom = dragging.then(|| drop_zone::show(ui, language, progress));
         egui::ScrollArea::vertical()
             .id_salt("welcome")
             .min_scrolled_height(1.)
@@ -85,7 +79,7 @@ impl Welcome {
                 }
                 let area = ui.available_rect_before_wrap();
                 let width = content_width(area);
-                let button = self.header(ui, language);
+                let button = self.header(ui, language, banner_bottom);
                 if ui.is_enabled() && std::mem::take(&mut self.restore_focus) {
                     button.request_focus();
                 }
@@ -94,14 +88,13 @@ impl Welcome {
                     self.drops = app_window::FileDrops::default();
                     self.picker.start(ui.ctx(), pick);
                 }
+                if dragging {
+                    return None;
+                }
                 let mut list = ui.available_rect_before_wrap();
                 list.set_width(width);
                 list.set_center(pos2(area.center().x, list.center().y));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
-                    if dragging {
-                        drop_zone::show(ui, language);
-                        return None;
-                    }
                     if matches!(self.picker, picker::Picker::Failed) {
                         ui.colored_label(Palette::of(ui.ctx()).danger, language.text(Text::FolderOpenFailed));
                     }
@@ -112,7 +105,7 @@ impl Welcome {
             .inner
     }
 
-    fn header(&mut self, ui: &mut Ui, language: Language) -> Response {
+    fn header(&mut self, ui: &mut Ui, language: Language, banner_bottom: Option<f32>) -> Response {
         let palette = Palette::of(ui.ctx());
         let area = ui.available_rect_before_wrap();
         let width = content_width(area);
@@ -124,7 +117,7 @@ impl Welcome {
             .layout_no_wrap(label.into(), font.clone(), palette.foreground)
             .size()
             .x;
-        let button_width = (text_width + 62.).max(166.).min(width);
+        let button_width = (text_width + 74.).max(180.).min(width);
         let button_height = (font.size + 20.).max(38.);
         let stacked = width < button_width + 196.;
         let brand_width = if stacked {
@@ -138,7 +131,10 @@ impl Welcome {
         } else {
             brand_size.y.max(button_height)
         };
-        let top = area.top() + (area.height() * 0.15).min((area.height() - height - 100.).max(0.) * 0.5);
+        let mut top = area.top() + (area.height() * 0.15).min((area.height() - height - 100.).max(0.) * 0.5);
+        if let Some(bottom) = banner_bottom {
+            top = top.max(bottom + 5.);
+        }
         let brand = if stacked {
             Align2::CENTER_TOP.anchor_size(pos2(area.center().x, top), brand_size)
         } else {
@@ -154,22 +150,20 @@ impl Welcome {
             Align2::RIGHT_CENTER.anchor_size(pos2(left + width, top + height / 2.), size)
         };
         let response = control(ui, button, ui.scope_id().with("open_folder"), label);
-        let accent = Accent::of(ui.ctx());
-        ui.painter()
-            .rect_stroke(button, theme::BUTTON_RADIUS, (2., accent), StrokeKind::Inside);
-        let icon = if button_width >= text_width + 44. { 28. } else { 0. };
-        let text = single_line(ui, label, font, palette.foreground, button_width - icon - 12.);
+        let ink = button_face(ui, &response);
+        let icon = if button_width >= text_width + 60. { 30. } else { 0. };
+        let text = single_line(ui, label, font, ink, button_width - icon - 30.);
         let center = button.center() + vec2(icon * 0.5, 0.);
         let origin = center - text.size() * 0.5;
         if icon > 0. {
-            folder(ui, pos2(origin.x - 18., center.y), accent);
+            folder_outline(ui, pos2(origin.x - 20., center.y), ink);
         }
         let response = if text.elided {
             response.on_hover_text(label)
         } else {
             response
         };
-        ui.painter().galley(origin, text, palette.foreground);
+        ui.painter().galley(origin, text, ink);
         let mut divider = top + height + 20.;
         if self.file_drop {
             let label = language.text(Text::DropFolderHint);
@@ -179,13 +173,15 @@ impl Welcome {
             let hint = ui.painter().layout_job(job);
             let origin = button.center_bottom() + vec2(0., 7.);
             divider = divider.max(origin.y + hint.size().y + 18.);
-            ui.interact(
-                Rect::from_center_size(origin + vec2(0., hint.size().y / 2.), hint.size()),
-                ui.scope_id().with("drop_hint"),
-                Sense::hover(),
-            )
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
-            ui.painter().galley(origin, hint, palette.muted);
+            if banner_bottom.is_none() {
+                ui.interact(
+                    Rect::from_center_size(origin + vec2(0., hint.size().y / 2.), hint.size()),
+                    ui.scope_id().with("drop_hint"),
+                    Sense::hover(),
+                )
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+                ui.painter().galley(origin, hint, palette.muted);
+            }
         }
         ui.painter()
             .hline(left..=left + width, divider, (1., palette.muted.gamma_multiply(0.5)));
@@ -219,28 +215,51 @@ fn control(ui: &Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
     if response.clicked_by(egui::PointerButton::Primary) {
         response.surrender_focus();
     }
-    let accent = Accent::of(ui.ctx());
-    if response.hovered() || response.has_focus() {
-        let alpha = if response.is_pointer_button_down_on() {
-            0.24
-        } else {
-            0.14
-        };
-        ui.painter()
-            .rect_filled(rect, theme::BUTTON_RADIUS, accent.gamma_multiply(alpha));
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect.expand(3.),
-            theme::BUTTON_RADIUS,
-            (theme::FOCUS_RING, accent),
-            StrokeKind::Inside,
-        );
-    }
     response
 }
 
-fn folder(ui: &Ui, center: egui::Pos2, color: Color32) {
+fn button_face(ui: &Ui, response: &Response) -> Color32 {
+    let accent = Accent::current(ui.ctx());
+    let base = accent.color(ui.ctx().theme());
+    let ink = accent.on_color(ui.ctx().theme());
+    let fill = if response.is_pointer_button_down_on() {
+        base.lerp_to_gamma(ink, 0.04)
+    } else if response.hovered() {
+        base.lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.12)
+    } else {
+        base
+    };
+    let bevel = |rect: Rect| {
+        let slant = (rect.width() * 0.1).min(14.);
+        let a = rect.left_top() + vec2(slant, 0.);
+        let b = rect.right_top();
+        let c = rect.right_bottom() - vec2(slant, 0.);
+        let d = rect.left_bottom();
+        let edge = vec2(2., 0.);
+        let slope = vec2(-2. * slant / rect.height(), 2.);
+        vec![
+            a + edge,
+            b - edge,
+            b + slope,
+            c - slope,
+            c - edge,
+            d + edge,
+            d - slope,
+            a + slope,
+        ]
+    };
+    ui.painter()
+        .add(Shape::convex_polygon(bevel(response.rect), fill, egui::Stroke::NONE));
+    if response.has_focus() {
+        ui.painter().add(Shape::closed_line(
+            bevel(response.rect.expand(theme::FOCUS_RING_OFFSET)),
+            (theme::FOCUS_RING, base),
+        ));
+    }
+    ink
+}
+
+fn folder_outline(ui: &Ui, center: egui::Pos2, color: Color32) {
     let path = [(-9., -7.), (-3., -7.), (0., -4.), (9., -4.), (9., 7.), (-9., 7.)];
     ui.painter().add(egui::Shape::closed_line(
         path.into_iter().map(|(x, y)| center + vec2(x, y)).collect(),
