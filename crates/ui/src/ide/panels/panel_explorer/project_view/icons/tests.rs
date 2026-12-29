@@ -72,8 +72,16 @@ fn roots_and_directories_follow_expansion() {
 #[test]
 fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
     assert_eq!(catalog::IDS.len(), 1320);
-    assert_eq!(catalog::SVG.len(), 1319);
-    assert_eq!(id("mobx-file"), id("mobx2-file"));
+    assert_eq!(catalog::SVG.len(), 1315);
+    for (alias, original) in [
+        ("mobx2-file", "mobx-file"),
+        ("sty", "latex-package"),
+        ("ltx", "latex"),
+        ("dtx", "doctex"),
+        ("angular-resolver", "angular-guard"),
+    ] {
+        assert_eq!(id(alias), id(original), "{alias}");
+    }
     for &(name, index) in catalog::IDS {
         let svg = catalog::SVG[index];
         assert!(cache::render(svg, 16).is_some(), "{name}");
