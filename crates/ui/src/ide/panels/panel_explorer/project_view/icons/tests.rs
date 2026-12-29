@@ -45,6 +45,39 @@ fn names_paths_and_compound_extensions_take_priority() {
 }
 
 #[test]
+fn named_files_and_cursor_folders_keep_their_theme_variants() {
+    for (name, dark, light) in [
+        ("AGENTS.md", "agents", "agents-black"),
+        ("agents.md", "agents", "agents-black"),
+        (".nvmrc", "nodejs", "nodejs"),
+        ("package.json", "nodejs-file", "nodejs-file"),
+        ("data.json", "json", "json"),
+        ("qwik.config.ts", "qwik", "qwik"),
+        ("rsbuild.config.mjs", "rstack", "rstack"),
+        ("rspack.config.js", "rstack", "rstack"),
+        (".cursorrules", "cursor", "cursor_light"),
+        (".shellcheckrc", "shellcheck", "shellcheck_light"),
+        ("warp.toml", "warp", "warp_light"),
+        ("main.tofu", "opentofu", "opentofu_light"),
+        ("game.verse", "verse", "verse_light"),
+    ] {
+        for (theme, expected) in [(Theme::Dark, dark), (Theme::Light, light)] {
+            assert_eq!(Kind::File.resolve(name, None, None, theme), id(expected), "{name}");
+        }
+    }
+    for name in ["cursor", ".cursor", "_cursor", "__cursor__"] {
+        for (open, base) in [(false, "folder-cursor"), (true, "folder-cursor-open")] {
+            let folder = Kind::Folder(open);
+            assert_eq!(folder.resolve(name, None, None, Theme::Dark), id(base));
+            assert_eq!(
+                folder.resolve(name, None, None, Theme::Light),
+                id(&format!("{base}_light"))
+            );
+        }
+    }
+}
+
+#[test]
 fn roots_and_directories_follow_expansion() {
     for open in [false, true] {
         let suffix = if open { "-open" } else { "" };
@@ -71,8 +104,8 @@ fn roots_and_directories_follow_expansion() {
 
 #[test]
 fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
-    assert_eq!(catalog::IDS.len(), 1320);
-    assert_eq!(catalog::SVG.len(), 1315);
+    assert_eq!(catalog::IDS.len(), 1261);
+    assert_eq!(catalog::SVG.len(), 1256);
     for (alias, original) in [
         ("mobx2-file", "mobx-file"),
         ("sty", "latex-package"),
