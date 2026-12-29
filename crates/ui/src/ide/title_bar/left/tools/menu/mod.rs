@@ -18,6 +18,7 @@ pub(in crate::ide::title_bar) struct Menu {
     trigger: Option<Response>,
     open: bool,
     picker: picker::Picker,
+    icons: AppearanceIcons,
     about: Option<about::About>,
 }
 
@@ -112,7 +113,8 @@ impl Menu {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
                         let mut buttons = Vec::with_capacity(9);
-                        let mut action = appearance(ui, language, selected.explorer_side, &mut buttons);
+                        let mut action =
+                            appearance(ui, language, selected.explorer_side, &mut self.icons, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
                         let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
@@ -155,19 +157,37 @@ impl Menu {
     }
 }
 
+#[derive(Default)]
+struct AppearanceIcons {
+    moon: Option<egui::TextureHandle>,
+    sun: Option<egui::TextureHandle>,
+    swap: Option<egui::TextureHandle>,
+}
+
 fn appearance(
     ui: &mut Ui,
     language: Language,
     explorer_side: ExplorerSide,
+    icons: &mut AppearanceIcons,
     buttons: &mut Vec<Response>,
 ) -> Option<Clicked> {
     let theme = ui.ctx().theme();
-    let (key, next) = match theme {
-        egui::Theme::Dark => (Text::DarkTheme, ThemeChoice::Light),
-        egui::Theme::Light => (Text::LightTheme, ThemeChoice::Dark),
+    let (key, next, icon, source) = match theme {
+        egui::Theme::Dark => (
+            Text::DarkTheme,
+            ThemeChoice::Light,
+            &mut icons.moon,
+            title_icon!("i-title-bar-left/moon.svg"),
+        ),
+        egui::Theme::Light => (
+            Text::LightTheme,
+            ThemeChoice::Dark,
+            &mut icons.sun,
+            title_icon!("i-title-bar-left/sun.svg"),
+        ),
     };
     style::heading(ui, language.text(Text::MenuAppearance));
-    let button = style::value_button(ui, language.text(Text::SetupTheme), language.text(key));
+    let button = style::value_button(ui, icon, source, language.text(Text::SetupTheme), language.text(key));
     let mut action = button.clicked().then_some(Clicked::SetTheme(next));
     buttons.push(button);
     let current = Accent::current(ui.ctx());
@@ -208,7 +228,13 @@ fn appearance(
         ExplorerSide::Right => (Text::AgentsLeft, Text::MoveAgentsRight, ExplorerSide::Left),
         ExplorerSide::Left => (Text::AgentsRight, Text::MoveAgentsLeft, ExplorerSide::Right),
     };
-    let swap = style::value_button(ui, language.text(Text::MenuAgents), language.text(value));
+    let swap = style::value_button(
+        ui,
+        &mut icons.swap,
+        title_icon!("i-title-bar-left/swap-panels.svg"),
+        language.text(Text::MenuAgents),
+        language.text(value),
+    );
     ui.ctx()
         .accesskit_node_builder(swap.id, |node| node.set_description(language.text(hint)));
     if swap.clicked() {

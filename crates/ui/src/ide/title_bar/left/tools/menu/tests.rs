@@ -101,10 +101,20 @@ fn menu_fits_and_only_exposes_available_updates() {
                 let side = find(&out.widgets, language.text(Text::AgentsLeft)).rect;
                 assert_eq!(side.right(), button.right());
                 assert_eq!(side.height(), button.height());
+                let icons = &h.menu.icons;
+                let theme_icon = match theme {
+                    Theme::Dark => &icons.moon,
+                    Theme::Light => &icons.sun,
+                };
+                for (rect, texture) in [(button, theme_icon), (side, &icons.swap)] {
+                    let icon = texture.as_ref().unwrap().id();
+                    assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == icon && rect.contains_rect(mesh.calc_bounds()))));
+                }
                 let hover = h.draw(pointer(button.center(), None));
                 assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Rect(r) if r.rect == button && r.corner_radius.nw > 0)));
-                h.click(button.center());
+                h.click(button.right_center() - vec2(16., 0.));
                 assert!(matches!(
                     (theme, h.action.take()),
                     (Theme::Dark, Some(Clicked::SetTheme(ThemeChoice::Light)))
@@ -144,7 +154,7 @@ fn only_the_agents_side_value_switches_panels_and_keeps_the_menu_open() {
             let hover = h.draw(pointer(rect.center(), None));
             assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
                 egui::Shape::Rect(r) if r.rect == rect && r.corner_radius.nw > 0)));
-            h.click(rect.center());
+            h.click(rect.right_center() - vec2(16., 0.));
             assert!(matches!(h.action.take(), Some(Clicked::SetExplorerSide(side)) if side == next));
             h.explorer_side = next;
             out = h.draw(vec![]);

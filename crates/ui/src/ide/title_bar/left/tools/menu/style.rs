@@ -22,7 +22,13 @@ pub(super) fn heading(ui: &mut Ui, title: &str) {
     });
 }
 
-pub(super) fn value_button(ui: &mut Ui, name: &str, value: &str) -> Response {
+pub(super) fn value_button(
+    ui: &mut Ui,
+    icon: &mut Option<egui::TextureHandle>,
+    source: &str,
+    name: &str,
+    value: &str,
+) -> Response {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.set_height(ROW);
@@ -31,7 +37,10 @@ pub(super) fn value_button(ui: &mut Ui, name: &str, value: &str) -> Response {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let font = egui::TextStyle::Body.resolve(ui.style());
             let text = ui.painter().layout_no_wrap(value.to_owned(), font, palette.muted);
-            let size = vec2(text.size().x + 16., 26.);
+            let padding = 8.;
+            let icon_size = 16.;
+            let gap = 7.;
+            let size = vec2(text.size().x + 2. * padding + gap + icon_size, 26.);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), value));
@@ -46,8 +55,21 @@ pub(super) fn value_button(ui: &mut Ui, name: &str, value: &str) -> Response {
                 ui.painter()
                     .rect_stroke(rect, 5., (1., super::Accent::of(ui.ctx())), egui::StrokeKind::Inside);
             }
-            ui.painter()
-                .galley_with_override_text_color(rect.center() - text.size() * 0.5, text, color);
+            let origin = rect.left_center() + vec2(padding, -text.size().y * 0.5);
+            ui.painter().galley_with_override_text_color(origin, text, color);
+            let center = rect.right_center() - vec2(padding + icon_size * 0.5, 0.);
+            crate::ide::svg::paint_icon(
+                ui,
+                icon,
+                source,
+                icon_size,
+                egui::Rect::from_center_size(center, egui::Vec2::splat(icon_size)),
+                if response.hovered() || focused {
+                    super::Accent::of(ui.ctx())
+                } else {
+                    palette.muted
+                },
+            );
             response
         })
         .inner
