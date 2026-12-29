@@ -14,6 +14,7 @@ impl App {
     }
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
+        self.project.leave_profile();
         self.control_sync = Default::default();
         self.note_sync = Default::default();
         self.preference_store.close_profile();
@@ -79,6 +80,7 @@ impl App {
                 return false;
             }
         }
+        self.project.start_profile(store.projects_directory());
         self.apply_profile(ui.ctx());
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {
             waiting.use_profile_voice(self.language, self.preference_store.preferences().voice.as_deref());

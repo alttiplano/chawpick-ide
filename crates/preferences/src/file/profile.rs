@@ -22,6 +22,7 @@ impl Change {
             | Self::Theme(_)
             | Self::Accent(_)
             | Self::ExplorerSide(_)
+            | Self::PanelSizes(_)
             | Self::Controls(_)
             | Self::AgentShortcuts(_)
             | Self::Pet(_)

@@ -48,18 +48,21 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
             }
             faces.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
             let edge = crate::test_support::find(&out.widgets, "Demo").rect.center() - egui::vec2(19., 0.);
-            (faces, out.cursor, avatar.open, edge)
+            let zen = crate::test_support::find(&out.widgets, "ZEN").rect.center();
+            (faces, out.cursor, avatar.open, edge, zen)
         };
         for theme in [Theme::Dark, Theme::Light] {
             window.set_theme(theme);
-            let (idle, _, _, edge) = draw(pointer(window.screen().center(), None));
-            assert_eq!(idle.len(), 5);
-            assert_ne!(idle[0].1, idle[1].1);
-            let hover = draw(pointer(idle[1].0, None)).0[1].1;
-            assert_ne!(hover, idle[1].1);
-            for index in 2..5 {
+            let (idle, _, _, edge, zen) = draw(pointer(window.screen().center(), None));
+            assert_eq!(idle.len(), 4);
+            assert!(idle.iter().all(|face| face.1 == idle[0].1));
+            let hovered = draw(pointer(zen, None)).0;
+            assert_eq!(hovered.len(), 5);
+            let hover = hovered[1].1;
+            assert_ne!(hover, idle[0].1);
+            for index in 1..idle.len() {
                 let pos = idle[index].0;
-                let (faces, cursor, open, _) = draw(pointer(pos, None));
+                let (faces, cursor, open, _, _) = draw(pointer(pos, None));
                 assert_eq!(cursor, CursorIcon::PointingHand);
                 assert!(!open);
                 let mut expected = idle.clone();
@@ -157,4 +160,64 @@ fn texture_follows_the_account_photo_theme_and_scale() {
     let removed = draw(&window, "a", None);
     assert_ne!(removed, replaced);
     assert_ne!(draw(&window, "b", None), removed);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn explorer_defaults_to_the_first_panel_buttons_lower_left_corner() {
+    use crate::ide::panels::Panels as WorkspacePanels;
+    use crate::ide::title_bar::{right::panels::Panels, separator};
+    use app_i18n::Language;
+
+    let mut avatar = Avatar::default();
+    let mut controls = Panels::default();
+    let mut panels = WorkspacePanels::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (size, scale) in [
+        (crate::INITIAL_SIZE, 1.),
+        (crate::MIN_SIZE, 1.5),
+        (egui::vec2(735., 600.), 1.5),
+        (crate::INITIAL_SIZE, 2.),
+    ] {
+        window.resize(size * scale, scale, 1.);
+        for theme in [Theme::Dark, Theme::Light] {
+            window.set_theme(theme);
+            let mut divider = 0.;
+            let output = window.run(vec![], |ui| {
+                app_window::frame::main_bar(ui, Language::English, |ui| {
+                    separator(ui, app_design::theme::BUTTON_GAP);
+                    avatar.draw(ui, "demo", None, "Demo", "demo");
+                    separator(ui, ui.spacing().item_spacing.x);
+                    panels.explorer_anchor = Some(controls.show(
+                        ui,
+                        Language::English,
+                        &mut panels.visibility,
+                        [None; 3],
+                        MotionPreference::Reduced,
+                    ));
+                });
+                panels.show(ui, Language::English, None);
+                divider = ui.available_rect_before_wrap().right();
+            });
+            let first = crate::test_support::find(&output.widgets, "Hide left panel").rect;
+            let corner = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Path(path)
+                        if path.closed
+                            && path.points.len() == 4
+                            && first.contains(path.points[3])
+                            && path.points[3].y > first.center().y =>
+                    {
+                        Some(path.points[3].x)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!((divider - corner).abs() < 0.1, "{divider} vs {corner}");
+            assert!(size.x - divider > 240.);
+            assert_eq!(panels.sizes, app_preferences::PanelSizes::default());
+        }
+    }
 }

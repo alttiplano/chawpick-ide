@@ -14,6 +14,7 @@ struct Harness {
     menu: Menu,
     language: Language,
     updates: bool,
+    project_open: bool,
     explorer_side: ExplorerSide,
     action: Option<Clicked>,
 }
@@ -25,6 +26,7 @@ impl Harness {
             menu: Menu::default(),
             language,
             updates: true,
+            project_open: false,
             explorer_side: ExplorerSide::default(),
             action: None,
         }
@@ -41,6 +43,7 @@ impl Harness {
                 self.updates,
                 false,
                 MenuSelection {
+                    project_open: self.project_open,
                     voice: Some("en-2"),
                     explorer_side: self.explorer_side,
                 },
@@ -424,4 +427,41 @@ fn language_click_keyboard_and_escape_work_one_level_at_a_time() {
     h.draw(press(Key::Enter));
     assert!(matches!(h.action.take(), Some(Clicked::SetLanguage(Language::Spanish))));
     assert!(h.menu.open && !h.menu.picker.is_open());
+}
+
+#[test]
+fn close_project_is_only_available_for_an_open_root_and_restores_keyboard_focus() {
+    for language in Language::ALL {
+        let label = language.text(Text::CloseProject);
+        let mut h = Harness::new(language);
+        assert!(!h.open().widgets.iter().any(|w| w.text == label));
+        h.project_open = true;
+        let out = h.draw(vec![]);
+        let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
+        let close = find(&out.widgets, label).rect;
+        assert!(h.window.screen().contains_rect(close));
+        assert!(
+            h.window
+                .screen()
+                .contains_rect(find(&out.widgets, &about::title(language)).rect)
+        );
+        h.click(close.center());
+        assert!(matches!(h.action.take(), Some(Clicked::Project(ProjectAction::Close))));
+        assert!(!h.menu.open);
+        assert!(!outlined(&h.draw(vec![]), trigger));
+
+        let mut h = Harness::new(language);
+        h.project_open = true;
+        h.updates = false;
+        h.draw(vec![]);
+        h.draw(press(Key::Tab));
+        h.draw(press(Key::Enter));
+        h.draw(vec![]);
+        h.draw(press(Key::ArrowUp));
+        h.draw(press(Key::ArrowUp));
+        h.draw(press(Key::Enter));
+        assert!(matches!(h.action.take(), Some(Clicked::Project(ProjectAction::Close))));
+        assert!(!h.menu.open);
+        assert!(outlined(&h.draw(vec![]), trigger));
+    }
 }

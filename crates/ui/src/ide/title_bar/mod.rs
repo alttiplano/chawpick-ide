@@ -1,6 +1,6 @@
 macro_rules! title_icon {
     ($path:literal) => {
-        app_assets::icon!(concat!("layout/icons-title-bar/", $path))
+        app_assets::icon!(concat!("layout/title-bar/", $path))
     };
 }
 
@@ -28,6 +28,7 @@ fn separator(ui: &mut Ui, existing_gap: f32) {
 #[derive(Default)]
 pub(super) struct Triggers {
     pub(super) avatar: Option<Response>,
+    pub(super) panel_left: Option<f32>,
     pub(super) settings: Option<egui::Id>,
 }
 
@@ -39,6 +40,7 @@ pub(super) struct OverlayView<'a> {
 }
 
 pub(super) struct MenuSelection<'a> {
+    pub project_open: bool,
     pub voice: Option<&'a str>,
     pub explorer_side: app_preferences::ExplorerSide,
 }
@@ -97,9 +99,13 @@ impl TitleBar {
             }
             // Reserve the right side before sizing the mode selector.
             let modes = panels.shortcuts.modes;
-            triggers.avatar = self
+            if let Some((avatar, left)) = self
                 .right
-                .show(ui, session, updates.as_deref_mut(), language, motion, panels);
+                .show(ui, session, updates.as_deref_mut(), language, motion, panels)
+            {
+                triggers.avatar = Some(avatar);
+                triggers.panel_left = Some(left);
+            }
             if session.is_some()
                 && let Some(tool) = self.left.show(ui, language, motion, modes)
             {

@@ -1,10 +1,12 @@
 mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
+mod sizing;
 
 use app_i18n::{Language, Text};
-use app_preferences::ExplorerSide;
+use app_preferences::{ExplorerSide, PanelSizes};
 use eframe::egui;
+use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
 // Keep the original egui IDs so each panel carries its width across a swap.
 const AGENTS_ID: &str = "left_panel";
@@ -29,8 +31,11 @@ impl Default for Visibility {
 #[derive(Default)]
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
+    pub(super) sizes: PanelSizes,
+    pub(super) explorer_anchor: Option<f32>,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
+    pub(super) explorer: panel_explorer::Explorer,
 }
 
 impl Panels {
@@ -41,34 +46,66 @@ impl Panels {
         }
     }
 
-    pub(super) fn explorer_side(&self) -> ExplorerSide {
-        self.explorer_side
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language) -> Option<&str> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        tree: Option<&app_project::Tree>,
+    ) -> Option<super::ProjectAction> {
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
         };
+        let area = ui.available_rect_before_wrap();
+        let budget = (area.width() - CENTER_MIN).max(0.);
+        // The native macOS title bar has no window buttons on the right.
+        let default_width = self
+            .explorer_anchor
+            .filter(|_| !app_window::frame::NATIVE_TITLE_BAR)
+            .map_or(294., |left| area.right() - left);
+        let explorer_width = self.sizes.explorer_width.map_or(default_width, f32::from).max(SIDE_MIN);
         if agents.visible(&self.visibility) {
-            agents
-                .panel(AGENTS_ID)
-                .show(ui, |ui| self.agents.show(ui, agents.heading(language)));
+            // At minimum width, make room for the aligned explorer before
+            // reducing the central workspace. Keep each default independent of drags.
+            let default = if explorer.visible(&self.visibility) {
+                (budget - default_width).min(240.)
+            } else {
+                240.
+            };
+            let reserved = if explorer.visible(&self.visibility) {
+                explorer_width.min(budget / 2.)
+            } else {
+                0.
+            };
+            Size {
+                id: AGENTS_ID,
+                default,
+                min: SIDE_MIN,
+                max: budget - reserved,
+            }
+            .show(ui, Some(agents), &mut self.sizes.agents_width, |ui| {
+                self.agents.show(ui, agents.heading(language));
+            });
         }
 
-        let selected = self.agents.selected();
-
+        self.explorer.track_project(tree);
+        let mut panel_action = None;
         if explorer.visible(&self.visibility) {
-            explorer
-                .panel(EXPLORER_ID)
-                .show(ui, |ui| panel_explorer::show(ui, explorer.heading(language), selected));
+            panel_action = Size {
+                id: EXPLORER_ID,
+                default: default_width,
+                min: SIDE_MIN,
+                max: (ui.available_width() - CENTER_MIN).max(0.),
+            }
+            .show(ui, Some(explorer), &mut self.sizes.explorer_width, |ui| {
+                self.explorer.show(ui, language, tree)
+            });
         }
 
         if self.visibility.bottom {
-            panel_bottom::show(ui, language);
+            panel_bottom::show(ui, language, &mut self.sizes.bottom_height);
         }
-
-        selected
+        panel_action
     }
 }
 
@@ -98,9 +135,6 @@ impl Side {
             Self::Left => egui::Panel::left(id),
             Self::Right => egui::Panel::right(id),
         }
-        .resizable(true)
-        .default_size(240.0)
-        .min_size(160.0)
     }
 }
 
@@ -115,3 +149,6 @@ impl Visibility {
         *visible = !*visible;
     }
 }
+
+#[cfg(test)]
+mod tests;

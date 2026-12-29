@@ -11,9 +11,9 @@ use eframe::egui::{
 use crate::ide::title_bar::icon_row::{IconRow, SIDE};
 
 const LEFT_ICONS: [&str; 3] = [
-    title_icon!("i-title-bar-left/upload.svg"),
-    title_icon!("i-title-bar-left/settings.svg"),
-    title_icon!("i-title-bar-left/menu.svg"),
+    title_icon!("left/upload.svg"),
+    title_icon!("left/settings.svg"),
+    title_icon!("left/menu.svg"),
 ];
 const TOOL_GAP: f32 = 18.0;
 
@@ -188,12 +188,13 @@ mod tests {
                         true,
                         false,
                         MenuSelection {
+                            project_open: false,
                             voice: None,
                             explorer_side: Default::default(),
                         },
                         app_design::motion::MotionPreference::Reduced,
                     );
-                    ide.show_workspace(ui, lang);
+                    ide.show_workspace(ui, lang, &app_project::Session::default());
                 })
             };
             let trigger = find(&draw(vec![]).widgets, lang.text(tool)).rect.center();

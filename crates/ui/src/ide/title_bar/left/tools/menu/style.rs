@@ -99,6 +99,24 @@ pub(super) fn row(ui: &mut Ui, label: &str, inset: f32) -> Response {
     response
 }
 
+pub(super) fn close_project(ui: &mut Ui, label: &str) -> Response {
+    let close = row(ui, label, 32.);
+    let palette = Palette::of(ui.ctx());
+    app_design::components::paint_close_icon(
+        ui.painter(),
+        close.rect.left_center() + vec2(15., 0.),
+        palette.foreground,
+    );
+    ui.painter().text(
+        close.rect.right_center() - vec2(8., 0.),
+        Align2::RIGHT_CENTER,
+        crate::ide::shortcuts::CLOSE_PROJECT,
+        egui::TextStyle::Body.resolve(ui.style()),
+        palette.muted,
+    );
+    close
+}
+
 pub(super) fn refresh(ui: &Ui, center: Pos2) {
     let stroke = Stroke::new(1.4, Palette::of(ui.ctx()).foreground);
     for sign in [-1., 1.] {

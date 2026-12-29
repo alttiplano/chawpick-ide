@@ -10,6 +10,14 @@ macro_rules! icon {
     };
 }
 
+/// Embed an SVG under `assets/logos/` as UTF-8 text.
+#[macro_export]
+macro_rules! logo {
+    ($path:literal) => {
+        include_str!(concat!($crate::__asset_root!(), "/logos/", $path))
+    };
+}
+
 /// Embed a file under `assets/app-icon/` as bytes, including SVGs used by desktop integration.
 #[macro_export]
 macro_rules! app_icon {

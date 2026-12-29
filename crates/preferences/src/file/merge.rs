@@ -16,6 +16,7 @@ impl Edit {
             Change::AgentShortcuts(_) => Some(Change::AgentShortcuts(p.agent_shortcuts.clone())),
             Change::Radar(_) => Some(Change::Radar(p.radar.clone())),
             Change::Typography(_) => Some(Change::Typography(p.typography)),
+            Change::PanelSizes(_) => Some(Change::PanelSizes(p.panel_sizes)),
             _ => None,
         };
         Self { change, before }
@@ -45,6 +46,12 @@ impl Edit {
                 keep(&base.name, &mut local.name, &current.pet.name);
                 keep(&base.color, &mut local.color, &current.pet.color);
                 keep(&base.follow, &mut local.follow, &current.pet.follow);
+            }
+            (Some(Change::PanelSizes(base)), Change::PanelSizes(local)) => {
+                let disk = current.panel_sizes;
+                keep(&base.agents_width, &mut local.agents_width, &disk.agents_width);
+                keep(&base.explorer_width, &mut local.explorer_width, &disk.explorer_width);
+                keep(&base.bottom_height, &mut local.bottom_height, &disk.bottom_height);
             }
             (Some(Change::Typography(base)), Change::Typography(local)) => {
                 keep(&base.interface, &mut local.interface, &current.typography.interface);

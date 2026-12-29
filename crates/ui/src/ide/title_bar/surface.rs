@@ -1,5 +1,7 @@
 use app_design::motion::MotionPreference;
 use app_design::theme::{self, Accent, Palette};
+use app_preferences::Mode;
+use eframe::egui::epaint::PathStroke;
 use eframe::egui::{Color32, LayerId, Mesh, Order, Painter, Pos2, Rect, Response, Shape, Theme, Ui, pos2, vec2};
 
 // Keep Enter available after a pointer selection without painting a keyboard focus ring.
@@ -150,34 +152,56 @@ pub(super) fn window_divider(ui: &Ui, center: Pos2) {
     let color = border(ui);
     let tail = vec2(24., 0.);
     let path = vec![top - tail, top, bottom, bottom + tail];
-    let stroke = eframe::egui::epaint::PathStroke::new_uv(1., move |_, pos| {
+    let stroke = PathStroke::new_uv(1., move |_, pos| {
         let fade = ((pos.x - center.x).abs() - PANEL_SKEW) / tail.x;
         color.gamma_multiply(1. - fade.clamp(0., 1.))
     });
     ui.painter().add(Shape::line(path, stroke));
 }
 
-fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: f32) {
+fn face(ui: &Ui, points: [Pos2; 4], response: &Response, mode: Option<Mode>, opacity: f32, hover: f32) {
     let p = Palette::of(ui.ctx());
-    let fill = |rest: f32| p.background.lerp_to_gamma(p.foreground, rest + hover * 0.075);
     let painter = ui.painter();
-    gradient(
-        painter,
-        points,
-        fill(0.09 + 0.13 * selection),
-        fill(0.025 + 0.08 * selection),
-    );
-    let edge = if response.has_focus() {
-        p.foreground
+    if opacity > 0. {
+        let fill = |rest: f32| {
+            p.background
+                .lerp_to_gamma(p.foreground, rest + hover * 0.075)
+                .gamma_multiply(opacity)
+        };
+        gradient(painter, points, fill(0.09), fill(0.025));
+    }
+    let edge = border(ui);
+    let stroke = if response.has_focus() {
+        PathStroke::new(1., p.foreground)
+    } else if let Some(mode) = mode
+        && opacity < 1.
+    {
+        // Keep the outer diagonal solid and fade toward the selected mode.
+        PathStroke::new_uv(1., move |_, pos| {
+            let t = ((pos.x - points[0].x) / (points[2].x - points[0].x)).clamp(0., 1.);
+            let strength = match mode {
+                Mode::Code => 1. - t,
+                Mode::Zen => t,
+            };
+            edge.gamma_multiply(opacity + (1. - opacity) * strength)
+        })
     } else {
-        border(ui).lerp_to_gamma(p.foreground, 0.18 * selection)
+        PathStroke::new(1., edge)
     };
-    painter.add(Shape::closed_line(points.to_vec(), (1., edge)));
+    painter.add(Shape::closed_line(points.to_vec(), stroke));
 }
 
-pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, motion: MotionPreference) {
+pub(super) fn mode(
+    ui: &Ui,
+    points: [Pos2; 4],
+    response: &Response,
+    mode: Mode,
+    selected: bool,
+    motion: MotionPreference,
+) {
     let progress = transition(ui, response, selected, motion);
-    face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
+    let hover = if response.hovered() { 1. } else { 0. };
+    face(ui, points, response, Some(mode), progress.max(hover), hover);
     if selected && progress > 0. {
         let accent = Accent::of(ui.ctx());
         let line = accent.lerp_to_gamma(Color32::BLACK, 0.18).gamma_multiply(progress);
@@ -201,7 +225,8 @@ pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bo
     }
 }
 
-pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
+/// Return the lower left corner of the painted bevel for alignment below the bar.
+pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) -> Pos2 {
     let rect = response.rect.shrink2(vec2(0., 1.));
     let skew = vec2(PANEL_SKEW, 0.);
     let points = [
@@ -211,7 +236,8 @@ pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) {
         rect.left_bottom() + skew,
     ];
     let hover = transition(ui, response, response.hovered() || response.has_focus(), motion);
-    face(ui, points, response, 0., hover);
+    face(ui, points, response, None, 1., hover);
+    points[3]
 }
 
 #[test]

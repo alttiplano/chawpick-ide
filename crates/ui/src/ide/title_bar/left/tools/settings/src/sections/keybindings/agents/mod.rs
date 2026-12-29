@@ -2,28 +2,24 @@ mod logo;
 mod selector;
 mod slots;
 
-use app_assets::icon;
+use app_assets::logo;
 use app_i18n::Language;
 use app_preferences::{Agent, PreferenceStore};
 use egui::{Sense, Ui, vec2};
 
 pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
-    (Agent::Codex, "Codex", icon!("ai-logos/codex.svg")),
-    (Agent::ClaudeCode, "Claude Code", icon!("ai-logos/claude-code.svg")),
-    (Agent::OpenCode, "OpenCode", icon!("ai-logos/opencode.svg")),
-    (Agent::Antigravity, "Antigravity", icon!("ai-logos/antigravity-cli.svg")),
-    (
-        Agent::GitHubCopilot,
-        "GitHub Copilot",
-        icon!("ai-logos/github-copilot.svg"),
-    ),
-    (Agent::Cursor, "Cursor", icon!("ai-logos/cursor.svg")),
-    (Agent::Grok, "Grok", icon!("ai-logos/grok.svg")),
-    (Agent::Kiro, "Kiro", icon!("ai-logos/kiro.svg")),
-    (Agent::DeepSeek, "DeepSeek", icon!("ai-logos/deepseek.svg")),
-    (Agent::KiloCode, "Kilo Code", icon!("ai-logos/kilocode.svg")),
-    (Agent::Qwen, "Qwen", icon!("ai-logos/qwen.svg")),
-    (Agent::Kimi, "Kimi", icon!("ai-logos/kimi.svg")),
+    (Agent::Codex, "Codex", logo!("ai/codex.svg")),
+    (Agent::ClaudeCode, "Claude Code", logo!("ai/claude-code.svg")),
+    (Agent::OpenCode, "OpenCode", logo!("ai/opencode.svg")),
+    (Agent::Antigravity, "Antigravity", logo!("ai/antigravity-cli.svg")),
+    (Agent::GitHubCopilot, "GitHub Copilot", logo!("ai/github-copilot.svg")),
+    (Agent::Cursor, "Cursor", logo!("ai/cursor.svg")),
+    (Agent::Grok, "Grok", logo!("ai/grok.svg")),
+    (Agent::Kiro, "Kiro", logo!("ai/kiro.svg")),
+    (Agent::DeepSeek, "DeepSeek", logo!("ai/deepseek.svg")),
+    (Agent::KiloCode, "Kilo Code", logo!("ai/kilocode.svg")),
+    (Agent::Qwen, "Qwen", logo!("ai/qwen.svg")),
+    (Agent::Kimi, "Kimi", logo!("ai/kimi.svg")),
 ];
 
 #[derive(Default)]

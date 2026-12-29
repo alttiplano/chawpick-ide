@@ -2,6 +2,46 @@ use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
 use eframe::egui::{Context, Event, Key, Pos2, Ui};
 
+// Delete is a fixed workspace command outside the character-based shortcut store.
+pub(super) const CLOSE_PROJECT: &str = if cfg!(target_os = "macos") {
+    "⌘+Delete"
+} else {
+    "Ctrl+Delete"
+};
+
+fn close_chord(key: Key, modifiers: eframe::egui::Modifiers, mac: bool) -> bool {
+    !modifiers.alt
+        && !modifiers.shift
+        && if mac {
+            // The Mac key labelled Delete is Backspace (0x33), not Forward Delete (0x75).
+            modifiers.mac_cmd && !modifiers.ctrl && key == Key::Backspace
+        } else {
+            modifiers.ctrl && !modifiers.mac_cmd && key == Key::Delete
+        }
+}
+
+pub(super) fn close_project(ctx: &Context) -> bool {
+    ctx.input_mut(|input| {
+        let mut close = false;
+        input.events.retain(|event| {
+            if let Event::Key {
+                key,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } = event
+                && close_chord(*key, *modifiers, cfg!(target_os = "macos"))
+            {
+                close |= !repeat;
+                return false;
+            }
+            true
+        });
+        close
+    })
+}
+
 pub(super) fn tooltip(ui: &mut Ui, language: Language, action: &str, key: Option<Shortcut>) {
     if let Some(key) = key.filter(|key| key.issue().is_none()) {
         let shortcut = key.to_string();
@@ -75,6 +115,19 @@ mod tests {
     use crate::test_support::Window;
     use app_preferences::{Mode, Panel};
     use eframe::egui::Modifiers;
+
+    #[test]
+    fn close_project_matches_only_the_platform_delete_chord() {
+        assert!(close_chord(Key::Delete, Modifiers::CTRL, false));
+        assert!(close_chord(Key::Backspace, Modifiers::MAC_CMD, true));
+        assert!(!close_chord(Key::Delete, Modifiers::MAC_CMD, true));
+        assert!(!close_chord(Key::Backspace, Modifiers::CTRL, false));
+        assert!(!close_chord(Key::Delete, Modifiers::CTRL, true));
+        for extra in [Modifiers::ALT, Modifiers::SHIFT] {
+            assert!(!close_chord(Key::Delete, Modifiers::CTRL | extra, false));
+            assert!(!close_chord(Key::Backspace, Modifiers::MAC_CMD | extra, true));
+        }
+    }
 
     #[test]
     fn backquote_respects_text_input_and_only_the_toggle_runs_inside_the_menu() {

@@ -1,7 +1,7 @@
 # App icon
 
 Edit [app-icon.svg](app-icon.svg) for the desktop icon. Keep its `id="logo"` path
-in sync with [chawpick.svg](../icons/chawpick.svg) in 100 × 100 coordinates.
+in sync with [mark.svg](../logos/chawpick/mark.svg) in 100 × 100 coordinates.
 The status bar, onboarding animation and Get Started image generator use the latter.
 
 ## Regenerate the icons

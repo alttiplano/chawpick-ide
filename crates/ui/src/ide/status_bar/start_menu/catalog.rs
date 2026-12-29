@@ -34,11 +34,11 @@ impl MiniApp {
 
     pub(super) fn logo(self) -> &'static str {
         match self {
-            Self::Notes => app_assets::icon!("mini-apps-logos/notes.svg"),
-            Self::PhotoPick => app_assets::icon!("mini-apps-logos/photopick.svg"),
-            Self::CompareCode => app_assets::icon!("mini-apps-logos/compare-code.svg"),
-            Self::CordPick => app_assets::icon!("mini-apps-logos/cordpick.svg"),
-            Self::ShareCode => app_assets::icon!("mini-apps-logos/share-code.svg"),
+            Self::Notes => app_assets::logo!("mini-apps/notes.svg"),
+            Self::PhotoPick => app_assets::logo!("mini-apps/photopick.svg"),
+            Self::CompareCode => app_assets::logo!("mini-apps/compare-code.svg"),
+            Self::CordPick => app_assets::logo!("mini-apps/cordpick.svg"),
+            Self::ShareCode => app_assets::logo!("mini-apps/share-code.svg"),
         }
     }
 }

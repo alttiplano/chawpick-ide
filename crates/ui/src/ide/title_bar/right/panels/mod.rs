@@ -10,12 +10,12 @@ use crate::ide::title_bar::{
 };
 
 const RIGHT_ICONS: [&str; 6] = [
-    title_icon!("i-title-bar-right/panel-left-visible.svg"),
-    title_icon!("i-title-bar-right/panel-bottom-visible.svg"),
-    title_icon!("i-title-bar-right/panel-right-visible.svg"),
-    title_icon!("i-title-bar-right/panel-left-hidden.svg"),
-    title_icon!("i-title-bar-right/panel-bottom-hidden.svg"),
-    title_icon!("i-title-bar-right/panel-right-hidden.svg"),
+    title_icon!("right/panel-left-visible.svg"),
+    title_icon!("right/panel-bottom-visible.svg"),
+    title_icon!("right/panel-right-visible.svg"),
+    title_icon!("right/panel-left-hidden.svg"),
+    title_icon!("right/panel-bottom-hidden.svg"),
+    title_icon!("right/panel-right-hidden.svg"),
 ];
 
 #[derive(Default)]
@@ -31,7 +31,7 @@ impl Panels {
         visibility: &mut Visibility,
         shortcuts: [Option<Shortcut>; 3],
         motion: MotionPreference,
-    ) {
+    ) -> f32 {
         // Keep the wordmark centered at the minimum window width.
         let gap = (ui.ctx().content_rect().width() - crate::MIN_SIZE.x)
             .mul_add(0.1, 4.)
@@ -48,6 +48,7 @@ impl Panels {
         let width = SIDE * 3. + gap * 2.;
         let pitch = (width + 2. * surface::control_padding(ui)) / controls.len() as f32;
         let first_panel = free.right_center() - vec2(width / 2. + pitch, 0.);
+        let mut left = 0.;
         for (index, (visible, hide, show)) in controls.into_iter().enumerate() {
             let center = first_panel + vec2(index as f32 * pitch, 0.);
             let id = ui.scope_id().with(("panel_icon", index));
@@ -55,7 +56,10 @@ impl Panels {
             let response = ui
                 .interact(hit, id, Sense::click())
                 .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
-            surface::panel(ui, &response, motion);
+            let corner = surface::panel(ui, &response, motion);
+            if index == 0 {
+                left = corner.x;
+            }
             if response.clicked() {
                 *visible = !*visible;
             }
@@ -75,6 +79,7 @@ impl Panels {
         self.icons
             .paint(ui, RIGHT_ICONS, order, colors, first_panel, pitch - SIDE);
         ui.add_space(width);
+        left
     }
 }
 

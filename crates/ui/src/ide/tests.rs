@@ -2,16 +2,55 @@ use super::*;
 use crate::test_support::{Window, find};
 use egui::{Event, Key, Modifiers, PointerButton, Theme};
 
+fn active_project() -> (tempfile::TempDir, app_project::Session) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("example");
+    std::fs::create_dir(&root).unwrap();
+    let mut project = app_project::Session::default();
+    let (send, ready) = std::sync::mpsc::channel();
+    project.open(&[root], move || send.send(()).unwrap());
+    ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    project.poll();
+    (dir, project)
+}
+
 #[test]
-fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
+fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
+    let (_dir, mut project) = active_project();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut time = 0.;
+    let mut check_idle = |ide: &mut Ide, project: &mut app_project::Session| {
+        for frame in 0..8 {
+            time += 0.1;
+            let output = window.run_at(time, vec![], |ui| {
+                ide.show_workspace(ui, Language::English, project);
+                ide.save_project(project);
+            });
+            if frame >= 5 {
+                assert_eq!(output.repaint_delay, std::time::Duration::MAX);
+            }
+        }
+    };
+    check_idle(&mut ide, &mut project);
+    ide.panels.visibility.right = false;
+    check_idle(&mut ide, &mut project);
+    project.close();
+    ide.panels.visibility.right = true;
+    check_idle(&mut ide, &mut project);
+}
+
+#[test]
+fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
+    let (_dir, project) = active_project();
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut ide = Ide::default();
     let initial = window.frame(vec![], |ui| {
-        ide.show_workspace(ui, Language::English);
+        ide.show_workspace(ui, Language::English, &project);
     });
     let pos = find(&initial, "Second item").rect.center();
     window.frame(vec![Event::PointerMoved(pos)], |ui| {
-        ide.show_workspace(ui, Language::English);
+        ide.show_workspace(ui, Language::English, &project);
     });
     for pressed in [true, false] {
         let event = Event::PointerButton {
@@ -21,17 +60,17 @@ fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
             modifiers: Modifiers::NONE,
         };
         window.frame(vec![event], |ui| {
-            ide.show_workspace(ui, Language::English);
+            ide.show_workspace(ui, Language::English, &project);
         });
     }
     for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
         window.resize(size, 1., 1.);
         let widgets = window.frame(vec![], |ui| {
-            ide.show_workspace(ui, Language::English);
+            ide.show_workspace(ui, Language::English, &project);
         });
         let left = find(&widgets, "Second item").rect;
-        let center = find(&widgets, "Second item is open").rect;
-        let right = find(&widgets, "Selected: Second item").rect;
+        let center = find(&widgets, "No file open").rect;
+        let right = find(&widgets, "example").rect;
         assert!(left.right() <= center.left() && center.right() <= right.left());
     }
 }
@@ -41,6 +80,7 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
     use app_preferences::ExplorerSide::{Left, Right};
     use app_window::test_support::pointer;
 
+    let (_dir, project) = active_project();
     for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5)] {
         let window = Window::new(size * scale, scale, 1.);
         let mut ide = Ide::default();
@@ -50,14 +90,14 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
             let widgets = window.frame(events, |ui| {
                 ide.panels.set_explorer_side(side);
                 ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
-                space = ide.show_workspace(ui, Language::English);
+                space = ide.show_workspace(ui, Language::English, &project).0;
             });
             (widgets, space)
         };
         let (inverted, _) = draw(Left, vec![]);
-        find(&inverted, "Pick an item on the right");
+        find(&inverted, "No file open");
         let (initial, original) = draw(Right, vec![]);
-        find(&initial, "Pick an item on the left");
+        find(&initial, "No file open");
         let start = original.left_center();
         let end = start - egui::vec2(44., 0.);
         draw(Right, pointer(start, Some(true)));
@@ -71,9 +111,9 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
         let (swapped, after) = draw(Left, vec![]);
         assert!((after.left() - (size.x - before.right())).abs() < 1.);
         assert!((size.x - after.right() - before.left()).abs() < 1.);
-        assert!(find(&swapped, "Selected: Second item").rect.right() <= after.left());
+        assert!(find(&swapped, "example").rect.right() <= after.left());
         assert!(find(&swapped, "Second item").rect.left() >= after.right());
-        find(&swapped, "Second item is open");
+        find(&swapped, "No file open");
 
         let (widgets, hidden) = draw(Left, alt_press(Key::Q));
         assert_eq!(hidden.left(), 0.);
@@ -81,10 +121,10 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
         let (widgets, restored) = draw(Right, vec![]);
         assert_eq!(restored.right(), size.x);
         assert_eq!(restored.left(), before.left());
-        assert!(!widgets.iter().any(|w| w.text == "Selected: Second item"));
+        assert!(!widgets.iter().any(|w| w.text == "example"));
         let (widgets, both) = draw(Right, alt_press(Key::E));
         assert_eq!(both, before);
-        find(&widgets, "Selected: Second item");
+        find(&widgets, "example");
     }
 }
 
@@ -105,6 +145,8 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     ui,
                     None,
                     Services {
+                        project: &app_project::Session::default(),
+                        frame: &eframe::Frame::_new_kittest(),
                         updates: updates.as_mut(),
                         radar: &mut app_radar::Monitor::default(),
                         connectivity: app_window::OsConnectivity::Online,
@@ -597,4 +639,96 @@ fn offline_saved_session_startup_and_account_switch_isolation() {
     });
     find(&out.widgets, "No hay notificaciones");
     assert!(!out.widgets.iter().any(|w| w.text == "Conexión restablecida"));
+}
+
+#[test]
+fn close_project_ignores_repeats_and_preserves_the_text_editing_chord() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let ide = Ide::default();
+    let key = if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    };
+    let chord = |repeat| {
+        vec![Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat,
+            modifiers: app_window::test_support::PRIMARY_MODIFIER,
+        }]
+    };
+    window.frame(chord(false), |ui| {
+        assert!(ide.close_project_pressed(ui.ctx()));
+        assert!(!ui.input(|i| i.key_pressed(key)));
+    });
+    window.frame(chord(true), |ui| {
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        ui.text_edit_singleline(&mut String::new()).request_focus();
+    });
+    window.frame(chord(false), |ui| {
+        assert!(ui.ctx().text_edit_focused());
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        assert!(ui.input(|i| i.key_pressed(key)));
+    });
+}
+
+#[test]
+fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
+    use app_window::test_support::pointer;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("example");
+    std::fs::create_dir_all(root.join("src").join("项目")).unwrap();
+    let mut project = app_project::Session::default();
+    let (send, ready) = mpsc::channel();
+    project.open(&[root], move || send.send(()).unwrap());
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    for theme in [Theme::Light, Theme::Dark] {
+        let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut ide = Ide::default();
+        let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
+            let mut load = None;
+            let widgets = window.frame(events, |ui| {
+                if let Some(ProjectAction::LoadChildren(id)) = ide.show_workspace(ui, Language::English, project).1 {
+                    load = Some(id);
+                }
+            });
+            (widgets, load)
+        };
+        let (initial, _) = draw(&window, &mut ide, &project, vec![]);
+        assert!(!initial.iter().any(|w| w.text == "项目"));
+        let child = find(&initial, "src").rect;
+        assert!(child.left() > find(&initial, "example").rect.left());
+        draw(&window, &mut ide, &project, pointer(child.center(), Some(true)));
+        let (_, load) = draw(&window, &mut ide, &project, pointer(child.center(), Some(false)));
+        if theme == Theme::Light {
+            let (wake, received) = mpsc::channel();
+            project.load_children(load.unwrap(), move || wake.send(()).unwrap());
+            find(&draw(&window, &mut ide, &project, vec![]).0, "Loading folder…");
+            received.recv_timeout(Duration::from_secs(5)).unwrap();
+            project.poll();
+        } else {
+            assert!(load.is_none());
+        }
+        window.resize(crate::MIN_SIZE, 1., 1.);
+        for visible in [true, false, true] {
+            let (widgets, load) = draw(&window, &mut ide, &project, vec![]);
+            assert!(load.is_none());
+            assert_eq!(widgets.iter().any(|w| w.text == "项目"), visible);
+            let pos = find(&widgets, "src").rect.center();
+            for pressed in [true, false] {
+                assert!(
+                    draw(&window, &mut ide, &project, pointer(pos, Some(pressed)))
+                        .1
+                        .is_none()
+                );
+            }
+        }
+    }
 }
