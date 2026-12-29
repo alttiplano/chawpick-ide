@@ -48,18 +48,21 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
             }
             faces.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
             let edge = crate::test_support::find(&out.widgets, "Demo").rect.center() - egui::vec2(19., 0.);
-            (faces, out.cursor, avatar.open, edge)
+            let zen = crate::test_support::find(&out.widgets, "ZEN").rect.center();
+            (faces, out.cursor, avatar.open, edge, zen)
         };
         for theme in [Theme::Dark, Theme::Light] {
             window.set_theme(theme);
-            let (idle, _, _, edge) = draw(pointer(window.screen().center(), None));
-            assert_eq!(idle.len(), 5);
-            assert_ne!(idle[0].1, idle[1].1);
-            let hover = draw(pointer(idle[1].0, None)).0[1].1;
-            assert_ne!(hover, idle[1].1);
-            for index in 2..5 {
+            let (idle, _, _, edge, zen) = draw(pointer(window.screen().center(), None));
+            assert_eq!(idle.len(), 4);
+            assert!(idle.iter().all(|face| face.1 == idle[0].1));
+            let hovered = draw(pointer(zen, None)).0;
+            assert_eq!(hovered.len(), 5);
+            let hover = hovered[1].1;
+            assert_ne!(hover, idle[0].1);
+            for index in 1..idle.len() {
                 let pos = idle[index].0;
-                let (faces, cursor, open, _) = draw(pointer(pos, None));
+                let (faces, cursor, open, _, _) = draw(pointer(pos, None));
                 assert_eq!(cursor, CursorIcon::PointingHand);
                 assert!(!open);
                 let mut expected = idle.clone();

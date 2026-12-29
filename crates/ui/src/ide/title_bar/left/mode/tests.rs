@@ -80,6 +80,38 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
 }
 
 #[test]
+fn selected_mode_matches_the_idle_panel_and_inactive_mode_shows_the_bar() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        window.set_theme(theme);
+        for mut mode in [Mode::Code, Mode::Zen] {
+            let output = window.run(vec![], |ui| {
+                let (_, panel) = ui.allocate_exact_size(vec2(32., 28.), Sense::click());
+                surface::panel(ui, &panel, MotionPreference::Reduced);
+                show(
+                    &mut mode,
+                    ui,
+                    panel.rect.right_center(),
+                    Language::English,
+                    MotionPreference::Reduced,
+                    [None; 2],
+                );
+            });
+            let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
+            let mut faces = output.shapes.iter().filter_map(|item| match &item.shape {
+                egui::Shape::Mesh(mesh) if mesh.vertices.len() == 4 => Some(&mesh.vertices),
+                _ => None,
+            });
+            let panel = faces.next().unwrap();
+            let active = faces.next().unwrap();
+            assert!(faces.next().is_none());
+            assert_eq!(active[0].pos, selected.left_top() + vec2(SLANT / 2., 0.));
+            assert!(active.iter().zip(panel).all(|(a, b)| a.color == b.color));
+        }
+    }
+}
+
+#[test]
 fn only_the_selected_mode_has_a_right_accent_line() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     for theme in [egui::Theme::Dark, egui::Theme::Light] {

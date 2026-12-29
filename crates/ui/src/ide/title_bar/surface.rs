@@ -157,27 +157,25 @@ pub(super) fn window_divider(ui: &Ui, center: Pos2) {
     ui.painter().add(Shape::line(path, stroke));
 }
 
-fn face(ui: &Ui, points: [Pos2; 4], response: &Response, selection: f32, hover: f32) {
+fn face(ui: &Ui, points: [Pos2; 4], response: &Response, opacity: f32, hover: f32) {
     let p = Palette::of(ui.ctx());
-    let fill = |rest: f32| p.background.lerp_to_gamma(p.foreground, rest + hover * 0.075);
     let painter = ui.painter();
-    gradient(
-        painter,
-        points,
-        fill(0.09 + 0.13 * selection),
-        fill(0.025 + 0.08 * selection),
-    );
-    let edge = if response.has_focus() {
-        p.foreground
-    } else {
-        border(ui).lerp_to_gamma(p.foreground, 0.18 * selection)
-    };
+    if opacity > 0. {
+        let fill = |rest: f32| {
+            p.background
+                .lerp_to_gamma(p.foreground, rest + hover * 0.075)
+                .gamma_multiply(opacity)
+        };
+        gradient(painter, points, fill(0.09), fill(0.025));
+    }
+    let edge = if response.has_focus() { p.foreground } else { border(ui) };
     painter.add(Shape::closed_line(points.to_vec(), (1., edge)));
 }
 
 pub(super) fn mode(ui: &Ui, points: [Pos2; 4], response: &Response, selected: bool, motion: MotionPreference) {
     let progress = transition(ui, response, selected, motion);
-    face(ui, points, response, progress, if response.hovered() { 1. } else { 0. });
+    let hover = if response.hovered() { 1. } else { 0. };
+    face(ui, points, response, progress.max(hover), hover);
     if selected && progress > 0. {
         let accent = Accent::of(ui.ctx());
         let line = accent.lerp_to_gamma(Color32::BLACK, 0.18).gamma_multiply(progress);
@@ -212,7 +210,7 @@ pub(super) fn panel(ui: &Ui, response: &Response, motion: MotionPreference) -> P
         rect.left_bottom() + skew,
     ];
     let hover = transition(ui, response, response.hovered() || response.has_focus(), motion);
-    face(ui, points, response, 0., hover);
+    face(ui, points, response, 1., hover);
     points[3]
 }
 
