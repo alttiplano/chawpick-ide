@@ -51,7 +51,7 @@ impl Panels {
         ui: &mut egui::Ui,
         language: Language,
         tree: Option<&app_project::Tree>,
-    ) -> Option<app_project::NodeId> {
+    ) -> Option<super::ProjectAction> {
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
@@ -89,23 +89,23 @@ impl Panels {
         }
 
         self.explorer.set_root(tree.map(|tree| tree.root().id()));
-        let mut load = None;
+        let mut panel_action = None;
         if explorer.visible(&self.visibility) {
-            load = Size {
+            panel_action = Size {
                 id: EXPLORER_ID,
                 default: default_width,
                 min: SIDE_MIN,
                 max: (ui.available_width() - CENTER_MIN).max(0.),
             }
             .show(ui, Some(explorer), &mut self.sizes.explorer_width, |ui| {
-                self.explorer.show(ui, explorer.heading(language), language, tree)
+                self.explorer.show(ui, language, tree)
             });
         }
 
         if self.visibility.bottom {
             panel_bottom::show(ui, language, &mut self.sizes.bottom_height);
         }
-        load
+        panel_action
     }
 }
 

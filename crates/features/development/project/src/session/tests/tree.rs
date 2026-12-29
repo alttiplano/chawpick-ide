@@ -272,3 +272,35 @@ fn identical_lossy_labels_never_merge_native_names() {
     assert_eq!(tree.path(first.id()).unwrap(), a);
     assert_eq!(tree.path(second.id()).unwrap(), b);
 }
+
+#[test]
+fn refresh_reads_requested_branches_without_reusing_stale_child_ids() {
+    let dir = tempdir().unwrap();
+    let branch = dir.path().join("a");
+    fs::create_dir(&branch).unwrap();
+    fs::create_dir(dir.path().join("b")).unwrap();
+    let mut session = Session::default();
+    open(&mut session, dir.path());
+    let tree = session.tree().unwrap();
+    let root = tree.root().id();
+    let generation = tree.generation();
+    let old = children(tree, root)[0].id();
+    load(&mut session, old);
+    fs::write(branch.join("new"), []).unwrap();
+    fs::write(dir.path().join("new"), []).unwrap();
+    let (wake, ready) = mpsc::channel();
+    session.refresh(move || wake.send(()).unwrap());
+    session.refresh(|| unreachable!());
+    ready.recv_timeout(TIMEOUT).unwrap();
+    session.poll();
+    let tree = session.tree().unwrap();
+    assert_ne!(generation, tree.generation());
+    assert!(tree.node(old).is_none());
+    let [first, second, file] = children(tree, root) else {
+        panic!()
+    };
+    assert_eq!(file.name(), "new");
+    assert_eq!(children(tree, first.id())[0].name(), "new");
+    assert!(matches!(tree.children(second.id()), Some(Children::Unloaded)));
+    assert_eq!(session.recent().len(), 1);
+}

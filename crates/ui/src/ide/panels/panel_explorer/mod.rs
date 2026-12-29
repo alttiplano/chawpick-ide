@@ -1,4 +1,7 @@
+mod activity_bar;
 mod project_view;
+
+use crate::ide::ProjectAction;
 
 use app_i18n::Language;
 use app_project::{NodeId, Tree};
@@ -14,15 +17,8 @@ impl Explorer {
         self.project.set_root(root);
     }
 
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        heading: &str,
-        language: Language,
-        tree: Option<&Tree>,
-    ) -> Option<NodeId> {
-        ui.heading(heading);
-        ui.separator();
-        self.project.show(ui, language, tree?)
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
+        activity_bar::show(ui, language);
+        self.project.panel(ui, language, tree)
     }
 }

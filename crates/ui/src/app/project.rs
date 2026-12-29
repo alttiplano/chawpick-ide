@@ -13,6 +13,7 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
     };
     match action {
         ProjectAction::Open(paths) => project.open(&paths, wake),
+        ProjectAction::Refresh => project.refresh(wake),
         ProjectAction::LoadChildren(id) => project.load_children(id, wake),
         ProjectAction::RejectSelection(error) => project.reject_selection(error),
         ProjectAction::CancelOpen => project.cancel_open(),

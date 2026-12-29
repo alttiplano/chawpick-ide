@@ -26,6 +26,7 @@ pub(super) struct Services<'a> {
 pub(super) enum ProjectAction {
     Open(Vec<std::path::PathBuf>),
     RejectSelection(app_project::OpenError),
+    Refresh,
     LoadChildren(app_project::NodeId),
     CancelOpen,
     Close,
@@ -424,9 +425,9 @@ impl Ide {
         project: &app_project::Session,
     ) -> (egui::Rect, Option<ProjectAction>) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let load = self.panels.show(ui, language, project.tree());
+        let panel_action = self.panels.show(ui, language, project.tree());
         let (bounds, action) = self.workspace.show(ui, language, project);
-        (bounds, action.or_else(|| load.map(ProjectAction::LoadChildren)))
+        (bounds, action.or(panel_action))
     }
 }
 

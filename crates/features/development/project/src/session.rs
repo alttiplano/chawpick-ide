@@ -93,6 +93,21 @@ impl Session {
         self.open_with(paths, wake, Tree::open);
     }
 
+    /// Re-read previously requested directories off-thread. Keep the previous tree
+    /// usable until the replacement is complete, including on a failed root read.
+    pub fn refresh(&mut self, wake: impl FnOnce() + Send + 'static) {
+        let Some(tree) = self.tree() else { return };
+        if matches!(self.request, Request::Opening { .. }) {
+            return;
+        }
+        let path = tree.root_path().to_owned();
+        let root = tree.root().id();
+        let folders = tree.requested_folders().map(|(_, path)| path).collect();
+        self.open_with(&[path], wake, move |path, owner| {
+            Tree::refresh(path, owner, root, folders)
+        });
+    }
+
     /// Report a selection that could not be resolved to a local path.
     pub fn reject_selection(&mut self, error: OpenError) {
         self.cancel_open();

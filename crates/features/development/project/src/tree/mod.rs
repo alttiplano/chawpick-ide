@@ -3,7 +3,7 @@ mod sorting;
 
 use crate::OpenError;
 pub(crate) use loading::Listing;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
@@ -90,6 +90,58 @@ impl Tree {
         })
     }
 
+    pub fn requested_folders(&self) -> impl Iterator<Item = (NodeId, PathBuf)> + '_ {
+        self.branches.keys().filter_map(|&id| Some((id, self.path(id)?)))
+    }
+
+    pub(crate) fn refresh(
+        path: &Path,
+        owner: &Weak<()>,
+        root: NodeId,
+        folders: HashSet<PathBuf>,
+    ) -> Result<Self, OpenError> {
+        let mut tree = Self::open(path, owner)?;
+        let listing = tree.root.id.listing;
+        tree.branches.remove(&tree.root.id);
+        tree.root.id = root;
+        tree.branches.insert(root, Branch::Loaded(listing));
+        let mut pending = vec![listing];
+        while let Some(key) = pending.pop() {
+            if owner.strong_count() == 0 {
+                return Err(OpenError::Unavailable);
+            }
+            let listing = &tree.listings[&key];
+            // Only descend through directories still present in their refreshed parent.
+            let requested: Vec<_> = listing
+                .nodes
+                .iter()
+                .filter(|node| node.kind == NodeKind::Folder)
+                .filter(|node| folders.contains(&listing.directory.join(&node.name)))
+                .map(Node::id)
+                .collect();
+            for id in requested {
+                if owner.strong_count() == 0 {
+                    return Err(OpenError::Unavailable);
+                }
+                let path = tree.begin(id).expect("new folder");
+                let result = Listing::branch(path, owner);
+                if let Ok(listing) = &result {
+                    pending.push(listing.id);
+                }
+                tree.finish(id, result);
+            }
+        }
+        Ok(tree)
+    }
+
+    /// Changes when a manual refresh replaces the listings of the same project.
+    pub fn generation(&self) -> u64 {
+        let Branch::Loaded(key) = self.branches[&self.root.id] else {
+            unreachable!()
+        };
+        key
+    }
+
     pub fn root(&self) -> &Node {
         &self.root
     }
@@ -98,7 +150,7 @@ impl Tree {
         &self.path
     }
 
-    /// Compare along with the root ID to detect changes without walking loaded branches.
+    /// Compare within one generation to detect changes without walking loaded branches.
     pub fn revision(&self) -> u64 {
         self.revision
     }
