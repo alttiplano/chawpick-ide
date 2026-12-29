@@ -657,7 +657,7 @@ impl Walk {
         let output = self.window.run_at(self.time, events, |ui| {
             outcome = self.onboarding.show(ui, self.language, self.playback, self.motion);
             if let Some(choice) = outcome.theme {
-                ui.ctx().set_theme(crate::theme_preference(choice));
+                ui.ctx().set_theme(crate::app::theme_preference(choice));
             }
         });
         self.playback.animation_paused = outcome.animation_paused.unwrap_or(self.playback.animation_paused);

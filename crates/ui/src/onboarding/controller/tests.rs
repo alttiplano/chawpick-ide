@@ -365,7 +365,7 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
         let mut store = PreferenceStore::load_from(profile.file());
         let mut onboarding = Some(Stage::Choosing(Box::new(Onboarding::new(store.preferences()))));
         let window = Window::new(WINDOW_SIZE, 1.0, 1.0);
-        let initial = crate::theme_preference(store.preferences().theme);
+        let initial = crate::app::theme_preference(store.preferences().theme);
         let widgets = window.frame(Vec::new(), |ui| {
             ui.ctx().set_theme(initial);
             ui.ctx().options_mut(|o| o.fallback_theme = system);
@@ -389,7 +389,7 @@ fn theme_changes_apply_immediately_and_resume_without_continue() {
             assert_eq!(ui.ctx().theme(), expected);
             assert_eq!(
                 ui.ctx().options(|o| o.theme_preference),
-                crate::theme_preference(choice)
+                crate::app::theme_preference(choice)
             );
         });
         drop(store);
@@ -540,12 +540,12 @@ fn restored_sessions_resume_only_unfinished_voice_work_in_the_background() {
     let profile = TempProfile::new();
     profile.write(r#"{"language":"es","voice":"es-3","onboarding_step":"get_started"}"#);
     let mut store = PreferenceStore::load_from(profile.file());
-    assert!(crate::profile::pending_voice(store.preferences(), Language::Spanish).is_none());
+    assert!(crate::app::profile::pending_voice(store.preferences(), Language::Spanish).is_none());
     store.set_voice_pending(true);
     drop(store);
     let mut restored = PreferenceStore::load_from(profile.file());
     assert!(matches!(
-        crate::profile::pending_voice(restored.preferences(), Language::Spanish),
+        crate::app::profile::pending_voice(restored.preferences(), Language::Spanish),
         Some("es-3")
     ));
     assert_eq!(restored.preferences().voice.as_deref(), Some("es-3"));
@@ -553,7 +553,7 @@ fn restored_sessions_resume_only_unfinished_voice_work_in_the_background() {
     restored.set_voice_pending(false);
     drop(restored);
     assert!(
-        crate::profile::pending_voice(
+        crate::app::profile::pending_voice(
             PreferenceStore::load_from(profile.file()).preferences(),
             Language::Spanish
         )

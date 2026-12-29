@@ -1,4 +1,5 @@
 mod review;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -7,7 +8,8 @@ use app_account::{SyncClient, SyncError};
 use app_preferences::{Controls, ControlsFile, ControlsReview, SaveState};
 use eframe::egui;
 
-use crate::{App, SyncProgress};
+use super::SyncProgress;
+use crate::App;
 
 const QUIET: Duration = Duration::from_secs(5);
 const RETRIES: [u64; 4] = [10, 30, 120, 300];
@@ -23,7 +25,7 @@ pub(crate) enum Alert {
 }
 
 #[derive(Default)]
-pub(super) struct ControlSync {
+pub(in crate::app) struct ControlSync {
     schedule: Schedule,
     running: Option<Job>,
     ready: Option<(ControlsFile, Controls)>,
@@ -93,11 +95,11 @@ impl Schedule {
 }
 
 impl ControlSync {
-    pub(super) fn open_review(&mut self) {
+    pub(in crate::app) fn open_review(&mut self) {
         self.reviewing = self.review.is_some();
     }
 
-    pub(super) fn retry(&mut self) {
+    pub(in crate::app) fn retry(&mut self) {
         self.schedule.due = Some(Instant::now());
         self.schedule.attempts = 0;
     }
@@ -163,7 +165,7 @@ impl ControlSync {
 }
 
 impl App {
-    pub(super) fn update_controls(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
+    pub(in crate::app) fn update_controls(&mut self, ctx: &egui::Context, os_offline: bool) -> SyncProgress {
         let Some(session) = self.account.session() else {
             return SyncProgress::Local;
         };

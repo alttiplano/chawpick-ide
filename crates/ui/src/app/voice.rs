@@ -2,7 +2,7 @@ use app_i18n::Text;
 use app_voice::{InstallError, VoiceInstall};
 use std::time::{Duration, Instant};
 
-pub(super) fn message(error: InstallError) -> Text {
+pub(crate) fn message(error: InstallError) -> Text {
     match error {
         InstallError::UnsupportedPlatform => Text::VoiceUnsupported,
         InstallError::Storage(_) => Text::VoiceStorage,
@@ -12,7 +12,7 @@ pub(super) fn message(error: InstallError) -> Text {
     }
 }
 
-pub(super) trait Transfer {
+pub(crate) trait Transfer {
     fn percent(&self) -> u8;
     fn poll(&mut self) -> Option<Result<(), InstallError>>;
 }
@@ -33,7 +33,7 @@ pub(crate) enum VoiceAlert {
 }
 
 #[derive(Default)]
-pub(super) enum Recovery<J = VoiceInstall> {
+pub(crate) enum Recovery<J = VoiceInstall> {
     #[default]
     Idle,
     Completed,
@@ -67,7 +67,7 @@ impl<J: Transfer> Recovery<J> {
         }
     }
 
-    pub(super) fn retain_selection(&mut self, selected: Option<&str>) {
+    pub(crate) fn retain_selection(&mut self, selected: Option<&str>) {
         if let Self::Waiting { id, .. } | Self::Running { id, .. } = self
             && selected.is_some_and(|next| next != *id)
         {
@@ -75,7 +75,7 @@ impl<J: Transfer> Recovery<J> {
         }
     }
 
-    pub(super) fn status(&self) -> Option<Result<u8, Text>> {
+    pub(crate) fn status(&self) -> Option<Result<u8, Text>> {
         match self {
             Self::Idle | Self::Completed => None,
             Self::Waiting { error, .. } => Some(Err(message(*error))),
@@ -83,7 +83,7 @@ impl<J: Transfer> Recovery<J> {
         }
     }
 
-    pub(super) fn alert(&self) -> Option<VoiceAlert> {
+    pub(crate) fn alert(&self) -> Option<VoiceAlert> {
         match self {
             Self::Idle | Self::Completed => None,
             Self::Waiting { error, .. } => Some(VoiceAlert::Failed {
@@ -97,7 +97,7 @@ impl<J: Transfer> Recovery<J> {
         }
     }
 
-    pub(super) fn take_completed(&mut self) -> bool {
+    pub(crate) fn take_completed(&mut self) -> bool {
         if matches!(self, Self::Completed) {
             *self = Self::Idle;
             true
@@ -142,7 +142,7 @@ impl<J: Transfer> Recovery<J> {
 }
 
 impl Recovery {
-    pub(super) fn update(&mut self, ctx: &eframe::egui::Context, manual: Option<&'static str>) {
+    pub(crate) fn update(&mut self, ctx: &eframe::egui::Context, manual: Option<&'static str>) {
         self.advance(Instant::now(), manual, |id| {
             let ctx = ctx.clone();
             VoiceInstall::start(id, move || ctx.request_repaint())

@@ -3,7 +3,7 @@ mod checklist;
 use checklist::{Action, Metrics, Reopen, Status};
 use std::time::Duration;
 
-use crate::SyncProgress;
+use crate::app::SyncProgress;
 use crate::onboarding::preparation::Preparation;
 use app_i18n::Language;
 use app_preferences::Preferences;
@@ -131,9 +131,9 @@ impl Waiting {
     }
 
     /// Continuing after another service fails must not cancel an active voice download.
-    pub(crate) fn take_voice(&mut self, language: Language) -> Option<crate::voice::Recovery> {
+    pub(crate) fn take_voice(&mut self, language: Language) -> Option<crate::app::voice::Recovery> {
         if let Preparation::Running(job) = std::mem::take(&mut self.preparation) {
-            Some(crate::voice::Recovery::Running {
+            Some(crate::app::voice::Recovery::Running {
                 id: self.resume.voices.voice(language).id,
                 job,
                 attempt: 0,

@@ -248,7 +248,7 @@ fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
 
 #[test]
 fn connectivity_lifecycle_separates_general_outage_service_outage_and_local_save_failure() {
-    use crate::connectivity::{OFFLINE_DEBOUNCE, ONLINE_DEBOUNCE};
+    use crate::app::connectivity::{OFFLINE_DEBOUNCE, ONLINE_DEBOUNCE};
     use app_window::OsConnectivity;
     use app_window::test_support::pointer;
     use std::time::Duration;

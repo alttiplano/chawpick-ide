@@ -1,4 +1,4 @@
-use crate::{App, Ide, Stage, accent, account::buttons, theme_preference};
+use super::{App, Ide, Stage, SyncProgress, accent, account::buttons, theme_preference};
 use app_i18n::{Language, Text};
 use app_preferences::ProfileState;
 use app_window::frame;
@@ -15,6 +15,7 @@ impl App {
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
         self.control_sync = Default::default();
+        self.note_sync = Default::default();
         self.preference_store.close_profile();
         self.radar.stop();
         self.ide = Ide::default();
@@ -31,12 +32,9 @@ impl App {
         ctx: &egui::Context,
         network: app_window::OsConnectivity,
     ) -> crate::onboarding::Workspace {
-        let Some(session) = self.account.session() else {
-            return crate::onboarding::Workspace::local();
-        };
         let offline = network == app_window::OsConnectivity::Offline;
-        let notes = self.ide.update_notes(ctx, &self.preference_store, session, offline);
-        if notes == crate::SyncProgress::Local {
+        let notes = self.update_notes(ctx, offline);
+        if notes == SyncProgress::Local {
             return crate::onboarding::Workspace::local();
         }
         let controls = self.update_controls(ctx, offline);
