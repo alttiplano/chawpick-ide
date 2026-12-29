@@ -157,12 +157,7 @@ fn cancelled_or_closed_project_never_executes_queued_changes() {
         open(&mut session, root);
         let source = child(&session, "input");
         let target = child(&session, "target");
-        let mut releases = Vec::new();
-        for _ in 0..2 {
-            let (release, wait) = mpsc::channel();
-            session.tasks.read(move || wait.recv_timeout(TIMEOUT).unwrap()).unwrap();
-            releases.push(release);
-        }
+        let releases = block_folder_workers(&session);
         let (wake, ready) = mpsc::channel();
         session.transfer_with(
             source,
