@@ -47,19 +47,19 @@ impl Cache {
             let oldest = *self.textures.iter().min_by_key(|(_, t)| t.last_used)?.0;
             self.textures.remove(&oldest);
         }
-        let (_, pixels) = self.variant?;
+        let (theme, pixels) = self.variant?;
         let svg = SVG.get(id)?;
         // Layered PNGs and large paths can take longer than a frame to decode.
         let handle = if svg.len() > 16 * 1024 {
             if self.worker.is_none() {
-                self.worker = Worker::start(ctx.clone(), pixels);
+                self.worker = Worker::start(ctx.clone(), pixels, theme);
             }
             if let Some(worker) = &self.worker {
                 let _ = worker.requests.send(id);
             }
             None
         } else {
-            upload(ctx, render(svg, pixels))
+            upload(ctx, render(svg, pixels, theme))
         };
         let texture = handle.as_ref().map(TextureHandle::id);
         self.textures.insert(
@@ -79,14 +79,14 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(ctx: Context, pixels: u32) -> Option<Self> {
+    fn start(ctx: Context, pixels: u32, theme: Theme) -> Option<Self> {
         let (requests, queue) = mpsc::channel::<usize>();
         let (ready, results) = mpsc::channel();
         thread::Builder::new()
             .name("explorer-icons".into())
             .spawn(move || {
                 for id in queue {
-                    if ready.send((id, render(SVG[id], pixels))).is_err() {
+                    if ready.send((id, render(SVG[id], pixels, theme))).is_err() {
                         break;
                     }
                     ctx.request_repaint();
@@ -101,7 +101,13 @@ fn upload(ctx: &Context, image: Option<ColorImage>) -> Option<TextureHandle> {
     Some(ctx.load_texture("explorer_icon", image?, TextureOptions::LINEAR))
 }
 
-pub(super) fn render(svg: &str, pixels: u32) -> Option<ColorImage> {
+pub(super) fn render(svg: &str, pixels: u32, theme: Theme) -> Option<ColorImage> {
+    let mut image = rasterize(svg, pixels)?;
+    super::contrast::adjust(image.pixels_mut(), theme);
+    Some(image)
+}
+
+pub(super) fn rasterize(svg: &str, pixels: u32) -> Option<ColorImage> {
     let mut options = usvg::Options::default();
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree = usvg::Tree::from_str(svg, &options).ok()?;

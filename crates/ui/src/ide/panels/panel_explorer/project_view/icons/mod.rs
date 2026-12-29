@@ -1,5 +1,6 @@
 mod cache;
 mod catalog;
+mod contrast;
 mod resolver;
 
 use super::Row;

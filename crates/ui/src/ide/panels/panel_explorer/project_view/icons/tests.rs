@@ -1,4 +1,6 @@
 use super::{cache, catalog, resolver::Kind};
+use crate::test_support::contrast;
+use app_design::theme::Palette;
 use eframe::egui::{Context, Theme};
 use std::time::{Duration, Instant};
 
@@ -173,10 +175,10 @@ fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
     }
     for &(name, index) in catalog::IDS {
         let svg = catalog::SVG[index];
-        assert!(cache::render(svg, 16).is_some(), "{name}");
+        assert!(cache::render(svg, 16, Theme::Dark).is_some(), "{name}");
     }
     for pixels in [16, 24, 32] {
-        let render = |key| cache::render(catalog::SVG[id(key)], pixels).unwrap();
+        let render = |key| cache::render(catalog::SVG[id(key)], pixels, Theme::Dark).unwrap();
         let closed = render("folder-shortcuts");
         let open = render("folder-shortcuts-open");
         assert_ne!(open.pixels(), closed.pixels());
@@ -187,8 +189,50 @@ fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
             assert!(image.pixels().iter().any(|p| p.a() == 0));
         }
     }
-    assert!(cache::render("<svg/>", 16).is_none());
-    assert!(cache::render("invalid", 16).is_none());
+    assert!(cache::render("<svg/>", 16, Theme::Dark).is_none());
+    assert!(cache::render("invalid", 16, Theme::Dark).is_none());
+}
+
+#[test]
+fn faint_icons_gain_contrast_without_changing_their_silhouette() {
+    for (theme, key) in [
+        (Theme::Light, "notes"),
+        (Theme::Light, "folder-javascript"),
+        (Theme::Light, "nodejs"),
+        (Theme::Dark, "getx-file"),
+        (Theme::Dark, "word"),
+    ] {
+        let background = Palette::for_theme(theme).background;
+        let svg = catalog::SVG[id(key)];
+        for pixels in [16, 24, 32] {
+            let original = cache::rasterize(svg, pixels).unwrap();
+            let adjusted = cache::render(svg, pixels, theme).unwrap();
+            let mut solid = 0;
+            let mut visible = 0;
+            for (&before, &after) in original.pixels().iter().zip(adjusted.pixels()) {
+                assert_eq!(before.a(), after.a(), "{key} {pixels}");
+                if after.a() >= 128 {
+                    solid += 1;
+                    if contrast(background, background.blend(after)) >= 3.0 {
+                        visible += 1;
+                    }
+                }
+            }
+            assert!(visible > 0 && visible * 8 >= solid, "{key} {pixels}");
+        }
+    }
+}
+
+#[test]
+fn readable_icons_keep_their_original_colors() {
+    for theme in [Theme::Dark, Theme::Light] {
+        for name in ["AGENTS.md", "package.json", "main.svg"] {
+            let svg = catalog::SVG[Kind::File.resolve(name, None, None, theme)];
+            let original = cache::rasterize(svg, 16).unwrap();
+            let rendered = cache::render(svg, 16, theme).unwrap();
+            assert_eq!(original.pixels(), rendered.pixels(), "{name} {theme:?}");
+        }
+    }
 }
 
 #[test]
