@@ -45,6 +45,15 @@ impl FileDrops {
         handle.is_some_and(winit_delivers_files)
     }
 
+    /// True while the supplemental backend has an active URI offer.
+    pub fn hovering(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some((_, drops)) = &self.wayland {
+            return drops.hovering();
+        }
+        false
+    }
+
     /// Take a completed transfer once. Other backends use egui's raw input.
     pub fn take(&self) -> Option<FileDrop> {
         #[cfg(target_os = "linux")]

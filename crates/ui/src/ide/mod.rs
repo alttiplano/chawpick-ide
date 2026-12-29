@@ -212,7 +212,9 @@ impl Ide {
                 || self.project_input_blocked(ui.ctx())
                 || triggers.settings.is_some()
                 || updates.as_ref().is_some_and(|u| u.is_open());
-            self.workspace.welcome.prepare_drop(frame, ui.ctx(), drop_blocked);
+            self.workspace
+                .welcome
+                .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             let (bounds, action) = self.show_workspace(ui, language, project);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);

@@ -18,10 +18,18 @@ pub(in crate::ide) struct Welcome {
     drops: app_window::FileDrops,
     file_drop: bool,
     drop_blocked: bool,
+    animate_drop: bool,
 }
 
 impl Welcome {
-    pub(in crate::ide) fn prepare_drop(&mut self, frame: &eframe::Frame, ctx: &egui::Context, blocked: bool) {
+    pub(in crate::ide) fn prepare_drop(
+        &mut self,
+        frame: &eframe::Frame,
+        ctx: &egui::Context,
+        blocked: bool,
+        motion: app_design::motion::MotionPreference,
+    ) {
+        self.animate_drop = motion == app_design::motion::MotionPreference::Normal;
         self.drop_blocked = blocked || matches!(self.picker, picker::Picker::Waiting(_));
         self.file_drop = self.drops.update(frame, ctx, !self.drop_blocked);
     }
@@ -47,6 +55,27 @@ impl Welcome {
         recent: &[PathBuf],
         pick: impl FnOnce() -> Option<PathBuf> + Send + 'static,
     ) -> Option<ProjectAction> {
+        let enabled = self.file_drop
+            && !self.drop_blocked
+            && ui.is_enabled()
+            && !matches!(self.picker, picker::Picker::Waiting(_));
+        let (dragging, dropped) = if enabled {
+            let (hover, action) = drop_zone::input(ui, self.drops.take());
+            ((hover || self.drops.hovering()) && action.is_none(), action)
+        } else {
+            (false, None)
+        };
+        let duration = if dragging && self.animate_drop { 0.12 } else { 0.0 };
+        let dim = ui
+            .ctx()
+            .animate_bool_with_time(ui.scope_id().with("folder_hover"), dragging, duration);
+        if dragging {
+            ui.painter().rect_filled(
+                ui.available_rect_before_wrap(),
+                0.,
+                Color32::from_black_alpha((38. * dim).round() as u8),
+            );
+        }
         egui::ScrollArea::vertical()
             .id_salt("welcome")
             .min_scrolled_height(1.)
@@ -54,11 +83,6 @@ impl Welcome {
                 if matches!(self.picker, picker::Picker::Waiting(_)) {
                     ui.disable();
                 }
-                let (dragging, dropped) = if self.file_drop && !self.drop_blocked && ui.is_enabled() {
-                    drop_zone::input(ui, self.drops.take())
-                } else {
-                    (false, None)
-                };
                 let area = ui.available_rect_before_wrap();
                 let width = content_width(area);
                 let button = self.header(ui, language);
@@ -74,14 +98,14 @@ impl Welcome {
                 list.set_width(width);
                 list.set_center(pos2(area.center().x, list.center().y));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
-                    if dragging || dropped.is_some() {
+                    if dragging {
                         drop_zone::show(ui, language);
-                        return dropped;
+                        return None;
                     }
                     if matches!(self.picker, picker::Picker::Failed) {
                         ui.colored_label(Palette::of(ui.ctx()).danger, language.text(Text::FolderOpenFailed));
                     }
-                    recent_projects::show(ui, language, recent)
+                    dropped.or(recent_projects::show(ui, language, recent))
                 })
                 .inner
             })

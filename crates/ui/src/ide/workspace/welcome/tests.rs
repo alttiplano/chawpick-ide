@@ -291,3 +291,111 @@ fn external_drop_restores_recents_and_uses_the_project_validator() {
         }
     }
 }
+
+#[test]
+fn drag_feedback_tracks_hover_only_and_restores_the_header_and_history() {
+    let recent = [PathBuf::from("previous-project")];
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for language in Language::ALL {
+            let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+            window.set_theme(theme);
+            let mut welcome = Welcome {
+                file_drop: true,
+                ..Default::default()
+            };
+            for (size, accent) in [
+                (crate::INITIAL_SIZE, Accent::Orange),
+                (crate::MIN_SIZE, Accent::Blue),
+                (crate::INITIAL_SIZE, Accent::Green),
+            ] {
+                window.resize(size, 1., 1.);
+                accent.apply(window.context());
+                let mut button = None;
+                for (hover, drop) in [
+                    (false, false),
+                    (true, false),
+                    (true, false),
+                    (false, false),
+                    (true, false),
+                    (false, true),
+                ] {
+                    let mut opened = false;
+                    let out = window.run(vec![], |ui| {
+                        ui.input_mut(|i| {
+                            if hover {
+                                i.raw.hovered_files.push(egui::HoveredFile::default());
+                            }
+                            if drop {
+                                i.raw.dropped_files.push(std::sync::Arc::new(Dropped("project".into())));
+                            }
+                        });
+                        opened |= welcome.show(ui, language, &recent).is_some();
+                    });
+                    assert_eq!(opened, drop);
+                    let rect = find(&out.widgets, language.text(Text::OpenFolder)).rect;
+                    assert_eq!(*button.get_or_insert(rect), rect);
+                    let has = |label| out.widgets.iter().any(|w| w.text == language.text(label));
+                    assert_eq!(has(Text::RecentProjects), !hover);
+                    assert_eq!(out.widgets.iter().any(|w| w.text == "previous-project"), !hover);
+                    assert_eq!(has(Text::DropFolderToOpen), hover);
+                    let dots = accent.color(theme).gamma_multiply(0.43);
+                    assert_eq!(
+                        out.shapes
+                            .iter()
+                            .any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.fill == dots)),
+                        hover
+                    );
+                    assert_eq!(
+                        out.shapes.iter().any(
+                            |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == Color32::from_black_alpha(38))
+                        ),
+                        hover
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn normal_motion_dims_once_and_cancellation_clears_immediately() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut welcome = Welcome {
+        file_drop: true,
+        animate_drop: true,
+        ..Default::default()
+    };
+    let mut draw = |time, hover| {
+        let out = window.run_at(time, vec![], |ui| {
+            if hover {
+                ui.input_mut(|i| i.raw.hovered_files.push(egui::HoveredFile::default()));
+            }
+            assert!(welcome.show(ui, Language::English, &[]).is_none());
+        });
+        let alpha = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r)
+                    if r.rect.width() > 900.
+                        && r.fill == Color32::from_black_alpha(r.fill.a())
+                        && r.fill.a() <= 38
+                        && r.fill.a() > 0 =>
+                {
+                    Some(r.fill.a())
+                }
+                _ => None,
+            })
+            .unwrap_or(0);
+        (alpha, out.repaint_delay)
+    };
+    assert_eq!(draw(0., false).0, 0);
+    assert!((1..38).contains(&draw(0.02, true).0));
+    for frame in 2..12 {
+        draw(frame as f64 * 0.02, true);
+    }
+    assert_eq!(draw(0.26, true), (38, std::time::Duration::MAX));
+    assert_eq!(draw(0.28, false).0, 0);
+    assert!((1..38).contains(&draw(0.30, true).0));
+    assert_eq!(draw(0.32, false).0, 0);
+}
