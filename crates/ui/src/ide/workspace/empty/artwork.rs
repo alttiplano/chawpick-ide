@@ -1,5 +1,7 @@
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Shape, Vec2, emath::TSTransform, pos2};
 
+pub(super) const SIZE: Vec2 = egui::vec2(900., 600.);
+
 // Contours in a 900 × 600 coordinate system. Each point lies on the curve.
 #[rustfmt::skip]
 const CONTOURS: &[&[(i16, i16)]] = &[
@@ -115,4 +117,26 @@ pub(super) fn paint(p: &Painter, map: TSTransform, ink: Color32, accent: Color32
         let origin = at(x, y) - text.size() * 0.5;
         p.add(egui::epaint::TextShape::new(origin, text, ink).with_angle_and_anchor(angle, Align2::CENTER_CENTER));
     }
+}
+
+pub(super) fn fade_edges(painter: &Painter, bounds: egui::Rect, background: Color32) {
+    // One gradient around the perimeter fades all layers into the workspace.
+    let mut mesh = egui::Mesh::default();
+    let inner = bounds.shrink2(bounds.size() * 0.16);
+    for (rect, color) in [(bounds, background), (inner, Color32::TRANSPARENT)] {
+        for point in [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ] {
+            mesh.colored_vertex(point, color);
+        }
+    }
+    for i in 0..4 {
+        let next = (i + 1) % 4;
+        mesh.add_triangle(i, next, i + 4);
+        mesh.add_triangle(i + 4, next, next + 4);
+    }
+    painter.add(mesh);
 }

@@ -20,32 +20,36 @@ impl Empty {
                 area.max.x -= 92.;
             }
         }
-        let scale = (area.width() / 900.).min(area.height() / 600.);
-        if scale <= 0. {
+        // Panels clip the artwork without changing its position or scale.
+        let window = ui.ctx().content_rect();
+        let scale = (window.size() * 0.5 / artwork::SIZE).min_elem().min(1.);
+        let bounds = Rect::from_center_size(window.center(), artwork::SIZE * scale);
+        let visible = bounds.intersect(area);
+        if !visible.is_positive() || !ui.is_rect_visible(visible) {
             return;
         }
-        let center = area.center();
-        let emblem = Rect::from_center_size(center, Vec2::splat(scale * 224.));
-        ui.interact(emblem, ui.scope_id().with("no_file"), Sense::hover())
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, language.text(Text::NoFileOpen)));
-        if !ui.is_rect_visible(area) {
-            return;
+        let emblem = Rect::from_center_size(window.center(), Vec2::splat(scale * 224.));
+        if emblem.intersects(visible) {
+            ui.interact(emblem.intersect(visible), ui.scope_id().with("no_file"), Sense::hover())
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, language.text(Text::NoFileOpen)));
         }
         let palette = Palette::of(ui.ctx());
         let ink = palette.muted.lerp_to_gamma(egui::Color32::from_rgb(65, 118, 151), 0.72);
-        let map = egui::emath::TSTransform::new(center.to_vec2() - egui::vec2(450., 300.) * scale, scale);
-        artwork::paint(&ui.painter_at(area), map, ink, Accent::of(ui.ctx()));
+        let map = egui::emath::TSTransform::new(bounds.min.to_vec2(), scale);
+        let painter = ui.painter_at(visible);
+        artwork::paint(&painter, map, ink, Accent::of(ui.ctx()));
         let logo = self.logo.get_or_insert_with(|| {
             let image = crate::ide::svg::render(app_assets::icon!("chawpick.svg"), 4.).expect("bundled Chawpick logo");
             ui.ctx()
                 .load_texture("empty-project", image, egui::TextureOptions::LINEAR)
         });
-        ui.painter().image(
+        painter.image(
             logo.id(),
             emblem,
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
             ink.gamma_multiply(0.78),
         );
+        artwork::fade_edges(&painter, visible, ui.visuals().panel_fill);
     }
 }
 
@@ -53,6 +57,54 @@ impl Empty {
 mod tests {
     use super::*;
     use crate::test_support::{Window, find};
+
+    #[test]
+    fn toggling_panels_clips_the_map_without_moving_or_resizing_it() {
+        for (size, scale) in [
+            (crate::INITIAL_SIZE, 1.),
+            (crate::MIN_SIZE, 1.5),
+            (egui::vec2(1920., 1080.), 2.),
+        ] {
+            let window = Window::new(size * scale, scale, 1.);
+            let mut empty = Empty::default();
+            let mut reference = None;
+            for (left, right, bottom) in [
+                (false, false, false),
+                (true, true, false),
+                (false, true, true),
+                (true, false, true),
+                (true, true, true),
+            ] {
+                let output = window.run(vec![], |ui| {
+                    if left {
+                        egui::Panel::left("left").exact_size(180.).show(ui, |_| {});
+                    }
+                    if right {
+                        egui::Panel::right("right").exact_size(260.).show(ui, |_| {});
+                    }
+                    if bottom {
+                        egui::Panel::bottom("bottom").exact_size(160.).show(ui, |_| {});
+                    }
+                    egui::CentralPanel::default().show(ui, |ui| empty.show(ui, Language::English, false));
+                });
+                let logo = empty.logo.as_ref().unwrap().id();
+                let artwork: Vec<_> = output
+                    .shapes
+                    .into_iter()
+                    .filter_map(|item| match item.shape {
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == logo => Some(mesh.calc_bounds()),
+                        egui::Shape::CubicBezier(curve) => Some(Rect::from_points(&curve.points)),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(artwork.len() > 1);
+                let emblem = artwork.last().unwrap();
+                assert!(emblem.center().distance(window.screen().center()) < 0.01);
+                assert!(emblem.width() <= 224.);
+                assert_eq!(&artwork, reference.get_or_insert_with(|| artwork.clone()));
+            }
+        }
+    }
 
     #[test]
     fn map_is_static_and_keeps_the_companion_corner_clear_on_resize() {
@@ -74,6 +126,13 @@ mod tests {
                 assert!(window.screen().contains_rect(logo) && !logo.intersects(corner));
                 let second = draw(&mut empty);
                 assert_eq!(first.shapes, second.shapes);
+                let fill = window.context().style_of(theme).visuals.panel_fill;
+                assert!(first.shapes.iter().any(|item| {
+                    matches!(&item.shape, egui::Shape::Mesh(mesh)
+                        if mesh.vertices.len() == 8
+                            && mesh.vertices[..4].iter().all(|v| v.color == fill)
+                            && mesh.vertices[4..].iter().all(|v| v.color == egui::Color32::TRANSPARENT))
+                }));
                 for mark in ["200", "404", "3222"] {
                     assert!(
                         first
