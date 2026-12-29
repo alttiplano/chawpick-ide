@@ -41,11 +41,7 @@ impl Panels {
         }
     }
 
-    pub(super) fn explorer_side(&self) -> ExplorerSide {
-        self.explorer_side
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language) -> Option<&str> {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language, root: Option<&std::path::Path>) {
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
@@ -56,19 +52,15 @@ impl Panels {
                 .show(ui, |ui| self.agents.show(ui, agents.heading(language)));
         }
 
-        let selected = self.agents.selected();
-
         if explorer.visible(&self.visibility) {
             explorer
                 .panel(EXPLORER_ID)
-                .show(ui, |ui| panel_explorer::show(ui, explorer.heading(language), selected));
+                .show(ui, |ui| panel_explorer::show(ui, explorer.heading(language), root));
         }
 
         if self.visibility.bottom {
             panel_bottom::show(ui, language);
         }
-
-        selected
     }
 }
 

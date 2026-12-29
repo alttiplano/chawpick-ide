@@ -1,0 +1,60 @@
+use crate::ide::ProjectAction;
+use app_project::Session;
+use eframe::egui;
+use std::sync::{Arc, Mutex};
+
+pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc<Mutex<egui::Context>>) {
+    match action {
+        ProjectAction::Open(paths) => {
+            let target = Arc::downgrade(repaint);
+            project.open(&paths, move || {
+                if let Some(target) = target.upgrade() {
+                    let ctx = target.lock().expect("window context").clone();
+                    ctx.request_repaint();
+                }
+            });
+        }
+        ProjectAction::CancelOpen => project.cancel_open(),
+    }
+    let ctx = repaint.lock().expect("window context").clone();
+    ctx.request_repaint();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_project::OpenStatus;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn actions_switch_roots_and_clear_pending_work_when_leaving_the_profile() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let mut project = Session::default();
+        for (current, other) in [(&first, &second), (&second, &first)] {
+            let ctx = egui::Context::default();
+            let owner = std::thread::current().id();
+            let (wake, ready) = mpsc::channel();
+            ctx.set_repaint_observer(move |_| {
+                if std::thread::current().id() != owner {
+                    let _ = wake.send(());
+                }
+            });
+            let repaint = Arc::new(Mutex::new(ctx));
+            handle(&mut project, ProjectAction::Open(vec![current.path().into()]), &repaint);
+            ready.recv_timeout(Duration::from_secs(5)).unwrap();
+            project.poll();
+            assert_eq!(project.root(), Some(current.path()));
+            handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
+            handle(&mut project, ProjectAction::CancelOpen, &repaint);
+            project.poll();
+            assert_eq!(project.root(), Some(current.path()));
+            handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
+            project.close();
+            project.poll();
+            assert_eq!(project.root(), None);
+            assert_eq!(project.status(), OpenStatus::Idle);
+        }
+    }
+}

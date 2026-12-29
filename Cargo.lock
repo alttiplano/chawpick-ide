@@ -326,6 +326,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-project"
+version = "0.0.4"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "app-radar"
 version = "0.0.4"
 dependencies = [
@@ -366,6 +373,7 @@ dependencies = [
  "app-i18n",
  "app-notes",
  "app-preferences",
+ "app-project",
  "app-radar",
  "app-settings",
  "app-update",

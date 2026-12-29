@@ -30,8 +30,13 @@ texts! {
     HideRightPanel,
     PanelTooltip,
     ShowRightPanel,
-    PickItemLeft,
-    PickItemRight,
+    NoProjectOpen,
+    NoFileOpen,
+    OpeningFolder,
+    ChooseOneFolder,
+    FolderNotFound,
+    FolderAccessDenied,
+    FolderOpenFailed,
 
     // Radar
     Radar,

@@ -16,12 +16,19 @@ use eframe::egui;
 pub(super) use title_bar::Updates;
 
 pub(super) struct Services<'a> {
+    pub project: &'a app_project::Session,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
     pub connectivity: app_window::OsConnectivity,
 }
 
+pub(super) enum ProjectAction {
+    Open(Vec<std::path::PathBuf>),
+    CancelOpen,
+}
+
 pub(super) enum Clicked {
+    Project(ProjectAction),
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
     RetrySave,
@@ -93,6 +100,7 @@ impl Ide {
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
         let Services {
+            project,
             mut updates,
             radar,
             connectivity,
@@ -168,6 +176,7 @@ impl Ide {
                 radar: view,
             },
         );
+        let mut project_action = None;
         if let Some(session) = session
             && !matches!(clicked, Some(Clicked::SignOut))
         {
@@ -187,7 +196,8 @@ impl Ide {
                 });
             }
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
-            let bounds = self.show_workspace(ui, language);
+            let (bounds, action) = self.show_workspace(ui, language, project);
+            project_action = action;
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             self.show_mini_apps(ui, language, Some(store), motion);
@@ -213,7 +223,9 @@ impl Ide {
                 None => {}
             }
         }
-        clicked.or(status_action)
+        clicked
+            .or(status_action)
+            .or_else(|| project_action.map(Clicked::Project))
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
@@ -359,11 +371,15 @@ impl Ide {
         retry_services
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {
+    fn show_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &app_project::Session,
+    ) -> (egui::Rect, Option<ProjectAction>) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let side = self.panels.explorer_side();
-        let selected = self.panels.show(ui, language);
-        workspace::show(ui, selected, language, side)
+        self.panels.show(ui, language, project.root());
+        workspace::show(ui, language, project)
     }
 }
 

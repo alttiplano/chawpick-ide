@@ -2,6 +2,7 @@ mod account;
 mod cloud_sync;
 pub(super) mod connectivity;
 pub(super) mod profile;
+mod project;
 pub(super) mod voice;
 
 use app_design::motion::MotionPreference;
@@ -20,6 +21,7 @@ pub(super) use cloud_sync::{ControlAlert, SyncProgress};
 pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
+    project: app_project::Session,
     radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
@@ -67,6 +69,7 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
+            project: app_project::Session::default(),
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
@@ -142,10 +145,12 @@ impl App {
         let before_save = self.preference_store.save_state();
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
+        self.project.poll();
         let clicked = self.ide.show(
             ui,
             self.account.session(),
             ide::Services {
+                project: &self.project,
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
                 connectivity,
@@ -159,6 +164,7 @@ impl App {
             self.ide.refresh_note_notices(ui.ctx());
         }
         match clicked {
+            Some(Clicked::Project(action)) => project::handle(&mut self.project, action, &self.repaint),
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {

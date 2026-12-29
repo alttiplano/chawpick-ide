@@ -5,6 +5,7 @@ members = [
     "crates/account",
     "crates/audio",
     "crates/brand",
+    "crates/features/development/project",
     "crates/features/toolbox/action_wheel",
     "crates/features/toolbox/mini_apps/notes",
     "crates/ui/src/ide/title_bar/left/tools/radar/engine",
@@ -37,6 +38,7 @@ app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
+app-project = { path = "crates/features/development/project" }
 app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
 url = "2.5.9" # Validate Markdown web links

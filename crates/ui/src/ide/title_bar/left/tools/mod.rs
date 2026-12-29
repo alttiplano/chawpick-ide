@@ -193,7 +193,7 @@ mod tests {
                         },
                         app_design::motion::MotionPreference::Reduced,
                     );
-                    ide.show_workspace(ui, lang);
+                    ide.show_workspace(ui, lang, &app_project::Session::default());
                 })
             };
             let trigger = find(&draw(vec![]).widgets, lang.text(tool)).rect.center();
