@@ -1,5 +1,6 @@
 mod guides;
 mod header;
+mod icons;
 mod rows;
 mod selection;
 
@@ -17,6 +18,7 @@ pub(super) struct ProjectView {
     revision: u64,
     expanded: HashMap<NodeId, PathBuf>,
     rows: Vec<Row>,
+    icons: icons::Icons,
     selected: Option<usize>,
     parent: Option<usize>,
     selection_path: Option<PathBuf>,
@@ -70,6 +72,7 @@ impl ProjectView {
             egui::Sense::focusable_noninteractive(),
         );
         let load = self.keyboard(ui, &focus, tree, stride);
+        self.icons.begin(ui);
         let mut clicked = None;
         let output = egui::ScrollArea::vertical()
             .id_salt(root)
@@ -115,7 +118,7 @@ impl ProjectView {
         load
     }
 
-    fn node_row(&self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect) -> bool {
+    fn node_row(&mut self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect) -> bool {
         let row = self.rows[index];
         let Some(node) = tree.node(row.id) else { return false };
         let name = node.name().to_string_lossy();
@@ -137,9 +140,16 @@ impl ProjectView {
                 },
             );
         }
+        let open = self.expanded.contains_key(&row.id);
+        let icon = egui::Rect::from_center_size(
+            label.left_center() + vec2(5. + icons::SIZE / 2., 0.),
+            egui::Vec2::splat(icons::SIZE),
+        );
+        self.icons.paint(ui, tree, node, row, open, icon);
+        let label = label.with_min_x(icon.right());
         if node.kind() == NodeKind::Folder {
             let center = start + vec2(8., 0.);
-            let points = if self.expanded.contains_key(&row.id) {
+            let points = if open {
                 [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
             } else {
                 [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]

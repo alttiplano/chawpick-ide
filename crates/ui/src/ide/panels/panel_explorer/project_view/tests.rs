@@ -316,3 +316,44 @@ fn truncated_names_offer_the_full_name_and_native_path() {
         );
     }
 }
+
+#[test]
+fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    for name in ["a.rs", "b.rs", "c.svg"] {
+        std::fs::write(dir.path().join(name), []).unwrap();
+    }
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let window = Window::new(vec2(240., 320.), 1., 1.);
+    let mut view = ProjectView::default();
+    view.set_root(Some(tree.root().id()));
+    let draw = |view: &mut ProjectView| {
+        let out = window.run(vec![], |ui| {
+            view.show(ui, Language::English, tree);
+        });
+        out.shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let closed = draw(&mut view);
+    assert_eq!(closed.len(), 5);
+    assert_eq!(closed[2], closed[3]);
+    assert_ne!(closed[3], closed[4]);
+    assert_eq!(draw(&mut view), closed);
+    view.activate(tree, 1);
+    let expanded = draw(&mut view);
+    assert_ne!(closed[1], expanded[1]);
+    assert_eq!(closed[2..], expanded[2..]);
+    view.set_root(None);
+    assert!(
+        closed
+            .iter()
+            .all(|id| window.context().tex_manager().read().meta(*id).is_none())
+    );
+}

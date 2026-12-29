@@ -1,0 +1,135 @@
+use super::{cache, catalog, resolver::Kind};
+use eframe::egui::{Context, Theme};
+use std::time::{Duration, Instant};
+
+fn id(key: &str) -> usize {
+    catalog::IDS.iter().find(|(name, _)| *name == key).unwrap().1
+}
+
+#[test]
+fn names_paths_and_compound_extensions_take_priority() {
+    for (name, expected) in [
+        ("Cargo.toml", "cargo-toml"),
+        ("main.rs", "rust"),
+        ("MAIN.RS", "rust"),
+        ("api.service.dart", "service-file"),
+        ("LICENSE", "license"),
+        ("license", "certificate"),
+        ("License", "file"),
+        ("License.txt", "file"),
+        ("项目.unknown-extension", "file"),
+    ] {
+        assert_eq!(
+            Kind::File.resolve(name, None, None, Theme::Dark),
+            id(expected),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        Kind::File.resolve("FUNDING.yml", Some(".github/FUNDING.yml"), Some("rust"), Theme::Dark),
+        id("github-sponsors")
+    );
+    assert_eq!(
+        Kind::File.resolve("unknown", None, Some("rust"), Theme::Dark),
+        id("rust")
+    );
+    assert_eq!(
+        Kind::File.resolve("main.svg", None, None, Theme::Light),
+        id("svg-light")
+    );
+    assert_eq!(Kind::File.resolve("main.rs", None, None, Theme::Light), id("rust"));
+    assert_eq!(
+        Kind::Folder(true).resolve("jinja", None, None, Theme::Light),
+        id("folder-jinja-open_light")
+    );
+}
+
+#[test]
+fn roots_and_directories_follow_expansion() {
+    for open in [false, true] {
+        let suffix = if open { "-open" } else { "" };
+        assert_eq!(
+            Kind::Root(open).resolve("src", None, None, Theme::Dark),
+            id(&format!("folder-root{suffix}"))
+        );
+        for (name, path, expected) in [
+            ("src", None, "folder-src"),
+            ("crates", None, "folder-crates"),
+            ("ui", None, "folder-ui"),
+            ("workflows", Some(".github/workflows"), "folder-gh-workflows"),
+            ("workflows", Some("other/workflows"), "folder"),
+            ("other-synthetic-directory", None, "folder"),
+        ] {
+            assert_eq!(
+                Kind::Folder(open).resolve(name, path, None, Theme::Dark),
+                id(&format!("{expected}{suffix}")),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
+    assert_eq!(catalog::IDS.len(), 1320);
+    assert_eq!(catalog::SVG.len(), 1319);
+    assert_eq!(id("mobx-file"), id("mobx2-file"));
+    for &(name, index) in catalog::IDS {
+        let svg = catalog::SVG[index];
+        assert!(cache::render(svg, 16).is_some(), "{name}");
+    }
+    for pixels in [16, 24, 32] {
+        let render = |key| cache::render(catalog::SVG[id(key)], pixels).unwrap();
+        let closed = render("folder-shortcuts");
+        let open = render("folder-shortcuts-open");
+        assert_ne!(open.pixels(), closed.pixels());
+        for image in [open, closed, render("css")] {
+            assert_eq!(image.resolution(), [pixels as usize; 2]);
+            let opaque = image.pixels().iter().filter(|p| p.a() > 100).count();
+            assert!(opaque > image.pixels().len() / 8);
+            assert!(image.pixels().iter().any(|p| p.a() == 0));
+        }
+    }
+    assert!(cache::render("<svg/>", 16).is_none());
+    assert!(cache::render("invalid", 16).is_none());
+}
+
+#[test]
+fn textures_are_shared_and_old_scales_and_themes_are_released() {
+    let ctx = Context::default();
+    ctx.set_theme(Theme::Dark);
+    let mut cache = cache::Cache::default();
+    let icon = id("rust");
+    cache.begin(&ctx, 16);
+    let first = cache.texture(&ctx, icon).unwrap();
+    cache.begin(&ctx, 16);
+    assert_eq!(cache.texture(&ctx, icon), Some(first));
+    cache.begin(&ctx, 32);
+    assert!(ctx.tex_manager().read().meta(first).is_none());
+    let large = cache.texture(&ctx, icon).unwrap();
+    assert_eq!(ctx.tex_manager().read().meta(large).unwrap().resolution, [32; 2]);
+    ctx.set_theme(Theme::Light);
+    cache.begin(&ctx, 32);
+    assert!(ctx.tex_manager().read().meta(large).is_none());
+}
+
+#[test]
+fn large_icons_finish_in_the_background_and_survive_a_scale_change() {
+    let ctx = Context::default();
+    let mut cache = cache::Cache::default();
+    let icon = id("folder-shortcuts");
+    cache.begin(&ctx, 16);
+    assert_eq!(cache.texture(&ctx, icon), None);
+    cache.begin(&ctx, 24);
+    assert_eq!(cache.texture(&ctx, icon), None);
+    let start = Instant::now();
+    loop {
+        cache.begin(&ctx, 24);
+        if let Some(texture) = cache.texture(&ctx, icon) {
+            assert_eq!(ctx.tex_manager().read().meta(texture).unwrap().resolution, [24; 2]);
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
