@@ -45,6 +45,42 @@ fn names_paths_and_compound_extensions_take_priority() {
 }
 
 #[test]
+fn file_extensions_work_without_language_detection() {
+    for (name, dark, light) in [
+        ("app.js", "js", "javascript-light"),
+        ("lib.cjs", "javascript", "javascript-light"),
+        ("lib.mjs", "javascript", "javascript-light"),
+        ("lib.esx", "javascript", "javascript-light"),
+        ("index.ts", "typescript", "typescript-light"),
+        ("lib.cts", "typescript", "typescript-light"),
+        ("lib.mts", "typescript", "typescript-light"),
+        ("lib.ets", "typescript", "typescript-light"),
+        ("index.php", "php", "php"),
+        ("index.HTML", "html", "html"),
+        ("config.yaml", "yaml", "yaml"),
+        ("config.yml", "yaml", "yaml"),
+        ("changes.diff", "diff", "diff"),
+        ("main.ts", "main-ts", "main-ts"),
+        ("api.d.ts", "typescript-def", "typescript-def"),
+        ("api.test.cjs", "test-js", "test-js"),
+        ("view.blade.php", "laravel", "laravel"),
+        ("docker-compose.yml", "docker", "docker"),
+        ("api.openapi.yaml", "openapi", "openapi-light"),
+        (".ncurc.json", "dependencies-update", "dependencies-update"),
+        (".ncurc.yml", "dependencies-update", "dependencies-update"),
+        (".ncurc.js", "dependencies-update", "dependencies-update"),
+    ] {
+        for (theme, expected) in [(Theme::Dark, dark), (Theme::Light, light)] {
+            assert_eq!(
+                Kind::File.resolve(name, None, None, theme),
+                id(expected),
+                "{name} {theme:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn named_files_and_cursor_folders_keep_their_theme_variants() {
     for (name, dark, light) in [
         ("AGENTS.md", "agents", "agents-black"),
@@ -72,6 +108,26 @@ fn named_files_and_cursor_folders_keep_their_theme_variants() {
             assert_eq!(
                 folder.resolve(name, None, None, Theme::Light),
                 id(&format!("{base}-light"))
+            );
+        }
+    }
+}
+
+#[test]
+fn every_named_folder_has_distinct_closed_and_open_icons() {
+    assert_eq!(catalog::FOLDERS.len(), catalog::EXPANDED.len());
+    for (closed, open) in catalog::FOLDERS.iter().zip(catalog::EXPANDED) {
+        assert_eq!(closed.1, open.1);
+        for variant in 0..2 {
+            assert_ne!(closed.2[variant], open.2[variant], "{}", closed.1);
+        }
+    }
+    for name in ["bloc", ".bloc", "_bloc", "__bloc__"] {
+        for theme in [Theme::Dark, Theme::Light] {
+            assert_eq!(Kind::Folder(false).resolve(name, None, None, theme), id("folder-bloc"));
+            assert_eq!(
+                Kind::Folder(true).resolve(name, None, None, theme),
+                id("bloc-folder-open")
             );
         }
     }
