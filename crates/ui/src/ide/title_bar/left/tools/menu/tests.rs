@@ -106,7 +106,7 @@ fn menu_fits_and_only_exposes_available_updates() {
                     Theme::Dark => &icons.moon,
                     Theme::Light => &icons.sun,
                 };
-                for (rect, texture) in [(button, theme_icon), (side, &icons.swap)] {
+                for (rect, texture) in [(button, theme_icon), (side, &icons.agents_left)] {
                     let icon = texture.as_ref().unwrap().id();
                     assert!(out.shapes.iter().any(|item| matches!(&item.shape,
                         egui::Shape::Mesh(mesh) if mesh.texture_id == icon && rect.contains_rect(mesh.calc_bounds()))));
@@ -158,6 +158,14 @@ fn only_the_agents_side_value_switches_panels_and_keeps_the_menu_open() {
             assert!(matches!(h.action.take(), Some(Clicked::SetExplorerSide(side)) if side == next));
             h.explorer_side = next;
             out = h.draw(vec![]);
+            let (side, icon) = match next {
+                ExplorerSide::Left => (Text::AgentsRight, &h.menu.icons.agents_right),
+                ExplorerSide::Right => (Text::AgentsLeft, &h.menu.icons.agents_left),
+            };
+            let target = find(&out.widgets, language.text(side)).rect;
+            let id = icon.as_ref().unwrap().id();
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Mesh(mesh) if mesh.texture_id == id && target.contains_rect(mesh.calc_bounds()))));
             assert!(h.menu.is_open());
             assert!(!outlined(&out, rect));
         }

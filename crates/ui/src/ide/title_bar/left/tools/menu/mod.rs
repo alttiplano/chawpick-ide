@@ -161,7 +161,8 @@ impl Menu {
 struct AppearanceIcons {
     moon: Option<egui::TextureHandle>,
     sun: Option<egui::TextureHandle>,
-    swap: Option<egui::TextureHandle>,
+    agents_left: Option<egui::TextureHandle>,
+    agents_right: Option<egui::TextureHandle>,
 }
 
 fn appearance(
@@ -224,17 +225,23 @@ fn appearance(
         }
     });
 
-    let (value, hint, next) = match explorer_side {
-        ExplorerSide::Right => (Text::AgentsLeft, Text::MoveAgentsRight, ExplorerSide::Left),
-        ExplorerSide::Left => (Text::AgentsRight, Text::MoveAgentsLeft, ExplorerSide::Right),
+    let (value, hint, next, icon, source) = match explorer_side {
+        ExplorerSide::Right => (
+            Text::AgentsLeft,
+            Text::MoveAgentsRight,
+            ExplorerSide::Left,
+            &mut icons.agents_left,
+            title_icon!("i-title-bar-left/swap-panels.svg"),
+        ),
+        ExplorerSide::Left => (
+            Text::AgentsRight,
+            Text::MoveAgentsLeft,
+            ExplorerSide::Right,
+            &mut icons.agents_right,
+            title_icon!("i-title-bar-left/swap-panels-reversed.svg"),
+        ),
     };
-    let swap = style::value_button(
-        ui,
-        &mut icons.swap,
-        title_icon!("i-title-bar-left/swap-panels.svg"),
-        language.text(Text::MenuAgents),
-        language.text(value),
-    );
+    let swap = style::value_button(ui, icon, source, language.text(Text::MenuAgents), language.text(value));
     ui.ctx()
         .accesskit_node_builder(swap.id, |node| node.set_description(language.text(hint)));
     if swap.clicked() {
