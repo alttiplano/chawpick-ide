@@ -1,6 +1,6 @@
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_project::{EditKind, NodeId, NodeKind, Tree};
+use app_project::{NodeId, NodeKind, Tree};
 use eframe::egui::{self, Key, Modifiers, PointerButton, Popup, Pos2, Response, SetOpenCommand, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -48,7 +48,13 @@ impl Menu {
         }
     }
 
-    pub(super) fn show(&mut self, tree: &Tree, focus: &Response, language: Language) -> Option<(NodeId, EditKind)> {
+    pub(super) fn show(
+        &mut self,
+        tree: &Tree,
+        focus: &Response,
+        language: Language,
+        can_paste: bool,
+    ) -> Option<(NodeId, Text, bool)> {
         let (id, pos) = self.target?;
         let popup = focus.id.with("actions");
         let Some(node) = tree.node(id) else {
@@ -58,6 +64,7 @@ impl Menu {
         };
         let root = id == tree.root().id();
         let folder = node.kind() == NodeKind::Folder;
+        let transferable = folder || node.kind() == NodeKind::File;
         let opening = std::mem::take(&mut self.opening);
         if opening && !self.keyboard {
             focus.surrender_focus();
@@ -99,11 +106,11 @@ impl Menu {
                 ui.separator();
                 let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
                 if !root {
-                    item(ui, Text::ExplorerCut, false, &format!("{command}X"));
-                    item(ui, Text::ExplorerCopy, false, &format!("{command}C"));
+                    item(ui, Text::ExplorerCut, transferable, &format!("{command}X"));
+                    item(ui, Text::ExplorerCopy, transferable, &format!("{command}C"));
                 }
                 if folder {
-                    item(ui, Text::ExplorerPaste, false, &format!("{command}V"));
+                    item(ui, Text::ExplorerPaste, can_paste, &format!("{command}V"));
                 }
                 ui.separator();
                 item(ui, Text::CopyPath, true, "");
@@ -111,7 +118,7 @@ impl Menu {
                 if !root {
                     ui.separator();
                     item(ui, Text::ExplorerRename, folder || node.kind() == NodeKind::File, "F2");
-                    item(ui, Text::ExplorerDelete, false, "Delete");
+                    item(ui, Text::ExplorerDelete, node.kind() != NodeKind::Other, "Delete");
                 }
             });
         if !Popup::is_id_open(&focus.ctx, popup) {
@@ -121,11 +128,11 @@ impl Menu {
             }
         }
         if let Some(key) = choice {
-            match key {
-                Text::NewFile => return Some((id, EditKind::NewFile)),
-                Text::NewFolder => return Some((id, EditKind::NewFolder)),
-                Text::ExplorerRename => return Some((id, EditKind::Rename)),
-                _ => {}
+            if !matches!(
+                key,
+                Text::OpenContainingFolder | Text::CopyPath | Text::CopyRelativePath
+            ) {
+                return Some((id, key, self.keyboard));
             }
             let path = tree.path(id)?;
             if key == Text::OpenContainingFolder {

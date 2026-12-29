@@ -66,6 +66,8 @@ pub struct Tree {
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
+    pub(crate) progress: Option<std::sync::Arc<crate::operations::Progress>>,
+    pub(crate) transfer: Option<Result<crate::TransferResult, crate::TransferError>>,
     edit_result: Option<(u64, Result<NodeId, crate::EditError>)>,
 }
 
@@ -89,6 +91,8 @@ impl Tree {
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
+            progress: None,
+            transfer: None,
             edit_result: None,
         })
     }
@@ -143,6 +147,20 @@ impl Tree {
             unreachable!()
         };
         key
+    }
+
+    pub fn trashing(&self) -> bool {
+        self.progress.as_ref().is_some_and(|p| p.trashing)
+    }
+
+    pub fn transfer_progress(&self) -> Option<u64> {
+        self.progress
+            .as_ref()
+            .map(|p| p.bytes.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    pub fn transfer_result(&self) -> Option<Result<&crate::TransferResult, crate::TransferError>> {
+        self.transfer.as_ref().map(|r| r.as_ref().map_err(|e| *e))
     }
 
     pub fn root(&self) -> &Node {

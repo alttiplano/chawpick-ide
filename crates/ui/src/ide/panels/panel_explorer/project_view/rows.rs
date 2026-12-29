@@ -15,13 +15,15 @@ impl ProjectView {
     pub(super) fn sync(&mut self, tree: &Tree) {
         if self.generation != Some(tree.generation()) {
             self.edit = None;
+            self.confirmation = None;
             self.submission = None;
             self.reveal_selection = false;
             let root = tree.root().id();
             if self.generation.is_some() {
                 // Listings receive fresh IDs on manual refresh. Only expanded
                 // folders and the selection need native paths for remapping.
-                let paths: HashSet<_> = self.expanded.drain().map(|(_, path)| path).collect();
+                let mut paths: HashSet<_> = self.expanded.drain().map(|(_, path)| path).collect();
+                self.remap_transfer(tree, &mut paths);
                 self.expanded
                     .extend(tree.requested_folders().filter(|(_, path)| paths.contains(path)));
             } else {

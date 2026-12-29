@@ -5,6 +5,7 @@ mod icons;
 mod inline_edit;
 mod rows;
 mod selection;
+mod transfer;
 
 use crate::ide::ProjectAction;
 use app_design::theme::{Accent, Palette};
@@ -22,6 +23,9 @@ pub(super) struct ProjectView {
     rows: Vec<Row>,
     icons: icons::Icons,
     menu: context_menu::Menu,
+    clipboard: Option<transfer::Clipboard>,
+    confirmation: Option<transfer::Confirmation>,
+    restore_focus: bool,
     edit: Option<inline_edit::Editor>,
     submission: Option<ProjectAction>,
     reveal_selection: bool,
@@ -43,14 +47,21 @@ struct Row {
 
 impl ProjectView {
     pub(super) fn panel(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
-        let action = header::show(ui, language, tree.is_some() && self.edit.is_none());
+        let action = header::show(
+            ui,
+            language,
+            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none(),
+        );
         let tree = tree?;
         self.menu.status(ui, language);
+        self.transfer_status(ui, language, tree);
         if matches!(action, Some(header::Action::Collapse)) {
             self.sync(tree);
             self.collapse_all(tree);
         }
-        let load = self.show(ui, language, tree);
+        let load = ui
+            .add_enabled_ui(tree.transfer_progress().is_none(), |ui| self.show(ui, language, tree))
+            .inner;
         if matches!(action, Some(header::Action::Refresh)) {
             Some(ProjectAction::Refresh)
         } else {
@@ -78,7 +89,18 @@ impl ProjectView {
             ui.scope_id().with(("tree", root)),
             egui::Sense::focusable_noninteractive(),
         );
-        let load = if self.edit.is_none() {
+        // The modal still owns its layer during the closing pass.
+        if self.restore_focus && tree.transfer_progress().is_none() {
+            self.restore_focus = false;
+            if !ui.input(|i| i.pointer.any_down()) && ui.memory(|m| m.focused().is_none()) {
+                focus.request_focus();
+                ui.ctx().request_repaint();
+            }
+        }
+        let load = if self.confirmation.is_some() {
+            self.confirm_trash(tree, language, &focus);
+            None
+        } else if self.edit.is_none() {
             self.keyboard(ui, &focus, tree, stride)
         } else {
             if self.edit.as_ref().is_some_and(|e| e.can_cancel())
@@ -166,10 +188,10 @@ impl ProjectView {
             }
             return None;
         }
-        if let Some((id, kind)) = self.menu.show(tree, &focus, language)
+        if let Some((id, key, keyboard)) = self.menu.show(tree, &focus, language, self.clipboard.is_some())
             && let Some(index) = self.rows.iter().position(|r| !r.status && r.id == id)
         {
-            self.start_edit(tree, index, kind);
+            self.command(tree, index, key, keyboard, &focus);
             ui.ctx().request_repaint();
             return None;
         }

@@ -47,6 +47,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CopyRelativePath => "Copiar ruta relativa",
         Text::ExplorerRename => "Cambiar nombre…",
         Text::ExplorerDelete => "Eliminar",
+        Text::TransferProgress => "Transfiriendo… {bytes} bytes",
+        Text::TransferPartial => "Se copió el elemento, pero no se pudo enviar el original a la papelera.",
+        Text::TransferRefreshFailed => "Cambio guardado. Actualiza el explorador.",
+        Text::TransferFailed => "Falló la transferencia. Actualiza y vuelve a intentarlo.",
+        Text::TransferProtected => "Destino no válido o enlace no compatible.",
+        Text::ConfirmTrash => "¿Mover «{name}» a la papelera?",
+        Text::MoveToTrash => "Mover a la papelera",
+        Text::TrashFailed => {
+            "No se pudo mover el elemento a la papelera. Comprueba los permisos y la disponibilidad de la papelera."
+        }
+        Text::Trashing => "Moviendo a la papelera…",
         Text::ExplorerPathError => "No se pudo copiar la ruta como texto.",
         Text::EmptyFolder => "Carpeta vacía",
         Text::ChooseOneFolder => "Elige una sola carpeta para abrir.",

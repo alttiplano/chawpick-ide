@@ -33,6 +33,9 @@ pub(super) enum ProjectAction {
         kind: app_project::EditKind,
         name: String,
     },
+    Transfer(app_project::NodeId, app_project::Transfer),
+    CancelTransfer,
+    DismissTransfer,
     CancelOpen,
     Close,
 }

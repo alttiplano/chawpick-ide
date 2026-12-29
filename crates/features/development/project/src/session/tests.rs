@@ -262,4 +262,5 @@ fn history_follows_confirmed_opens_and_survives_project_close() {
 }
 
 mod edits;
+mod transfers;
 mod tree;

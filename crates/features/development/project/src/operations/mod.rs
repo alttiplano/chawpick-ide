@@ -1,9 +1,12 @@
+mod transfer;
 use crate::tree::Listing;
 use crate::{Children, NodeId, NodeKind, OpenError, Tree};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Weak;
+pub(crate) use transfer::{Job, Progress};
+pub use transfer::{Transfer, TransferError, TransferResult};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;

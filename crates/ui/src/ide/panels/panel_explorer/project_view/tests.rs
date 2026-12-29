@@ -643,3 +643,148 @@ fn keyboard_menu_restores_tree_focus_and_root_cannot_be_renamed() {
     assert_eq!(focused(), Some(tree_focus));
     assert!(view.edit.is_none());
 }
+
+#[test]
+fn keyboard_transfers_keep_the_destination_open_and_select_the_copy() {
+    for cut in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("file"), b"input").unwrap();
+        let mut session = open(root);
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut view = ProjectView::default();
+        let draw = |view: &mut ProjectView, session: &Session, events| {
+            window.frame(events, |ui| {
+                view.show(ui, Language::English, session.tree().unwrap());
+            })
+        };
+        draw(&mut view, &session, vec![]);
+        draw(&mut view, &session, press(egui::Key::Tab));
+        draw(&mut view, &session, press(egui::Key::End));
+        draw(
+            &mut view,
+            &session,
+            vec![if cut { egui::Event::Cut } else { egui::Event::Copy }],
+        );
+        draw(&mut view, &session, press(egui::Key::ArrowUp));
+        draw(&mut view, &session, vec![egui::Event::Paste("external".into())]);
+        assert!(view.submission.is_none());
+        draw(&mut view, &session, vec![egui::Event::Paste("file".into())]);
+        let Some(ProjectAction::Transfer(id, op)) = view.submission.take() else {
+            panic!()
+        };
+        let (wake, ready) = mpsc::channel();
+        session.transfer(id, op, move || wake.send(()).unwrap());
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        session.poll();
+        draw(&mut view, &session, vec![]);
+        assert_eq!(view.selection_path, Some(root.join("out/file")));
+        assert_eq!(view.clipboard.is_some(), !cut);
+        assert_eq!(root.join("file").exists(), !cut);
+        assert_eq!(std::fs::read(root.join("out/file")).unwrap(), b"input");
+    }
+}
+
+#[test]
+fn delete_requires_confirmation_and_restores_only_keyboard_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample.rs");
+    std::fs::write(&file, b"original").unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let mut view = ProjectView::default();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let draw = |view: &mut ProjectView, events| {
+        window.frame(events, |ui| {
+            view.show(ui, Language::English, tree);
+        })
+    };
+    let focused = || window.context().memory(|m| m.focused());
+    draw(&mut view, vec![]);
+    draw(&mut view, press(egui::Key::Tab));
+    let tree_focus = focused().unwrap();
+    draw(&mut view, press(egui::Key::Delete));
+    assert!(view.confirmation.is_none());
+    draw(&mut view, press(egui::Key::ArrowDown));
+    draw(&mut view, press(egui::Key::Delete));
+    draw(&mut view, vec![]);
+    let modal = draw(&mut view, vec![]);
+    find(&modal, "Move “sample.rs” to Trash?");
+    assert_ne!(focused(), Some(tree_focus));
+    draw(&mut view, press(egui::Key::Escape));
+    draw(&mut view, vec![]);
+    draw(&mut view, vec![]);
+    assert_eq!(focused(), Some(tree_focus));
+    assert!(view.submission.is_none() && view.confirmation.is_none());
+    for choice in ["Cancel", "Move to Trash"] {
+        let row = find(&draw(&mut view, vec![]), "sample.rs").rect.center();
+        draw(&mut view, right_click(row, true));
+        draw(&mut view, right_click(row, false));
+        let menu = draw(&mut view, vec![]);
+        let delete = menu
+            .iter()
+            .find(|w| w.text.starts_with("Delete"))
+            .unwrap()
+            .rect
+            .center();
+        draw(&mut view, pointer(delete, Some(true)));
+        draw(&mut view, pointer(delete, Some(false)));
+        draw(&mut view, vec![]);
+        let modal = draw(&mut view, vec![]);
+        assert!(focused().is_none());
+        let button = find(&modal, choice).rect.center();
+        draw(&mut view, pointer(button, Some(true)));
+        draw(&mut view, pointer(button, Some(false)));
+        draw(&mut view, vec![]);
+        assert!(focused().is_none());
+        assert!(view.confirmation.is_none());
+        assert_eq!(
+            matches!(
+                view.submission,
+                Some(ProjectAction::Transfer(_, app_project::Transfer::Trash))
+            ),
+            choice == "Move to Trash"
+        );
+    }
+    assert_eq!(std::fs::read(file).unwrap(), b"original");
+}
+
+#[test]
+fn moving_expanded_folders_remaps_nested_branches_and_rejects_descendants() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("a/b")).unwrap();
+    std::fs::write(root.join("a/b/leaf"), []).unwrap();
+    std::fs::create_dir(root.join("out")).unwrap();
+    let mut session = open(root);
+    let mut view = ProjectView::default();
+    view.sync(session.tree().unwrap());
+    for index in [1, 2] {
+        let branch = view.activate(session.tree().unwrap(), index);
+        finish(&mut session, branch);
+        view.sync(session.tree().unwrap());
+    }
+    let source = view.rows[1].id;
+    let nested = view.rows[2].id;
+    let out = view.rows[4].id;
+    for target in [nested, out] {
+        let (wake, ready) = mpsc::channel();
+        session.transfer(source, app_project::Transfer::MoveTo(target), move || {
+            wake.send(()).unwrap()
+        });
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        session.poll();
+        let tree = session.tree().unwrap();
+        if target == nested {
+            assert!(tree.transfer_result().unwrap().is_err());
+        }
+        view.sync(tree);
+    }
+    assert_eq!(view.selection_path, Some(root.join("out/a")));
+    assert_eq!(view.expanded.len(), 4);
+    assert_eq!(
+        session.tree().unwrap().path(view.rows[4].id),
+        Some(root.join("out/a/b/leaf"))
+    );
+}

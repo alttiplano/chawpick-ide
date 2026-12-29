@@ -4,6 +4,10 @@ use crate::{
     EditError, EditKind,
     operations::{Change, Operation},
 };
+use crate::{
+    Transfer, TransferError, TransferResult,
+    operations::{Job, Progress},
+};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -50,7 +54,10 @@ enum Request {
     },
 }
 
+type TransferReply = (Option<Tree>, Result<TransferResult, TransferError>);
+
 struct ActiveProject {
+    transfer: Option<Receiver<TransferReply>>,
     tree: Tree,
     owner: Arc<()>,
     pending: Vec<(NodeId, Receiver<Result<Listing, OpenError>>)>,
@@ -103,7 +110,10 @@ impl Session {
     pub fn refresh(&mut self, wake: impl FnOnce() + Send + 'static) {
         let Some(tree) = self.tree() else { return };
         if matches!(self.request, Request::Opening { .. })
-            || self.active.as_ref().is_some_and(|active| active.edit.is_some())
+            || self
+                .active
+                .as_ref()
+                .is_some_and(|active| active.edit.is_some() || active.transfer.is_some())
         {
             return;
         }
@@ -193,7 +203,7 @@ impl Session {
     /// Serialize name changes per active project. Completion is published on the originating tree.
     pub fn edit(&mut self, target: NodeId, kind: EditKind, name: String, wake: impl FnOnce() + Send + 'static) {
         let Some(active) = &mut self.active else { return };
-        if active.edit.is_some() {
+        if active.edit.is_some() || active.transfer.is_some() {
             return;
         }
         let op = Operation::prepare(&active.tree, target, kind, name);
@@ -216,9 +226,108 @@ impl Session {
         }
     }
 
+    pub fn transfer(&mut self, source: NodeId, transfer: Transfer, wake: impl FnOnce() + Send + 'static) {
+        self.transfer_with(source, transfer, wake, |path| trash2::delete(path).is_ok())
+    }
+
+    fn transfer_with(
+        &mut self,
+        source: NodeId,
+        transfer: Transfer,
+        wake: impl FnOnce() + Send + 'static,
+        trash: impl FnOnce(&Path) -> bool + Send + 'static,
+    ) {
+        let Some(active) = &mut self.active else { return };
+        if active.edit.is_some() || active.transfer.is_some() {
+            return;
+        }
+        active.tree.transfer = None;
+        if matches!(self.request, Request::Opening { .. }) {
+            active.tree.transfer = Some(Err(EditError::Unavailable.into()));
+            wake();
+            return;
+        }
+        let job = Job::prepare(&active.tree, source, transfer);
+        let root = active.tree.root().id();
+        let path = active.tree.root_path().to_owned();
+        let folders: Vec<_> = active.tree.requested_folders().map(|(_, p)| p).collect();
+        let owner = Arc::downgrade(&active.owner);
+        let progress = Arc::new(Progress {
+            trashing: transfer == Transfer::Trash,
+            ..Default::default()
+        });
+        active.tree.progress = Some(progress.clone());
+        let (tx, rx) = mpsc::sync_channel(1);
+        let started = self.tasks.read(move || {
+            let mut outcome = job
+                .map_err(TransferError::from)
+                .and_then(|op| op.run(&owner, &progress, trash));
+            let mut replacement = None;
+            if outcome.is_ok() || matches!(outcome, Err(TransferError::CopiedOnly)) {
+                let mut requested = std::collections::HashSet::new();
+                for folder in folders {
+                    if let Ok(change) = &outcome
+                        && matches!(change.operation, Transfer::MoveTo(_))
+                        && let Ok(relative) = folder.strip_prefix(&change.source)
+                    {
+                        requested.insert(change.selection.join(relative));
+                    } else {
+                        requested.insert(folder);
+                    }
+                }
+                if let Ok(change) = &outcome
+                    && let Some(parent) = change.selection.parent()
+                {
+                    requested.insert(parent.to_owned());
+                }
+                replacement = Tree::refresh(&path, &owner, root, requested).ok();
+                if replacement.is_none() && outcome.is_ok() {
+                    outcome = Err(TransferError::RefreshFailed);
+                }
+            }
+            if tx.send((replacement, outcome)).is_ok() {
+                wake();
+            }
+        });
+        if started.is_ok() {
+            active.transfer = Some(rx);
+        } else {
+            active.tree.progress = None;
+            active.tree.transfer = Some(Err(EditError::Unavailable.into()));
+        }
+    }
+
+    pub fn cancel_transfer(&self) {
+        if let Some(progress) = self.tree().and_then(|tree| tree.progress.as_ref()) {
+            progress.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub fn dismiss_transfer(&mut self) {
+        if let Some(active) = &mut self.active {
+            active.tree.transfer = None;
+        }
+    }
+
     pub fn poll(&mut self) {
         self.poll_open();
         if let Some(active) = &mut self.active {
+            if let Some(rx) = &active.transfer {
+                let reply = match rx.try_recv() {
+                    Ok(reply) => Some(reply),
+                    Err(TryRecvError::Disconnected) => Some((None, Err(EditError::Unavailable.into()))),
+                    Err(TryRecvError::Empty) => None,
+                };
+                if let Some((replacement, outcome)) = reply {
+                    active.transfer = None;
+                    if let Some(tree) = replacement {
+                        active.pending.clear();
+                        active.tree = tree;
+                    }
+                    active.tree.progress = None;
+                    active.tree.transfer = Some(outcome);
+                }
+            }
             if let Some(edit) = &active.edit {
                 let outcome = match edit.try_recv() {
                     Ok(outcome) => Some(outcome),
@@ -262,6 +371,7 @@ impl Session {
                     owner: owner.clone(),
                     pending: Vec::new(),
                     edit: None,
+                    transfer: None,
                 });
                 Request::Idle
             }

@@ -93,6 +93,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "json"] 
 windows-registry = "0.6.1" # Read the per-user Inno Setup installation record without unsafe code.
 zstd = { version = "0.13", default-features = false } # streaming voice package decompression
 tempfile = "3.27" # same-volume staging and cleanup
+trash2 = "=5.8.0" # Recoverable removal, including the source of a completed cross-volume move
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
 renamore = "0.3.2" # Windows MoveFileExW without replacement through a safe API
 
