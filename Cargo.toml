@@ -43,7 +43,7 @@ app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
 url = "2.5.9" # Validate Markdown web links
 pulldown-cmark = { version = "0.9.6", default-features = false } # Markdown events and source ranges
-rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file dialogs
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file and project folder dialogs
 app-action-wheel = { path = "crates/features/toolbox/action_wheel" }
 app-radar = { path = "crates/ui/src/ide/title_bar/left/tools/radar/engine" }
 app-settings = { path = "crates/ui/src/ide/title_bar/left/tools/settings" }

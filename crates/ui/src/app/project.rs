@@ -51,8 +51,9 @@ mod tests {
             project.poll();
             assert_eq!(project.root(), Some(current.path()));
             handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
-            project.close();
+            project.leave_profile();
             project.poll();
+            assert!(project.recent().is_empty());
             assert_eq!(project.root(), None);
             assert_eq!(project.status(), OpenStatus::Idle);
         }

@@ -145,6 +145,9 @@ impl App {
         let before_save = self.preference_store.save_state();
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
+        if let Some(action) = self.ide.picked_folder() {
+            project::handle(&mut self.project, action, &self.repaint);
+        }
         self.project.poll();
         let clicked = self.ide.show(
             ui,

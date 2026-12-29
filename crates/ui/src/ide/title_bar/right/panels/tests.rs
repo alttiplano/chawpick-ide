@@ -27,6 +27,7 @@ fn icons_show_the_correct_side_and_fill() {
 fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect) + '_ {
     let mut panels = WorkspacePanels::default();
     let project = app_project::Session::default();
+    let mut welcome = crate::ide::workspace::Welcome::default();
     let mut controls = Panels::default();
     let mut status = crate::ide::status_bar::StatusBar::default();
     move |events| {
@@ -46,7 +47,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
             status.show(ui, None, Language::English, None, Default::default());
             panels.show(ui, Language::English, project.root());
             space = ui.available_rect_before_wrap();
-            crate::ide::workspace::show(ui, Language::English, &project);
+            crate::ide::workspace::show(ui, Language::English, &project, &mut welcome);
         });
         (widgets, space)
     }
@@ -128,7 +129,7 @@ fn side_buttons_release_space_independently_and_keep_the_empty_workspace() {
                 let has = |text| widgets.iter().any(|w| w.text == text);
                 assert_eq!(has("Left panel"), show_left);
                 assert_eq!(has("Right panel"), show_right);
-                assert!(has("No project open"));
+                assert!(has("Open Folder"));
                 assert_eq!(space.left(), if show_left { both.left() } else { 0. });
                 assert_eq!(space.right(), if show_right { both.right() } else { size.x });
             }

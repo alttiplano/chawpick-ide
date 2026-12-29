@@ -49,6 +49,7 @@ pub(super) struct Ide {
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    welcome: workspace::Welcome,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     pub(super) notes: Option<app_notes::Notes>,
@@ -371,6 +372,10 @@ impl Ide {
         retry_services
     }
 
+    pub(super) fn picked_folder(&mut self) -> Option<ProjectAction> {
+        self.welcome.poll()
+    }
+
     fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -379,7 +384,7 @@ impl Ide {
     ) -> (egui::Rect, Option<ProjectAction>) {
         // Edge panels reserve space before the workspace takes the remaining area.
         self.panels.show(ui, language, project.root());
-        workspace::show(ui, language, project)
+        workspace::show(ui, language, project, &mut self.welcome)
     }
 }
 

@@ -382,6 +382,7 @@ dependencies = [
  "eframe",
  "egui_system_font_provider",
  "resvg",
+ "rfd",
  "tempfile",
  "vello_cpu",
 ]

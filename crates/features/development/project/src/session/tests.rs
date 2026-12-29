@@ -198,7 +198,8 @@ fn leaving_a_profile_cancels_the_queue_and_rejects_late_results_after_reopening(
     let (release_b, b) = block_check(&mut session, &old.path().join("missing"));
     let (wake, queued) = mpsc::channel();
     session.open(&[old.path().into()], move || wake.send(()).unwrap());
-    session.close();
+    session.leave_profile();
+    assert!(session.recent().is_empty());
     assert_eq!(session.root(), None);
     assert_eq!(session.status(), OpenStatus::Idle);
     assert_eq!(queued.try_recv(), Err(TryRecvError::Disconnected));
@@ -210,5 +211,30 @@ fn leaving_a_profile_cancels_the_queue_and_rejects_late_results_after_reopening(
     }
     session.poll();
     assert_eq!(session.root(), Some(new.path()));
+    assert_eq!(session.recent(), &[new.path()]);
     assert_eq!(session.status(), OpenStatus::Idle);
+}
+
+#[test]
+fn history_follows_confirmed_opens_and_survives_project_close() {
+    let dir = tempdir().unwrap();
+    let mut session = Session::default();
+    let roots: Vec<_> = (0..17).map(|n| dir.path().join(n.to_string())).collect();
+    for root in &roots {
+        std::fs::create_dir(root).unwrap();
+        open(&mut session, root);
+    }
+    assert_eq!(session.recent().len(), 16);
+    assert!(!session.recent().contains(&roots[0]));
+    open(&mut session, &roots[9]);
+    let expected = session.recent().to_vec();
+    assert_eq!(&expected[..2], &[roots[9].clone(), roots[16].clone()]);
+    assert_eq!(expected.iter().filter(|p| **p == roots[9]).count(), 1);
+    open(&mut session, &dir.path().join("missing"));
+    session.open(&roots[..1], || {});
+    session.cancel_open();
+    session.close();
+    session.poll();
+    assert_eq!(session.recent(), expected);
+    assert!(Session::default().recent().is_empty());
 }

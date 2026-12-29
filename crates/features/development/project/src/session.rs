@@ -47,6 +47,7 @@ enum Request {
 #[derive(Default)]
 pub struct Session {
     root: Option<PathBuf>,
+    recent: Vec<PathBuf>,
     request: Request,
     checks: FolderChecks,
 }
@@ -55,6 +56,11 @@ impl Session {
     /// The last successfully opened root remains active while validating its replacement.
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
+    }
+
+    /// Successfully opened folders, newest first, for this profile only.
+    pub fn recent(&self) -> &[PathBuf] {
+        &self.recent
     }
 
     pub fn status(&self) -> OpenStatus<'_> {
@@ -126,6 +132,9 @@ impl Session {
         };
         self.request = match outcome {
             Ok(()) => {
+                self.recent.retain(|previous| previous != path);
+                self.recent.insert(0, path.clone());
+                self.recent.truncate(16);
                 self.root = Some(std::mem::take(path));
                 Request::Idle
             }
@@ -144,6 +153,11 @@ impl Session {
     pub fn close(&mut self) {
         self.cancel_open();
         self.root = None;
+    }
+
+    pub fn leave_profile(&mut self) {
+        self.close();
+        self.recent.clear();
     }
 }
 

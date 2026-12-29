@@ -1,18 +1,23 @@
+mod welcome;
+
+pub(super) use welcome::Welcome;
+
 use super::ProjectAction;
 use app_i18n::{Language, Text};
 use app_project::{OpenError, OpenStatus, Session};
 use eframe::egui;
 
-pub(super) fn show(ui: &mut egui::Ui, language: Language, project: &Session) -> (egui::Rect, Option<ProjectAction>) {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    language: Language,
+    project: &Session,
+    welcome: &mut Welcome,
+) -> (egui::Rect, Option<ProjectAction>) {
     let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
+        OpenStatus::Idle if project.root().is_none() => welcome.show(ui, language, project.recent()),
         OpenStatus::Idle => {
-            let key = if project.root().is_some() {
-                Text::NoFileOpen
-            } else {
-                Text::NoProjectOpen
-            };
             ui.centered_and_justified(|ui| {
-                let message = egui::RichText::new(language.text(key)).heading();
+                let message = egui::RichText::new(language.text(Text::NoFileOpen)).heading();
                 ui.add(egui::Label::new(message).selectable(false));
             });
             None
@@ -115,7 +120,7 @@ mod tests {
                 let draw = |project: &Session, events| {
                     let mut action = None;
                     let widgets = window.frame(events, |ui| {
-                        action = action.take().or(show(ui, language, project).1);
+                        action = action.take().or(show(ui, language, project, &mut Welcome::default()).1);
                     });
                     (widgets, action)
                 };
