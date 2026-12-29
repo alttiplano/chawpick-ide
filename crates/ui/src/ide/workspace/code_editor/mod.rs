@@ -137,9 +137,20 @@ impl Reader {
             if let Some(previous) = self.document.replace(document.id()) {
                 self.positions.insert(previous, (self.offset, self.selection));
             }
-            (self.offset, self.selection) = self.positions.remove(&document.id()).unwrap_or_default();
+            if let Some((offset, selection)) = self.positions.remove(&document.id()) {
+                self.offset = offset;
+                self.selection = selection;
+            } else {
+                let view = document.view();
+                self.offset = Vec2::from(view.offset).min(layout.extent);
+                self.selection = Selection::default();
+                self.selection.caret = view.caret;
+                self.selection.anchor = view.anchor;
+            }
             scroll = scroll.scroll_offset(self.offset);
         }
+        self.selection.caret = self.selection.caret.min(document.char_count());
+        self.selection.anchor = self.selection.anchor.min(document.char_count());
         if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             if let Some(offset) = self.selection.pointer(ui, &response, document, &layout, self.offset) {
                 scroll = scroll.scroll_offset(offset);
@@ -170,6 +181,11 @@ impl Reader {
             }
         });
         self.offset = output.state.clamped_offset();
+        document.set_view(app_editor::persistence::View {
+            anchor: self.selection.anchor,
+            caret: self.selection.caret,
+            offset: self.offset.into(),
+        });
     }
 }
 

@@ -1,4 +1,6 @@
+mod files;
 use crate::{OpenError, Tree, Wake, tree::Listing};
+pub use files::FileWatch;
 use notify::{
     Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
     event::{ModifyKind, RenameMode},

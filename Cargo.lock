@@ -292,6 +292,10 @@ name = "app-editor"
 version = "0.0.4"
 dependencies = [
  "ropey",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "unicode-segmentation",
  "unicode-width",
 ]

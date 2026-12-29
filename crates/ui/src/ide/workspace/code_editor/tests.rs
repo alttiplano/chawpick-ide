@@ -291,9 +291,9 @@ fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
 
 #[test]
 fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
-    let mut session = session("first\n\t\titem\n        item");
-    let doc = session.active_mut().unwrap();
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut session = session("first\n\t\titem\n        item");
+        let doc = session.active_mut().unwrap();
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         window.set_theme(theme);
         let mut reader = Reader {
@@ -392,4 +392,39 @@ fn composition_is_temporary_and_ordered_input_survives_repeated_passes() {
     draw(modified(Key::A, PRIMARY_MODIFIER), false);
     assert_eq!(draw(vec![Event::Cut], false), "");
     assert_eq!(draw(vec![Event::Text("ignored".into())], true), "");
+}
+
+#[test]
+fn reloading_preserves_the_view_and_limits_a_selection_after_truncation() {
+    let text = ("x".repeat(500) + "\n").repeat(500);
+    let mut docs = session(&text);
+    let id = docs.active().unwrap().id();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let draw = |reader: &mut Reader, doc: &mut Document| {
+        window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    };
+    draw(&mut reader, docs.active_mut().unwrap());
+    reader.selection.caret = 51;
+    reader.selection.anchor = 5;
+    for (body, end) in [(text.as_str(), 51), ("ab", 2)] {
+        docs.reload(id, app_editor::Buffer::build([body], false, || false).unwrap(), ());
+        draw(&mut reader, docs.active_mut().unwrap());
+        assert_eq!(reader.selection.range(), 5.min(end)..end);
+    }
+}
+
+#[test]
+fn a_new_reader_resumes_the_saved_selection() {
+    let mut docs = session("abcde");
+    let doc = docs.active_mut().unwrap();
+    doc.set_view(app_editor::persistence::View {
+        caret: 3,
+        anchor: 1,
+        offset: [0., 0.],
+    });
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    assert_eq!(reader.selection.range(), 1..3);
 }

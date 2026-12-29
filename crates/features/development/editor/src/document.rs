@@ -55,6 +55,9 @@ pub struct Document {
     saved: Rope,
     history: editing::History,
     dirty: bool,
+    detached: bool,
+    view: crate::persistence::View,
+    order: std::cell::Cell<usize>,
 }
 
 impl Document {
@@ -67,6 +70,9 @@ impl Document {
             saved: buffer.text.clone(),
             history: Default::default(),
             dirty: false,
+            detached: false,
+            view: Default::default(),
+            order: std::cell::Cell::new(usize::MAX),
             buffer,
         }
     }
@@ -88,7 +94,7 @@ impl Document {
     }
 
     pub fn is_saved(&self) -> bool {
-        !self.dirty
+        !self.detached && !self.dirty
     }
 
     pub fn line_count(&self) -> usize {
@@ -161,6 +167,47 @@ impl Document {
     }
 }
 
+impl Document {
+    pub(super) fn reload(&mut self, buffer: Buffer) {
+        self.revision += 1;
+        self.saved = buffer.text.clone();
+        self.buffer = buffer;
+        self.history = Default::default();
+        self.dirty = false;
+        self.detached = false;
+    }
+
+    pub fn view(&self) -> crate::persistence::View {
+        self.view
+    }
+    pub fn set_view(&mut self, mut view: crate::persistence::View) {
+        view.caret = view.caret.min(self.char_count());
+        view.anchor = view.anchor.min(self.char_count());
+        view.offset = view.offset.map(|x| if x.is_finite() { x.max(0.) } else { 0. });
+        self.view = view;
+    }
+    pub fn order(&self) -> usize {
+        self.order.get()
+    }
+    pub fn set_order(&self, order: usize) {
+        self.order.set(order)
+    }
+
+    pub(crate) fn recovered(path: PathBuf, buffer: Buffer, revision: u64) -> Self {
+        let mut doc = Self::new(path, buffer);
+        doc.revision = revision;
+        doc.detach();
+        doc
+    }
+
+    pub fn relocate(&mut self, path: PathBuf) {
+        self.path = path;
+    }
+
+    pub fn detach(&mut self) {
+        self.detached = true;
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

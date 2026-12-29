@@ -25,6 +25,18 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoRecentProjects => "Aún no hay proyectos recientes.",
         Text::RevealInExplorer => "Mostrar {path} en el explorador",
         Text::CloseTab => "Cerrar pestaña {name}",
+        Text::EditorReload => "Descartar cambios y recargar",
+        Text::EditorLost => "El archivo original no está disponible. Guarda una copia para conservar el texto.",
+        Text::EditorRecover => "Recuperar borradores",
+        Text::EditorRecovery => {
+            "¿Recuperar {count} borradores sin guardar? Los archivos en disco se conservarán. Cancelar cierra el proyecto y conserva los borradores."
+        }
+        Text::EditorLocalFailed => {
+            "No se pudo guardar la sesión del editor o los borradores. Reintenta antes de salir."
+        }
+        Text::EditorRecoveryFailed => {
+            "No se pudieron leer los borradores. Reintenta o cierra el proyecto para conservar los datos originales."
+        }
         Text::EditorSave => "Guardar",
         Text::EditorSaveAs => "Guardar como…",
         Text::EditorDiscard => "Descartar cambios",

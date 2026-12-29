@@ -72,6 +72,7 @@ struct ActiveProject {
 /// One local project per window and profile.
 #[derive(Default)]
 pub struct Session {
+    moved: Option<(PathBuf, PathBuf)>,
     active: Option<ActiveProject>,
     history: crate::history::History,
     persistence: Persistence,
@@ -452,7 +453,18 @@ impl Session {
         }
     }
 
+    pub fn mutating(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| active.edit.is_some() || active.transfer.is_some())
+    }
+
+    pub fn take_move(&mut self) -> Option<(PathBuf, PathBuf)> {
+        self.moved.take()
+    }
+
     pub fn poll(&mut self) {
+        self.moved = None;
         self.history.poll();
         if let Some(path) = self.persistence.poll() {
             let wake = self.wake.clone();
@@ -479,6 +491,11 @@ impl Session {
                         active.tree = tree;
                     }
                     active.tree.progress = None;
+                    if let Ok(change) = &outcome
+                        && matches!(change.operation, Transfer::MoveTo(_))
+                    {
+                        self.moved = Some((change.source.clone(), change.selection.clone()));
+                    }
                     active.tree.transfer = Some(outcome);
                 }
             }
@@ -490,6 +507,12 @@ impl Session {
                 };
                 if let Some(outcome) = outcome {
                     active.edit = None;
+                    if let Ok(change) = &outcome
+                        && change.source.is_some()
+                        && let Some(old) = active.tree.path(change.target)
+                    {
+                        self.moved = Some((old.clone(), old.with_file_name(&change.name)));
+                    }
                     active.tree.complete_edit(outcome);
                 }
             }

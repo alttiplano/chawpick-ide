@@ -56,6 +56,7 @@ impl Tabs {
                     });
                 }
             }
+            self.order.sort_by_key(|tab| session.get(tab.id).unwrap().order());
             for i in 0..self.order.len() {
                 self.order[i].label = label(&self.order, i);
             }
@@ -270,6 +271,9 @@ impl Tabs {
             if from != to {
                 let tab = self.order.remove(from);
                 self.order.insert(to, tab);
+                for (index, tab) in self.order.iter().enumerate() {
+                    session.get(tab.id).unwrap().set_order(index);
+                }
                 ui.ctx().request_repaint();
             }
         }

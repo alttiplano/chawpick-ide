@@ -1,4 +1,6 @@
 mod closing;
+mod external;
+mod local;
 pub(super) use closing::Exit;
 mod saving;
 use crate::ide::OpenMode;
@@ -21,11 +23,19 @@ struct Pending {
 
 pub(super) struct Editor {
     documents: Session<FileVersion>,
+    pub(super) profile: Option<std::path::PathBuf>,
+    local: Option<local::Local>,
+    external: external::External,
+    pub(super) watching: bool,
+    pub(super) deferred: Option<crate::ide::ProjectAction>,
+    pub(super) mutating: bool,
+    pub(super) switching: bool,
     saves: saving::Saves,
     closing: Option<closing::Closing>,
     project: Option<NodeId>,
     executor: Executor,
     pending: Vec<Pending>,
+    delayed: Option<(FileRequest, OpenMode)>,
     failed: Option<(FileRequest, ReadError, OpenMode)>,
     preview: Option<DocumentId>,
     focus: bool,
@@ -36,11 +46,19 @@ impl Editor {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             documents: Session::default(),
+            profile: None,
+            local: None,
+            external: Default::default(),
+            watching: false,
+            deferred: None,
+            mutating: false,
+            switching: false,
             saves: Default::default(),
             closing: None,
             project: None,
             executor: executor.clone(),
             pending: vec![],
+            delayed: None,
             failed: None,
             preview: None,
             focus: false,
@@ -49,7 +67,10 @@ impl Editor {
     }
 
     pub(super) fn view(&mut self, code_size: u8) -> crate::ide::EditorView<'_> {
-        let blocked = self.closing.is_some() || self.save_prompt();
+        let blocked = self.closing.is_some()
+            || self.save_prompt()
+            || self.switching
+            || self.local.as_ref().is_some_and(local::Local::awaiting);
         crate::ide::EditorView {
             documents: Some(&mut self.documents),
             preview: self.preview,
@@ -63,16 +84,23 @@ impl Editor {
 
     pub(super) fn clear(&mut self) {
         self.pending.clear();
+        self.delayed = None;
         self.failed = None;
         self.preview = None;
         self.focus = false;
         self.project = None;
         self.documents.clear();
+        self.local = None;
+        self.deferred = None;
+        self.mutating = false;
+        self.switching = false;
+        self.external = Default::default();
         self.saves = Default::default();
         self.closing = None;
     }
 
     pub(super) fn cancel(&mut self) {
+        self.delayed = None;
         self.pending.retain(|p| !p.foreground);
         self.failed = None;
     }
@@ -113,7 +141,11 @@ impl Editor {
     }
 
     pub(super) fn open(&mut self, file: FileRequest, mode: OpenMode) {
-        if self.project != Some(file.project()) {
+        if self.local.as_ref().is_some_and(local::Local::awaiting) {
+            self.delayed = Some((file, mode));
+            return;
+        }
+        if self.project != Some(file.project()) || self.switching {
             return;
         }
         // Promote in place even if the worker has posted a result since the first click.
@@ -144,6 +176,10 @@ impl Editor {
             self.failed = Some((file, ReadError::Unavailable, mode));
             return;
         }
+        self.read(file, mode, true);
+    }
+
+    fn read(&mut self, file: FileRequest, mode: OpenMode, foreground: bool) {
         let (send, result) = mpsc::channel();
         let wake = self.wake.clone();
         let request = file.clone();
@@ -163,9 +199,9 @@ impl Editor {
                 result,
                 _task: task,
                 mode,
-                foreground: true,
+                foreground,
             });
-        } else {
+        } else if foreground {
             self.failed = Some((file, ReadError::Unavailable, mode));
         }
     }
@@ -183,6 +219,12 @@ impl Editor {
         if self.project != root {
             self.clear();
             self.project = root;
+            if let (Some(profile), Some(path)) = (&self.profile, project.root()) {
+                self.local = Some(local::Local::start(
+                    self,
+                    app_editor::persistence::Store::new(profile, path),
+                ));
+            }
         }
         self.pending.retain(|pending| {
             let reply = match pending.result.try_recv() {
@@ -209,6 +251,15 @@ impl Editor {
             }
             false
         });
+        self.poll_local();
+        if !self.local.as_ref().is_some_and(local::Local::awaiting)
+            && let Some((file, mode)) = self.delayed.take()
+        {
+            self.open(file, mode);
+        }
+        if !self.mutating && !self.switching {
+            self.poll_external();
+        }
     }
 }
 

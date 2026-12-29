@@ -184,8 +184,7 @@ impl App {
         if let Some(action) = self.ide.picked_folder() {
             project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
         }
-        self.project.poll();
-        self.editor.poll(&self.project);
+        project::poll(&mut self.project, &mut self.editor, &self.repaint);
         let clicked = self.ide.show(
             ui,
             self.account.session(),
@@ -296,7 +295,7 @@ impl App {
 
 impl eframe::App for &mut App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if ctx.input(|i| i.viewport().close_requested()) && self.editor.protected() {
+        if ctx.input(|i| i.viewport().close_requested()) && self.editor.intercept_close(self.next_window.is_some()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.editor
                 .request_exit(if self.expired { Exit::Expired } else { Exit::Window });
@@ -304,7 +303,10 @@ impl eframe::App for &mut App {
     }
 
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
-        if !self.editor.protected() || self.updates.as_ref().is_some_and(Updates::reopened) {
+        if !self
+            .editor
+            .intercept_close(self.next_window.is_some() || self.updates.as_ref().is_some_and(Updates::reopened))
+        {
             return;
         }
         if let Some(root) = output.viewport_output.get_mut(&egui::ViewportId::ROOT) {
@@ -350,7 +352,8 @@ impl eframe::App for &mut App {
             }
         }
         if self.expired {
-            self.editor.poll(&self.project);
+            project::poll(&mut self.project, &mut self.editor, &self.repaint);
+            self.editor.checkpoint(ui.ctx(), true);
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.label(self.language.text(app_i18n::Text::EditorExpired));
                 if ui.button(self.language.text(app_i18n::Text::EditorSave)).clicked() {
@@ -370,7 +373,11 @@ impl eframe::App for &mut App {
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                project::restart_state(&self.project, self.preference_store.restart_save_state()),
+                if self.editor.storage_failed() {
+                    app_preferences::SaveState::Failed
+                } else {
+                    project::restart_state(&self.project, self.preference_store.restart_save_state())
+                },
                 self.launch,
                 std::mem::take(&mut self.restart_allowed) || !self.editor.protected(),
             ) {
@@ -477,6 +484,7 @@ impl eframe::App for &mut App {
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             frame::resize_edges(ui);
         }
+        self.editor.checkpoint(ui.ctx(), false);
         self.resolve_exit(ui.ctx());
         if self.account.can_confirm_startup()
             && let Some(updates) = &mut self.updates

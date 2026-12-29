@@ -1,4 +1,5 @@
 mod document;
+pub mod persistence;
 pub use document::Snapshot;
 
 pub use document::{Buffer, Document, DocumentId, LineRun};
@@ -20,6 +21,10 @@ impl<V> Default for Session<V> {
 }
 
 impl<V> Session<V> {
+    pub fn entries(&self) -> impl ExactSizeIterator<Item = (&Document, &V)> {
+        self.documents.iter().map(|(d, v)| (d, v))
+    }
+
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Document> {
         self.documents.iter().map(|(document, _)| document)
     }
@@ -90,8 +95,24 @@ impl<V> Session<V> {
         self.documents.clear();
         self.active = None;
     }
-}
 
+    pub fn recover(&mut self, document: Document, version: V) {
+        let id = document.id();
+        self.documents.push((document, version));
+        self.active.get_or_insert(id);
+    }
+
+    pub fn reload(&mut self, id: DocumentId, buffer: Buffer, version: V) {
+        if let Some((doc, v)) = self.documents.iter_mut().find(|(d, _)| d.id() == id) {
+            doc.reload(buffer);
+            *v = version;
+        }
+    }
+
+    pub fn get_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
+        self.documents.iter_mut().find(|(d, _)| d.id() == id).map(|(d, _)| d)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

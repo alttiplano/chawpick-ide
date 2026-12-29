@@ -24,6 +24,16 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoRecentProjects => "No recent projects yet.",
         Text::RevealInExplorer => "Reveal {path} in Explorer",
         Text::CloseTab => "Close tab {name}",
+        Text::EditorReload => "Discard edits and reload",
+        Text::EditorLost => "The original file is unavailable. Save a copy to keep your text.",
+        Text::EditorRecover => "Recover drafts",
+        Text::EditorRecovery => {
+            "Recover {count} unsaved drafts? Files on disk will stay unchanged. Cancel closes the project and keeps the drafts."
+        }
+        Text::EditorLocalFailed => "Could not save the editor session or drafts. Retry before leaving.",
+        Text::EditorRecoveryFailed => {
+            "Could not read the drafts. Retry or close the project to keep the original data."
+        }
         Text::EditorSave => "Save",
         Text::EditorSaveAs => "Save as…",
         Text::EditorDiscard => "Discard changes",

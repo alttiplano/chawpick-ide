@@ -43,7 +43,7 @@ fn refresh_keeps_the_document_when_the_file_row_changes() {
     }
 }
 
-fn load_project(project: &mut app_project::Session, path: &std::path::Path) {
+pub(super) fn load_project(project: &mut app_project::Session, path: &std::path::Path) {
     let (send, ready) = mpsc::channel();
     project.open(&[path.into()], move || send.send(()).unwrap());
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -526,4 +526,131 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
     draw(&mut editor, chord(Key::Z, true));
     assert!(!editor.documents.active().unwrap().is_saved());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{feff}中original\r\n");
+}
+
+#[test]
+fn hidden_tree_external_changes_preserve_identity_and_pending_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    std::fs::write(&path, "first").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (send, ready) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = send.send(());
+    });
+    editor.watching = true;
+    editor.poll(&project);
+    editor.open(
+        FileRequest::at(editor.project.unwrap(), path.clone()).unwrap(),
+        OpenMode::Pin,
+    );
+    let wait = |e: &mut Editor| {
+        ready.recv_timeout(Duration::from_secs(6)).unwrap();
+        e.poll(&project);
+    };
+    wait(&mut editor);
+    let id = editor.documents.active().unwrap().id();
+    std::fs::write(&path, "second").unwrap();
+    wait(&mut editor);
+    assert_eq!(editor.documents.active().unwrap().id(), id);
+    assert_eq!(editor.documents.active().unwrap().char_count(), 6);
+    editor.documents.active_mut().unwrap().replace(0..0, "!");
+    editor.save_active(false);
+    while editor.saving() {
+        wait(&mut editor);
+    }
+    let rev = editor.documents.active().unwrap().revision();
+    assert!(editor.documents.active().unwrap().is_saved());
+    editor.documents.active_mut().unwrap().replace(0..0, "?");
+    std::fs::write(&path, "third").unwrap();
+    while editor.external.conflicts.is_empty() {
+        wait(&mut editor);
+    }
+    assert_eq!(editor.documents.active().unwrap().revision(), rev + 1);
+    assert_eq!(
+        editor
+            .documents
+            .active()
+            .unwrap()
+            .snapshot()
+            .blocks()
+            .collect::<String>(),
+        "?!second"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"third");
+    std::fs::remove_file(&path).unwrap();
+    while editor.external.conflicts.last().is_none_or(|c| c.1.is_ok()) {
+        wait(&mut editor);
+    }
+    assert!(!editor.documents.active().unwrap().is_saved());
+}
+
+#[test]
+fn project_operations_with_no_explorer_serialize_with_saves() {
+    use crate::app::project::{handle, poll};
+    use crate::ide::ProjectAction;
+    use app_project::{EditKind, Transfer};
+    use std::{fs, sync::Mutex, time::Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for folder in ["src", "out", "copies"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    let path = root.join("src/a");
+    fs::write(&path, "one").unwrap();
+    fs::write(root.join("src/taken"), "two").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, root);
+    let mut editor = Editor::new(&Executor::default(), || {});
+    let repaint = Arc::new(Mutex::new(eframe::egui::Context::default()));
+    poll(&mut project, &mut editor, &repaint);
+    editor.documents.open(
+        path.clone(),
+        Buffer::build(["one"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let row = |p: &app_project::Session, name: &str| p.tree().unwrap().find_path(&root.join(name)).unwrap();
+    let run = |p: &mut app_project::Session, e: &mut Editor, action| {
+        handle(p, e, action, &repaint);
+        let start = Instant::now();
+        loop {
+            poll(p, e, &repaint);
+            if !e.saving() && !p.mutating() && e.deferred.is_none() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(6));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let src = row(&project, "src");
+    let (tx, rx) = mpsc::channel();
+    project.load_children(src, move || tx.send(()).unwrap());
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    let file = row(&project, "src/a");
+    let rename = |target, name: &str| ProjectAction::Edit {
+        target,
+        kind: EditKind::Rename,
+        name: name.into(),
+    };
+    run(&mut project, &mut editor, rename(file, "taken"));
+    assert_eq!(editor.documents.active().unwrap().path(), path);
+    editor.documents.active_mut().unwrap().replace(0..0, "!");
+    editor.save_active(false);
+    run(&mut project, &mut editor, rename(file, "b"));
+    assert!(!path.exists());
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("src/b"));
+    let copy = ProjectAction::Transfer(src, Transfer::CopyTo(row(&project, "copies")));
+    run(&mut project, &mut editor, copy);
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("src/b"));
+    let mov = ProjectAction::Transfer(row(&project, "src"), Transfer::MoveTo(row(&project, "out")));
+    handle(&mut project, &mut editor, mov, &repaint);
+    editor.documents.active_mut().unwrap().replace(0..0, "?");
+    editor.save_active(false);
+    run(&mut project, &mut editor, ProjectAction::CancelFile);
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("out/src/b"));
+    assert_eq!(fs::read(root.join("out/src/b")).unwrap(), b"?!one");
+    assert_eq!(fs::read(root.join("copies/src/b")).unwrap(), b"!one");
+    assert!(!root.join("src/b").exists());
 }

@@ -17,6 +17,12 @@ impl Snapshot {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    pub(crate) fn bom(&self) -> bool {
+        self.bom
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.text.len_bytes() + if self.bom { 3 } else { 0 }
+    }
     pub fn blocks(&self) -> impl Iterator<Item = &str> {
         self.bom.then_some("\u{feff}").into_iter().chain(self.text.chunks())
     }
@@ -53,6 +59,7 @@ impl Document {
 
     pub(crate) fn confirm(&mut self, snapshot: Snapshot, path: PathBuf) {
         self.saved = snapshot.text;
+        self.detached = false;
         self.path = path;
         self.refresh_dirty();
     }

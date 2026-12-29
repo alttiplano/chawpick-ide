@@ -2,7 +2,7 @@ use super::{Document, Key, Layout, Ui, Vec2, egui, vec2};
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Selection {
-    anchor: usize,
+    pub(super) anchor: usize,
     pub(super) caret: usize,
     goal_x: Option<f32>,
 }

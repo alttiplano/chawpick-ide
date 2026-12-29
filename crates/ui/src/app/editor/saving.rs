@@ -45,7 +45,7 @@ impl Editor {
         self.saves.running.is_some() && self.saves.destination.as_deref() == Some(path)
     }
 
-    pub(super) fn saving(&self) -> bool {
+    pub(in crate::app) fn saving(&self) -> bool {
         self.saves.running.is_some() || !self.saves.queue.is_empty() || self.saves.prompt.is_some()
     }
     pub(super) fn save_prompt(&self) -> bool {
@@ -79,7 +79,10 @@ impl Editor {
         self.start_next();
     }
 
-    fn start_next(&mut self) {
+    pub(in crate::app) fn start_next(&mut self) {
+        if self.mutating {
+            return;
+        }
         if self.saves.running.is_some() || self.saves.prompt.is_some() {
             return;
         }
