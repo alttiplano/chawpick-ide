@@ -99,7 +99,7 @@ impl ProjectView {
                         continue;
                     }
                     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
-                    guides::branches(ui, rect, row.depth, stride);
+                    self.branches(ui, rect, index, stride);
                     if self.node_row(ui, tree, index, rect) {
                         clicked = Some(index);
                     }

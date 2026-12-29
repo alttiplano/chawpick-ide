@@ -8,16 +8,38 @@ pub(super) fn indent(rect: Rect, depth: usize) -> f32 {
     (depth as f32 * INDENT).min((rect.width() - 78.).max(0.))
 }
 
-pub(super) fn branches(ui: &Ui, rect: Rect, depth: usize, stride: f32) {
-    let stroke = Stroke::new(1., Palette::of(ui.ctx()).muted.gamma_multiply(0.32));
-    let count = depth.min((indent(rect, depth) / INDENT).ceil() as usize);
-    for level in 0..count {
-        let x = rect.left() + 8. + level as f32 * INDENT;
-        ui.painter().vline(x, rect.top()..=rect.top() + stride, stroke);
-    }
-}
-
 impl ProjectView {
+    pub(super) fn branches(&self, ui: &Ui, rect: Rect, index: usize, stride: f32) {
+        let depth = self.rows[index].depth;
+        let count = depth.min((indent(rect, depth) / INDENT).ceil() as usize);
+        if count == 0 {
+            return;
+        }
+        // Use the full tree so scrolling never creates a tip at the viewport edge.
+        let next = self.rows.get(index + 1).map_or(0, |row| row.depth);
+        let stroke = Stroke::new(1., Palette::of(ui.ctx()).muted.gamma_multiply(0.32));
+        let top = rect.top();
+        let bottom = top + stride;
+        for level in 0..count {
+            let mut x = rect.left() + 8. + level as f32 * INDENT;
+            if next > level {
+                ui.painter().vline(x, top..=bottom, stroke);
+                continue;
+            }
+            stroke.round_center_to_pixel(ui.pixels_per_point(), &mut x);
+            let fade_length = stride * 0.75;
+            let fade = egui::epaint::PathStroke::new_uv(stroke.width, move |_, pos| {
+                stroke
+                    .color
+                    .gamma_multiply(((bottom - pos.y) / fade_length).clamp(0., 1.))
+            });
+            ui.painter().add(egui::Shape::line(
+                vec![pos2(x, top), pos2(x, bottom - fade_length), pos2(x, bottom)],
+                fade,
+            ));
+        }
+    }
+
     pub(super) fn active_guide(&self, ui: &Ui, first: usize, stride: f32, height: f32, tree: &app_project::Tree) {
         let (Some(parent), Some(selected)) = (self.parent, self.selected) else {
             return;

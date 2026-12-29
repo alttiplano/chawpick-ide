@@ -74,6 +74,52 @@ fn finish(session: &mut Session, branch: Option<NodeId>) {
 }
 
 #[test]
+fn branch_guides_fade_only_at_the_bottom() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b", "c"] {
+        std::fs::write(dir.path().join(name), []).unwrap();
+    }
+    let session = open(dir.path());
+    let mut view = ProjectView::default();
+    view.sync(session.tree().unwrap());
+    for (theme, scale) in [
+        (egui::Theme::Light, 1.),
+        (egui::Theme::Dark, 1.5),
+        (egui::Theme::Dark, 2.),
+    ] {
+        let window = Window::new(vec2(200., 320.), scale, 1.);
+        window.set_theme(theme);
+        let output = window.run_at(0., vec![], |ui| {
+            for index in 1..=3 {
+                let (_, rect) = ui.allocate_space(vec2(160., 22.));
+                view.branches(ui, rect, index, 26.);
+            }
+        });
+        let tips: Vec<_> = output
+            .shapes
+            .into_iter()
+            .filter_map(|item| {
+                let egui::Shape::Path(path) = item.shape else {
+                    return None;
+                };
+                let egui::epaint::ColorMode::UV(color) = path.stroke.color else {
+                    return None;
+                };
+                assert_eq!(path.points[2].y - path.points[1].y, 26. * 0.75);
+                Some(
+                    path.points
+                        .iter()
+                        .map(|&p| color(item.clip_rect, p).a())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        let alpha = Palette::of(window.context()).muted.gamma_multiply(0.32).a();
+        assert_eq!(tips, [vec![alpha, alpha, 0]]);
+    }
+}
+
+#[test]
 fn inserting_a_batch_preserves_selection_and_refresh_remaps_native_paths() {
     let dir = tempfile::tempdir().unwrap();
     let branch = dir.path().join("branch");
