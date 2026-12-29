@@ -74,7 +74,7 @@ fn menu_fits_and_only_exposes_available_updates() {
                 let out = h.open();
                 for text in [
                     Text::AccentColor,
-                    Text::Explorer,
+                    Text::MenuAgents,
                     Text::SetupLanguage,
                     Text::CheckForUpdates,
                 ] {
@@ -84,21 +84,23 @@ fn menu_fits_and_only_exposes_available_updates() {
                             .contains_rect(find(&out.widgets, language.text(text)).rect)
                     );
                 }
-                let explorer = find(&out.widgets, language.text(Text::Explorer)).rect;
-                assert!(explorer.top() > find(&out.widgets, language.text(Text::AccentColor)).rect.bottom());
-                assert!(explorer.bottom() < find(&out.widgets, language.text(Text::LanguageAndVoice)).rect.top());
+                let agents = find(&out.widgets, language.text(Text::MenuAgents)).rect;
+                assert!(agents.top() > find(&out.widgets, language.text(Text::AccentColor)).rect.bottom());
+                assert!(agents.bottom() < find(&out.widgets, language.text(Text::LanguageAndVoice)).rect.top());
                 assert!(
                     h.window
                         .screen()
                         .contains_rect(find(&out.widgets, &about::title(language)).rect)
                 );
-                assert!(h.menu.swap_icon.is_some());
                 let theme_key = if theme == Theme::Dark {
                     Text::DarkTheme
                 } else {
                     Text::LightTheme
                 };
                 let button = find(&out.widgets, language.text(theme_key)).rect;
+                let side = find(&out.widgets, language.text(Text::AgentsLeft)).rect;
+                assert_eq!(side.right(), button.right());
+                assert_eq!(side.height(), button.height());
                 let hover = h.draw(pointer(button.center(), None));
                 assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Rect(r) if r.rect == button && r.corner_radius.nw > 0)));
@@ -124,24 +126,25 @@ fn menu_fits_and_only_exposes_available_updates() {
 }
 
 #[test]
-fn explorer_row_switches_both_ways_without_closing_or_leaving_pointer_focus() {
+fn only_the_agents_side_value_switches_panels_and_keeps_the_menu_open() {
     for language in Language::ALL {
         let mut h = Harness::new(language);
         let mut out = h.open();
-        let label = language.text(Text::Explorer);
-        for (next, hint) in [
-            (ExplorerSide::Left, Text::MoveExplorerLeft),
-            (ExplorerSide::Right, Text::MoveExplorerRight),
+        let label = find(&out.widgets, language.text(Text::MenuAgents)).rect;
+        for (value, hint, next) in [
+            (Text::AgentsLeft, Text::MoveAgentsRight, ExplorerSide::Left),
+            (Text::AgentsRight, Text::MoveAgentsLeft, ExplorerSide::Right),
         ] {
-            let row = find(&out.widgets, label);
-            assert_eq!(row.description.as_deref(), Some(language.text(hint)));
-            let rect = row.rect;
-            let x = if next == ExplorerSide::Left {
-                rect.left() + 14.
-            } else {
-                rect.right() - 16.
-            };
-            h.click(pos2(x, rect.center().y));
+            let button = find(&out.widgets, language.text(value));
+            assert_eq!(button.description.as_deref(), Some(language.text(hint)));
+            let rect = button.rect;
+            h.click(label.center());
+            h.click(label.right_center().lerp(rect.left_center(), 0.5));
+            assert!(h.action.is_none() && h.menu.is_open());
+            let hover = h.draw(pointer(rect.center(), None));
+            assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Rect(r) if r.rect == rect && r.corner_radius.nw > 0)));
+            h.click(rect.center());
             assert!(matches!(h.action.take(), Some(Clicked::SetExplorerSide(side)) if side == next));
             h.explorer_side = next;
             out = h.draw(vec![]);
@@ -156,7 +159,7 @@ fn explorer_row_switches_both_ways_without_closing_or_leaving_pointer_focus() {
 }
 
 #[test]
-fn keyboard_switches_explorer_and_continues_to_language() {
+fn keyboard_switches_agents_side_and_continues_to_language() {
     let mut h = Harness::new(Language::English);
     h.draw(vec![]);
     h.draw(press(Key::Tab));
@@ -166,7 +169,8 @@ fn keyboard_switches_explorer_and_continues_to_language() {
         h.draw(press(Key::ArrowDown));
     }
     let out = h.draw(vec![]);
-    assert!(outlined(&out, find(&out.widgets, "Explorer").rect));
+    find(&out.widgets, "Agents");
+    assert!(outlined(&out, find(&out.widgets, "Left").rect));
     h.draw(press(Key::Enter));
     assert!(matches!(
         h.action.take(),

@@ -18,7 +18,6 @@ pub(in crate::ide::title_bar) struct Menu {
     trigger: Option<Response>,
     open: bool,
     picker: picker::Picker,
-    swap_icon: Option<egui::TextureHandle>,
     about: Option<about::About>,
 }
 
@@ -113,8 +112,7 @@ impl Menu {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
                         let mut buttons = Vec::with_capacity(9);
-                        let mut action =
-                            appearance(ui, language, selected.explorer_side, &mut self.swap_icon, &mut buttons);
+                        let mut action = appearance(ui, language, selected.explorer_side, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
                         let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
@@ -161,7 +159,6 @@ fn appearance(
     ui: &mut Ui,
     language: Language,
     explorer_side: ExplorerSide,
-    swap_icon: &mut Option<egui::TextureHandle>,
     buttons: &mut Vec<Response>,
 ) -> Option<Clicked> {
     let theme = ui.ctx().theme();
@@ -170,7 +167,7 @@ fn appearance(
         egui::Theme::Light => (Text::LightTheme, ThemeChoice::Dark),
     };
     style::heading(ui, language.text(Text::MenuAppearance));
-    let button = style::theme_button(ui, language.text(Text::SetupTheme), language.text(key));
+    let button = style::value_button(ui, language.text(Text::SetupTheme), language.text(key));
     let mut action = button.clicked().then_some(Clicked::SetTheme(next));
     buttons.push(button);
     let current = Accent::current(ui.ctx());
@@ -208,16 +205,12 @@ fn appearance(
     });
 
     let (value, hint, next) = match explorer_side {
-        ExplorerSide::Right => (Text::ExplorerRight, Text::MoveExplorerLeft, ExplorerSide::Left),
-        ExplorerSide::Left => (Text::ExplorerLeft, Text::MoveExplorerRight, ExplorerSide::Right),
+        ExplorerSide::Right => (Text::AgentsLeft, Text::MoveAgentsRight, ExplorerSide::Left),
+        ExplorerSide::Left => (Text::AgentsRight, Text::MoveAgentsLeft, ExplorerSide::Right),
     };
-    let swap = style::explorer_button(
-        ui,
-        language.text(Text::Explorer),
-        language.text(value),
-        language.text(hint),
-        swap_icon,
-    );
+    let swap = style::value_button(ui, language.text(Text::MenuAgents), language.text(value));
+    ui.ctx()
+        .accesskit_node_builder(swap.id, |node| node.set_description(language.text(hint)));
     if swap.clicked() {
         if swap.clicked_by(egui::PointerButton::Primary) {
             swap.surrender_focus();
