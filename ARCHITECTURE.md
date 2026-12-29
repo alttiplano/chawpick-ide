@@ -24,21 +24,27 @@ IDE/
 │   │   │   │   └── fonts.rs           # Bundled faces, preview families and IDE text styles.
 │   │   │   ├── components/            # Reusable visual controls, monochrome SVG renderer and notice cards.
 │   │   │   └── motion/                # Motion preferences and easing.
+│   │   ├── tasks/                     # Planned shared background jobs and cancellation.
 │   │   └── window/src/                # Native controls, resizing, saved layout, OS appearance and connectivity.
 │   │
 │   ├── features/                      # IDE capabilities.
-│   │   ├── terminal/
+│   │   ├── agents/chat/               # Planned conversation state and agent sessions.
+│   │   ├── development/               # Planned UI-independent engines.
+│   │   │   ├── project/               # Local session, file tree, operations and persistence.
+│   │   │   ├── editor/                # Document buffers, edits and undo history.
+│   │   │   ├── search/                # Project queries and incremental results.
+│   │   │   └── git/                   # Repository operations and change notifications.
+│   │   ├── terminal/                  # Planned terminal support.
 │   │   │   ├── engine/                # PTY processes and sessions.
 │   │   │   └── ui/                    # Terminal rendering, input and tabs.
-│   │   ├── chat/                      # Conversations and their view.
-│   │   ├── git/                       # Repository operations and views.
-│   │   ├── mini_apps/                 # Independent Mini Apps.
-│   │   │   ├── notes/                 # Local Markdown editor and storage (app-notes).
-│   │   │   ├── photopick/             # Image editing.
-│   │   │   ├── compare_code/          # Source code comparison.
-│   │   │   ├── cordpick/              # Communication and screen sharing.
-│   │   │   └── share_code/            # Code image export.
-│   │   └── action_wheel/              # Workspace radial menu (app-action-wheel).
+│   │   └── toolbox/
+│   │       ├── action_wheel/          # Workspace radial menu (app-action-wheel).
+│   │       └── mini_apps/             # Independent Mini Apps.
+│   │           ├── notes/             # Local Markdown editor and storage (app-notes).
+│   │           ├── photopick/         # Planned image editing.
+│   │           ├── compare_code/      # Planned source code comparison.
+│   │           ├── cordpick/          # Planned communication and screen sharing.
+│   │           └── share_code/        # Planned code image export.
 │   │
 │   └── ui/src/                        # Application UI and screen composition.
 │       ├── lib.rs                     # Public App and window exports.
@@ -108,12 +114,19 @@ IDE/
 │           │       ├── style.rs       # Popup surface and dotted placeholders.
 │           │       ├── popup/         # All apps list and the two rows of shortcuts.
 │           │       └── modal/         # Shared modal surface, dismissal and focus.
-│           ├── panels/                # Panel visibility and layout order.
-│           │   ├── left_panel/        # Item selection.
+│           ├── panels/                # Visibility, sizing and interchangeable side panels.
+│           │   ├── panel_agents/      # Placeholder selection list, left by default.
 │           │   │   └── sidebar/       # Planned navigation and panel switching.
-│           │   ├── right_panel/       # Details for the current selection.
-│           │   └── bottom_panel/      # Resizable area below the central workspace.
-│           └── workspace/             # Central area after the edge panels.
+│           │   ├── panel_explorer/    # Placeholder selection details, right by default.
+│           │   │   ├── activity_bar/  # Planned view switcher.
+│           │   │   ├── project_view/  # Planned file tree and file actions.
+│           │   │   ├── search_view/   # Planned search controls and results.
+│           │   │   └── git_view/      # Planned source control view.
+│           │   └── panel_bottom/      # Resizable area below the central workspace.
+│           └── workspace/             # Central area, currently showing the selected item.
+│               ├── welcome/           # Planned folder opening and recent projects.
+│               ├── empty/             # Planned artwork for projects without an open document.
+│               └── code_editor/       # Planned document rendering and editing controls.
 ├── assets/                            # Application icons, artwork and bundled audio.
 ├── public/                            # Repository artwork and translated READMEs.
 ├── packaging/                         # Package targets and platform metadata.

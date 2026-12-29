@@ -16,12 +16,24 @@ use eframe::egui;
 pub(super) use title_bar::Updates;
 
 pub(super) struct Services<'a> {
+    pub frame: &'a eframe::Frame,
+    pub project: &'a app_project::Session,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
     pub connectivity: app_window::OsConnectivity,
 }
 
+pub(super) enum ProjectAction {
+    Open(Vec<std::path::PathBuf>),
+    RejectSelection(app_project::OpenError),
+    Refresh,
+    LoadChildren(app_project::NodeId),
+    CancelOpen,
+    Close,
+}
+
 pub(super) enum Clicked {
+    Project(ProjectAction),
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
     RetrySave,
@@ -42,6 +54,7 @@ pub(super) struct Ide {
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
+    workspace: workspace::Workspace,
     settings: Option<app_settings::Settings>,
     mini_app: Option<status_bar::MiniAppDialog>,
     pub(super) notes: Option<app_notes::Notes>,
@@ -93,6 +106,8 @@ impl Ide {
         store: &mut PreferenceStore,
     ) -> Option<Clicked> {
         let Services {
+            project,
+            frame,
             mut updates,
             radar,
             connectivity,
@@ -100,15 +115,21 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
+        let mut project_action = None;
         if session.is_some() {
             self.panels.set_explorer_side(preferences.explorer_side);
+            self.panels.sizes = preferences.panel_sizes;
             menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
-                self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
+                if project.root().is_some() && self.close_project_pressed(ui.ctx()) {
+                    project_action = Some(ProjectAction::Close);
+                } else {
+                    self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
+                }
             }
         }
         let triggers = self.title_bar.show(
@@ -162,6 +183,7 @@ impl Ide {
                 language,
                 motion,
                 menu: title_bar::MenuSelection {
+                    project_open: project.root().is_some(),
                     voice: preferences.voice.as_deref(),
                     explorer_side: preferences.explorer_side,
                 },
@@ -187,9 +209,23 @@ impl Ide {
                 });
             }
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
-            let bounds = self.show_workspace(ui, language);
+            self.workspace.has_companion = preferences.pet.companion != app_preferences::Companion::None;
+            let drop_blocked = project.root().is_some()
+                || project.status() == app_project::OpenStatus::Opening
+                || self.project_input_blocked(ui.ctx())
+                || triggers.settings.is_some()
+                || updates.as_ref().is_some_and(|u| u.is_open());
+            self.workspace
+                .welcome
+                .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
+            self.panels.explorer_anchor = triggers.panel_left;
+            let (bounds, action) = self.show_workspace(ui, language, project);
+            project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
+            if self.panels.sizes != preferences.panel_sizes {
+                store.set_panel_sizes(self.panels.sizes);
+            }
             self.show_mini_apps(ui, language, Some(store), motion);
             let view = app_settings::View {
                 language,
@@ -213,16 +249,35 @@ impl Ide {
                 None => {}
             }
         }
-        clicked.or(status_action)
+        clicked
+            .or(status_action)
+            .or_else(|| project_action.map(Clicked::Project))
     }
 
-    fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
-        if self.mini_app.is_some()
+    fn close_project_pressed(&self, ctx: &egui::Context) -> bool {
+        !self.project_input_blocked(ctx) && shortcuts::close_project(ctx)
+    }
+
+    fn project_input_blocked(&self, ctx: &egui::Context) -> bool {
+        self.shortcuts_blocked()
+            || self.settings.is_some()
+            || self.title_bar.tools_open()
+            || self.status_bar.start_menu_open()
+            || egui::Popup::is_any_open(ctx)
+            || ctx.text_edit_focused()
+            || ctx.memory(|m| m.top_modal_layer().is_some())
+    }
+
+    fn shortcuts_blocked(&self) -> bool {
+        self.mini_app.is_some()
             || self.wheel.is_some()
             || self.title_bar.avatar_open()
             || self.status_bar.notifications_open()
             || self.status_bar.radar_menu_open()
-        {
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        if self.shortcuts_blocked() {
             return;
         }
         if let Some(settings) = &self.settings {
@@ -359,11 +414,20 @@ impl Ide {
         retry_services
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {
+    pub(super) fn picked_folder(&mut self) -> Option<ProjectAction> {
+        self.workspace.welcome.poll()
+    }
+
+    fn show_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &app_project::Session,
+    ) -> (egui::Rect, Option<ProjectAction>) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let side = self.panels.explorer_side();
-        let selected = self.panels.show(ui, language);
-        workspace::show(ui, selected, language, side)
+        let panel_action = self.panels.show(ui, language, project.tree());
+        let (bounds, action) = self.workspace.show(ui, language, project);
+        (bounds, action.or(panel_action))
     }
 }
 

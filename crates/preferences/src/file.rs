@@ -20,8 +20,8 @@ use serde_json::{Map, Value};
 use app_i18n::Language;
 
 use crate::{
-    AccentChoice, AgentShortcuts, Controls, ExplorerSide, OnboardingStep, Pet, Preferences, RadarPreferences,
-    ThemeChoice, Typography,
+    AccentChoice, AgentShortcuts, Controls, ExplorerSide, OnboardingStep, PanelSizes, Pet, Preferences,
+    RadarPreferences, ThemeChoice, Typography,
 };
 
 // ----------------------------- MARK: File format
@@ -39,6 +39,7 @@ pub(super) enum Change {
     Theme(ThemeChoice),
     Accent(AccentChoice),
     ExplorerSide(ExplorerSide),
+    PanelSizes(PanelSizes),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     Controls(Controls),
@@ -68,6 +69,7 @@ impl Change {
             Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
             Self::Accent(accent) => replace(&mut preferences.accent, *accent),
             Self::ExplorerSide(side) => replace(&mut preferences.explorer_side, *side),
+            Self::PanelSizes(sizes) => replace(&mut preferences.panel_sizes, *sizes),
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
@@ -91,6 +93,7 @@ impl Change {
             Self::Voice(id) => ("voice", id.as_str().into()),
             Self::Accent(accent) => ("accent", serde_json::json!(accent)),
             Self::ExplorerSide(side) => ("explorer_side", serde_json::json!(side)),
+            Self::PanelSizes(sizes) => ("panel_sizes", serde_json::json!(sizes)),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
@@ -149,6 +152,10 @@ fn parse(text: &str) -> Preferences {
 }
 
 fn parse_fields(fields: &Map<String, Value>) -> Preferences {
+    let panel_size = |name: &str| {
+        let value = fields.get("panel_sizes")?.get(name)?.as_u64()?;
+        u16::try_from(value).ok().filter(|&size| size > 0)
+    };
     let flag = |name: &str| fields.get(name).and_then(Value::as_bool).unwrap_or_default();
     Preferences {
         language: fields
@@ -161,6 +168,11 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
             .get("accent")
             .and_then(|value| AccentChoice::deserialize(value).ok())
             .unwrap_or_default(),
+        panel_sizes: PanelSizes {
+            agents_width: panel_size("agents_width"),
+            explorer_width: panel_size("explorer_width"),
+            bottom_height: panel_size("bottom_height"),
+        },
         explorer_side: fields
             .get("explorer_side")
             .and_then(|value| ExplorerSide::deserialize(value).ok())
@@ -463,6 +475,20 @@ mod tests {
             assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["explorer_side"], name);
             assert_eq!(parse(&json).explorer_side, side);
         }
+    }
+
+    #[test]
+    fn missing_or_invalid_panel_sizes_only_reset_the_affected_dimensions() {
+        assert_eq!(parse(r#"{"format":1}"#).panel_sizes, PanelSizes::default());
+        let saved =
+            parse(r#"{"format":1,"panel_sizes":{"agents_width":-10,"explorer_width":381,"bottom_height":90000}}"#);
+        assert_eq!(
+            saved.panel_sizes,
+            PanelSizes {
+                explorer_width: Some(381),
+                ..Default::default()
+            }
+        );
     }
 
     #[test]

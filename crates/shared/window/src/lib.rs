@@ -1,5 +1,6 @@
 mod connectivity;
 mod dialog;
+mod file_drop;
 pub mod frame;
 #[cfg(target_os = "linux")]
 mod portal;
@@ -12,6 +13,7 @@ pub mod test_support;
 
 pub use connectivity::{OsConnectivity, SystemConnectivity};
 pub use dialog::show_dialog;
+pub use file_drop::{FileDrop, FileDrops};
 pub use frame::NATIVE_TITLE_BAR;
 #[cfg(target_os = "linux")]
 pub use portal::SystemAppearance;

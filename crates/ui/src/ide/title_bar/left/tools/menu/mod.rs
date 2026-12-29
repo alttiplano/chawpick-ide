@@ -9,7 +9,7 @@ use app_preferences::{AccentChoice, ExplorerSide, ThemeChoice};
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
 use crate::ide::{
-    Clicked,
+    Clicked, ProjectAction,
     title_bar::{MenuSelection, surface},
 };
 
@@ -100,6 +100,7 @@ impl Menu {
         let ctx = ui.ctx();
         let top = ui.available_rect_before_wrap().top();
         let pos = pos2(ctx.content_rect().left() + 8., top + style::GAP);
+        let mut close_by_keyboard = false;
         let panel = egui::Area::new(trigger.id.with("dropdown"))
             .fixed_pos(pos)
             .default_width(style::WIDTH)
@@ -113,13 +114,26 @@ impl Menu {
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(9);
+                        let mut buttons = Vec::with_capacity(10);
                         let mut action =
                             appearance(ui, language, selected.explorer_side, &mut self.icons, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
                         let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
                         ui.separator();
+                        if selected.project_open {
+                            let close = style::close_project(ui, language.text(Text::CloseProject));
+                            if close.clicked() {
+                                action = Some(Clicked::Project(ProjectAction::Close));
+                                if close.clicked_by(egui::PointerButton::Primary) {
+                                    close.surrender_focus();
+                                    trigger.surrender_focus();
+                                } else {
+                                    close_by_keyboard = true;
+                                }
+                            }
+                            buttons.push(close);
+                        }
                         if updates {
                             let check = style::row(ui, language.text(Text::CheckForUpdates), 32.);
                             style::refresh(ui, check.rect.left_center() + vec2(15., 0.));
@@ -144,7 +158,12 @@ impl Menu {
         let (selection, inside) = self
             .picker
             .overlay(ui, language, selected.voice, &row, panel.response.rect);
-        if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
+        if matches!(action, Some(Clicked::Project(ProjectAction::Close))) {
+            self.open = false;
+            if close_by_keyboard {
+                surface::restore_menu_focus(&trigger);
+            }
+        } else if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
             self.open = false;
             surface::restore_menu_focus(&trigger);
         } else if !trigger.clicked() && !inside && panel.response.clicked_elsewhere() {

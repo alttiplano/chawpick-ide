@@ -26,6 +26,8 @@ fn icons_show_the_correct_side_and_fill() {
 
 fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect) + '_ {
     let mut panels = WorkspacePanels::default();
+    let project = app_project::Session::default();
+    let mut workspace = crate::ide::workspace::Workspace::default();
     let mut controls = Panels::default();
     let mut status = crate::ide::status_bar::StatusBar::default();
     move |events| {
@@ -43,10 +45,9 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 });
             });
             status.show(ui, None, Language::English, None, Default::default());
-            let side = panels.explorer_side();
-            let selected = panels.show(ui, Language::English);
+            panels.show(ui, Language::English, project.tree());
             space = ui.available_rect_before_wrap();
-            crate::ide::workspace::show(ui, selected, Language::English, side);
+            workspace.show(ui, Language::English, &project);
         });
         (widgets, space)
     }
@@ -95,7 +96,7 @@ fn bottom_panel_resizes_between_the_sides_and_restores_its_height() {
 }
 
 #[test]
-fn side_buttons_release_space_independently_and_keep_the_selection() {
+fn side_buttons_release_space_independently_and_keep_the_empty_workspace() {
     for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5)] {
         for theme in [Theme::Light, Theme::Dark] {
             let window = Window::new(size * scale, scale, 1.);
@@ -127,8 +128,8 @@ fn side_buttons_release_space_independently_and_keep_the_selection() {
                 let (widgets, space) = click(pos);
                 let has = |text| widgets.iter().any(|w| w.text == text);
                 assert_eq!(has("Left panel"), show_left);
-                assert_eq!(has("Selected: Second item"), show_right);
-                assert!(has("Second item is open"));
+                assert_eq!(has("Explorer"), show_right);
+                assert!(has("Open Folder"));
                 assert_eq!(space.left(), if show_left { both.left() } else { 0. });
                 assert_eq!(space.right(), if show_right { both.right() } else { size.x });
             }

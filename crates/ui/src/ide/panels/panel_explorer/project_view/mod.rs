@@ -1,0 +1,219 @@
+mod guides;
+mod header;
+mod icons;
+mod rows;
+mod selection;
+
+use crate::ide::ProjectAction;
+use app_design::theme::{Accent, Palette};
+use app_i18n::{Language, Text};
+use app_project::{Children, NodeId, NodeKind, OpenError, Tree};
+use eframe::egui::{self, Ui, vec2};
+use std::{collections::HashMap, path::PathBuf};
+
+#[derive(Default)]
+pub(super) struct ProjectView {
+    root: Option<NodeId>,
+    generation: Option<u64>,
+    revision: u64,
+    expanded: HashMap<NodeId, PathBuf>,
+    rows: Vec<Row>,
+    icons: icons::Icons,
+    selected: Option<usize>,
+    parent: Option<usize>,
+    selection_path: Option<PathBuf>,
+    offset: f32,
+    stride: f32,
+    #[cfg(test)]
+    updates: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Row {
+    id: NodeId,
+    depth: usize,
+    status: bool,
+}
+
+impl ProjectView {
+    pub(super) fn panel(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
+        let action = header::show(ui, language, tree.is_some());
+        let tree = tree?;
+        if matches!(action, Some(header::Action::Collapse)) {
+            self.sync(tree);
+            self.collapse_all(tree);
+        }
+        let load = self.show(ui, language, tree);
+        if matches!(action, Some(header::Action::Refresh)) {
+            Some(ProjectAction::Refresh)
+        } else {
+            load.map(ProjectAction::LoadChildren)
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, language: Language, tree: &Tree) -> Option<NodeId> {
+        self.sync(tree);
+        let height = ui
+            .spacing()
+            .interact_size
+            .y
+            .max(ui.text_style_height(&egui::TextStyle::Body) + 6.)
+            .max(22.);
+        let stride = height + ui.spacing().item_spacing.y;
+        if self.stride > 0. && stride != self.stride {
+            self.offset *= stride / self.stride;
+        }
+        self.stride = stride;
+        let root = tree.root().id();
+        // One keyboard stop keeps focus when the selected row scrolls offscreen.
+        let focus = ui.interact(
+            ui.available_rect_before_wrap(),
+            ui.scope_id().with(("tree", root)),
+            egui::Sense::focusable_noninteractive(),
+        );
+        let load = self.keyboard(ui, &focus, tree, stride);
+        self.icons.begin(ui);
+        let mut clicked = None;
+        let output = egui::ScrollArea::vertical()
+            .id_salt(root)
+            .auto_shrink(false)
+            .vertical_scroll_offset(self.offset)
+            .show_rows(ui, height, self.rows.len(), |ui, visible| {
+                let first = visible.start;
+                for index in visible {
+                    let row = self.rows[index];
+                    if row.status {
+                        let retry = ui
+                            .push_id((row.id, "status"), |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.set_height(height);
+                                    ui.add_space(guides::indent(ui.available_rect_before_wrap(), row.depth));
+                                    branch_status(ui, language, tree.children(row.id))
+                                })
+                                .inner
+                            })
+                            .inner;
+                        if retry {
+                            clicked = Some(index);
+                        }
+                        continue;
+                    }
+                    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+                    self.branches(ui, rect, index, stride);
+                    if self.node_row(ui, tree, index, rect) {
+                        clicked = Some(index);
+                    }
+                }
+                self.active_guide(ui, first, stride, height, tree);
+            });
+        self.offset = output.state.clamped_offset().y;
+        if let Some(index) = clicked {
+            ui.ctx().request_repaint();
+            if self.rows[index].status {
+                return Some(self.rows[index].id);
+            }
+            focus.request_focus();
+            return self.activate(tree, index);
+        }
+        load
+    }
+
+    fn node_row(&mut self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect) -> bool {
+        let row = self.rows[index];
+        let Some(node) = tree.node(row.id) else { return false };
+        let name = node.name().to_string_lossy();
+        let selected = self.selected == Some(index);
+        let palette = Palette::of(ui.ctx());
+        let accent = Accent::of(ui.ctx());
+        let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
+        let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name.as_ref()));
+        let mut label = rect.with_min_x(start.x + 17.);
+        if selected || response.hovered() {
+            ui.painter().rect_filled(
+                label,
+                4.,
+                if selected {
+                    accent.gamma_multiply(0.24)
+                } else {
+                    palette.control_hover
+                },
+            );
+        }
+        let open = self.expanded.contains_key(&row.id);
+        let is_root = row.depth == 0;
+        if !is_root {
+            let icon = egui::Rect::from_center_size(
+                label.left_center() + vec2(5. + icons::SIZE / 2., 0.),
+                egui::Vec2::splat(icons::SIZE),
+            );
+            self.icons.paint(ui, tree, node, row, open, icon);
+            label = label.with_min_x(icon.right());
+        }
+        if node.kind() == NodeKind::Folder {
+            let center = start + vec2(8., 0.);
+            let points = if open {
+                [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
+            } else {
+                [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
+            };
+            ui.painter().add(egui::Shape::line(
+                points.map(|p| center + p).to_vec(),
+                egui::Stroke::new(1.3, palette.foreground),
+            ));
+        }
+        let color = if is_root {
+            Accent::Blue.color(ui.ctx().theme())
+        } else if self.parent == Some(index) {
+            accent
+        } else {
+            palette.foreground
+        };
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            name.into_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            color,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((label.width() - 10.).max(1.));
+        let text = ui.painter().layout_job(job);
+        let truncated = text.elided;
+        ui.painter()
+            .galley(label.left_center() + vec2(5., -text.size().y * 0.5), text, color);
+        let clicked = response.clicked();
+        if truncated {
+            response.on_hover_ui(|ui| {
+                ui.label(node.name().to_string_lossy());
+                if let Some(path) = tree.path(row.id) {
+                    ui.label(path.to_string_lossy());
+                }
+            });
+        }
+        clicked
+    }
+}
+
+fn branch_status(ui: &mut Ui, language: Language, children: Option<Children<'_>>) -> bool {
+    let label = match children {
+        Some(Children::Empty) => Text::EmptyFolder,
+        Some(Children::Loading | Children::Unloaded) => Text::LoadingFolder,
+        Some(Children::Failed(error)) => {
+            let message = match error {
+                OpenError::PermissionDenied => Text::FolderAccessDenied,
+                OpenError::NotFound => Text::FolderNotFound,
+                _ => Text::FolderOpenFailed,
+            };
+            let retry = ui.button(language.text(Text::TryAgain));
+            if retry.clicked_by(egui::PointerButton::Primary) {
+                retry.surrender_focus();
+            }
+            ui.add(egui::Label::new(language.text(message)).truncate());
+            return retry.clicked();
+        }
+        _ => return false,
+    };
+    ui.add(egui::Label::new(language.text(label)).truncate());
+    false
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,213 @@
+mod loading;
+mod sorting;
+
+use crate::OpenError;
+pub(crate) use loading::Listing;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::Weak;
+
+/// A position in an immutable directory listing. Never reused across project opens.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct NodeId {
+    listing: u64,
+    index: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeKind {
+    Folder,
+    File,
+    Link,
+    Other,
+}
+
+pub struct Node {
+    id: NodeId,
+    name: OsString,
+    kind: NodeKind,
+}
+
+impl Node {
+    pub fn id(&self) -> NodeId {
+        self.id
+    }
+
+    pub fn name(&self) -> &OsStr {
+        &self.name
+    }
+
+    pub fn kind(&self) -> NodeKind {
+        self.kind
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Children<'a> {
+    Unloaded,
+    Loading,
+    Empty,
+    Ready(&'a [Node]),
+    Failed(OpenError),
+}
+
+enum Branch {
+    Loading,
+    Loaded(u64),
+    Failed(OpenError),
+}
+
+/// Only the direct children of the root and explicitly requested folders are retained.
+pub struct Tree {
+    root: Node,
+    path: PathBuf,
+    listings: HashMap<u64, Listing>,
+    branches: HashMap<NodeId, Branch>,
+    revision: u64,
+}
+
+impl Tree {
+    pub(crate) fn open(path: &Path, owner: &Weak<()>) -> Result<Self, OpenError> {
+        if !path.metadata()?.is_dir() {
+            return Err(OpenError::ChooseOneFolder);
+        }
+        let listing = Listing::read(path.to_owned(), owner)?;
+        let id = NodeId {
+            listing: listing.id,
+            index: usize::MAX,
+        };
+        Ok(Self {
+            root: Node {
+                id,
+                name: path.file_name().unwrap_or(path.as_os_str()).to_owned(),
+                kind: NodeKind::Folder,
+            },
+            path: path.to_owned(),
+            listings: HashMap::from([(listing.id, listing)]),
+            branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
+            revision: 0,
+        })
+    }
+
+    pub fn requested_folders(&self) -> impl Iterator<Item = (NodeId, PathBuf)> + '_ {
+        self.branches.keys().filter_map(|&id| Some((id, self.path(id)?)))
+    }
+
+    pub(crate) fn refresh(
+        path: &Path,
+        owner: &Weak<()>,
+        root: NodeId,
+        folders: HashSet<PathBuf>,
+    ) -> Result<Self, OpenError> {
+        let mut tree = Self::open(path, owner)?;
+        let listing = tree.root.id.listing;
+        tree.branches.remove(&tree.root.id);
+        tree.root.id = root;
+        tree.branches.insert(root, Branch::Loaded(listing));
+        let mut pending = vec![listing];
+        while let Some(key) = pending.pop() {
+            if owner.strong_count() == 0 {
+                return Err(OpenError::Unavailable);
+            }
+            let listing = &tree.listings[&key];
+            // Only descend through directories still present in their refreshed parent.
+            let requested: Vec<_> = listing
+                .nodes
+                .iter()
+                .filter(|node| node.kind == NodeKind::Folder)
+                .filter(|node| folders.contains(&listing.directory.join(&node.name)))
+                .map(Node::id)
+                .collect();
+            for id in requested {
+                if owner.strong_count() == 0 {
+                    return Err(OpenError::Unavailable);
+                }
+                let path = tree.begin(id).expect("new folder");
+                let result = Listing::branch(path, owner);
+                if let Ok(listing) = &result {
+                    pending.push(listing.id);
+                }
+                tree.finish(id, result);
+            }
+        }
+        Ok(tree)
+    }
+
+    /// Changes when a manual refresh replaces the listings of the same project.
+    pub fn generation(&self) -> u64 {
+        let Branch::Loaded(key) = self.branches[&self.root.id] else {
+            unreachable!()
+        };
+        key
+    }
+
+    pub fn root(&self) -> &Node {
+        &self.root
+    }
+
+    pub fn root_path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Compare within one generation to detect changes without walking loaded branches.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        if id == self.root.id {
+            return Some(&self.root);
+        }
+        self.listings.get(&id.listing)?.nodes.get(id.index)
+    }
+
+    pub fn path(&self, id: NodeId) -> Option<PathBuf> {
+        if id == self.root.id {
+            return Some(self.path.clone());
+        }
+        let listing = self.listings.get(&id.listing)?;
+        Some(listing.directory.join(&listing.nodes.get(id.index)?.name))
+    }
+
+    /// Files, links and IDs from another tree have no branch.
+    pub fn children(&self, id: NodeId) -> Option<Children<'_>> {
+        if self.node(id)?.kind != NodeKind::Folder {
+            return None;
+        }
+        Some(match self.branches.get(&id) {
+            None => Children::Unloaded,
+            Some(Branch::Loading) => Children::Loading,
+            Some(Branch::Failed(error)) => Children::Failed(*error),
+            Some(Branch::Loaded(listing)) => match self.listings[listing].nodes.as_slice() {
+                [] => Children::Empty,
+                nodes => Children::Ready(nodes),
+            },
+        })
+    }
+
+    pub(crate) fn begin(&mut self, id: NodeId) -> Option<PathBuf> {
+        if !matches!(self.children(id), Some(Children::Unloaded | Children::Failed(_))) {
+            return None;
+        }
+        let path = self.path(id)?;
+        self.branches.insert(id, Branch::Loading);
+        self.revision += 1;
+        Some(path)
+    }
+
+    pub(crate) fn finish(&mut self, id: NodeId, result: Result<Listing, OpenError>) {
+        let Some(branch @ Branch::Loading) = self.branches.get_mut(&id) else {
+            return;
+        };
+        *branch = match result {
+            Ok(listing) => {
+                let key = listing.id;
+                self.listings.insert(key, listing);
+                Branch::Loaded(key)
+            }
+            Err(error) => Branch::Failed(error),
+        };
+        self.revision += 1;
+    }
+}

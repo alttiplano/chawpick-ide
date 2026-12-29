@@ -25,7 +25,7 @@ impl Right {
         language: Language,
         motion: MotionPreference,
         panels: PanelControls<'_>,
-    ) -> Option<Response> {
+    ) -> Option<(Response, f32)> {
         let trigger = session.map(|session| {
             let response = self.avatar.show(ui, session);
             if response.clicked()
@@ -35,9 +35,10 @@ impl Right {
                 updates.dismiss();
             }
             separator(ui, ui.spacing().item_spacing.x);
-            self.panels
+            let panel_left = self
+                .panels
                 .show(ui, language, panels.visibility, panels.shortcuts.panels, motion);
-            response
+            (response, panel_left)
         });
         if let Some(updates) = updates {
             if session.is_some() && updates.has_title_action() {

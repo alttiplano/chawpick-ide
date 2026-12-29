@@ -20,8 +20,4 @@ impl AgentsPanel {
             }
         });
     }
-
-    pub(super) fn selected(&self) -> Option<&'static str> {
-        self.selected.map(|index| ITEMS[index])
-    }
 }

@@ -5,8 +5,9 @@ members = [
     "crates/account",
     "crates/audio",
     "crates/brand",
-    "crates/features/action_wheel",
-    "crates/features/mini_apps/notes",
+    "crates/features/development/project",
+    "crates/features/toolbox/action_wheel",
+    "crates/features/toolbox/mini_apps/notes",
     "crates/ui/src/ide/title_bar/left/tools/radar/engine",
     "crates/ui/src/ide/title_bar/left/tools/settings",
     "crates/i18n",
@@ -19,6 +20,11 @@ members = [
     "crates/voice",
 ]
 default-members = ["apps/chawpick-ide"]
+
+# GNOME delivers drops to one data device. Share egui-winit's clipboard device
+# until winit provides native Wayland file events (rust-windowing/winit#1881).
+[patch.crates-io]
+smithay-clipboard = { path = "crates/shared/window/vendor/smithay-clipboard" }
 
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
 [workspace.package]
@@ -37,12 +43,13 @@ app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
-app-notes = { path = "crates/features/mini_apps/notes" }
+app-project = { path = "crates/features/development/project" }
+app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
 url = "2.5.9" # Validate Markdown web links
 pulldown-cmark = { version = "0.9.6", default-features = false } # Markdown events and source ranges
-rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file dialogs
-app-action-wheel = { path = "crates/features/action_wheel" }
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file and project folder dialogs
+app-action-wheel = { path = "crates/features/toolbox/action_wheel" }
 app-radar = { path = "crates/ui/src/ide/title_bar/left/tools/radar/engine" }
 app-settings = { path = "crates/ui/src/ide/title_bar/left/tools/settings" }
 app-ui = { path = "crates/ui" }
@@ -90,6 +97,8 @@ rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, owners
 # The desktop's light or dark mode on Linux (app-window), from the XDG portal. egui's accessibility and
 # the keychain already build zbus with these features.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+smithay-clipboard = "=0.7.3"
+percent-encoding = "2.3.2" # Decode Wayland file names as Unix bytes without URL path normalization
 
 # `cargo run`: our code lightly optimised, dependencies (egui) fully optimised so the UI is smooth.
 [profile.dev]

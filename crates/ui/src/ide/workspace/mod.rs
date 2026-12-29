@@ -1,30 +1,79 @@
+mod empty;
+mod welcome;
+
+use super::ProjectAction;
 use app_i18n::{Language, Text};
-use app_preferences::ExplorerSide;
+use app_project::{OpenError, OpenStatus, Session};
 use eframe::egui;
 
-pub(super) fn show(
+#[derive(Default)]
+pub(super) struct Workspace {
+    pub(super) welcome: welcome::Welcome,
+    pub(super) has_companion: bool,
+    empty: empty::Empty,
+}
+
+impl Workspace {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &Session,
+    ) -> (egui::Rect, Option<ProjectAction>) {
+        let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
+            OpenStatus::Idle if project.root().is_none() => self.welcome.show(ui, language, project.recent()),
+            OpenStatus::Idle => {
+                self.empty.show(ui, language, self.has_companion);
+                None
+            }
+            OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
+            OpenStatus::Failed { error, retry } => {
+                let message = match error {
+                    OpenError::ChooseOneFolder => Text::ChooseOneFolder,
+                    OpenError::NotFound => Text::FolderNotFound,
+                    OpenError::PermissionDenied => Text::FolderAccessDenied,
+                    OpenError::Unavailable => Text::FolderOpenFailed,
+                };
+                let action = status(ui, language, message, retry);
+                if project.root().is_none() {
+                    action.or_else(|| self.welcome.show(ui, language, project.recent()))
+                } else {
+                    action
+                }
+            }
+        });
+        (panel.response.rect, panel.inner)
+    }
+}
+
+fn status(
     ui: &mut egui::Ui,
-    selected: Option<&str>,
     language: Language,
-    explorer_side: ExplorerSide,
-) -> egui::Rect {
-    let text = match selected {
-        Some(item) => format!("{item} is open"),
-        None => language
-            .text(match explorer_side {
-                ExplorerSide::Right => Text::PickItemLeft,
-                ExplorerSide::Left => Text::PickItemRight,
-            })
-            .to_owned(),
-    };
-    egui::CentralPanel::default()
-        .show(ui, |ui| {
-            ui.centered_and_justified(|ui| {
-                ui.add(egui::Label::new(egui::RichText::new(text).heading()).selectable(false));
-            });
-        })
-        .response
-        .rect
+    message: Text,
+    retry: Option<&std::path::Path>,
+) -> Option<ProjectAction> {
+    ui.vertical_centered(|ui| {
+        ui.add_space(if message == Text::OpeningFolder {
+            ui.available_height() * 0.4
+        } else {
+            6.
+        });
+        ui.label(language.text(message));
+        if let Some(path) = retry
+            && ui.button(language.text(Text::TryAgain)).clicked()
+        {
+            return Some(ProjectAction::Open(vec![path.to_owned()]));
+        }
+        let dismiss = if message == Text::OpeningFolder {
+            Text::Cancel
+        } else {
+            Text::Close
+        };
+        ui.button(language.text(dismiss))
+            .clicked()
+            .then_some(ProjectAction::CancelOpen)
+    })
+    .inner
 }
 
 pub(super) fn companion(
@@ -60,5 +109,57 @@ pub(super) fn companion(
             egui::FontId::proportional(13.),
             app_design::theme::Palette::of(ui.ctx()).muted,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Window, find, press};
+    use app_window::test_support::pointer;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn opening_can_be_cancelled_and_errors_can_be_retried_without_showing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        for (size, theme) in [
+            (crate::MIN_SIZE, egui::Theme::Light),
+            (crate::INITIAL_SIZE, egui::Theme::Dark),
+        ] {
+            for language in Language::ALL {
+                let window = Window::new(size, 1., 1.);
+                window.set_theme(theme);
+                let draw = |project: &Session, events| {
+                    let mut action = None;
+                    let widgets = window.frame(events, |ui| {
+                        action = action.take().or(Workspace::default().show(ui, language, project).1);
+                    });
+                    (widgets, action)
+                };
+                let mut project = Session::default();
+                let (wake, ready) = mpsc::channel();
+                project.open(std::slice::from_ref(&missing), move || wake.send(()).unwrap());
+                let (opening, _) = draw(&project, vec![]);
+                find(&opening, language.text(Text::OpeningFolder));
+                let cancel = find(&opening, language.text(Text::Cancel)).rect.center();
+                draw(&project, pointer(cancel, Some(true)));
+                assert!(matches!(
+                    draw(&project, pointer(cancel, Some(false))).1,
+                    Some(ProjectAction::CancelOpen)
+                ));
+
+                ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                project.poll();
+                let (failed, _) = draw(&project, vec![]);
+                find(&failed, language.text(Text::FolderNotFound));
+                find(&failed, language.text(Text::TryAgain));
+                assert!(failed.iter().all(|w| !w.text.contains("missing")));
+                draw(&project, press(egui::Key::Tab));
+                let (_, retry) = draw(&project, press(egui::Key::Enter));
+                assert!(matches!(retry, Some(ProjectAction::Open(paths)) if paths == std::slice::from_ref(&missing)));
+            }
+        }
     }
 }

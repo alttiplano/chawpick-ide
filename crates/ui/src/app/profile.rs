@@ -14,6 +14,7 @@ impl App {
     }
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
+        self.project.leave_profile();
         self.control_sync = Default::default();
         self.note_sync = Default::default();
         self.preference_store.close_profile();

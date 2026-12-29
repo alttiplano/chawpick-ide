@@ -39,6 +39,15 @@ pub enum OnboardingStep {
     GetStarted,
 }
 
+/// Logical points per panel, independent of screen scale and explorer position.
+/// An unset dimension follows the current layout's default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PanelSizes {
+    pub agents_width: Option<u16>,
+    pub explorer_width: Option<u16>,
+    pub bottom_height: Option<u16>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Preferences {
     /// `None` until the user explicitly chooses a language.
@@ -50,6 +59,7 @@ pub struct Preferences {
     pub theme: ThemeChoice,
     pub accent: AccentChoice,
     pub explorer_side: ExplorerSide,
+    pub panel_sizes: PanelSizes,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
     pub controls: Controls,

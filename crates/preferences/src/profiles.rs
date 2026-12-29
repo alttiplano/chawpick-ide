@@ -318,6 +318,43 @@ mod tests {
     }
 
     #[test]
+    fn panel_sizes_merge_per_dimension_and_stay_in_the_local_profile() {
+        use crate::PanelSizes;
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            let mut store = PreferenceStore::device(Some(dir.path().join(profile::DEVICE)));
+            enter(&mut store, WEB, A);
+            store
+        };
+        let mut first = open();
+        let mut second = open();
+        first.set_panel_sizes(PanelSizes {
+            agents_width: Some(226),
+            bottom_height: Some(155),
+            ..Default::default()
+        });
+        second.set_panel_sizes(PanelSizes {
+            explorer_width: Some(365),
+            ..Default::default()
+        });
+        drop(first);
+        drop(second);
+        let mut restored = open();
+        assert_eq!(
+            restored.preferences().panel_sizes,
+            PanelSizes {
+                agents_width: Some(226),
+                explorer_width: Some(365),
+                bottom_height: Some(155)
+            }
+        );
+        restored.close_profile();
+        assert_eq!(restored.preferences().panel_sizes, PanelSizes::default());
+        enter(&mut restored, WEB, B);
+        assert_eq!(restored.preferences().panel_sizes, PanelSizes::default());
+    }
+
+    #[test]
     fn switching_accounts_and_restarting_without_network_keeps_the_draft_separate() {
         let dir = tempfile::tempdir().unwrap();
         let device = dir.path().join(profile::DEVICE);
