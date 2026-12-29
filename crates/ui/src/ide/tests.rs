@@ -647,3 +647,62 @@ fn close_project_ignores_repeats_and_preserves_the_text_editing_chord() {
         assert!(ui.input(|i| i.key_pressed(key)));
     });
 }
+
+#[test]
+fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
+    use app_window::test_support::pointer;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("example");
+    std::fs::create_dir_all(root.join("src").join("项目")).unwrap();
+    let mut project = app_project::Session::default();
+    let (send, ready) = mpsc::channel();
+    project.open(&[root], move || send.send(()).unwrap());
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    for theme in [Theme::Light, Theme::Dark] {
+        let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut ide = Ide::default();
+        let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
+            let mut load = None;
+            let widgets = window.frame(events, |ui| {
+                if let Some(ProjectAction::LoadChildren(id)) = ide.show_workspace(ui, Language::English, project).1 {
+                    load = Some(id);
+                }
+            });
+            (widgets, load)
+        };
+        let (initial, _) = draw(&window, &mut ide, &project, vec![]);
+        assert!(!initial.iter().any(|w| w.text == "项目"));
+        let child = find(&initial, "src").rect;
+        assert!(child.left() > find(&initial, "example").rect.left());
+        draw(&window, &mut ide, &project, pointer(child.center(), Some(true)));
+        let (_, load) = draw(&window, &mut ide, &project, pointer(child.center(), Some(false)));
+        if theme == Theme::Light {
+            let (wake, received) = mpsc::channel();
+            project.load_children(load.unwrap(), move || wake.send(()).unwrap());
+            find(&draw(&window, &mut ide, &project, vec![]).0, "Loading folder…");
+            received.recv_timeout(Duration::from_secs(5)).unwrap();
+            project.poll();
+        } else {
+            assert!(load.is_none());
+        }
+        window.resize(crate::MIN_SIZE, 1., 1.);
+        for visible in [true, false, true] {
+            let (widgets, load) = draw(&window, &mut ide, &project, vec![]);
+            assert!(load.is_none());
+            assert_eq!(widgets.iter().any(|w| w.text == "项目"), visible);
+            let pos = find(&widgets, "src").rect.center();
+            for pressed in [true, false] {
+                assert!(
+                    draw(&window, &mut ide, &project, pointer(pos, Some(pressed)))
+                        .1
+                        .is_none()
+                );
+            }
+        }
+    }
+}

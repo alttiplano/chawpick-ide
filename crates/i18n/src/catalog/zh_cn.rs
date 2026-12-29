@@ -25,6 +25,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoRecentProjects => "暂无最近打开的项目。",
         Text::NoFileOpen => "尚未打开文件",
         Text::OpeningFolder => "正在打开文件夹…",
+        Text::LoadingFolder => "正在加载文件夹…",
+        Text::EmptyFolder => "空文件夹",
         Text::ChooseOneFolder => "请选择一个文件夹打开。",
         Text::FolderNotFound => "找不到该文件夹。",
         Text::FolderAccessDenied => "你没有权限打开此文件夹。",

@@ -38,6 +38,8 @@ texts! {
     NoRecentProjects,
     NoFileOpen,
     OpeningFolder,
+    LoadingFolder,
+    EmptyFolder,
     ChooseOneFolder,
     FolderNotFound,
     FolderAccessDenied,

@@ -4,16 +4,16 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 
 pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc<Mutex<egui::Context>>) {
-    match action {
-        ProjectAction::Open(paths) => {
-            let target = Arc::downgrade(repaint);
-            project.open(&paths, move || {
-                if let Some(target) = target.upgrade() {
-                    let ctx = target.lock().expect("window context").clone();
-                    ctx.request_repaint();
-                }
-            });
+    let target = Arc::downgrade(repaint);
+    let wake = move || {
+        if let Some(target) = target.upgrade() {
+            let ctx = target.lock().expect("window context").clone();
+            ctx.request_repaint();
         }
+    };
+    match action {
+        ProjectAction::Open(paths) => project.open(&paths, wake),
+        ProjectAction::LoadChildren(id) => project.load_children(id, wake),
         ProjectAction::RejectSelection(error) => project.reject_selection(error),
         ProjectAction::CancelOpen => project.cancel_open(),
         ProjectAction::Close => project.close(),

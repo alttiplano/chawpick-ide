@@ -1,12 +1,28 @@
+mod project_view;
+
+use app_i18n::Language;
+use app_project::{NodeId, Tree};
 use eframe::egui;
-use std::path::Path;
 
-pub(super) fn show(ui: &mut egui::Ui, heading: &str, root: Option<&Path>) {
-    ui.heading(heading);
-    ui.separator();
+#[derive(Default)]
+pub(super) struct Explorer {
+    project: project_view::ProjectView,
+}
 
-    if let Some(root) = root {
-        let name = root.file_name().unwrap_or(root.as_os_str());
-        ui.add(egui::Label::new(name.to_string_lossy()).truncate());
+impl Explorer {
+    pub(super) fn set_root(&mut self, root: Option<NodeId>) {
+        self.project.set_root(root);
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: &str,
+        language: Language,
+        tree: Option<&Tree>,
+    ) -> Option<NodeId> {
+        ui.heading(heading);
+        ui.separator();
+        self.project.show(ui, language, tree?)
     }
 }

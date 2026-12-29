@@ -31,6 +31,7 @@ pub(super) struct Panels {
     pub(super) visibility: Visibility,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
+    explorer: panel_explorer::Explorer,
 }
 
 impl Panels {
@@ -41,7 +42,12 @@ impl Panels {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language, root: Option<&std::path::Path>) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        tree: Option<&app_project::Tree>,
+    ) -> Option<app_project::NodeId> {
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
@@ -52,15 +58,21 @@ impl Panels {
                 .show(ui, |ui| self.agents.show(ui, agents.heading(language)));
         }
 
+        self.explorer.set_root(tree.map(|tree| tree.root().id()));
+        let mut load = None;
         if explorer.visible(&self.visibility) {
-            explorer
+            load = explorer
                 .panel(EXPLORER_ID)
-                .show(ui, |ui| panel_explorer::show(ui, explorer.heading(language), root));
+                .show(ui, |ui| {
+                    self.explorer.show(ui, explorer.heading(language), language, tree)
+                })
+                .inner;
         }
 
         if self.visibility.bottom {
             panel_bottom::show(ui, language);
         }
+        load
     }
 }
 

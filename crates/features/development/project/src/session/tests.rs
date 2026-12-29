@@ -123,7 +123,7 @@ fn permission_denied_is_retryable_and_keeps_the_current_project() {
     session.open_with(
         std::slice::from_ref(&denied),
         move || wake.send(()).unwrap(),
-        |_| Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
+        |_, _| Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
     );
     done.recv_timeout(TIMEOUT).unwrap();
     session.poll();
@@ -169,10 +169,10 @@ fn block_check(session: &mut Session, path: &Path) -> (mpsc::Sender<()>, Receive
     session.open_with(
         &[path.into()],
         move || wake.send(()).unwrap(),
-        move |candidate| {
+        move |candidate, token| {
             entered.send(std::thread::current().id()).unwrap();
             wait.recv_timeout(TIMEOUT).unwrap();
-            validate_folder(candidate)
+            Tree::open(candidate, token)
         },
     );
     assert_ne!(checking.recv_timeout(TIMEOUT).unwrap(), std::thread::current().id());
@@ -260,3 +260,5 @@ fn history_follows_confirmed_opens_and_survives_project_close() {
     assert_eq!(session.recent(), expected);
     assert!(Session::default().recent().is_empty());
 }
+
+mod tree;

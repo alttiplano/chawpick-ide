@@ -24,6 +24,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::NoRecentProjects => "No recent projects yet.",
         Text::NoFileOpen => "No file open",
         Text::OpeningFolder => "Opening folder…",
+        Text::LoadingFolder => "Loading folder…",
+        Text::EmptyFolder => "Empty folder",
         Text::ChooseOneFolder => "Choose a single folder to open.",
         Text::FolderNotFound => "The folder could not be found.",
         Text::FolderAccessDenied => "You don’t have permission to open this folder.",

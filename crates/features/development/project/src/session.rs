@@ -1,7 +1,9 @@
-use crate::tasks::FolderChecks;
+use crate::tasks::FolderTasks;
+use crate::tree::{Listing, NodeId, Tree};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Weak};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenError {
@@ -35,7 +37,8 @@ enum Request {
     Idle,
     Opening {
         path: PathBuf,
-        result: Receiver<Result<(), OpenError>>,
+        owner: Arc<()>,
+        result: Receiver<Result<Tree, OpenError>>,
     },
     Failed {
         error: OpenError,
@@ -43,19 +46,29 @@ enum Request {
     },
 }
 
+struct ActiveProject {
+    tree: Tree,
+    owner: Arc<()>,
+    pending: Vec<(NodeId, Receiver<Result<Listing, OpenError>>)>,
+}
+
 /// One local project per window and profile.
 #[derive(Default)]
 pub struct Session {
-    root: Option<PathBuf>,
+    active: Option<ActiveProject>,
     recent: Vec<PathBuf>,
     request: Request,
-    checks: FolderChecks,
+    tasks: FolderTasks,
 }
 
 impl Session {
     /// The last successfully opened root remains active while validating its replacement.
     pub fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
+        self.tree().map(Tree::root_path)
+    }
+
+    pub fn tree(&self) -> Option<&Tree> {
+        self.active.as_ref().map(|active| &active.tree)
     }
 
     /// Successfully opened folders, newest first, for this profile only.
@@ -77,7 +90,7 @@ impl Session {
     /// An empty selection cancels opening. Asynchronous completion wakes the owner
     /// after publishing the result, which the owner applies with poll().
     pub fn open(&mut self, paths: &[PathBuf], wake: impl FnOnce() + Send + 'static) {
-        self.open_with(paths, wake, validate_folder);
+        self.open_with(paths, wake, Tree::open);
     }
 
     /// Report a selection that could not be resolved to a local path.
@@ -90,7 +103,7 @@ impl Session {
         &mut self,
         paths: &[PathBuf],
         wake: impl FnOnce() + Send + 'static,
-        validate: impl FnOnce(&Path) -> Result<(), OpenError> + Send + 'static,
+        validate: impl FnOnce(&Path, &Weak<()>) -> Result<Tree, OpenError> + Send + 'static,
     ) {
         let [path] = paths else {
             if paths.is_empty() {
@@ -108,14 +121,17 @@ impl Session {
         self.cancel_open();
         let (send, result) = mpsc::sync_channel(1);
         let candidate = path.clone();
-        let started = self.checks.start(move || {
-            if send.send(validate(&candidate)).is_ok() {
+        let owner = Arc::new(());
+        let token = Arc::downgrade(&owner);
+        let started = self.tasks.open(move || {
+            if send.send(validate(&candidate, &token)).is_ok() {
                 wake();
             }
         });
         self.request = match started {
             Ok(()) => Request::Opening {
                 path: path.clone(),
+                owner,
                 result,
             },
             Err(_) => Request::Failed {
@@ -125,8 +141,50 @@ impl Session {
         };
     }
 
+    /// Load a closed folder or retry a failed listing. Reopening a cached folder needs no I/O.
+    pub fn load_children(&mut self, id: NodeId, wake: impl FnOnce() + Send + 'static) {
+        self.load_with(id, wake, Listing::branch);
+    }
+
+    fn load_with(
+        &mut self,
+        id: NodeId,
+        wake: impl FnOnce() + Send + 'static,
+        read: impl FnOnce(PathBuf, &Weak<()>) -> Result<Listing, OpenError> + Send + 'static,
+    ) {
+        let Some(active) = &mut self.active else { return };
+        let Some(path) = active.tree.begin(id) else { return };
+        let token = Arc::downgrade(&active.owner);
+        let (send, result) = mpsc::sync_channel(1);
+        let started = self.tasks.read(move || {
+            if send.send(read(path, &token)).is_ok() {
+                wake();
+            }
+        });
+        if started.is_ok() {
+            active.pending.push((id, result));
+        } else {
+            active.tree.finish(id, Err(OpenError::Unavailable));
+        }
+    }
+
     pub fn poll(&mut self) {
-        let Request::Opening { path, result } = &mut self.request else {
+        self.poll_open();
+        if let Some(active) = &mut self.active {
+            active.pending.retain(|(id, result)| {
+                let outcome = match result.try_recv() {
+                    Ok(result) => result,
+                    Err(TryRecvError::Empty) => return true,
+                    Err(TryRecvError::Disconnected) => Err(OpenError::Unavailable),
+                };
+                active.tree.finish(*id, outcome);
+                false
+            });
+        }
+    }
+
+    fn poll_open(&mut self) {
+        let Request::Opening { path, owner, result } = &mut self.request else {
             return;
         };
         let outcome = match result.try_recv() {
@@ -135,11 +193,16 @@ impl Session {
             Err(TryRecvError::Disconnected) => Err(OpenError::Unavailable),
         };
         self.request = match outcome {
-            Ok(()) => {
+            Ok(tree) => {
                 self.recent.retain(|previous| previous != path);
-                self.recent.insert(0, path.clone());
+                self.recent.insert(0, std::mem::take(path));
                 self.recent.truncate(16);
-                self.root = Some(std::mem::take(path));
+                self.tasks.cancel_reads();
+                self.active = Some(ActiveProject {
+                    tree,
+                    owner: owner.clone(),
+                    pending: Vec::new(),
+                });
                 Request::Idle
             }
             Err(error) => Request::Failed {
@@ -151,27 +214,19 @@ impl Session {
 
     pub fn cancel_open(&mut self) {
         self.request = Request::Idle;
-        self.checks.cancel_queued();
+        self.tasks.cancel_open();
     }
 
     pub fn close(&mut self) {
         self.cancel_open();
-        self.root = None;
+        self.tasks.cancel_reads();
+        self.active = None;
     }
 
     pub fn leave_profile(&mut self) {
         self.close();
         self.recent.clear();
     }
-}
-
-fn validate_folder(path: &Path) -> Result<(), OpenError> {
-    if !path.metadata()?.is_dir() {
-        return Err(OpenError::ChooseOneFolder);
-    }
-    // Test listing access without scanning the subtree or reading file contents.
-    path.read_dir()?.next().transpose()?;
-    Ok(())
 }
 
 #[cfg(test)]
