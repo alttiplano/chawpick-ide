@@ -83,7 +83,7 @@ impl Worker {
         let (requests, queue) = mpsc::channel::<usize>();
         let (ready, results) = mpsc::channel();
         thread::Builder::new()
-            .name("explorer-icons".into())
+            .name("filesystem-icons".into())
             .spawn(move || {
                 for id in queue {
                     if ready.send((id, render(SVG[id], pixels, theme))).is_err() {
@@ -98,7 +98,7 @@ impl Worker {
 }
 
 fn upload(ctx: &Context, image: Option<ColorImage>) -> Option<TextureHandle> {
-    Some(ctx.load_texture("explorer_icon", image?, TextureOptions::LINEAR))
+    Some(ctx.load_texture("filesystem_icon", image?, TextureOptions::LINEAR))
 }
 
 pub(super) fn render(svg: &str, pixels: u32, theme: Theme) -> Option<ColorImage> {

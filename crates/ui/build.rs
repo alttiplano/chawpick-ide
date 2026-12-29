@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
 };
 
-const MANIFEST: &str = "../../assets/icons/explorer/manifest.json";
+const MANIFEST: &str = "../../assets/icons/filesystem/manifest.json";
 
 fn is_kebab_case(name: &str) -> bool {
     name.split('-')
@@ -19,7 +19,7 @@ fn main() {
     let theme: Value = serde_json::from_slice(&fs::read(MANIFEST).unwrap()).unwrap();
     let definitions = theme["iconDefinitions"].as_object().unwrap();
     for id in definitions.keys() {
-        assert!(is_kebab_case(id), "Expected a kebab-case explorer icon ID: {id}");
+        assert!(is_kebab_case(id), "Expected a kebab-case filesystem icon ID: {id}");
     }
     let paths: BTreeSet<_> = definitions.values().map(|v| v.as_str().unwrap()).collect();
     let indices: BTreeMap<_, _> = paths.iter().copied().enumerate().map(|(i, path)| (path, i)).collect();
@@ -29,9 +29,9 @@ fn main() {
     for path in &paths {
         assert!(
             matches!(path.split_once('/'), Some(("files" | "folders", name)) if name.strip_suffix(".svg").is_some_and(is_kebab_case)),
-            "Invalid explorer icon path: {path}"
+            "Invalid filesystem icon path: {path}"
         );
-        writeln!(code, "app_assets::icon!(\"explorer/{path}\"),").unwrap();
+        writeln!(code, "app_assets::icon!(\"filesystem/{path}\"),").unwrap();
     }
     code.push_str("];\n#[cfg(test)] pub(super) static IDS: &[(&str, usize)] = &[\n");
     for (id, path) in definitions {
@@ -82,5 +82,5 @@ fn main() {
         code.push_str("];\n");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(out.join("explorer_icons.rs"), code).unwrap();
+    fs::write(out.join("filesystem_icons.rs"), code).unwrap();
 }

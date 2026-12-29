@@ -178,7 +178,7 @@ fn aliases_share_the_same_svg() {
 
 #[test]
 fn svg_files_match_the_manifest_without_duplicate_artwork() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons/explorer");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons/filesystem");
     let mut paths = BTreeSet::new();
     for dir in ["files", "folders"] {
         for entry in root.join(dir).read_dir().unwrap() {
