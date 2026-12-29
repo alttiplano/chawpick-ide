@@ -3,6 +3,7 @@ use app_window::test_support::{Window, find, pointer};
 use egui::{Event, vec2};
 use std::{fs, path::Path, thread};
 
+#[track_caller]
 fn wait_until(mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ready() {
@@ -11,6 +12,7 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
     }
 }
 
+#[track_caller]
 fn open(window: &Window, root: &Path) -> Notes {
     let mut app = Notes::open(window.context(), Some(root.to_owned()));
     wait_until(|| {
@@ -31,16 +33,26 @@ fn offline_typing_autosaves_flushes_on_close_and_isolates_profiles() {
     app.act(Action::New("Agenda".into()), window.context());
     let id = app.notes[0].id.clone();
     let content = a.join(&id).join("content.md");
-    let mut draw = |events| window.frame(events, |ui| app.show(ui, Language::English));
-    draw(vec![]);
-    draw(vec![Event::Text("# Café".into())]);
-    assert_ne!(fs::read_to_string(&content).unwrap_or_default(), "# Café");
     wait_until(|| {
-        draw(vec![]);
-        fs::read_to_string(&content).unwrap_or_default() == "# Café"
+        app.poll();
+        assert!(app.notes[0].failure.is_none(), "initial note save failed");
+        app.notes[0].save == LocalSave::Saved
+    });
+    let draw = |app: &mut Notes, events| window.frame(events, |ui| app.show(ui, Language::English));
+    draw(&mut app, vec![]);
+    draw(&mut app, vec![Event::Text("# Café".into())]);
+    assert_eq!(app.notes[0].save, LocalSave::Dirty);
+    assert!(app.due.is_some());
+    assert_eq!(fs::read_to_string(&content).unwrap(), "");
+    // Wait for the writer's acknowledgement before opening the file it replaces.
+    wait_until(|| {
+        draw(&mut app, vec![]);
+        assert!(app.notes[0].failure.is_none(), "autosave failed");
+        app.notes[0].save == LocalSave::Saved
     });
     assert_eq!(fs::read_to_string(&content).unwrap(), "# Café");
-    draw(vec![Event::Text(" 中文".into())]);
+    draw(&mut app, vec![Event::Text(" 中文".into())]);
+    assert!(app.due.is_some());
     app.close(window.context());
     drop(app);
     assert_eq!(fs::read_to_string(&content).unwrap(), "# Café 中文");
