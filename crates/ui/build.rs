@@ -26,7 +26,7 @@ fn main() {
     let index = |id: &Value| indices[definitions[id.as_str().unwrap()].as_str().unwrap()];
 
     let mut code = String::from("pub(super) static SVG: &[&str] = &[\n");
-    for path in paths {
+    for path in &paths {
         assert!(
             matches!(path.split_once('/'), Some(("files" | "folders", name)) if name.strip_suffix(".svg").is_some_and(is_kebab_case)),
             "Invalid explorer icon path: {path}"
@@ -38,6 +38,12 @@ fn main() {
         writeln!(code, "({id:?}, {}),", indices[path.as_str().unwrap()]).unwrap();
     }
     code.push_str("];\n");
+    writeln!(
+        code,
+        "#[cfg(test)] pub(super) static PATHS: &[&str] = &{:?};",
+        paths.into_iter().collect::<Vec<_>>()
+    )
+    .unwrap();
     for (name, key) in [
         ("FILE", "file"),
         ("FOLDER", "folder"),

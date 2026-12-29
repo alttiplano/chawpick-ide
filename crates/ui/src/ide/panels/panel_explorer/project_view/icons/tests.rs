@@ -1,7 +1,9 @@
 use super::{cache, catalog, resolver::Kind};
 use crate::test_support::contrast;
 use app_design::theme::Palette;
-use eframe::egui::{Context, Theme};
+use eframe::egui::{Color32, Context, Theme};
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 fn id(key: &str) -> usize {
@@ -13,6 +15,7 @@ fn names_paths_and_compound_extensions_take_priority() {
     for (name, expected) in [
         ("Cargo.toml", "cargo-toml"),
         ("main.rs", "rust"),
+        ("icon.svg", "icon-png"),
         ("MAIN.RS", "rust"),
         ("api.service.dart", "service-file"),
         ("LICENSE", "license"),
@@ -161,9 +164,7 @@ fn roots_and_directories_follow_expansion() {
 }
 
 #[test]
-fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
-    assert_eq!(catalog::IDS.len(), 1261);
-    assert_eq!(catalog::SVG.len(), 1256);
+fn aliases_share_the_same_svg() {
     for (alias, original) in [
         ("mobx2-file", "mobx-file"),
         ("sty", "latex-package"),
@@ -173,10 +174,78 @@ fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
     ] {
         assert_eq!(id(alias), id(original), "{alias}");
     }
-    for &(name, index) in catalog::IDS {
-        let svg = catalog::SVG[index];
-        assert!(cache::render(svg, 16, Theme::Dark).is_some(), "{name}");
+}
+
+#[test]
+fn svg_files_match_the_manifest_without_duplicate_artwork() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons/explorer-icons");
+    let mut paths = BTreeSet::new();
+    for dir in ["files", "folders"] {
+        for entry in root.join(dir).read_dir().unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
+                paths.insert(path.strip_prefix(&root).unwrap().to_owned());
+            }
+        }
     }
+    let mut artwork = HashMap::new();
+    for (&name, &svg) in catalog::PATHS.iter().zip(catalog::SVG) {
+        assert!(paths.remove(Path::new(name)), "Missing SVG: {name}");
+        if let Some(other) = artwork.insert(svg, name) {
+            panic!("Duplicate SVGs: {other} and {name}. Use a shared manifest path.");
+        }
+    }
+    assert!(paths.is_empty(), "Unlisted SVGs: {paths:?}");
+}
+
+fn active_icons(theme: Theme) -> BTreeSet<usize> {
+    let mut icons = BTreeSet::from([
+        catalog::FILE,
+        catalog::FOLDER,
+        catalog::OPEN,
+        catalog::ROOT,
+        catalog::ROOT_OPEN,
+    ]);
+    let variant = usize::from(theme == Theme::Light);
+    for table in [
+        catalog::FILES,
+        catalog::EXTENSIONS,
+        catalog::LANGUAGES,
+        catalog::FOLDERS,
+        catalog::EXPANDED,
+        catalog::ROOTS,
+        catalog::ROOTS_EXPANDED,
+    ] {
+        icons.extend(table.iter().map(|entry| usize::from(entry.2[variant])));
+    }
+    icons
+}
+
+#[test]
+fn every_svg_has_an_association_or_is_a_fallback() {
+    let mut used = active_icons(Theme::Dark);
+    used.extend(active_icons(Theme::Light));
+    for (index, name) in catalog::PATHS.iter().enumerate() {
+        assert!(used.contains(&index), "Unused SVG: {name}");
+    }
+}
+
+#[test]
+fn svg_and_supabase_keep_their_source_colors() {
+    for (file, theme, color) in [
+        ("main.svg", Theme::Dark, Color32::from_rgb(255, 235, 59)),
+        ("main.svg", Theme::Light, Color32::from_rgb(191, 54, 12)),
+        ("supabase.ts", Theme::Dark, Color32::from_rgb(46, 204, 113)),
+        ("supabase.js", Theme::Light, Color32::from_rgb(46, 204, 113)),
+    ] {
+        let svg = catalog::SVG[Kind::File.resolve(file, None, None, theme)];
+        let image = cache::rasterize(svg, 16).unwrap();
+        assert!(image.pixels().contains(&color), "{file} {theme:?}");
+    }
+}
+
+#[test]
+fn nested_svg_and_png_layers_render_at_each_scale() {
     for pixels in [16, 24, 32] {
         let render = |key| cache::render(catalog::SVG[id(key)], pixels, Theme::Dark).unwrap();
         let closed = render("folder-shortcuts");
@@ -194,31 +263,28 @@ fn every_embedded_icon_renders_including_nested_svg_and_png_layers() {
 }
 
 #[test]
-fn faint_icons_gain_contrast_without_changing_their_silhouette() {
-    for (theme, key) in [
-        (Theme::Light, "notes"),
-        (Theme::Light, "folder-javascript"),
-        (Theme::Light, "nodejs"),
-        (Theme::Dark, "getx-file"),
-        (Theme::Dark, "word"),
-    ] {
+fn active_icons_render_with_contrast_and_preserve_alpha_at_each_scale() {
+    for theme in [Theme::Dark, Theme::Light] {
         let background = Palette::for_theme(theme).background;
-        let svg = catalog::SVG[id(key)];
-        for pixels in [16, 24, 32] {
-            let original = cache::rasterize(svg, pixels).unwrap();
-            let adjusted = cache::render(svg, pixels, theme).unwrap();
-            let mut solid = 0;
-            let mut visible = 0;
-            for (&before, &after) in original.pixels().iter().zip(adjusted.pixels()) {
-                assert_eq!(before.a(), after.a(), "{key} {pixels}");
-                if after.a() >= 128 {
-                    solid += 1;
-                    if contrast(background, background.blend(after)) >= 3.0 {
-                        visible += 1;
+        for index in active_icons(theme) {
+            let key = catalog::PATHS[index];
+            for pixels in [16, 24, 32] {
+                let image = cache::render(catalog::SVG[index], pixels, theme)
+                    .unwrap_or_else(|| panic!("Failed to render {key} at {pixels}px"));
+                let original = cache::rasterize(catalog::SVG[index], pixels).unwrap();
+                let mut solid = 0;
+                let mut visible = 0;
+                for (&before, &after) in original.pixels().iter().zip(image.pixels()) {
+                    assert_eq!(before.a(), after.a(), "{key} {theme:?} {pixels}px");
+                    if after.a() >= 128 {
+                        solid += 1;
+                        if contrast(background, background.blend(after)) >= 3.0 {
+                            visible += 1;
+                        }
                     }
                 }
+                assert!(visible > 0 && visible * 8 >= solid, "{key} {theme:?} {pixels}px");
             }
-            assert!(visible > 0 && visible * 8 >= solid, "{key} {pixels}");
         }
     }
 }
