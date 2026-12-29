@@ -1,5 +1,6 @@
 use crate::tasks::FolderTasks;
 use crate::tree::{Listing, NodeId, Tree};
+use crate::watch::{Monitor, Wake};
 use crate::{
     EditError, EditKind,
     operations::{Change, Operation},
@@ -57,6 +58,7 @@ enum Request {
 type TransferReply = (Option<Tree>, Result<TransferResult, TransferError>);
 
 struct ActiveProject {
+    monitor: Option<Monitor>,
     transfer: Option<Receiver<TransferReply>>,
     tree: Tree,
     owner: Arc<()>,
@@ -71,9 +73,44 @@ pub struct Session {
     recent: Vec<PathBuf>,
     request: Request,
     tasks: FolderTasks,
+    wake: Option<Wake>,
+}
+
+impl ActiveProject {
+    fn poll_external(&mut self) {
+        let Some(monitor) = &mut self.monitor else { return };
+        if self.edit.is_some() || self.transfer.is_some() || !self.pending.is_empty() {
+            return;
+        }
+        monitor.sync(&self.tree);
+        match monitor.results.try_recv() {
+            Ok(batch) if batch.epoch == monitor.epoch => {
+                self.tree.reconcile(batch);
+                monitor.sync(&self.tree);
+            }
+            Ok(batch) => {
+                if !batch.listings.is_empty() {
+                    monitor.rescan();
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.tree.stale = true;
+                self.monitor = None;
+            }
+            Err(TryRecvError::Empty) => (),
+        }
+    }
 }
 
 impl Session {
+    /// Start native observation only after a project opens. The callback wakes the event loop.
+    pub fn with_notifications(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            wake: Some(Arc::new(wake)),
+            ..Self::default()
+        }
+    }
+
     /// The last successfully opened root remains active while validating its replacement.
     pub fn root(&self) -> Option<&Path> {
         self.tree().map(Tree::root_path)
@@ -348,6 +385,7 @@ impl Session {
                 active.tree.finish(*id, outcome);
                 false
             });
+            active.poll_external();
         }
     }
 
@@ -361,12 +399,17 @@ impl Session {
             Err(TryRecvError::Disconnected) => Err(OpenError::Unavailable),
         };
         self.request = match outcome {
-            Ok(tree) => {
+            Ok(mut tree) => {
+                let monitor = self.wake.as_ref().and_then(|wake| {
+                    Monitor::start(tree.root_path().to_owned(), Arc::downgrade(owner), wake.clone()).ok()
+                });
+                tree.stale = self.wake.is_some() && monitor.is_none();
                 self.recent.retain(|previous| previous != path);
                 self.recent.insert(0, std::mem::take(path));
                 self.recent.truncate(16);
                 self.tasks.cancel_reads();
                 self.active = Some(ActiveProject {
+                    monitor,
                     tree,
                     owner: owner.clone(),
                     pending: Vec::new(),

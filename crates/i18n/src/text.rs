@@ -60,6 +60,7 @@ texts! {
     CopyRelativePath,
     ExplorerRename,
     ExplorerDelete,
+    ExplorerStale,
     ConfirmTrash,
     MoveToTrash,
     TrashFailed,

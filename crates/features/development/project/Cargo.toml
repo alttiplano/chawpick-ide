@@ -13,6 +13,7 @@ rustix.workspace = true
 renamore.workspace = true
 
 [dependencies]
+notify.workspace = true
 trash2.workspace = true
 tempfile.workspace = true
 

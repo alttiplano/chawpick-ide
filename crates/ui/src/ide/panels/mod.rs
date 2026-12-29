@@ -88,7 +88,7 @@ impl Panels {
             });
         }
 
-        self.explorer.set_root(tree.map(|tree| tree.root().id()));
+        self.explorer.track_project(tree);
         let mut panel_action = None;
         if explorer.visible(&self.visibility) {
             panel_action = Size {

@@ -19,6 +19,8 @@ pub(super) struct ProjectView {
     root: Option<NodeId>,
     generation: Option<u64>,
     revision: u64,
+    external: u64,
+    rows_dirty: bool,
     expanded: HashMap<NodeId, PathBuf>,
     rows: Vec<Row>,
     icons: icons::Icons,
@@ -53,6 +55,9 @@ impl ProjectView {
             tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none(),
         );
         let tree = tree?;
+        if tree.stale() {
+            ui.colored_label(Palette::of(ui.ctx()).muted, language.text(Text::ExplorerStale));
+        }
         self.menu.status(ui, language);
         self.transfer_status(ui, language, tree);
         if matches!(action, Some(header::Action::Collapse)) {

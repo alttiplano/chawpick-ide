@@ -58,6 +58,7 @@ pub(super) fn text(text: Text) -> &'static str {
             "No se pudo mover el elemento a la papelera. Comprueba los permisos y la disponibilidad de la papelera."
         }
         Text::Trashing => "Moviendo a la papelera…",
+        Text::ExplorerStale => "Los archivos pueden estar desactualizados. Usa Actualizar para comprobar los cambios.",
         Text::ExplorerPathError => "No se pudo copiar la ruta como texto.",
         Text::EmptyFolder => "Carpeta vacía",
         Text::ChooseOneFolder => "Elige una sola carpeta para abrir.",

@@ -69,7 +69,7 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
-            project: app_project::Session::default(),
+            project: app_project::Session::with_notifications(wake()),
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,

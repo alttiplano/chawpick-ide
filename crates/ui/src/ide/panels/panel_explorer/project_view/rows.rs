@@ -12,10 +12,30 @@ impl ProjectView {
         }
     }
 
+    // A hidden panel still needs each rename, but can defer rebuilding the visible rows.
+    pub(in crate::ide::panels::panel_explorer) fn track_paths(&mut self, tree: &Tree) {
+        if self.generation != Some(tree.generation()) || self.external == tree.external_revision() {
+            return;
+        }
+        self.external = tree.external_revision();
+        self.rows_dirty = true;
+        self.remap_clipboard(tree);
+        self.selection_path = self.selection_path.as_deref().map(|p| tree.remap_path(p));
+        for path in self.expanded.values_mut() {
+            *path = tree.remap_path(path);
+        }
+    }
+
     pub(super) fn sync(&mut self, tree: &Tree) {
-        if self.generation != Some(tree.generation()) {
-            self.edit = None;
-            self.confirmation = None;
+        self.track_paths(tree);
+        let replaced = self.generation != Some(tree.generation());
+        if replaced || self.rows_dirty {
+            self.rows_dirty = false;
+            self.external = tree.external_revision();
+            if replaced {
+                self.edit = None;
+                self.confirmation = None;
+            }
             self.submission = None;
             self.reveal_selection = false;
             let root = tree.root().id();
@@ -23,7 +43,9 @@ impl ProjectView {
                 // Listings receive fresh IDs on manual refresh. Only expanded
                 // folders and the selection need native paths for remapping.
                 let mut paths: HashSet<_> = self.expanded.drain().map(|(_, path)| path).collect();
-                self.remap_transfer(tree, &mut paths);
+                if replaced {
+                    self.remap_transfer(tree, &mut paths);
+                }
                 self.expanded
                     .extend(tree.requested_folders().filter(|(_, path)| paths.contains(path)));
             } else {
@@ -48,7 +70,16 @@ impl ProjectView {
                             .is_some_and(|node| Some(node.name()) == path.file_name())
                         && tree.path(row.id).as_ref() == Some(path)
                 });
-                self.select(tree, found.unwrap_or(0));
+                let index = found.unwrap_or(0);
+                if self.edit.is_some() {
+                    if found.is_some() || path == tree.root_path() {
+                        self.retarget_edit(tree, self.rows[index].id);
+                    } else {
+                        self.edit = None;
+                    }
+                }
+                self.select(tree, index);
+                self.place_edit(tree);
             }
         } else {
             self.finish_edit(tree);
@@ -90,6 +121,9 @@ impl ProjectView {
         }
         self.expanded.insert(row.id, tree.path(row.id)?);
         self.update_branch(tree, index);
+        if tree.stale() && matches!(children, Children::Ready(_) | Children::Empty) {
+            self.submission = Some(super::ProjectAction::Refresh);
+        }
         matches!(children, Children::Unloaded | Children::Failed(_)).then_some(row.id)
     }
 

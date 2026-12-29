@@ -1,4 +1,5 @@
 mod changes;
+mod external;
 mod loading;
 mod sorting;
 
@@ -66,6 +67,10 @@ pub struct Tree {
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
+    generation: u64,
+    pub(crate) stale: bool,
+    external: u64,
+    moves: Vec<(PathBuf, PathBuf)>,
     pub(crate) progress: Option<std::sync::Arc<crate::operations::Progress>>,
     pub(crate) transfer: Option<Result<crate::TransferResult, crate::TransferError>>,
     edit_result: Option<(u64, Result<NodeId, crate::EditError>)>,
@@ -91,6 +96,10 @@ impl Tree {
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
+            generation: id.listing,
+            stale: false,
+            external: 0,
+            moves: Vec::new(),
             progress: None,
             transfer: None,
             edit_result: None,
@@ -143,10 +152,7 @@ impl Tree {
 
     /// Changes when a manual refresh replaces the listings of the same project.
     pub fn generation(&self) -> u64 {
-        let Branch::Loaded(key) = self.branches[&self.root.id] else {
-            unreachable!()
-        };
-        key
+        self.generation
     }
 
     pub fn trashing(&self) -> bool {

@@ -7,6 +7,7 @@ use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 pub(super) struct Clipboard {
     source: NodeId,
+    path: PathBuf,
     cut: bool,
     text: String,
 }
@@ -65,6 +66,7 @@ impl ProjectView {
                 focus.ctx.copy_text(text.clone());
                 self.clipboard = Some(Clipboard {
                     source: id,
+                    path: tree.path(id).expect("clipboard source"),
                     cut: key == Text::ExplorerCut,
                     text,
                 });
@@ -81,6 +83,24 @@ impl ProjectView {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn remap_clipboard(&mut self, tree: &Tree) {
+        if self
+            .confirmation
+            .as_ref()
+            .is_some_and(|prompt| tree.node(prompt.id).is_none())
+        {
+            self.confirmation = None;
+        }
+        if let Some(clip) = &mut self.clipboard {
+            clip.path = tree.remap_path(&clip.path);
+            if let Some(id) = tree.find_path(&clip.path) {
+                clip.source = id;
+            } else {
+                self.clipboard = None;
+            }
         }
     }
 
@@ -105,17 +125,8 @@ impl ProjectView {
             paths.retain(|p| !p.starts_with(&change.source));
             self.clipboard = None;
         } else if let Some(clip) = &mut self.clipboard {
-            let source = tree
-                .requested_folders()
-                .find(|(_, path)| Some(path.as_path()) == change.source.parent())
-                .and_then(|(id, _)| match tree.children(id)? {
-                    app_project::Children::Ready(nodes) => nodes
-                        .iter()
-                        .find(|n| Some(n.name()) == change.source.file_name())
-                        .map(|n| n.id()),
-                    _ => None,
-                });
-            if let Some(id) = source {
+            clip.path = change.source.clone();
+            if let Some(id) = tree.find_path(&clip.path) {
                 clip.source = id;
             } else {
                 self.clipboard = None;

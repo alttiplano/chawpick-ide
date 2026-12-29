@@ -829,3 +829,6 @@ fn trash_dialog_keeps_actions_aligned_below_long_names_after_resize() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+mod external;

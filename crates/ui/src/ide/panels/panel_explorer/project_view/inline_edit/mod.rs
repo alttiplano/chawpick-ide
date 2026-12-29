@@ -69,6 +69,23 @@ impl ProjectView {
         self.place_edit(tree);
     }
 
+    pub(super) fn retarget_edit(&mut self, tree: &Tree, id: NodeId) {
+        let Some(edit) = &mut self.edit else { return };
+        if !tree.node(id).is_some_and(|n| {
+            n.kind()
+                == if edit.folder || edit.kind != EditKind::Rename {
+                    NodeKind::Folder
+                } else {
+                    NodeKind::File
+                }
+        }) {
+            self.edit = None;
+        } else if edit.target != id {
+            edit.target = id;
+            edit.refocus = true;
+        }
+    }
+
     pub(super) fn place_edit(&mut self, tree: &Tree) {
         let (Some(edit), Some(selected)) = (&mut self.edit, self.selected) else {
             return;
