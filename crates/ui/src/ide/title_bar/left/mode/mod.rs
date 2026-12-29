@@ -63,7 +63,7 @@ pub(super) fn show(
     for (mode, label, response) in buttons {
         let selected = *current == mode;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, label));
-        paint(ui, &response, label, selected, motion);
+        paint(ui, &response, label, mode, selected, motion);
         if let Some(key) = shortcuts[mode as usize] {
             response.on_hover_ui(|ui| {
                 let action = match mode {
@@ -76,7 +76,7 @@ pub(super) fn show(
     }
 }
 
-fn paint(ui: &Ui, response: &Response, label: &str, selected: bool, motion: MotionPreference) {
+fn paint(ui: &Ui, response: &Response, label: &str, mode: Mode, selected: bool, motion: MotionPreference) {
     let palette = Palette::of(ui.ctx());
     let rect = response.rect;
     let skew = vec2(SLANT / 2., 0.);
@@ -87,7 +87,7 @@ fn paint(ui: &Ui, response: &Response, label: &str, selected: bool, motion: Moti
         rect.left_bottom() - skew,
     ];
     let painter = ui.painter();
-    surface::mode(ui, points, response, selected, motion);
+    surface::mode(ui, points, response, mode, selected, motion);
 
     let color = if selected || response.hovered() {
         palette.foreground

@@ -107,6 +107,33 @@ fn selected_mode_matches_the_idle_panel_and_inactive_mode_shows_the_bar() {
             assert!(faces.next().is_none());
             assert_eq!(active[0].pos, selected.left_top() + vec2(SLANT / 2., 0.));
             assert!(active.iter().zip(panel).all(|(a, b)| a.color == b.color));
+
+            let inactive = find(&output.widgets, if mode == Mode::Code { "ZEN" } else { "CODE" }).rect;
+            let mut fades = output.shapes.iter().filter_map(|item| {
+                let egui::Shape::Path(path) = &item.shape else {
+                    return None;
+                };
+                let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
+                    return None;
+                };
+                Some((path, color))
+            });
+            let (path, color) = fades.next().unwrap();
+            assert!(fades.next().is_none());
+            assert_eq!(path.points[0], inactive.left_top() + vec2(SLANT / 2., 0.));
+            let (inner, outer) = if mode == Mode::Code {
+                ([0, 3], [1, 2])
+            } else {
+                ([1, 2], [0, 3])
+            };
+            let middle = color(inactive, inactive.center()).a();
+            assert!(middle > 0);
+            for index in outer {
+                assert!(color(inactive, path.points[index]).a() > middle);
+            }
+            for index in inner {
+                assert_eq!(color(inactive, path.points[index]), egui::Color32::TRANSPARENT);
+            }
         }
     }
 }
