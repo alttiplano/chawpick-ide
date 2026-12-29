@@ -107,17 +107,33 @@ fn moved_folders_rebind_watches_and_late_events_cannot_cross_projects() {
 }
 
 #[test]
-fn root_disappearance_warns_and_recreation_recovers() {
+fn root_disappearance_discards_loaded_nodes_and_recreation_recovers() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("project");
-    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(root.join("nested")).unwrap();
+    let file = root.join("nested/file");
+    fs::write(&file, []).unwrap();
     let (mut session, rx) = observed(&root);
-    fs::remove_dir(&root).unwrap();
-    wait_for(&mut session, &rx, Tree::stale);
+    let folder = session.tree().unwrap().find_path(&root.join("nested")).unwrap();
+    load(&mut session, &rx, folder);
+    let child = session.tree().unwrap().find_path(&file).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    wait_for(&mut session, &rx, Tree::root_missing);
     assert_eq!(session.root(), Some(root.as_path()));
+    let tree = session.tree().unwrap();
+    assert!(tree.stale());
+    assert_eq!(tree.requested_folders().count(), 1);
+    assert!(tree.node(folder).is_none() && tree.node(child).is_none());
+    assert!(tree.find_path(&file).is_none());
     fs::create_dir(&root).unwrap();
     fs::write(root.join("restored"), []).unwrap();
     wait_for(&mut session, &rx, |t| {
         !t.stale() && t.find_path(&root.join("restored")).is_some()
     });
+    assert!(!session.tree().unwrap().root_missing());
+    fs::remove_file(root.join("restored")).unwrap();
+    wait_for(&mut session, &rx, |t| {
+        matches!(t.children(t.root().id()), Some(Children::Empty))
+    });
+    assert!(!session.tree().unwrap().root_missing());
 }

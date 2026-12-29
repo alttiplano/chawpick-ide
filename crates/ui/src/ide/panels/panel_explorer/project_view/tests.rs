@@ -365,6 +365,73 @@ fn truncated_names_offer_the_full_name_and_native_path() {
 }
 
 #[test]
+fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "example-project-with-a-long-name";
+    let root = dir.path().join(name);
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("old.txt"), []).unwrap();
+    let mut session = open(&root);
+    let mut view = ProjectView::default();
+    let tree = session.tree().unwrap();
+    view.set_root(Some(tree.root().id()));
+    view.sync(tree);
+    view.start_edit(tree, 0, app_project::EditKind::NewFile);
+    std::fs::remove_dir_all(&root).unwrap();
+    finish(&mut session, None);
+    assert_eq!(session.status(), app_project::OpenStatus::Idle);
+    let tree = session.tree().unwrap();
+    assert!(tree.root_missing());
+    for (theme, scale) in [(egui::Theme::Light, 1.), (egui::Theme::Dark, 1.5)] {
+        let mut window = Window::new(vec2(160., 320.) * scale, scale, 1.);
+        window.set_theme(theme);
+        let danger = Palette::of(window.context()).danger;
+        for language in Language::ALL {
+            let status = language.text(Text::ExplorerRootUnavailable);
+            for width in [160., 480.] {
+                window.resize(vec2(width, 320.) * scale, scale, 1.);
+                let out = window.run(press(egui::Key::Enter), |ui| {
+                    assert!(view.panel(ui, language, Some(tree)).is_none());
+                });
+                let label = find(&out.widgets, name).rect;
+                let state = find(&out.widgets, status).rect;
+                assert!(label.right() < state.left() && state.right() <= width);
+                assert!((label.center().y - state.center().y).abs() < 1.);
+                assert!(
+                    !out.widgets
+                        .iter()
+                        .any(|w| w.text == "old.txt" || w.text == language.text(Text::ExplorerStale))
+                );
+                let text = |value: &str| {
+                    out.shapes
+                        .iter()
+                        .find_map(|s| match &s.shape {
+                            egui::Shape::Text(t) if t.galley.text() == value => Some(&t.galley),
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                assert!(!text(status).elided);
+                assert_eq!(text(name).elided, width == 160.);
+                let format = &text(name).job.sections[0].format;
+                assert_eq!(format.color, danger);
+                assert_eq!(format.strikethrough, egui::Stroke::new(1., danger));
+            }
+        }
+    }
+    assert!(view.edit.is_none() && view.rows.is_empty());
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("new.txt"), []).unwrap();
+    finish(&mut session, None);
+    let window = Window::new(vec2(320., 320.), 1., 1.);
+    let widgets = window.frame(vec![], |ui| {
+        view.panel(ui, Language::Spanish, session.tree());
+    });
+    find(&widgets, "new.txt");
+    assert!(!widgets.iter().any(|w| w.text == "No disponible"));
+}
+
+#[test]
 fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let session = open(dir.path());

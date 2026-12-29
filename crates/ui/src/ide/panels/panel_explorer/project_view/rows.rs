@@ -17,6 +17,14 @@ impl ProjectView {
         if self.generation != Some(tree.generation()) || self.external == tree.external_revision() {
             return;
         }
+        if tree.root_missing() {
+            // Discard stale IDs and pending interactions without overwriting the saved view.
+            *self = Self {
+                root: self.root,
+                ..Default::default()
+            };
+            return;
+        }
         self.external = tree.external_revision();
         self.rows_dirty = true;
         self.state_dirty = true;

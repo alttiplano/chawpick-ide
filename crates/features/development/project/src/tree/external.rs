@@ -1,4 +1,4 @@
-use super::{Branch, Listing, Node, NodeId, NodeKind, Tree, sorting};
+use super::{Branch, Listing, Node, NodeId, NodeKind, OpenError, Tree, sorting};
 use crate::watch::Batch;
 use std::{
     collections::HashMap,
@@ -8,7 +8,29 @@ use std::{
 impl Tree {
     /// Refresh remains available when native coverage is incomplete or the root disappeared.
     pub fn stale(&self) -> bool {
-        self.stale
+        self.stale || self.root_missing()
+    }
+
+    /// Missing roots stay open so the parent watch can detect their return.
+    pub fn root_missing(&self) -> bool {
+        matches!(
+            self.branches.get(&self.root.id),
+            Some(Branch::Failed(OpenError::NotFound))
+        )
+    }
+
+    pub(crate) fn mark_root_missing(&mut self) {
+        if self.root_missing() {
+            return;
+        }
+        self.listings.clear();
+        self.branches.clear();
+        self.branches.insert(self.root.id, Branch::Failed(OpenError::NotFound));
+        self.moves.clear();
+        self.edit_result = None;
+        self.transfer = None;
+        self.external += 1;
+        self.revision += 1;
     }
 
     /// Resolve a native path only within the branches already loaded in this project.
@@ -58,6 +80,10 @@ impl Tree {
                     let key = listing.id;
                     self.listings.insert(key, listing);
                     Branch::Loaded(key)
+                }
+                Err(OpenError::NotFound) if id == self.root.id => {
+                    self.mark_root_missing();
+                    return;
                 }
                 Err(_) if id == self.root.id => {
                     self.stale = true;

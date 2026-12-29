@@ -67,6 +67,7 @@ texts! {
     RecoverProjectSession,
 
     ExplorerStale,
+    ExplorerRootUnavailable,
     ConfirmTrash,
     MoveToTrash,
     TrashFailed,

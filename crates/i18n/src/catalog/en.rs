@@ -56,6 +56,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TrashFailed => "Could not move this item to Trash. Check permissions and Trash availability.",
         Text::Trashing => "Moving to Trash…",
         Text::ExplorerStale => "Files may be out of date. Use Refresh to check for changes.",
+        Text::ExplorerRootUnavailable => "Unavailable",
         Text::RemoveRecentProject => "Remove from recent projects",
         Text::RecentHistoryFailed => "Recent projects may be out of date. Check local storage and try again.",
         Text::ExplorerPathError => "Could not copy this path as text.",

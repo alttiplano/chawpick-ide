@@ -243,8 +243,8 @@ impl Session {
             .update(Some((active.tree.root_path().to_owned(), active.tree.explorer.clone())));
     }
 
-    /// Re-read previously requested directories off-thread. Keep the previous tree
-    /// usable until the replacement is complete, including on a failed root read.
+    /// Re-read requested directories off-thread. A missing root invalidates the
+    /// old listings, while transient read failures leave them usable.
     pub fn refresh(&mut self, wake: impl FnOnce() + Send + 'static) {
         let Some(tree) = self.tree() else { return };
         if matches!(self.request, Request::Opening { .. })
@@ -510,6 +510,15 @@ impl Session {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err(OpenError::Unavailable),
         };
+        if matches!(outcome, Err(OpenError::NotFound))
+            && let Some(active) = &mut self.active
+            && active.tree.root_path() == path
+        {
+            active.pending.clear();
+            active.tree.mark_root_missing();
+            self.request = Request::Idle;
+            return;
+        }
         self.request = match outcome {
             Ok(mut tree) => {
                 let monitor = self.wake.as_ref().and_then(|wake| {
