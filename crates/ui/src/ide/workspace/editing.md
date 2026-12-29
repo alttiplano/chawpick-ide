@@ -1,8 +1,8 @@
 # Line editing in the workspace
 
 Notes already implements two operations that could be shared with the future
-workspace editor. See [the text edits](../../../../features/mini_apps/notes/src/markdown/tasks.rs)
-and [the editor integration](../../../../features/mini_apps/notes/src/ui/editor.rs).
+workspace editor. See [the text edits](../../../../features/toolbox/mini_apps/notes/src/markdown/tasks.rs)
+and [the editor integration](../../../../features/toolbox/mini_apps/notes/src/ui/editor.rs).
 
 | Shortcut in Notes | Operation |
 | --- | --- |
