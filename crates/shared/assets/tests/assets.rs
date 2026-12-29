@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use app_assets::{app_icon, audio, icon, image_asset};
+use app_assets::{app_icon, audio, icon, image_asset, logo};
 
 fn source(path: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
@@ -8,14 +8,18 @@ fn source(path: &str) -> Vec<u8> {
 }
 
 #[test]
-fn ui_icons_are_text_and_desktop_icons_are_bytes() {
-    const LOGO: &str = icon!("chawpick.svg");
-    const WORDMARK: &str = icon!(concat!("layout/icons-title-bar/", "chawpick-txt.svg"));
+fn ui_icons_and_logos_are_text_and_desktop_icons_are_bytes() {
+    const SETTINGS: &str = icon!(concat!("layout/title-bar/", "left/settings.svg"));
+    const MARK: &str = logo!("chawpick/mark.svg");
+    const WORDMARK: &str = logo!("chawpick/wordmark.svg");
     const DESKTOP: &[u8] = app_icon!("app-icon.svg");
-    assert_eq!(LOGO.as_bytes(), source("icons/chawpick.svg"));
+    assert_eq!(SETTINGS.as_bytes(), source("icons/layout/title-bar/left/settings.svg"));
+    assert_eq!(MARK.as_bytes(), source("logos/chawpick/mark.svg"));
+    assert_eq!(WORDMARK.as_bytes(), source("logos/chawpick/wordmark.svg"));
+    assert_eq!(logo!("ai/codex.svg").as_bytes(), source("logos/ai/codex.svg"));
     assert_eq!(
-        WORDMARK.as_bytes(),
-        source("icons/layout/icons-title-bar/chawpick-txt.svg")
+        logo!("mini-apps/notes.svg").as_bytes(),
+        source("logos/mini-apps/notes.svg")
     );
     assert_eq!(DESKTOP, source("app-icon/app-icon.svg"));
 }

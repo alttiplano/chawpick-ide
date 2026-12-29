@@ -257,13 +257,39 @@ fn links_are_leaves_even_when_broken_cyclic_or_substituted_after_listing() {
 fn identical_lossy_labels_never_merge_native_names() {
     use std::os::unix::ffi::OsStrExt;
     let dir = tempdir().unwrap();
-    let a = dir.path().join(std::ffi::OsStr::from_bytes(b"a\xfe"));
-    let b = dir.path().join(std::ffi::OsStr::from_bytes(b"a\xff"));
-    fs::create_dir(&b).unwrap();
-    fs::create_dir(&a).unwrap();
+    let owner = Arc::new(());
+    let mut tree = Tree::open(dir.path(), &Arc::downgrade(&owner)).unwrap();
+    // Apply the names in memory because macOS rejects these bytes on disk.
+    for name in [b"a\xff", b"a\xfe"] {
+        tree.complete_edit(Ok(Change {
+            target: tree.root().id(),
+            kind: NodeKind::Folder,
+            name: std::ffi::OsStr::from_bytes(name).to_owned(),
+            source: None,
+            listing: None,
+        }));
+    }
+    assert_distinct_native_paths(&tree);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reading_non_unicode_directories_preserves_distinct_native_paths() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempdir().unwrap();
+    for name in [b"a\xff", b"a\xfe"] {
+        fs::create_dir(dir.path().join(std::ffi::OsStr::from_bytes(name))).unwrap();
+    }
     let mut session = Session::default();
     open(&mut session, dir.path());
-    let tree = session.tree().unwrap();
+    assert_distinct_native_paths(session.tree().unwrap());
+}
+
+#[cfg(unix)]
+fn assert_distinct_native_paths(tree: &Tree) {
+    use std::os::unix::ffi::OsStrExt;
+    let a = tree.root_path().join(std::ffi::OsStr::from_bytes(b"a\xfe"));
+    let b = tree.root_path().join(std::ffi::OsStr::from_bytes(b"a\xff"));
     let [first, second] = children(tree, tree.root().id()) else {
         panic!()
     };

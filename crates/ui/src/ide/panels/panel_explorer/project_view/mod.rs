@@ -50,6 +50,12 @@ struct Row {
 
 impl ProjectView {
     pub(super) fn panel(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
+        if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
+            self.track_paths(tree);
+            let action = header::show(ui, language, true);
+            ui.scope(|ui| missing_root(ui, language, tree));
+            return matches!(action, Some(header::Action::Refresh)).then_some(ProjectAction::Refresh);
+        }
         let action = header::show(
             ui,
             language,
@@ -291,6 +297,25 @@ impl ProjectView {
         }
         clicked
     }
+}
+
+fn missing_root(ui: &mut Ui, language: Language, tree: &Tree) {
+    let focus = ui.scope_id().with(("tree", tree.root().id()));
+    egui::Popup::close_id(ui.ctx(), focus.with("actions"));
+    let palette = Palette::of(ui.ctx());
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y.max(22.));
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add_space(5.);
+        let status = egui::RichText::new(language.text(Text::ExplorerRootUnavailable)).color(palette.muted);
+        ui.add(egui::Label::new(status).selectable(false).extend());
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space((ui.available_width() - 40.).clamp(0., 22.));
+            let name = egui::RichText::new(tree.root().name().to_string_lossy())
+                .color(palette.danger)
+                .strikethrough();
+            ui.add(egui::Label::new(name).selectable(false).truncate());
+        });
+    });
 }
 
 fn branch_status(ui: &mut Ui, language: Language, children: Option<Children<'_>>) -> bool {

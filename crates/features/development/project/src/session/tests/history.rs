@@ -51,6 +51,22 @@ fn first_open_persists_history_and_temporary_profiles_stay_in_memory() {
 #[cfg(unix)]
 #[test]
 fn non_unicode_roots_round_trip_without_loss() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempdir().unwrap();
+    let root = dir.path().join(std::ffi::OsStr::from_bytes(b"a\xff"));
+    // A recent path need not exist on the filesystem hosting the profile.
+    let (mut session, rx) = profile(dir.path());
+    session.history.visit(root.clone());
+    wait_history(&mut session, &rx);
+    assert!(!session.history_failed());
+    drop(session);
+    let (restored, _) = profile(dir.path());
+    assert_eq!(restored.recent(), &[root]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_a_non_unicode_directory_preserves_its_path_after_restart() {
     use std::os::unix::ffi::OsStringExt;
     let dir = tempdir().unwrap();
     let root = dir.path().join(std::ffi::OsString::from_vec(vec![b'a', 0xff]));
@@ -61,6 +77,7 @@ fn non_unicode_roots_round_trip_without_loss() {
     open(&mut session, &root);
     drop(session);
     let (restored, _) = profile(&projects);
+    assert_eq!(restored.root(), Some(root.as_path()));
     assert_eq!(restored.recent(), &[root]);
 }
 

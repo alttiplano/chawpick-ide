@@ -35,6 +35,28 @@ fn overflow_and_rescan_without_a_backend_reconcile_only_loaded_paths() {
     assert_eq!(batch.listings.len(), 1);
     tree.reconcile(batch);
     assert!(tree.stale());
+    assert!(!tree.root_missing());
     assert!(tree.find_path(&root.join("new")).is_some());
     assert!(tree.find_path(&root.join("new/hidden")).is_none());
+}
+
+#[test]
+fn temporary_root_errors_keep_the_previous_listing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    fs::write(&path, []).unwrap();
+    let owner = Arc::new(());
+    let mut tree = Tree::open(dir.path(), &Arc::downgrade(&owner)).unwrap();
+    let id = tree.find_path(&path).unwrap();
+    for error in [OpenError::PermissionDenied, OpenError::Unavailable] {
+        tree.reconcile(Batch {
+            epoch: 1,
+            stale: true,
+            listings: vec![(dir.path().into(), Err(error))],
+            moves: vec![],
+        });
+        assert!(tree.stale());
+        assert!(!tree.root_missing());
+        assert_eq!(tree.find_path(&path), Some(id));
+    }
 }

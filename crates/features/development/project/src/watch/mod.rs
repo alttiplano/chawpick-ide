@@ -231,11 +231,7 @@ impl Worker {
             if self.owner.strong_count() == 0 {
                 break;
             }
-            let listing = if safe_directory(&self.root, &path) {
-                Listing::branch(path.clone(), &self.owner)
-            } else {
-                Err(OpenError::Unavailable)
-            };
+            let listing = safe_directory(&self.root, &path).and_then(|()| Listing::branch(path.clone(), &self.owner));
             if listing.is_err() && path == self.root {
                 stale = true;
             }
@@ -268,7 +264,7 @@ impl Worker {
             if self.subscribed.contains(path) {
                 continue;
             }
-            if (Some(path) == parent || safe_directory(&self.root, path))
+            if (Some(path) == parent || safe_directory(&self.root, path).is_ok())
                 && watcher.watch(path, RecursiveMode::NonRecursive).is_ok()
             {
                 self.subscribed.insert(path.to_owned());
@@ -280,31 +276,26 @@ impl Worker {
     }
 }
 
-fn safe_directory(root: &Path, path: &Path) -> bool {
-    let Ok(relative) = path.strip_prefix(root) else {
-        return false;
-    };
-    if relative
-        .components()
-        .any(|part| !matches!(part, std::path::Component::Normal(_)))
-    {
-        return false;
-    }
+fn safe_directory(root: &Path, path: &Path) -> Result<(), OpenError> {
+    let relative = path.strip_prefix(root).map_err(|_| OpenError::Unavailable)?;
     let real_folder = |dir: &Path| {
-        dir.symlink_metadata().is_ok_and(|meta| {
-            #[cfg(windows)]
-            if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
-                return false;
-            }
-            meta.is_dir()
-        })
+        let meta = dir.symlink_metadata()?;
+        #[cfg(windows)]
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return Err(OpenError::Unavailable);
+        }
+        meta.is_dir().then_some(()).ok_or(OpenError::Unavailable)
     };
+    real_folder(root)?;
     let mut current = root.to_owned();
-    real_folder(root)
-        && relative.iter().all(|part| {
-            current.push(part);
-            real_folder(&current)
-        })
+    for part in relative.components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(OpenError::Unavailable);
+        };
+        current.push(name);
+        real_folder(&current)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

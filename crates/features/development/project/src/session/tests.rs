@@ -12,6 +12,24 @@ fn open(session: &mut Session, path: &Path) {
     session.poll();
 }
 
+// Opening can still occupy a worker after its reply. Wait until both reads
+// are running so closing the profile only discards the operation under test.
+fn block_folder_workers(session: &Session) -> [mpsc::Sender<()>; 2] {
+    std::array::from_fn(|_| {
+        let (started, running) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        session
+            .tasks
+            .read(move || {
+                started.send(()).unwrap();
+                wait.recv_timeout(TIMEOUT).unwrap();
+            })
+            .unwrap();
+        running.recv_timeout(TIMEOUT).unwrap();
+        release
+    })
+}
+
 #[test]
 fn closing_one_window_does_not_change_another() {
     let first_dir = tempdir().unwrap();

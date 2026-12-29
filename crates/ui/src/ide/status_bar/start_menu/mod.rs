@@ -10,7 +10,7 @@ pub(super) use catalog::MiniApp;
 use eframe::egui::{self, Color32, CursorIcon, Id, Key, Rect, Response, Sense, Ui};
 pub(in crate::ide) use modal::Dialog;
 
-const LOGO: &str = app_assets::icon!("chawpick.svg");
+const LOGO: &str = app_assets::logo!("chawpick/mark.svg");
 const SLOTS: usize = 4;
 
 #[derive(Default)]

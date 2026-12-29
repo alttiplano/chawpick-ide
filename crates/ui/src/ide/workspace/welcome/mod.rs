@@ -8,7 +8,7 @@ use app_i18n::{Language, Text};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 use std::path::PathBuf;
 
-const WORDMARK: &str = app_assets::icon!("layout/icons-title-bar/chawpick-txt.svg");
+const WORDMARK: &str = app_assets::logo!("chawpick/wordmark.svg");
 
 #[derive(Default)]
 pub(in crate::ide) struct Welcome {

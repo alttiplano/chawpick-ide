@@ -4,8 +4,8 @@ use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
 
 use crate::ide::svg::paint_icon;
 
-const FILES: &str = app_assets::icon!("layout/icons-panels/files.svg");
-const SEARCH: &str = app_assets::icon!("layout/icons-panels/search.svg");
+const FILES: &str = app_assets::icon!("layout/panels/explorer/files.svg");
+const SEARCH: &str = app_assets::icon!("layout/panels/explorer/search.svg");
 
 #[derive(Default)]
 pub(super) struct ActivityBar {

@@ -82,11 +82,26 @@ fn hidden_panel_applies_external_batches_and_keeps_the_selected_file() {
     });
     find(&widgets, "current");
     external("cd ..; mv project away");
-    until(&mut session, &rx, Tree::stale);
+    until(&mut session, &rx, Tree::root_missing);
+    view.track_paths(session.tree().unwrap());
+    assert!(view.rows.is_empty());
+    assert!(view.selection_path.is_none());
     let widgets = window.frame(vec![], |ui| {
         view.panel(ui, Language::English, session.tree());
     });
-    find(&widgets, Language::English.text(Text::ExplorerStale));
+    find(&widgets, Language::English.text(Text::ExplorerRootUnavailable));
+    assert!(!widgets.iter().any(|w| w.text == "current" || w.text == "renamed"));
+    fs::rename(dir.path().join("away"), root).unwrap();
+    until(&mut session, &rx, |t| t.find_path(&root.join("renamed")).is_some());
+    let widgets = window.frame(vec![], |ui| {
+        view.panel(ui, Language::English, session.tree());
+    });
+    find(&widgets, "renamed");
+    assert!(
+        !widgets
+            .iter()
+            .any(|w| w.text == Language::English.text(Text::ExplorerRootUnavailable))
+    );
 }
 
 #[cfg(not(debug_assertions))]

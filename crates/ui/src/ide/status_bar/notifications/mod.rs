@@ -14,7 +14,7 @@ use eframe::egui::{self, Align2, CursorIcon, FontId, Key, Rect, Response, Sense,
 pub(crate) use floating::FloatingNotice;
 pub(crate) use state::{Alerts, NotificationAction, NotificationEntry, NotificationId, NotificationStore};
 
-const BELL: &str = app_assets::icon!("layout/icons-status-bar/bell.svg");
+const BELL: &str = app_assets::icon!("layout/status-bar/bell.svg");
 const HEADER_HEIGHT: f32 = 26.0;
 const HEADER_GAP: f32 = 12.0;
 const LIST_HEIGHT: f32 = 2.0 * NOTICE_COMPACT_HEIGHT + NOTICE_GROUP_GAP;

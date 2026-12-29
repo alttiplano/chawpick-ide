@@ -10,7 +10,7 @@ gi.require_version("Rsvg", "2.0")
 from gi.repository import Rsvg
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
-SOURCE = ASSETS / "icons" / "ai-logos" / "glass"
+SOURCE = ASSETS / "logos" / "ai" / "glass"
 # Cell order matches onboarding/scene/logos.rs.
 LOGOS = (
     "claude-code", "opencode", "antigravity-cli", "codex",
@@ -32,7 +32,7 @@ for index, name in enumerate(LOGOS):
     ctx.restore()
 
 # The central mark occupies the third cell of the last row.
-logo = ElementTree.parse(ASSETS / "icons" / "chawpick.svg").find(".//*[@id='logo']")
+logo = ElementTree.parse(ASSETS / "logos" / "chawpick" / "mark.svg").find(".//*[@id='logo']")
 mark = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="white" fill-rule="evenodd" d="{logo.attrib["d"]}"/></svg>'
 box = Rsvg.Rectangle()
 box.x = 2 * CELL + 4

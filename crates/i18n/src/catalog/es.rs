@@ -59,6 +59,7 @@ pub(super) fn text(text: Text) -> &'static str {
         }
         Text::Trashing => "Moviendo a la papelera…",
         Text::ExplorerStale => "Los archivos pueden estar desactualizados. Usa Actualizar para comprobar los cambios.",
+        Text::ExplorerRootUnavailable => "No disponible",
         Text::RemoveRecentProject => "Quitar de proyectos recientes",
         Text::RecentHistoryFailed => {
             "La lista de recientes puede estar desactualizada. Comprueba el almacenamiento local y vuelve a intentarlo."

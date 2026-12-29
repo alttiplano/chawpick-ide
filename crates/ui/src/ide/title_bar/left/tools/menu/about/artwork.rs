@@ -28,7 +28,8 @@ impl Artwork {
         };
         waves(ui, rect, progress);
         let logo = self.logo.get_or_insert_with(|| {
-            let image = crate::ide::svg::render(app_assets::icon!("chawpick.svg"), 1.8).expect("bundled Chawpick logo");
+            let image =
+                crate::ide::svg::render(app_assets::logo!("chawpick/mark.svg"), 1.8).expect("bundled Chawpick logo");
             ui.ctx().load_texture("about_logo", image, egui::TextureOptions::LINEAR)
         });
         ui.painter().image(

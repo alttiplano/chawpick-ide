@@ -131,20 +131,15 @@ fn leaving_profile_discards_queued_edits_and_old_ids() {
     let mut project = Session::default();
     open(&mut project, dir.path());
     let root = project.tree().unwrap().root().id();
-    let mut releases = Vec::new();
-    for _ in 0..2 {
-        let (send, recv) = mpsc::channel();
-        project.tasks.read(move || recv.recv_timeout(TIMEOUT).unwrap()).unwrap();
-        releases.push(send);
-    }
+    let releases = block_folder_workers(&project);
     let (wake, ready) = mpsc::channel();
     project.edit(root, NewFile, "late".into(), move || wake.send(()).unwrap());
     project.refresh(|| unreachable!());
     assert_eq!(project.status(), OpenStatus::Idle);
     project.leave_profile();
     assert_eq!(ready.try_recv(), Err(TryRecvError::Disconnected));
-    for send in releases {
-        send.send(()).unwrap();
+    for release in releases {
+        release.send(()).unwrap();
     }
     open(&mut project, dir.path());
     assert_eq!(edit(&mut project, root, NewFile, "late"), Err(EditError::Unavailable));
