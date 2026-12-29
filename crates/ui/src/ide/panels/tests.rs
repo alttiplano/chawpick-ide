@@ -104,3 +104,50 @@ fn temporary_limits_and_profile_changes_do_not_leak_cached_dimensions() {
     assert_eq!(next.sizes, PanelSizes::default());
     assert_eq!(draw(&window, &mut panels, vec![]), original);
 }
+
+#[test]
+fn visible_panels_cast_soft_shadows_into_the_workspace() {
+    for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5)] {
+        let window = Window::new(size * scale, scale, 1.);
+        let mut panels = Panels::default();
+        panels.visibility.bottom = true;
+        for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
+            window.set_theme(theme);
+            let mut center = Rect::NOTHING;
+            let output = window.run(vec![], |ui| {
+                panels.show(ui, Language::English, None);
+                center = ui.available_rect_before_wrap();
+            });
+            let left = center.left();
+            let right = center.right();
+            let bottom = center.bottom();
+            for (bounds, axis, edge) in [
+                (
+                    Rect::from_x_y_ranges(left..=left + 8., window.screen().y_range()),
+                    0,
+                    left,
+                ),
+                (
+                    Rect::from_x_y_ranges(right - 8. ..=right, window.screen().y_range()),
+                    0,
+                    right,
+                ),
+                (
+                    Rect::from_x_y_ranges(center.x_range(), bottom - 8. ..=bottom),
+                    1,
+                    bottom,
+                ),
+            ] {
+                assert!(output.shapes.iter().any(|item| {
+                    let egui::Shape::Mesh(mesh) = &item.shape else {
+                        return false;
+                    };
+                    mesh.calc_bounds() == bounds
+                        && mesh.vertices.iter().all(|v| {
+                            v.color == egui::Color32::from_black_alpha(if v.pos[axis] == edge { alpha } else { 0 })
+                        })
+                }));
+            }
+        }
+    }
+}

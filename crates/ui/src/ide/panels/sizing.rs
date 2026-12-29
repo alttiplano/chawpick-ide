@@ -1,4 +1,5 @@
-use eframe::egui::{self, Ui, accesskit::Action};
+use super::Side;
+use eframe::egui::{self, Color32, LayerId, Mesh, Order, Rect, Theme, Ui, accesskit::Action, vec2};
 
 pub(super) const SIDE_MIN: f32 = 160.;
 pub(super) const CENTER_MIN: f32 = 160.;
@@ -14,7 +15,7 @@ impl Size {
     pub(super) fn show<R>(
         &self,
         ui: &mut Ui,
-        side: Option<super::Side>,
+        side: Option<Side>,
         saved: &mut Option<u16>,
         contents: impl FnOnce(&mut Ui) -> R,
     ) -> R {
@@ -33,18 +34,42 @@ impl Size {
         }
         let response = panel
             .resizable(true)
+            .show_separator_line(false)
             .default_size(requested)
             .size_range(min..=self.max)
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 contents(ui)
             });
-        let actual = response.response.rect.size()[axis];
+        let bounds = response.response.rect;
+        shadow(ui, bounds, side);
+        let actual = bounds.size()[axis];
         if (actual - requested).abs() >= 0.5 && resize_finished(ui, id) {
             *saved = Some(actual.round() as u16);
         }
         response.inner
     }
+}
+
+fn shadow(ui: &Ui, bounds: Rect, side: Option<Side>) {
+    let (start, end, fade) = match side {
+        Some(Side::Left) => (bounds.right_top(), bounds.right_bottom(), vec2(8., 0.)),
+        Some(Side::Right) => (bounds.left_bottom(), bounds.left_top(), vec2(-8., 0.)),
+        None => (bounds.left_top(), bounds.right_top(), vec2(0., -8.)),
+    };
+    let edge = Color32::from_black_alpha(if ui.ctx().theme() == Theme::Dark { 82 } else { 26 });
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(start, edge);
+    mesh.colored_vertex(end, edge);
+    mesh.colored_vertex(end + fade, Color32::TRANSPARENT);
+    mesh.colored_vertex(start + fade, Color32::TRANSPARENT);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+
+    // Above the workspace painted later, below foreground popups.
+    ui.ctx()
+        .layer_painter(LayerId::new(Order::Middle, ui.scope_id().with("panel_shadows")))
+        .add(mesh);
 }
 
 fn resize_finished(ui: &Ui, panel: egui::Id) -> bool {
