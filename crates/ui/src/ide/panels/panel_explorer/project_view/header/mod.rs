@@ -84,10 +84,11 @@ mod tests {
     fn actions_are_localized_and_pointer_dismissal_leaves_no_focus() {
         for language in Language::ALL {
             let window = Window::new(vec2(170., 320.), 1., 1.);
-            let draw = |events| {
+            let mut bar = super::super::super::activity_bar::ActivityBar::default();
+            let mut draw = |events| {
                 let mut action = None;
                 let widgets = window.frame(events, |ui| {
-                    super::super::super::activity_bar::show(ui, language);
+                    bar.show(ui, language);
                     action = show(ui, language, true).or(action.take());
                 });
                 (widgets, action)

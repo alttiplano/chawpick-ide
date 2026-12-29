@@ -9,6 +9,7 @@ use eframe::egui;
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    activity_bar: activity_bar::ActivityBar,
     project: project_view::ProjectView,
 }
 
@@ -18,7 +19,7 @@ impl Explorer {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
-        activity_bar::show(ui, language);
+        self.activity_bar.show(ui, language);
         self.project.panel(ui, language, tree)
     }
 }

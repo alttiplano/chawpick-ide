@@ -254,9 +254,10 @@ fn measure_explorer_scroll() {
     cached.sort();
     view.select(tree, 9990);
     let window = Window::new(vec2(293., 700.), 1., 1.);
-    let frame = |view: &mut ProjectView, time: f64| {
+    let mut bar = super::super::activity_bar::ActivityBar::default();
+    let mut frame = |view: &mut ProjectView, time: f64| {
         let out = window.run_at(time, vec![], |ui| {
-            super::super::activity_bar::show(ui, Language::English);
+            bar.show(ui, Language::English);
             view.panel(ui, Language::English, Some(tree));
         });
         assert!(out.widgets.len() < 60);
