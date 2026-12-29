@@ -16,7 +16,8 @@ pub(super) struct ActivityBar {
 impl ActivityBar {
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language) {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        let tab = Rect::from_min_size(bar.min + vec2(5., 1.), vec2(36., 33.));
+        let size = vec2(36., 33.);
+        let tab = Rect::from_min_size(bar.center_top() + vec2(-size.x, 1.), size);
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
@@ -51,7 +52,7 @@ impl ActivityBar {
             painter.rect_filled(tab.shrink(3.), 5., accent.gamma_multiply(0.17));
         }
         let icon = |button: Rect| Rect::from_center_size(button.center().round(), vec2(16., 16.));
-        paint_icon(ui, &mut self.files, FILES, 16., icon(tab), palette.foreground);
+        paint_icon(ui, &mut self.files, FILES, 16., icon(tab), accent);
 
         let search = tab.translate(vec2(tab.width(), 0.));
         let label = language.text(Text::ExplorerSearch);
