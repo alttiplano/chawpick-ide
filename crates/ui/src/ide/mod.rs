@@ -25,6 +25,8 @@ pub(super) struct Services<'a> {
 
 pub(super) enum ProjectAction {
     Open(Vec<std::path::PathBuf>),
+    RemoveRecent(std::path::PathBuf),
+    RetryHistory,
     RejectSelection(app_project::OpenError),
     Refresh,
     LoadChildren(app_project::NodeId),

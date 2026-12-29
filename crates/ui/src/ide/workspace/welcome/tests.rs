@@ -436,3 +436,81 @@ fn normal_motion_fades_in_the_banner_once_and_cancellation_clears_immediately() 
     assert!((1..full).contains(&draw(0.30, true).0));
     assert_eq!(draw(0.32, false).0, 0);
 }
+
+#[test]
+fn remove_recent_is_separate_from_open_and_supports_pointer_and_keyboard() {
+    let roots = [PathBuf::from("parent-a/项目"), PathBuf::from("parent-b/项目")];
+    for language in Language::ALL {
+        for (size, theme, scale) in [
+            (crate::INITIAL_SIZE, egui::Theme::Dark, 1.),
+            (crate::MIN_SIZE, egui::Theme::Light, 1.5),
+            (vec2(160., 360.), egui::Theme::Dark, 2.),
+        ] {
+            let window = Window::new(size * scale, scale, 1.);
+            window.set_theme(theme);
+            let draw = |events| {
+                let mut action = None;
+                let out = window.run(events, |ui| {
+                    action = action.take().or(recent_projects::show(ui, language, &roots));
+                });
+                (out, action)
+            };
+            let (out, _) = draw(vec![]);
+            let row = find(&out.widgets, &roots[0].to_string_lossy()).rect;
+            let remove = find(&out.widgets, language.text(Text::RemoveRecentProject)).rect;
+            assert!(!row.intersects(remove));
+            assert!(window.screen().contains_rect(remove));
+            let pos = remove.center();
+            assert_eq!(draw(pointer(pos, None)).0.cursor, egui::CursorIcon::PointingHand);
+            draw(pointer(pos, Some(true)));
+            let clicked = draw(pointer(pos, Some(false))).1;
+            assert!(matches!(clicked, Some(ProjectAction::RemoveRecent(p)) if p == roots[0]));
+            assert!(window.context().memory(|m| m.focused().is_none()));
+            draw(press(egui::Key::Tab));
+            draw(press(egui::Key::Tab));
+            let activated = draw(press(egui::Key::Enter)).1;
+            assert!(matches!(activated, Some(ProjectAction::RemoveRecent(p)) if p == roots[0]));
+        }
+    }
+}
+
+#[test]
+fn history_error_offers_retry_without_blocking_folder_selection() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("recent.json");
+    std::fs::write(&file, b"{").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut session = app_project::Session::with_notifications(move || tx.send(()).unwrap());
+    session.start_profile(Some(directory.path().to_owned()));
+    let timeout = std::time::Duration::from_secs(5);
+    rx.recv_timeout(timeout).unwrap();
+    session.poll();
+    assert!(session.history_failed());
+    for language in Language::ALL {
+        let mut workspace = super::super::Workspace::default();
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut draw = |events| {
+            let mut action = None;
+            let output = window.run(events, |ui| {
+                action = action.take().or(workspace.welcome(ui, language, &session));
+            });
+            (output, action)
+        };
+        let (out, _) = draw(vec![]);
+        let retry = find(&out.widgets, language.text(Text::TryAgain)).rect;
+        let open = find(&out.widgets, language.text(Text::OpenFolder)).rect;
+        assert!(window.screen().contains_rect(retry) && !retry.intersects(open));
+        assert_eq!(
+            draw(pointer(retry.center(), None)).0.cursor,
+            egui::CursorIcon::PointingHand
+        );
+        draw(pointer(retry.center(), Some(true)));
+        let action = draw(pointer(retry.center(), Some(false))).1;
+        assert!(matches!(action, Some(ProjectAction::RetryHistory)));
+    }
+    std::fs::write(file, br#"{"version":1,"roots":[]}"#).unwrap();
+    session.retry_history();
+    rx.recv_timeout(timeout).unwrap();
+    session.poll();
+    assert!(!session.history_failed());
+}

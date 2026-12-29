@@ -60,6 +60,8 @@ texts! {
     CopyRelativePath,
     ExplorerRename,
     ExplorerDelete,
+    RemoveRecentProject,
+    RecentHistoryFailed,
     ExplorerStale,
     ConfirmTrash,
     MoveToTrash,

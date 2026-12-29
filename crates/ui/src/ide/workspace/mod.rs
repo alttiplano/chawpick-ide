@@ -14,6 +14,24 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    fn welcome(&mut self, ui: &mut egui::Ui, language: Language, project: &Session) -> Option<ProjectAction> {
+        if project.history_failed() {
+            let retry = ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    app_design::theme::Palette::of(ui.ctx()).danger,
+                    language.text(Text::RecentHistoryFailed),
+                );
+                ui.button(language.text(Text::TryAgain))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            });
+            if retry.inner {
+                return Some(ProjectAction::RetryHistory);
+            }
+        }
+        self.welcome.show(ui, language, project.recent())
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -21,7 +39,7 @@ impl Workspace {
         project: &Session,
     ) -> (egui::Rect, Option<ProjectAction>) {
         let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
-            OpenStatus::Idle if project.root().is_none() => self.welcome.show(ui, language, project.recent()),
+            OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
             OpenStatus::Idle => {
                 self.empty.show(ui, language, self.has_companion);
                 None
@@ -36,7 +54,7 @@ impl Workspace {
                 };
                 let action = status(ui, language, message, retry);
                 if project.root().is_none() {
-                    action.or_else(|| self.welcome.show(ui, language, project.recent()))
+                    action.or_else(|| self.welcome(ui, language, project))
                 } else {
                     action
                 }

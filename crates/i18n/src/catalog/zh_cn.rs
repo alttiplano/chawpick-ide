@@ -57,6 +57,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TrashFailed => "无法将此项移到回收站。请检查权限和回收站是否可用。",
         Text::Trashing => "正在移到回收站…",
         Text::ExplorerStale => "文件列表可能已过时。请刷新以检查更改。",
+        Text::RemoveRecentProject => "从最近的项目中移除",
+        Text::RecentHistoryFailed => "最近的项目列表可能已过时。请检查本地存储后重试。",
         Text::ExplorerPathError => "无法将此路径复制为文本。",
         Text::EmptyFolder => "空文件夹",
         Text::ChooseOneFolder => "请选择一个文件夹打开。",

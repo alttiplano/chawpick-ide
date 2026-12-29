@@ -1,4 +1,5 @@
 use super::{ProjectAction, button_font, control, single_line};
+use app_design::components::paint_close_icon;
 use app_design::theme::{self, Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Rect, Ui, pos2, vec2};
@@ -29,21 +30,67 @@ pub(super) fn show(ui: &mut Ui, language: Language, recent: &[PathBuf]) -> Optio
             ui.spacing_mut().item_spacing.y = 0.;
             for path in recent {
                 let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
-                let response = control(ui, rect.shrink(3.), ui.scope_id().with(path), &path.to_string_lossy());
+                let row_rect = rect.with_max_x(rect.right() - 36.);
+                let response = control(
+                    ui,
+                    row_rect.shrink(3.),
+                    ui.scope_id().with(path),
+                    &path.to_string_lossy(),
+                );
                 if response.gained_focus() {
                     response.scroll_to_me(None);
                 }
                 if response.clicked() {
                     action = Some(ProjectAction::Open(vec![path.clone()]));
                 }
+                let remove = remove_button(ui, language, rect, path);
+                if remove.clicked() {
+                    action = Some(ProjectAction::RemoveRecent(path.clone()));
+                }
                 if ui.is_rect_visible(rect) {
-                    row(ui, &response, rect, path, stacked);
+                    row(ui, &response, row_rect, path, stacked);
                     response.on_hover_text(path.to_string_lossy());
                 }
             }
             action
         })
         .inner
+}
+
+fn remove_button(ui: &Ui, language: Language, row: Rect, path: &Path) -> egui::Response {
+    let label = language.text(Text::RemoveRecentProject);
+    let center = row.right_center() - vec2(18., 0.);
+    let rect = Rect::from_center_size(center, egui::Vec2::splat(26.));
+    let response = control(ui, rect, ui.scope_id().with(("remove_recent", path)), label);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    if ui.is_rect_visible(rect) {
+        let palette = Palette::of(ui.ctx());
+        let hovered = response.hovered() || response.has_focus();
+        if hovered {
+            let fill = if response.is_pointer_button_down_on() {
+                palette.control_pressed
+            } else {
+                palette.control_hover
+            };
+            ui.painter().rect_filled(rect, theme::BUTTON_RADIUS, fill);
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                theme::BUTTON_RADIUS,
+                (theme::FOCUS_RING, Accent::of(ui.ctx())),
+                egui::StrokeKind::Inside,
+            );
+        }
+        paint_close_icon(
+            ui.painter(),
+            center,
+            if hovered { palette.foreground } else { palette.muted },
+        );
+    }
+    response.on_hover_text(label)
 }
 
 fn row(ui: &Ui, response: &egui::Response, rect: Rect, path: &Path, stacked: bool) {

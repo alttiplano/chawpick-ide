@@ -1,4 +1,4 @@
-use crate::{OpenError, Tree, tree::Listing};
+use crate::{OpenError, Tree, Wake, tree::Listing};
 use notify::{
     Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
     event::{ModifyKind, RenameMode},
@@ -14,7 +14,6 @@ use std::{
     time::Duration,
 };
 
-pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 type Folders = HashSet<PathBuf>;
 type Moves = Vec<(PathBuf, PathBuf)>;
 

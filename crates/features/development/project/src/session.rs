@@ -1,6 +1,5 @@
 use crate::tasks::FolderTasks;
 use crate::tree::{Listing, NodeId, Tree};
-use crate::watch::{Monitor, Wake};
 use crate::{
     EditError, EditKind,
     operations::{Change, Operation},
@@ -9,6 +8,7 @@ use crate::{
     Transfer, TransferError, TransferResult,
     operations::{Job, Progress},
 };
+use crate::{Wake, watch::Monitor};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -70,7 +70,7 @@ struct ActiveProject {
 #[derive(Default)]
 pub struct Session {
     active: Option<ActiveProject>,
-    recent: Vec<PathBuf>,
+    history: crate::history::History,
     request: Request,
     tasks: FolderTasks,
     wake: Option<Wake>,
@@ -122,7 +122,29 @@ impl Session {
 
     /// Successfully opened folders, newest first, for this profile only.
     pub fn recent(&self) -> &[PathBuf] {
-        &self.recent
+        self.history.roots()
+    }
+
+    /// A missing directory means the profile is memory-only.
+    pub fn start_profile(&mut self, directory: Option<PathBuf>) {
+        self.close();
+        self.history.bind(directory, self.wake.clone());
+    }
+
+    /// Forget the entry without modifying its directory or closing any open project.
+    pub fn remove_recent(&mut self, path: PathBuf) {
+        if matches!(&self.request, Request::Failed { retry: Some(retry), .. } if retry == &path) {
+            self.request = Request::Idle;
+        }
+        self.history.remove(path);
+    }
+
+    pub fn history_failed(&self) -> bool {
+        self.history.failed()
+    }
+
+    pub fn retry_history(&mut self) {
+        self.history.retry();
     }
 
     pub fn status(&self) -> OpenStatus<'_> {
@@ -347,6 +369,7 @@ impl Session {
     }
 
     pub fn poll(&mut self) {
+        self.history.poll();
         self.poll_open();
         if let Some(active) = &mut self.active {
             if let Some(rx) = &active.transfer {
@@ -404,9 +427,14 @@ impl Session {
                     Monitor::start(tree.root_path().to_owned(), Arc::downgrade(owner), wake.clone()).ok()
                 });
                 tree.stale = self.wake.is_some() && monitor.is_none();
-                self.recent.retain(|previous| previous != path);
-                self.recent.insert(0, std::mem::take(path));
-                self.recent.truncate(16);
+                // A refresh reuses the root ID and is not a new visit.
+                if self
+                    .active
+                    .as_ref()
+                    .is_none_or(|a| a.tree.root().id() != tree.root().id())
+                {
+                    self.history.visit(std::mem::take(path));
+                }
                 self.tasks.cancel_reads();
                 self.active = Some(ActiveProject {
                     monitor,
@@ -438,7 +466,7 @@ impl Session {
 
     pub fn leave_profile(&mut self) {
         self.close();
-        self.recent.clear();
+        self.history.bind(None, None);
     }
 }
 

@@ -1,3 +1,6 @@
+type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+mod history;
 mod operations;
 mod session;
 mod tasks;
