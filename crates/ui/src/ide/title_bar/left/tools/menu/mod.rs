@@ -107,6 +107,7 @@ impl Menu {
             .fade_in(false)
             .sense(Sense::hover())
             .show(ctx, |ui| {
+                ui.style_mut().interaction.selectable_labels = false;
                 let frame = style::frame(ui);
                 frame
                     .show(ui, |ui| {

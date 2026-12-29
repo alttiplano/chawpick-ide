@@ -19,7 +19,9 @@ pub(super) fn show(
     };
     egui::CentralPanel::default()
         .show(ui, |ui| {
-            ui.centered_and_justified(|ui| ui.heading(text));
+            ui.centered_and_justified(|ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).heading()).selectable(false));
+            });
         })
         .response
         .rect
