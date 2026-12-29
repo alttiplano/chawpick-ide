@@ -14,6 +14,7 @@ struct Harness {
     menu: Menu,
     language: Language,
     updates: bool,
+    explorer_side: ExplorerSide,
     action: Option<Clicked>,
 }
 
@@ -24,6 +25,7 @@ impl Harness {
             menu: Menu::default(),
             language,
             updates: true,
+            explorer_side: ExplorerSide::default(),
             action: None,
         }
     }
@@ -38,7 +40,10 @@ impl Harness {
                 self.language,
                 self.updates,
                 false,
-                Some("en-2"),
+                MenuSelection {
+                    voice: Some("en-2"),
+                    explorer_side: self.explorer_side,
+                },
                 MotionPreference::Reduced,
             ) {
                 self.action = Some(action);
@@ -67,13 +72,27 @@ fn menu_fits_and_only_exposes_available_updates() {
                 h.window.resize(size * scale, scale, 1.);
                 h.window.set_theme(theme);
                 let out = h.open();
-                for text in [Text::AccentColor, Text::SetupLanguage, Text::CheckForUpdates] {
+                for text in [
+                    Text::AccentColor,
+                    Text::Explorer,
+                    Text::SetupLanguage,
+                    Text::CheckForUpdates,
+                ] {
                     assert!(
                         h.window
                             .screen()
                             .contains_rect(find(&out.widgets, language.text(text)).rect)
                     );
                 }
+                let explorer = find(&out.widgets, language.text(Text::Explorer)).rect;
+                assert!(explorer.top() > find(&out.widgets, language.text(Text::AccentColor)).rect.bottom());
+                assert!(explorer.bottom() < find(&out.widgets, language.text(Text::LanguageAndVoice)).rect.top());
+                assert!(
+                    h.window
+                        .screen()
+                        .contains_rect(find(&out.widgets, &about::title(language)).rect)
+                );
+                assert!(h.menu.swap_icon.is_some());
                 let theme_key = if theme == Theme::Dark {
                     Text::DarkTheme
                 } else {
@@ -102,6 +121,66 @@ fn menu_fits_and_only_exposes_available_updates() {
             }
         }
     }
+}
+
+#[test]
+fn explorer_row_switches_both_ways_without_closing_or_leaving_pointer_focus() {
+    for language in Language::ALL {
+        let mut h = Harness::new(language);
+        let mut out = h.open();
+        let label = language.text(Text::Explorer);
+        for (next, hint) in [
+            (ExplorerSide::Left, Text::MoveExplorerLeft),
+            (ExplorerSide::Right, Text::MoveExplorerRight),
+        ] {
+            let row = find(&out.widgets, label);
+            assert_eq!(row.description.as_deref(), Some(language.text(hint)));
+            let rect = row.rect;
+            let x = if next == ExplorerSide::Left {
+                rect.left() + 14.
+            } else {
+                rect.right() - 16.
+            };
+            h.click(pos2(x, rect.center().y));
+            assert!(matches!(h.action.take(), Some(Clicked::SetExplorerSide(side)) if side == next));
+            h.explorer_side = next;
+            out = h.draw(vec![]);
+            assert!(h.menu.is_open());
+            assert!(!outlined(&out, rect));
+        }
+        let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
+        h.click(pos2(450., 310.));
+        assert!(!h.menu.is_open());
+        assert!(!outlined(&h.draw(vec![]), trigger));
+    }
+}
+
+#[test]
+fn keyboard_switches_explorer_and_continues_to_language() {
+    let mut h = Harness::new(Language::English);
+    h.draw(vec![]);
+    h.draw(press(Key::Tab));
+    h.draw(press(Key::Enter));
+    h.draw(vec![]);
+    for _ in 0..4 {
+        h.draw(press(Key::ArrowDown));
+    }
+    let out = h.draw(vec![]);
+    assert!(outlined(&out, find(&out.widgets, "Explorer").rect));
+    h.draw(press(Key::Enter));
+    assert!(matches!(
+        h.action.take(),
+        Some(Clicked::SetExplorerSide(ExplorerSide::Left))
+    ));
+    h.explorer_side = ExplorerSide::Left;
+    h.draw(press(Key::Space));
+    assert!(matches!(
+        h.action.take(),
+        Some(Clicked::SetExplorerSide(ExplorerSide::Right))
+    ));
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert!(h.menu.picker.is_open());
 }
 
 #[test]

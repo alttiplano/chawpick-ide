@@ -8,8 +8,8 @@ pub(super) struct AgentsPanel {
 }
 
 impl AgentsPanel {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Left panel");
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, heading: &str) {
+        ui.heading(heading);
         ui.separator();
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {

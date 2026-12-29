@@ -20,7 +20,8 @@ use serde_json::{Map, Value};
 use app_i18n::Language;
 
 use crate::{
-    AccentChoice, AgentShortcuts, Controls, OnboardingStep, Pet, Preferences, RadarPreferences, ThemeChoice, Typography,
+    AccentChoice, AgentShortcuts, Controls, ExplorerSide, OnboardingStep, Pet, Preferences, RadarPreferences,
+    ThemeChoice, Typography,
 };
 
 // ----------------------------- MARK: File format
@@ -37,6 +38,7 @@ pub(super) enum Change {
     VoicePending(bool),
     Theme(ThemeChoice),
     Accent(AccentChoice),
+    ExplorerSide(ExplorerSide),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
     Controls(Controls),
@@ -65,6 +67,7 @@ impl Change {
             Self::VoicePending(value) => replace(&mut preferences.voice_pending, *value),
             Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
             Self::Accent(accent) => replace(&mut preferences.accent, *accent),
+            Self::ExplorerSide(side) => replace(&mut preferences.explorer_side, *side),
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
             Self::AnimationPaused(paused) => replace(&mut preferences.animation_paused, *paused),
@@ -87,6 +90,7 @@ impl Change {
             Self::VoicePending(value) => ("voice_pending", (*value).into()),
             Self::Voice(id) => ("voice", id.as_str().into()),
             Self::Accent(accent) => ("accent", serde_json::json!(accent)),
+            Self::ExplorerSide(side) => ("explorer_side", serde_json::json!(side)),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
             Self::AnimationPaused(paused) => ("animation_paused", (*paused).into()),
@@ -156,6 +160,10 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
         accent: fields
             .get("accent")
             .and_then(|value| AccentChoice::deserialize(value).ok())
+            .unwrap_or_default(),
+        explorer_side: fields
+            .get("explorer_side")
+            .and_then(|value| ExplorerSide::deserialize(value).ok())
             .unwrap_or_default(),
         theme: fields
             .get("theme")
@@ -443,6 +451,18 @@ mod tests {
             fields.insert(name.to_owned(), value);
         }
         Some(to_text(&fields).unwrap())
+    }
+
+    #[test]
+    fn explorer_position_defaults_to_right_and_round_trips_both_sides() {
+        for raw in [r#"{"format":1}"#, r#"{"format":1,"explorer_side":"unknown"}"#] {
+            assert_eq!(parse(raw).explorer_side, ExplorerSide::Right);
+        }
+        for (side, name) in [(ExplorerSide::Left, "left"), (ExplorerSide::Right, "right")] {
+            let json = saved_over(None, &[Change::ExplorerSide(side)]).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["explorer_side"], name);
+            assert_eq!(parse(&json).explorer_side, side);
+        }
     }
 
     #[test]

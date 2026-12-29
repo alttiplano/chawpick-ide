@@ -77,6 +77,43 @@ pub(super) fn row(ui: &mut Ui, label: &str, inset: f32) -> Response {
     response
 }
 
+pub(super) fn explorer_button(
+    ui: &mut Ui,
+    label: &str,
+    value: &str,
+    hint: &str,
+    icon: &mut Option<egui::TextureHandle>,
+) -> Response {
+    let response = row(ui, label, 8.);
+    let palette = Palette::of(ui.ctx());
+    let center = response.rect.right_center() - vec2(16., 0.);
+    let active = response.hovered() || super::surface::menu_focus_visible(&response);
+    ui.painter().text(
+        center - vec2(15., 0.),
+        Align2::RIGHT_CENTER,
+        value,
+        egui::TextStyle::Body.resolve(ui.style()),
+        if active { palette.foreground } else { palette.muted },
+    );
+    crate::ide::svg::paint_icon(
+        ui,
+        icon,
+        title_icon!("i-title-bar-left/swap-panels.svg"),
+        16.,
+        egui::Rect::from_center_size(center, egui::Vec2::splat(16.)),
+        if active {
+            super::Accent::of(ui.ctx())
+        } else {
+            palette.muted
+        },
+    );
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_value(value);
+        node.set_description(hint);
+    });
+    response.on_hover_text(hint)
+}
+
 pub(super) fn refresh(ui: &Ui, center: Pos2) {
     let stroke = Stroke::new(1.4, Palette::of(ui.ctx()).foreground);
     for sign in [-1., 1.] {

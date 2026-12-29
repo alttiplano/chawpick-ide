@@ -1,9 +1,21 @@
+use app_i18n::{Language, Text};
+use app_preferences::ExplorerSide;
 use eframe::egui;
 
-pub(super) fn show(ui: &mut egui::Ui, selected: Option<&str>) -> egui::Rect {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    selected: Option<&str>,
+    language: Language,
+    explorer_side: ExplorerSide,
+) -> egui::Rect {
     let text = match selected {
         Some(item) => format!("{item} is open"),
-        None => "Pick an item on the left".to_owned(),
+        None => language
+            .text(match explorer_side {
+                ExplorerSide::Right => Text::PickItemLeft,
+                ExplorerSide::Left => Text::PickItemRight,
+            })
+            .to_owned(),
     };
     egui::CentralPanel::default()
         .show(ui, |ui| {

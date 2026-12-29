@@ -33,6 +33,7 @@ pub(super) enum Clicked {
     SetVoice(&'static str),
     SetTheme(app_preferences::ThemeChoice),
     SetAccent(app_preferences::AccentChoice),
+    SetExplorerSide(app_preferences::ExplorerSide),
     SignOut,
 }
 
@@ -100,6 +101,7 @@ impl Ide {
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
         if session.is_some() {
+            self.panels.set_explorer_side(preferences.explorer_side);
             menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
@@ -159,7 +161,10 @@ impl Ide {
             title_bar::OverlayView {
                 language,
                 motion,
-                voice: preferences.voice.as_deref(),
+                menu: title_bar::MenuSelection {
+                    voice: preferences.voice.as_deref(),
+                    explorer_side: preferences.explorer_side,
+                },
                 radar: view,
             },
         );
@@ -356,8 +361,9 @@ impl Ide {
 
     fn show_workspace(&mut self, ui: &mut egui::Ui, language: Language) -> egui::Rect {
         // Edge panels reserve space before the workspace takes the remaining area.
+        let side = self.panels.explorer_side();
         let selected = self.panels.show(ui, language);
-        workspace::show(ui, selected)
+        workspace::show(ui, selected, language, side)
     }
 }
 

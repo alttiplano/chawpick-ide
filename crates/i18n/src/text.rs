@@ -30,6 +30,8 @@ texts! {
     HideRightPanel,
     PanelTooltip,
     ShowRightPanel,
+    PickItemLeft,
+    PickItemRight,
 
     // Radar
     Radar,
@@ -139,6 +141,11 @@ texts! {
     MenuAppearance,
     Appearance,
     AccentColor,
+    Explorer,
+    ExplorerLeft,
+    ExplorerRight,
+    MoveExplorerLeft,
+    MoveExplorerRight,
     AccentBlue,
     AccentOrange,
     AccentGreen,

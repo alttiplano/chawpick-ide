@@ -5,16 +5,20 @@ mod style;
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::{AccentChoice, ThemeChoice};
+use app_preferences::{AccentChoice, ExplorerSide, ThemeChoice};
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
-use crate::ide::{Clicked, title_bar::surface};
+use crate::ide::{
+    Clicked,
+    title_bar::{MenuSelection, surface},
+};
 
 #[derive(Default)]
 pub(in crate::ide::title_bar) struct Menu {
     trigger: Option<Response>,
     open: bool,
     picker: picker::Picker,
+    swap_icon: Option<egui::TextureHandle>,
     about: Option<about::About>,
 }
 
@@ -52,7 +56,7 @@ impl Menu {
         language: Language,
         updates: bool,
         blocked: bool,
-        selected: Option<&str>,
+        selected: MenuSelection<'_>,
         motion: MotionPreference,
     ) -> Option<Clicked> {
         let mut show_about = false;
@@ -76,7 +80,7 @@ impl Menu {
         language: Language,
         updates: bool,
         blocked: bool,
-        selected: Option<&str>,
+        selected: MenuSelection<'_>,
         show_about: &mut bool,
     ) -> Option<Clicked> {
         let trigger = self.trigger.take()?;
@@ -108,11 +112,12 @@ impl Menu {
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(8);
-                        let mut action = appearance(ui, language, &mut buttons);
+                        let mut buttons = Vec::with_capacity(9);
+                        let mut action =
+                            appearance(ui, language, selected.explorer_side, &mut self.swap_icon, &mut buttons);
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
-                        let row = self.picker.rows(ui, language, selected, &mut buttons);
+                        let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
                         ui.separator();
                         if updates {
                             let check = style::row(ui, language.text(Text::CheckForUpdates), 32.);
@@ -135,7 +140,9 @@ impl Menu {
             });
 
         let (action, row) = panel.inner;
-        let (selection, inside) = self.picker.overlay(ui, language, selected, &row, panel.response.rect);
+        let (selection, inside) = self
+            .picker
+            .overlay(ui, language, selected.voice, &row, panel.response.rect);
         if *show_about || matches!(action, Some(Clicked::CheckForUpdates)) {
             self.open = false;
             surface::restore_menu_focus(&trigger);
@@ -150,7 +157,13 @@ impl Menu {
     }
 }
 
-fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> Option<Clicked> {
+fn appearance(
+    ui: &mut Ui,
+    language: Language,
+    explorer_side: ExplorerSide,
+    swap_icon: &mut Option<egui::TextureHandle>,
+    buttons: &mut Vec<Response>,
+) -> Option<Clicked> {
     let theme = ui.ctx().theme();
     let (key, next) = match theme {
         egui::Theme::Dark => (Text::DarkTheme, ThemeChoice::Light),
@@ -193,6 +206,25 @@ fn appearance(ui: &mut Ui, language: Language, buttons: &mut Vec<Response>) -> O
             buttons.push(response);
         }
     });
+
+    let (value, hint, next) = match explorer_side {
+        ExplorerSide::Right => (Text::ExplorerRight, Text::MoveExplorerLeft, ExplorerSide::Left),
+        ExplorerSide::Left => (Text::ExplorerLeft, Text::MoveExplorerRight, ExplorerSide::Right),
+    };
+    let swap = style::explorer_button(
+        ui,
+        language.text(Text::Explorer),
+        language.text(value),
+        language.text(hint),
+        swap_icon,
+    );
+    if swap.clicked() {
+        if swap.clicked_by(egui::PointerButton::Primary) {
+            swap.surrender_focus();
+        }
+        action = Some(Clicked::SetExplorerSide(next));
+    }
+    buttons.push(swap);
     action
 }
 

@@ -37,6 +37,58 @@ fn selection_reaches_the_workspace_and_right_panel_and_survives_resize() {
 }
 
 #[test]
+fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_the_edge() {
+    use app_preferences::ExplorerSide::{Left, Right};
+    use app_window::test_support::pointer;
+
+    for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5)] {
+        let window = Window::new(size * scale, scale, 1.);
+        let mut ide = Ide::default();
+        let controls = Controls::default();
+        let mut draw = |side, events| {
+            let mut space = egui::Rect::NOTHING;
+            let widgets = window.frame(events, |ui| {
+                ide.panels.set_explorer_side(side);
+                ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
+                space = ide.show_workspace(ui, Language::English);
+            });
+            (widgets, space)
+        };
+        let (inverted, _) = draw(Left, vec![]);
+        find(&inverted, "Pick an item on the right");
+        let (initial, original) = draw(Right, vec![]);
+        find(&initial, "Pick an item on the left");
+        let start = original.left_center();
+        let end = start - egui::vec2(44., 0.);
+        draw(Right, pointer(start, Some(true)));
+        draw(Right, pointer(end, None));
+        let (resized, before) = draw(Right, pointer(end, Some(false)));
+        assert!(before.left() < original.left());
+        let item = find(&resized, "Second item").rect.center();
+        draw(Right, pointer(item, Some(true)));
+        draw(Right, pointer(item, Some(false)));
+
+        let (swapped, after) = draw(Left, vec![]);
+        assert!((after.left() - (size.x - before.right())).abs() < 1.);
+        assert!((size.x - after.right() - before.left()).abs() < 1.);
+        assert!(find(&swapped, "Selected: Second item").rect.right() <= after.left());
+        assert!(find(&swapped, "Second item").rect.left() >= after.right());
+        find(&swapped, "Second item is open");
+
+        let (widgets, hidden) = draw(Left, alt_press(Key::Q));
+        assert_eq!(hidden.left(), 0.);
+        find(&widgets, "Second item");
+        let (widgets, restored) = draw(Right, vec![]);
+        assert_eq!(restored.right(), size.x);
+        assert_eq!(restored.left(), before.left());
+        assert!(!widgets.iter().any(|w| w.text == "Selected: Second item"));
+        let (widgets, both) = draw(Right, alt_press(Key::E));
+        assert_eq!(both, before);
+        find(&widgets, "Selected: Second item");
+    }
+}
+
+#[test]
 fn closed_menu_keeps_update_checks_out_of_the_workspace() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let language = Language::English;
@@ -67,7 +119,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
     }
 }
 
-fn wheel_press(key: Key) -> Vec<Event> {
+fn alt_press(key: Key) -> Vec<Event> {
     vec![
         Event::ModifiersChanged(Modifiers::ALT),
         Event::Key {
@@ -123,7 +175,7 @@ fn wheel_opens_appearance_at_theme_and_keeps_the_original_settings_entry() {
                 );
             })
         };
-        draw(wheel_press(Key::R));
+        draw(alt_press(Key::R));
         let target = find(&draw(vec![]), action.label(language)).rect.center();
         draw(pointer(target, Some(true)));
         draw(pointer(target, Some(false)));
@@ -162,7 +214,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
             });
             (widgets, result)
         };
-        draw(wheel_press(Key::B));
+        draw(alt_press(Key::B));
         let (widgets, _) = draw(vec![]);
         assert!(widgets.iter().any(|w| w.text == "Mobile"));
         assert!(!widgets.iter().any(|w| w.text == "Default"));
@@ -183,7 +235,7 @@ fn workspace_wheel_shows_active_name_in_center_ignores_unavailable_and_dispatche
         let origin = pos2(size.x * 0.5, size.y * 0.5);
         let mut held = Session::hold(1, Key::B, shortcut, Some(origin));
         let mut result = Outcome::Open;
-        let mut events = wheel_press(Key::B);
+        let mut events = alt_press(Key::B);
         events.push(Event::PointerMoved(origin));
         window.frame(events, |ui| {
             result = app_action_wheel::show(ui.ctx(), language, motion, &controls.wheels, &mut held)
