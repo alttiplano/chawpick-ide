@@ -40,6 +40,16 @@ impl Icons {
             || kind.fallback(),
             |name| kind.resolve(name, path.as_deref(), None, ui.ctx().theme()),
         );
+        self.paint_icon(ui, kind, id, rect);
+    }
+
+    pub(super) fn preview(&mut self, ui: &Ui, name: &str, folder: bool, rect: Rect) {
+        let kind = if folder { Kind::Folder(false) } else { Kind::File };
+        let id = kind.resolve(name, None, None, ui.ctx().theme());
+        self.paint_icon(ui, kind, id, rect);
+    }
+
+    fn paint_icon(&mut self, ui: &Ui, kind: Kind, id: usize, rect: Rect) {
         if let Some(texture) = self
             .0
             .texture(ui.ctx(), id)

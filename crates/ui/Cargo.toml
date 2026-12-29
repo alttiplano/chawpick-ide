@@ -13,6 +13,7 @@ egui_system_font_provider.workspace = true
 vello_cpu.workspace = true
 resvg = { workspace = true, features = ["raster-images"] } # Embedded PNG layers in explorer icons.
 rfd.workspace = true
+open.workspace = true
 app-account.workspace = true
 app-audio.workspace = true
 app-brand.workspace = true

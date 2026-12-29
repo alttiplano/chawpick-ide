@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+renamore.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

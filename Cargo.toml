@@ -49,6 +49,7 @@ regex = { version = "1.13.2", default-features = false, features = ["std", "unic
 url = "2.5.9" # Validate Markdown web links
 pulldown-cmark = { version = "0.9.6", default-features = false } # Markdown events and source ranges
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file and project folder dialogs
+open = { version = "5.4.5", default-features = false } # Reveal local project directories in the desktop file manager
 app-action-wheel = { path = "crates/features/toolbox/action_wheel" }
 app-radar = { path = "crates/ui/src/ide/title_bar/left/tools/radar/engine" }
 app-settings = { path = "crates/ui/src/ide/title_bar/left/tools/settings" }
@@ -93,6 +94,7 @@ windows-registry = "0.6.1" # Read the per-user Inno Setup installation record wi
 zstd = { version = "0.13", default-features = false } # streaming voice package decompression
 tempfile = "3.27" # same-volume staging and cleanup
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
+renamore = "0.3.2" # Windows MoveFileExW without replacement through a safe API
 
 # The desktop's light or dark mode on Linux (app-window), from the XDG portal. egui's accessibility and
 # the keychain already build zbus with these features.

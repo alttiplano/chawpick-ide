@@ -14,6 +14,9 @@ impl ProjectView {
 
     pub(super) fn sync(&mut self, tree: &Tree) {
         if self.generation != Some(tree.generation()) {
+            self.edit = None;
+            self.submission = None;
+            self.reveal_selection = false;
             let root = tree.root().id();
             if self.generation.is_some() {
                 // Listings receive fresh IDs on manual refresh. Only expanded
@@ -45,7 +48,11 @@ impl ProjectView {
                 });
                 self.select(tree, found.unwrap_or(0));
             }
-        } else if self.revision != tree.revision() {
+        } else {
+            self.finish_edit(tree);
+            if self.revision == tree.revision() {
+                return;
+            }
             // Loading, failure and empty states all occupy one status row.
             // Apply completed batches backwards so earlier indices stay valid.
             for index in (1..self.rows.len()).rev() {
@@ -54,6 +61,7 @@ impl ProjectView {
                     self.update_branch(tree, index - 1);
                 }
             }
+            self.place_edit(tree);
         }
         self.revision = tree.revision();
     }
@@ -81,6 +89,16 @@ impl ProjectView {
         self.expanded.insert(row.id, tree.path(row.id)?);
         self.update_branch(tree, index);
         matches!(children, Children::Unloaded | Children::Failed(_)).then_some(row.id)
+    }
+
+    pub(super) fn show_changed_child(&mut self, tree: &Tree, parent: usize, child: NodeId) {
+        let row = self.rows[parent];
+        let start = parent + 1;
+        let end = start + self.rows[start..].iter().take_while(|r| r.depth > row.depth).count();
+        let batch = self.descendants(tree, row);
+        let selected = batch.iter().position(|r| r.id == child && !r.status);
+        self.rows.splice(start..end, batch);
+        self.select(tree, selected.map_or(parent, |offset| start + offset));
     }
 
     fn update_branch(&mut self, tree: &Tree, index: usize) {

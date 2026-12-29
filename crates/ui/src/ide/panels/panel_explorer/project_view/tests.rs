@@ -432,3 +432,214 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
             .all(|id| window.context().tex_manager().read().meta(*id).is_none())
     );
 }
+
+fn right_click(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    let mut events = pointer(pos, Some(pressed));
+    if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+        *button = egui::PointerButton::Secondary;
+    }
+    events
+}
+
+#[test]
+fn context_menu_targets_the_clicked_node_and_protects_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("other.rs");
+    std::fs::write(&file, []).unwrap();
+    std::fs::create_dir(dir.path().join("branch")).unwrap();
+    let project = open(dir.path());
+    let tree = project.tree().unwrap();
+    let mut view = ProjectView::default();
+    view.sync(tree);
+    view.select(tree, 1);
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut draw = |events| {
+        let mut copied = None;
+        let widgets = window.frame(events, |ui| {
+            view.panel(ui, Language::English, Some(tree));
+            ui.ctx().output(|o| {
+                for cmd in &o.commands {
+                    if let egui::OutputCommand::CopyText(value) = cmd {
+                        copied = Some(value.clone());
+                    }
+                }
+            });
+        });
+        (widgets, copied)
+    };
+    let widgets = draw(vec![]).0;
+    for (name, action, expected) in [
+        ("other.rs", "Copy Relative Path", "other.rs"),
+        ("other.rs", "Copy Path", file.to_str().unwrap()),
+        ("branch", "Copy Relative Path", "branch"),
+        (tree.root().name().to_str().unwrap(), "Copy Relative Path", "."),
+    ] {
+        let pos = find(&widgets, name).rect.left_center() + vec2(32., 0.);
+        draw(right_click(pos, true));
+        draw(right_click(pos, false));
+        let menu = draw(vec![]).0;
+        find(&menu, "Open Containing Folder");
+        assert_eq!(menu.iter().any(|w| w.text == "New Folder"), name != "other.rs");
+        assert_eq!(menu.iter().any(|w| w.text.starts_with("Rename")), expected != ".");
+        assert_eq!(menu.iter().any(|w| w.text.starts_with("Delete")), expected != ".");
+        let button = find(&menu, action).rect.center();
+        draw(pointer(button, Some(true)));
+        assert_eq!(draw(pointer(button, Some(false))).1.as_deref(), Some(expected));
+        draw(vec![]);
+        assert!(window.context().memory(|m| m.focused().is_none()));
+    }
+    assert_eq!(view.selected, Some(1));
+}
+
+fn edit_frame(
+    window: &Window,
+    view: &mut ProjectView,
+    session: &mut Session,
+    events: Vec<egui::Event>,
+) -> crate::test_support::Output {
+    let mut action = None;
+    let output = window.run(events, |ui| {
+        action = view.panel(ui, Language::English, session.tree()).or(action.take());
+    });
+    if let Some(ProjectAction::Edit { target, kind, name }) = action {
+        let (wake, ready) = mpsc::channel();
+        session.edit(target, kind, name, move || wake.send(()).unwrap());
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        session.poll();
+    } else {
+        assert!(action.is_none());
+    }
+    output
+}
+
+#[test]
+fn menu_creates_folder_then_file_and_f2_preserves_last_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let root = session.tree().unwrap().root().name().to_str().unwrap().to_owned();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut view = ProjectView::default();
+    let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+    for (parent, command, name) in [
+        (root.as_str(), "New Folder", "branch"),
+        ("branch", "New File", "例.test.rs"),
+    ] {
+        let pos = find(&draw(vec![]).widgets, parent).rect.left_center() + vec2(32., 0.);
+        draw(right_click(pos, true));
+        draw(right_click(pos, false));
+        let button = find(&draw(vec![]).widgets, command).rect.center();
+        draw(pointer(button, Some(true)));
+        draw(pointer(button, Some(false)));
+        draw(vec![]);
+        draw(vec![egui::Event::Text(name.into())]);
+        draw(press(egui::Key::Enter));
+        find(&draw(vec![]).widgets, name);
+    }
+    let folder = dir.path().join("branch");
+    assert!(folder.join("例.test.rs").is_file());
+    draw(press(egui::Key::F2));
+    draw(vec![egui::Event::Text("new".into())]);
+    draw(press(egui::Key::Enter));
+    find(&draw(vec![]).widgets, "new.rs");
+    assert!(folder.join("new.rs").is_file());
+    assert!(!folder.join("例.test.rs").exists());
+    draw(press(egui::Key::F2));
+    draw(vec![egui::Event::Text("cancel".into())]);
+    draw(press(egui::Key::Escape));
+    find(&draw(vec![]).widgets, "new.rs");
+    assert!(view.edit.is_none());
+    assert!(folder.join("new.rs").is_file());
+}
+
+#[test]
+fn duplicate_keeps_draft_in_a_separate_row_and_retries_with_live_icon() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("taken.rs"), b"unchanged").unwrap();
+    let mut session = open(dir.path());
+    let mut window = Window::new(vec2(300., 320.), 1., 1.);
+    window.set_theme(egui::Theme::Light);
+    let mut view = ProjectView::default();
+    let tree = session.tree().unwrap();
+    view.sync(tree);
+    view.start_edit(tree, 0, app_project::EditKind::NewFile);
+    let icon = |out: crate::test_support::Output| {
+        out.shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => Some(mesh.texture_id),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let blank = icon(edit_frame(&window, &mut view, &mut session, vec![]));
+    let rs = icon(edit_frame(
+        &window,
+        &mut view,
+        &mut session,
+        vec![egui::Event::Text("taken.rs".into())],
+    ));
+    assert_ne!(blank, rs);
+    edit_frame(&window, &mut view, &mut session, press(egui::Key::Enter));
+    window.resize(vec2(420., 480.), 1.5, 1.);
+    window.set_theme(egui::Theme::Dark);
+    let out = edit_frame(&window, &mut view, &mut session, vec![]);
+    let msg = find(&out.widgets, Language::English.text(Text::EntryAlreadyExists));
+    let names: Vec<_> = out
+        .widgets
+        .iter()
+        .filter(|w| w.text == "taken.rs" && w.role != egui::Role::TextRun)
+        .collect();
+    assert_eq!(names.len(), 2, "{:?}", out.widgets);
+    assert!(names.iter().any(|w| w.rect.bottom() <= msg.rect.top()));
+    assert!(names.iter().any(|w| w.rect.top() >= msg.rect.bottom()));
+    let svg = icon(edit_frame(
+        &window,
+        &mut view,
+        &mut session,
+        vec![egui::Event::Text(".svg".into())],
+    ));
+    assert_ne!(icon(out), svg);
+    edit_frame(&window, &mut view, &mut session, press(egui::Key::Enter));
+    let updated = edit_frame(&window, &mut view, &mut session, vec![]);
+    find(&updated.widgets, "taken.rs.svg");
+    assert!(view.edit.is_none());
+    assert_eq!(std::fs::read(dir.path().join("taken.rs")).unwrap(), b"unchanged");
+}
+
+#[test]
+fn keyboard_menu_restores_tree_focus_and_root_cannot_be_renamed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".env"), []).unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let mut view = ProjectView::default();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let draw = |view: &mut ProjectView, events| {
+        window.frame(events, |ui| {
+            view.show(ui, Language::English, tree);
+        })
+    };
+    draw(&mut view, vec![]);
+    draw(&mut view, press(egui::Key::Tab));
+    let focused = || window.context().memory(|m| m.focused());
+    let tree_focus = focused().unwrap();
+    draw(&mut view, press(egui::Key::F2));
+    assert!(view.edit.is_none());
+    draw(&mut view, press(egui::Key::ArrowDown));
+    let mut menu = press(egui::Key::F10);
+    if let egui::Event::Key { modifiers, .. } = &mut menu[0] {
+        *modifiers = egui::Modifiers::SHIFT;
+    }
+    draw(&mut view, menu);
+    find(&draw(&mut view, vec![]), "Copy Path");
+    assert_ne!(focused(), Some(tree_focus));
+    draw(&mut view, press(egui::Key::Escape));
+    draw(&mut view, vec![]);
+    assert_eq!(focused(), Some(tree_focus));
+    draw(&mut view, press(egui::Key::F2));
+    draw(&mut view, vec![egui::Event::Text("plain".into())]);
+    find(&draw(&mut view, vec![]), "plain");
+    draw(&mut view, press(egui::Key::Escape));
+    assert_eq!(focused(), Some(tree_focus));
+    assert!(view.edit.is_none());
+}

@@ -10,6 +10,7 @@ pub(crate) struct Listing {
     pub(super) id: u64,
     pub(super) directory: PathBuf,
     pub(super) nodes: Vec<Node>,
+    pub(super) positions: Vec<usize>,
 }
 
 impl Listing {
@@ -45,7 +46,12 @@ impl Listing {
         for (index, node) in nodes.iter_mut().enumerate() {
             node.id.index = index;
         }
-        Ok(Self { id, directory, nodes })
+        Ok(Self {
+            id,
+            directory,
+            nodes,
+            positions: Vec::new(),
+        })
     }
 
     pub(crate) fn branch(directory: PathBuf, owner: &Weak<()>) -> Result<Self, OpenError> {

@@ -1,3 +1,4 @@
+mod changes;
 mod loading;
 mod sorting;
 
@@ -8,7 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 
-/// A position in an immutable directory listing. Never reused across project opens.
+/// A stable key within a directory listing. Never reused across project opens.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NodeId {
     listing: u64,
@@ -65,6 +66,7 @@ pub struct Tree {
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
+    edit_result: Option<(u64, Result<NodeId, crate::EditError>)>,
 }
 
 impl Tree {
@@ -87,6 +89,7 @@ impl Tree {
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
+            edit_result: None,
         })
     }
 
@@ -159,7 +162,8 @@ impl Tree {
         if id == self.root.id {
             return Some(&self.root);
         }
-        self.listings.get(&id.listing)?.nodes.get(id.index)
+        let listing = self.listings.get(&id.listing)?;
+        listing.nodes.get(listing.position(id))
     }
 
     pub fn path(&self, id: NodeId) -> Option<PathBuf> {
@@ -167,7 +171,7 @@ impl Tree {
             return Some(self.path.clone());
         }
         let listing = self.listings.get(&id.listing)?;
-        Some(listing.directory.join(&listing.nodes.get(id.index)?.name))
+        Some(listing.directory.join(&self.node(id)?.name))
     }
 
     /// Files, links and IDs from another tree have no branch.
@@ -197,11 +201,16 @@ impl Tree {
     }
 
     pub(crate) fn finish(&mut self, id: NodeId, result: Result<Listing, OpenError>) {
+        let path = self.path(id);
         let Some(branch @ Branch::Loading) = self.branches.get_mut(&id) else {
             return;
         };
         *branch = match result {
-            Ok(listing) => {
+            Ok(mut listing) => {
+                // A parent may have been renamed while this read was queued.
+                if let Some(path) = path {
+                    listing.directory = path;
+                }
                 let key = listing.id;
                 self.listings.insert(key, listing);
                 Branch::Loaded(key)

@@ -15,6 +15,7 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
         ProjectAction::Open(paths) => project.open(&paths, wake),
         ProjectAction::Refresh => project.refresh(wake),
         ProjectAction::LoadChildren(id) => project.load_children(id, wake),
+        ProjectAction::Edit { target, kind, name } => project.edit(target, kind, name, wake),
         ProjectAction::RejectSelection(error) => project.reject_selection(error),
         ProjectAction::CancelOpen => project.cancel_open(),
         ProjectAction::Close => project.close(),

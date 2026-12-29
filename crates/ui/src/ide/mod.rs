@@ -28,6 +28,11 @@ pub(super) enum ProjectAction {
     RejectSelection(app_project::OpenError),
     Refresh,
     LoadChildren(app_project::NodeId),
+    Edit {
+        target: app_project::NodeId,
+        kind: app_project::EditKind,
+        name: String,
+    },
     CancelOpen,
     Close,
 }

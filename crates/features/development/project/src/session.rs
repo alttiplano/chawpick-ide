@@ -1,5 +1,9 @@
 use crate::tasks::FolderTasks;
 use crate::tree::{Listing, NodeId, Tree};
+use crate::{
+    EditError, EditKind,
+    operations::{Change, Operation},
+};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -50,6 +54,7 @@ struct ActiveProject {
     tree: Tree,
     owner: Arc<()>,
     pending: Vec<(NodeId, Receiver<Result<Listing, OpenError>>)>,
+    edit: Option<Receiver<Result<Change, EditError>>>,
 }
 
 /// One local project per window and profile.
@@ -97,7 +102,9 @@ impl Session {
     /// usable until the replacement is complete, including on a failed root read.
     pub fn refresh(&mut self, wake: impl FnOnce() + Send + 'static) {
         let Some(tree) = self.tree() else { return };
-        if matches!(self.request, Request::Opening { .. }) {
+        if matches!(self.request, Request::Opening { .. })
+            || self.active.as_ref().is_some_and(|active| active.edit.is_some())
+        {
             return;
         }
         let path = tree.root_path().to_owned();
@@ -183,9 +190,46 @@ impl Session {
         }
     }
 
+    /// Serialize name changes per active project. Completion is published on the originating tree.
+    pub fn edit(&mut self, target: NodeId, kind: EditKind, name: String, wake: impl FnOnce() + Send + 'static) {
+        let Some(active) = &mut self.active else { return };
+        if active.edit.is_some() {
+            return;
+        }
+        let op = Operation::prepare(&active.tree, target, kind, name);
+        if matches!(self.request, Request::Opening { .. }) {
+            active.tree.complete_edit(Err(EditError::Unavailable));
+            wake();
+            return;
+        }
+        let owner = Arc::downgrade(&active.owner);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let started = self.tasks.read(move || {
+            if tx.send(op.and_then(|op| op.run(&owner))).is_ok() {
+                wake();
+            }
+        });
+        if started.is_ok() {
+            active.edit = Some(rx);
+        } else {
+            active.tree.complete_edit(Err(EditError::Unavailable));
+        }
+    }
+
     pub fn poll(&mut self) {
         self.poll_open();
         if let Some(active) = &mut self.active {
+            if let Some(edit) = &active.edit {
+                let outcome = match edit.try_recv() {
+                    Ok(outcome) => Some(outcome),
+                    Err(TryRecvError::Disconnected) => Some(Err(EditError::Unavailable)),
+                    Err(TryRecvError::Empty) => None,
+                };
+                if let Some(outcome) = outcome {
+                    active.edit = None;
+                    active.tree.complete_edit(outcome);
+                }
+            }
             active.pending.retain(|(id, result)| {
                 let outcome = match result.try_recv() {
                     Ok(result) => result,
@@ -217,6 +261,7 @@ impl Session {
                     tree,
                     owner: owner.clone(),
                     pending: Vec::new(),
+                    edit: None,
                 });
                 Request::Idle
             }
