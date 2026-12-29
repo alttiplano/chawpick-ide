@@ -1,5 +1,8 @@
 /target
 
+# Folders
+plan/
+
 # Local notes and plans
 NOTES.md
 ONBOARDING.md
@@ -7,4 +10,3 @@ UPDATE.md
 PLAN.md
 
 # Go Git
-plan/
