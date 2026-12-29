@@ -114,6 +114,41 @@ impl ProjectView {
         self.revision = tree.revision();
     }
 
+    // Resume on listing notifications. Selection never goes through file activation.
+    pub(super) fn follow_path(&mut self, tree: &Tree) -> Option<NodeId> {
+        if self.edit.is_some() || self.confirmation.is_some() || tree.transfer_progress().is_some() {
+            return None;
+        }
+        let path = self.reveal_path.take()?;
+        let mut parts = path.strip_prefix(tree.root_path()).ok()?.components();
+        let mut index = 0;
+        loop {
+            let Some(part) = parts.next() else {
+                self.select(tree, index);
+                self.reveal_selection = true;
+                return None;
+            };
+            let id = self.rows[index].id;
+            let children = tree.children(id)?;
+            if !self.expanded.contains_key(&id) {
+                self.toggle(tree, index);
+            }
+            match children {
+                Children::Unloaded | Children::Loading => {
+                    self.reveal_path = Some(path);
+                    return matches!(children, Children::Unloaded).then_some(id);
+                }
+                Children::Ready(nodes) => {
+                    let child = nodes.iter().find(|n| n.name() == part.as_os_str())?.id();
+                    index += 1 + self.rows[index + 1..]
+                        .iter()
+                        .position(|row| !row.status && row.id == child)?;
+                }
+                Children::Empty | Children::Failed(_) => return None,
+            }
+        }
+    }
+
     pub(super) fn restore_scroll(&mut self, tree: &Tree, stride: f32) {
         let saved = tree.explorer_state();
         if let Some(anchor) = &saved.anchor
@@ -277,7 +312,20 @@ impl ProjectView {
     }
 
     pub(super) fn activate(&mut self, tree: &Tree, index: usize) -> Option<NodeId> {
+        self.activate_with_mode(tree, index, crate::ide::OpenMode::Preview)
+    }
+
+    pub(super) fn activate_with_mode(
+        &mut self,
+        tree: &Tree,
+        index: usize,
+        mode: crate::ide::OpenMode,
+    ) -> Option<NodeId> {
         self.select(tree, index);
+        if let Some(file) = tree.file_request(self.rows[index].id) {
+            self.submission = Some(super::ProjectAction::OpenFile(file, mode));
+            return None;
+        }
         self.toggle(tree, index)
     }
 }

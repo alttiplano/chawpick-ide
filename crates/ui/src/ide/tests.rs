@@ -24,7 +24,7 @@ fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
         for frame in 0..8 {
             time += 0.1;
             let output = window.run_at(time, vec![], |ui| {
-                ide.show_workspace(ui, Language::English, project);
+                ide.show_workspace(ui, Language::English, project, Default::default());
                 ide.save_project(project);
             });
             if frame >= 5 {
@@ -46,11 +46,11 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut ide = Ide::default();
     let initial = window.frame(vec![], |ui| {
-        ide.show_workspace(ui, Language::English, &project);
+        ide.show_workspace(ui, Language::English, &project, Default::default());
     });
     let pos = find(&initial, "Second item").rect.center();
     window.frame(vec![Event::PointerMoved(pos)], |ui| {
-        ide.show_workspace(ui, Language::English, &project);
+        ide.show_workspace(ui, Language::English, &project, Default::default());
     });
     for pressed in [true, false] {
         let event = Event::PointerButton {
@@ -60,13 +60,13 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
             modifiers: Modifiers::NONE,
         };
         window.frame(vec![event], |ui| {
-            ide.show_workspace(ui, Language::English, &project);
+            ide.show_workspace(ui, Language::English, &project, Default::default());
         });
     }
     for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
         window.resize(size, 1., 1.);
         let widgets = window.frame(vec![], |ui| {
-            ide.show_workspace(ui, Language::English, &project);
+            ide.show_workspace(ui, Language::English, &project, Default::default());
         });
         let left = find(&widgets, "Second item").rect;
         let center = find(&widgets, "No file open").rect;
@@ -90,7 +90,9 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
             let widgets = window.frame(events, |ui| {
                 ide.panels.set_explorer_side(side);
                 ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
-                space = ide.show_workspace(ui, Language::English, &project).0;
+                space = ide
+                    .show_workspace(ui, Language::English, &project, Default::default())
+                    .0;
             });
             (widgets, space)
         };
@@ -145,6 +147,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     ui,
                     None,
                     Services {
+                        editor: EditorView::default(),
                         project: &app_project::Session::default(),
                         frame: &eframe::Frame::_new_kittest(),
                         updates: updates.as_mut(),
@@ -695,7 +698,9 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
         let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
             let mut load = None;
             let widgets = window.frame(events, |ui| {
-                if let Some(ProjectAction::LoadChildren(id)) = ide.show_workspace(ui, Language::English, project).1 {
+                if let Some(ProjectAction::LoadChildren(id)) =
+                    ide.show_workspace(ui, Language::English, project, Default::default()).1
+                {
                     load = Some(id);
                 }
             });
@@ -731,4 +736,46 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
             }
         }
     }
+}
+
+#[test]
+fn focused_code_keeps_the_project_close_chord_local() {
+    let (_dir, project) = active_project();
+    let path = project.root().unwrap().join("x.rs");
+    std::fs::write(&path, "x").unwrap();
+    let mut documents = app_editor::Session::default();
+    documents.open(
+        path.clone(),
+        app_editor::Buffer::build(["x"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    window.frame(vec![], |ui| {
+        ide.show_workspace(
+            ui,
+            Language::English,
+            &project,
+            EditorView {
+                documents: Some(&mut documents),
+                focus: true,
+                code_size: 14,
+                ..Default::default()
+            },
+        );
+    });
+    let key = if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    };
+    let mut chord = app_window::test_support::press(key);
+    if let Event::Key { modifiers, .. } = &mut chord[0] {
+        *modifiers = app_window::test_support::PRIMARY_MODIFIER;
+    }
+    window.frame(chord, |ui| {
+        assert!(ide.workspace.editor_focused(ui.ctx()));
+        assert!(!ide.close_project_pressed(ui.ctx()));
+        assert!(ui.input(|input| input.key_pressed(key)));
+    });
 }

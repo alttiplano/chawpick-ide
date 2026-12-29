@@ -1,0 +1,395 @@
+use super::*;
+use crate::test_support::{Output, Window, find, press};
+use app_window::test_support::{PRIMARY_MODIFIER, pointer};
+use std::time::Duration;
+
+fn ink(output: &Output) -> impl Iterator<Item = (&str, egui::Pos2)> {
+    output.shapes.iter().filter_map(|item| {
+        if let egui::Shape::Text(text) = &item.shape {
+            Some((text.galley.text(), text.pos))
+        } else {
+            None
+        }
+    })
+}
+
+fn session(text: &str) -> app_editor::Session<()> {
+    let mut session = app_editor::Session::default();
+    session.open(
+        "sample".into(),
+        app_editor::Buffer::build([text], false, || false).unwrap(),
+        (),
+    );
+    session
+}
+
+#[test]
+fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
+    let text = "first\n".to_owned() + &"中\tbody\n".repeat(10_000) + "last";
+    let mut session = session(&text);
+    let document = session.active_mut().unwrap();
+    for (theme, scale) in [
+        (egui::Theme::Light, 1.),
+        (egui::Theme::Dark, 2.),
+        (egui::Theme::Dark, 1.),
+        (egui::Theme::Light, 2.),
+    ] {
+        let mut window = Window::new(crate::INITIAL_SIZE * scale, scale, 1.);
+        window.set_theme(theme);
+        app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+        let mut reader = Reader::default();
+        for (size, font) in [(crate::INITIAL_SIZE, 12), (crate::MIN_SIZE, 20)] {
+            window.resize(size * scale, scale, 1.);
+            for language in Language::ALL {
+                let mut draw = |events| {
+                    window.run(events, |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| reader.show(ui, language, document, font));
+                    })
+                };
+                let first = draw(vec![]);
+                let area = find(&first.widgets, language.text(Text::CodeEditor)).rect;
+                assert!(window.screen().contains_rect(area));
+                assert!(ink(&first).any(|(s, _)| s == "first"));
+                assert!(ink(&first).count() < 160);
+                assert!(!ink(&first).any(|(s, _)| s == "last"));
+                draw(pointer(area.center(), Some(true)));
+                draw(pointer(area.center(), Some(false)));
+                let page = draw(press(Key::PageDown));
+                assert!(!ink(&page).any(|(s, _)| s == "first"));
+                let end = draw(modified(Key::End, PRIMARY_MODIFIER));
+                assert!(ink(&end).any(|(s, p)| s == "last" && area.contains(p)));
+                assert!(ink(&end).any(|(s, _)| s == "10002"));
+                draw(modified(Key::Home, PRIMARY_MODIFIER));
+                for _ in 0..8 {
+                    draw(vec![]);
+                }
+                let idle = draw(vec![]);
+                assert!(ink(&idle).any(|(s, _)| s == "first"));
+                assert_eq!(idle.repaint_delay, Duration::MAX);
+            }
+        }
+    }
+}
+
+#[test]
+fn horizontal_navigation_moves_only_the_bounded_text_run() {
+    let mut session = session(&"x".repeat(1024 * 1024));
+    let document = session.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
+    let first = draw(vec![]);
+    let pos = window.screen().right_center() - vec2(10., 0.);
+    draw(pointer(pos, Some(true)));
+    draw(pointer(pos, Some(false)));
+    let shifted = draw(press(Key::ArrowRight));
+    let positions = |output: &Output| {
+        let number = ink(output).find(|(s, _)| *s == "1").unwrap().1;
+        let (code, position) = ink(output).find(|(s, _)| s.starts_with('x')).unwrap();
+        assert!(code.len() <= 512);
+        (number, position)
+    };
+    let (number, start) = positions(&first);
+    let (same, moved) = positions(&shifted);
+    assert_eq!(number, same);
+    assert!(moved.x < start.x);
+    assert!(reader.offset.x > 0.);
+}
+
+#[test]
+fn wheel_scrolls_without_focus_and_new_documents_start_at_the_top() {
+    let mut first = session(&"body\n".repeat(500));
+    let mut other = session("top\nbottom");
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let mut draw =
+        |document: &mut Document, events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
+    let doc = first.active_mut().unwrap();
+    draw(doc, vec![]);
+    draw(
+        doc,
+        vec![
+            egui::Event::PointerMoved(window.screen().center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -300.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..16 {
+        draw(doc, vec![]);
+    }
+    assert!(!ink(&draw(doc, vec![])).any(|(text, _)| text == "1"));
+    let output = draw(other.active_mut().unwrap(), vec![]);
+    assert!(ink(&output).any(|(text, _)| text == "top"));
+    assert_eq!(reader.offset, Vec2::ZERO);
+    assert!(window.context().memory(|m| m.focused().is_none()));
+}
+
+#[test]
+fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() {
+    use std::sync::mpsc;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("example");
+    std::fs::write(&path, []).unwrap();
+    let mut project = app_project::Session::default();
+    let (send, ready) = mpsc::channel();
+    project.open(&[dir.path().into()], move || send.send(()).unwrap());
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    let tree = project.tree().unwrap();
+    let file = tree.file_request(tree.find_path(&path).unwrap()).unwrap();
+    for language in Language::ALL {
+        for loading in [true, false] {
+            let window = Window::new(vec2(190., 300.), 1., 1.);
+            let view = EditorView {
+                loading,
+                failure: (!loading).then_some((&file, ReadError::UnsafeTarget, crate::ide::OpenMode::Preview)),
+                ..Default::default()
+            };
+            let draw = |events| {
+                let mut action = None;
+                let widgets = window.frame(events, |ui| {
+                    action = action.take().or(notice(ui, language, &view));
+                });
+                (action, widgets)
+            };
+            let key = if loading { Text::Cancel } else { Text::TryAgain };
+            let rect = find(&draw(vec![]).1, language.text(key)).rect;
+            assert!(window.screen().contains_rect(rect));
+            draw(pointer(rect.center(), Some(true)));
+            let action = draw(pointer(rect.center(), Some(false))).0;
+            if loading {
+                assert!(matches!(action, Some(ProjectAction::CancelFile)));
+            } else {
+                assert!(
+                    matches!(action, Some(ProjectAction::OpenFile(request,crate::ide::OpenMode::Preview)) if request.path()==path)
+                );
+            }
+            assert!(window.context().memory(|m| m.focused().is_none()));
+        }
+    }
+}
+
+#[test]
+fn returning_to_a_document_restores_both_axes() {
+    let mut first = session(&("x".repeat(500) + "\n").repeat(500));
+    let mut other = session("short");
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let draw = |doc: &mut Document, reader: &mut Reader| {
+        window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    };
+    let doc = first.active_mut().unwrap();
+    draw(doc, &mut reader);
+    reader.offset = vec2(350., 1120.);
+    draw(other.active_mut().unwrap(), &mut reader);
+    assert_eq!(reader.offset, Vec2::ZERO);
+    draw(doc, &mut reader);
+    assert_eq!(reader.offset, vec2(350., 1120.));
+}
+
+fn modified(key: Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    let mut events = press(key);
+    if let egui::Event::Key { modifiers: m, .. } = &mut events[0] {
+        *m = modifiers;
+    }
+    events
+}
+
+#[test]
+fn drag_copy_and_restore_selection_across_tabs() {
+    let text = "a\t中\r\n    body\nlast";
+    let mut first = session(text);
+    let mut other = session("short");
+    let doc = first.active_mut().unwrap();
+    let second = other.active_mut().unwrap();
+    for font in 12..=20 {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+        let mut reader = Reader::default();
+        let mut draw = |doc: &mut Document, events| {
+            let mut copied = None;
+            let output = window.run(events, |ui| {
+                reader.show(ui, Language::English, doc, font);
+                copied = ui.ctx().output(|o| {
+                    o.commands.iter().find_map(|cmd| match cmd {
+                        egui::OutputCommand::CopyText(value) => Some(value.clone()),
+                        _ => None,
+                    })
+                });
+            });
+            (output, copied)
+        };
+        let (frame, _) = draw(doc, vec![]);
+        let point = |line: &str, i| {
+            frame
+                .shapes
+                .iter()
+                .find_map(|item| {
+                    if let egui::Shape::Text(t) = &item.shape
+                        && t.galley.text() == line
+                    {
+                        Some(t.pos + t.galley.pos_from_cursor(egui::text::CCursor::new(i)).center().to_vec2())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap()
+        };
+        let start = point("a\t中", 1);
+        let end = point("    body", 6);
+        draw(doc, pointer(start, Some(true)));
+        draw(doc, pointer(end, None));
+        draw(doc, pointer(end, Some(false)));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1.as_deref(), Some("\t中\r\n    bo"));
+        assert_eq!(draw(second, vec![egui::Event::Copy]).1, None);
+        assert_eq!(
+            draw(doc, modified(Key::C, PRIMARY_MODIFIER)).1.as_deref(),
+            Some("\t中\r\n    bo")
+        );
+        draw(doc, modified(Key::A, PRIMARY_MODIFIER));
+        let mut events = vec![egui::Event::Copy];
+        events.extend(press(Key::ArrowLeft));
+        assert_eq!(draw(doc, events).1.as_deref(), Some(text));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1, None);
+        draw(doc, pointer(start, Some(true)));
+        draw(doc, pointer(start, Some(false)));
+        assert_eq!(draw(doc, vec![egui::Event::Copy]).1, None);
+        assert_eq!(reader.selection.range(), 1..1);
+    }
+}
+
+#[test]
+fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
+    let mut first = session("abcd\r\nx\n\txyz");
+    let doc = first.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.frame(events, |ui| reader.show(ui, Language::English, doc, 14));
+        reader.selection.range()
+    };
+    draw(vec![]);
+    assert_eq!(draw(press(Key::End)), 4..4);
+    assert_eq!(draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT)), 4..6);
+    assert_eq!(draw(press(Key::ArrowLeft)), 4..4);
+    assert_eq!(draw(press(Key::ArrowDown)), 7..7);
+    assert_eq!(draw(press(Key::ArrowDown)), 9..9);
+    assert_eq!(draw(modified(Key::ArrowUp, egui::Modifiers::SHIFT)), 7..9);
+    assert_eq!(draw(modified(Key::Home, egui::Modifiers::SHIFT)), 6..9);
+    assert_eq!(draw(press(Key::Home)), 6..6);
+    assert_eq!(draw(press(Key::ArrowLeft)), 4..4);
+    assert_eq!(draw(press(Key::ArrowRight)), 6..6);
+}
+
+#[test]
+fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
+    let mut session = session("first\n\t\titem\n        item");
+    let doc = session.active_mut().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader {
+            focus: true,
+            ..Default::default()
+        };
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        draw(vec![]);
+        let mut previous: Option<f32> = None;
+        for line in ["\t\titem", "        item"] {
+            let frame = draw(press(Key::ArrowDown));
+            let accent = app_design::theme::Accent::of(window.context());
+            let rect = |color| {
+                frame
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let marker = rect(accent);
+            let row = rect(accent.gamma_multiply(0.10));
+            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
+            assert_eq!(row.y_range(), marker.y_range());
+            assert!(marker.right() < start.x && row.contains(start));
+            let guides: Vec<_> = frame
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if stroke.color != accent && points[0].y == row.top() && points[1].y == row.bottom() =>
+                    {
+                        Some(points[0].x)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(guides.len(), 2);
+            if let Some(x) = previous {
+                assert!((guides[1] - x).abs() <= 1.);
+            }
+            previous = Some(guides[1]);
+        }
+    }
+}
+
+#[test]
+fn composition_is_temporary_and_ordered_input_survives_repeated_passes() {
+    use egui::{Event, ImeEvent};
+    let mut docs = session("x\r\n");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events, blocked| {
+        reader.blocked = blocked;
+        window.run(events, |ui| {
+            reader.show(ui, Language::English, doc, 14);
+            if !blocked {
+                ui.ctx()
+                    .output(|out| assert!(out.ime.as_ref().is_some_and(|ime| ime.rect.intersects(ime.cursor_rect))));
+            }
+            if ui.ctx().current_pass_index() == 0 {
+                ui.ctx().request_discard("repeat input test");
+            }
+        });
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![], false);
+    assert_eq!(
+        draw(
+            vec![Event::Ime(ImeEvent::Preedit {
+                text: "ni".into(),
+                active_range_chars: None
+            })],
+            false
+        ),
+        "x\r\n"
+    );
+    assert_eq!(draw(press(Key::Enter), false), "x\r\n");
+    assert_eq!(draw(vec![Event::Ime(ImeEvent::Commit("你".into()))], false), "你x\r\n");
+    let mut altgr = modified(Key::Z, egui::Modifiers::CTRL | egui::Modifiers::ALT);
+    altgr.push(Event::Text("@".into()));
+    altgr.push(Event::Paste("ab中".into()));
+    assert_eq!(draw(altgr, false), "你@ab中x\r\n");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER), false), "你@x\r\n");
+    assert_eq!(
+        draw(modified(Key::Z, PRIMARY_MODIFIER | egui::Modifiers::SHIFT), false),
+        "你@ab中x\r\n"
+    );
+    assert_eq!(draw(press(Key::Enter), false), "你@ab中\r\nx\r\n");
+    draw(modified(Key::A, PRIMARY_MODIFIER), false);
+    assert_eq!(draw(vec![Event::Cut], false), "");
+    assert_eq!(draw(vec![Event::Text("ignored".into())], true), "");
+}

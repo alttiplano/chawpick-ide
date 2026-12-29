@@ -1,7 +1,8 @@
+mod code_editor;
 mod empty;
 mod welcome;
 
-use super::ProjectAction;
+use super::{EditorView, ProjectAction};
 use app_i18n::{Language, Text};
 use app_project::{OpenError, OpenStatus, Session, SessionSave};
 use eframe::egui;
@@ -11,9 +12,18 @@ pub(super) struct Workspace {
     pub(super) welcome: welcome::Welcome,
     pub(super) has_companion: bool,
     empty: empty::Empty,
+    reader: code_editor::Reader,
 }
 
 impl Workspace {
+    pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
+        self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    }
+
+    pub(super) fn take_reveal(&mut self) -> Option<std::path::PathBuf> {
+        self.reader.reveal.take()
+    }
+
     fn welcome(&mut self, ui: &mut egui::Ui, language: Language, project: &Session) -> Option<ProjectAction> {
         if project.history_failed() {
             let retry = ui.horizontal_wrapped(|ui| {
@@ -37,7 +47,12 @@ impl Workspace {
         ui: &mut egui::Ui,
         language: Language,
         project: &Session,
+        editor: EditorView<'_>,
+        icons: &mut crate::ide::file_icons::Icons,
     ) -> (egui::Rect, Option<ProjectAction>) {
+        if project.root().is_none() || editor.documents.as_deref().is_some_and(|s| s.active().is_none()) {
+            self.reader = Default::default();
+        }
         let panel = egui::CentralPanel::default().show(ui, |ui| {
             if let Some(action) = session_notice(ui, language, project.save_status()) {
                 return Some(action);
@@ -45,8 +60,14 @@ impl Workspace {
             match project.status() {
                 OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
                 OpenStatus::Idle => {
-                    self.empty.show(ui, language, self.has_companion);
-                    None
+                    let action = code_editor::notice(ui, language, &editor);
+                    if editor.documents.as_deref().and_then(|s| s.active()).is_some() {
+                        let tab = self.reader.panel(ui, language, editor, project.root()?, icons);
+                        action.or(tab)
+                    } else {
+                        self.empty.show(ui, language, self.has_companion);
+                        action
+                    }
                 }
                 OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
                 OpenStatus::Failed { error, retry } => {
@@ -195,7 +216,9 @@ mod tests {
                 let mut draw = |events| {
                     let mut action = None;
                     let widgets = window.frame(events, |ui| {
-                        action = action.take().or(workspace.show(ui, language, &project).1);
+                        action = action.take().or(workspace
+                            .show(ui, language, &project, Default::default(), &mut Default::default())
+                            .1);
                     });
                     (widgets, action)
                 };
@@ -231,7 +254,9 @@ mod tests {
                 let draw = |project: &Session, events| {
                     let mut action = None;
                     let widgets = window.frame(events, |ui| {
-                        action = action.take().or(Workspace::default().show(ui, language, project).1);
+                        action = action.take().or(Workspace::default()
+                            .show(ui, language, project, Default::default(), &mut Default::default())
+                            .1);
                     });
                     (widgets, action)
                 };

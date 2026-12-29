@@ -78,7 +78,7 @@ fn hidden_panel_applies_external_batches_and_keeps_the_selected_file() {
     assert_eq!(view.rows.len(), 203);
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let widgets = window.frame(vec![], |ui| {
-        view.panel(ui, Language::English, Some(tree));
+        view.panel(ui, Language::English, Some(tree), &mut Default::default());
     });
     find(&widgets, "current");
     external("cd ..; mv project away");
@@ -87,14 +87,14 @@ fn hidden_panel_applies_external_batches_and_keeps_the_selected_file() {
     assert!(view.rows.is_empty());
     assert!(view.selection_path.is_none());
     let widgets = window.frame(vec![], |ui| {
-        view.panel(ui, Language::English, session.tree());
+        view.panel(ui, Language::English, session.tree(), &mut Default::default());
     });
     find(&widgets, Language::English.text(Text::ExplorerRootUnavailable));
     assert!(!widgets.iter().any(|w| w.text == "current" || w.text == "renamed"));
     fs::rename(dir.path().join("away"), root).unwrap();
     until(&mut session, &rx, |t| t.find_path(&root.join("renamed")).is_some());
     let widgets = window.frame(vec![], |ui| {
-        view.panel(ui, Language::English, session.tree());
+        view.panel(ui, Language::English, session.tree(), &mut Default::default());
     });
     find(&widgets, "renamed");
     assert!(
@@ -143,9 +143,10 @@ fn measure_external_changes() {
     }
     let window = Window::new(vec2(293., 700.), 1., 1.);
     let mut view = ProjectView::default();
-    let render = |view: &mut ProjectView, tree: Option<&Tree>| {
+    let mut icons = Default::default();
+    let mut render = |view: &mut ProjectView, tree: Option<&Tree>| {
         let output = window.run(vec![], |ui| {
-            view.panel(ui, Language::English, tree);
+            view.panel(ui, Language::English, tree, &mut icons);
         });
         std::hint::black_box(window.context().tessellate(output.shapes, 1.));
         output.widgets

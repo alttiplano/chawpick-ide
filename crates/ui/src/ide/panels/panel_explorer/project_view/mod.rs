@@ -1,13 +1,12 @@
 mod context_menu;
 mod guides;
 mod header;
-mod icons;
 mod inline_edit;
 mod rows;
 mod selection;
 mod transfer;
 
-use crate::ide::ProjectAction;
+use crate::ide::{ProjectAction, file_icons as icons};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_project::{Children, NodeId, NodeKind, OpenError, Tree};
@@ -24,13 +23,13 @@ pub(super) struct ProjectView {
     state_dirty: bool,
     expanded: HashMap<NodeId, PathBuf>,
     rows: Vec<Row>,
-    icons: icons::Icons,
     menu: context_menu::Menu,
     clipboard: Option<transfer::Clipboard>,
     confirmation: Option<transfer::Confirmation>,
     restore_focus: bool,
     edit: Option<inline_edit::Editor>,
     submission: Option<ProjectAction>,
+    pub(super) reveal_path: Option<PathBuf>,
     reveal_selection: bool,
     selected: Option<usize>,
     parent: Option<usize>,
@@ -49,7 +48,13 @@ struct Row {
 }
 
 impl ProjectView {
-    pub(super) fn panel(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) -> Option<ProjectAction> {
+    pub(super) fn panel(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        tree: Option<&Tree>,
+        icons: &mut icons::Icons,
+    ) -> Option<ProjectAction> {
         if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
             self.track_paths(tree);
             let action = header::show(ui, language, true);
@@ -69,10 +74,13 @@ impl ProjectView {
         self.transfer_status(ui, language, tree);
         if matches!(action, Some(header::Action::Collapse)) {
             self.sync(tree);
+            self.reveal_path = None;
             self.collapse_all(tree);
         }
         let load = ui
-            .add_enabled_ui(tree.transfer_progress().is_none(), |ui| self.show(ui, language, tree))
+            .add_enabled_ui(tree.transfer_progress().is_none(), |ui| {
+                self.show(ui, language, tree, icons)
+            })
             .inner;
         if matches!(action, Some(header::Action::Refresh)) {
             Some(ProjectAction::Refresh)
@@ -81,9 +89,10 @@ impl ProjectView {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, language: Language, tree: &Tree) -> Option<NodeId> {
+    fn show(&mut self, ui: &mut Ui, language: Language, tree: &Tree, icons: &mut icons::Icons) -> Option<NodeId> {
         let previous_offset = self.offset;
         self.sync(tree);
+        let reveal_load = self.follow_path(tree);
         let height = ui
             .spacing()
             .interact_size
@@ -144,7 +153,7 @@ impl ProjectView {
         }
         let count = self.rows.len() + slot.map_or(0, |s| s.extra());
         let mut outcome = inline_edit::Outcome::Continue;
-        self.icons.begin(ui);
+        icons.begin(ui);
         let mut clicked = None;
         let output = egui::ScrollArea::vertical()
             .id_salt(root)
@@ -161,7 +170,7 @@ impl ProjectView {
                             let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
                             let edit = self.edit.as_mut().expect("active editor");
                             if visual == slot.index {
-                                outcome = edit.field(ui, rect, &mut self.icons, tree);
+                                outcome = edit.field(ui, rect, icons, tree);
                             } else {
                                 edit.warning(ui, rect, language);
                             }
@@ -188,7 +197,7 @@ impl ProjectView {
                     }
                     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
                     self.branches(ui, rect, index, stride);
-                    if self.node_row(ui, tree, index, rect, focus.has_focus()) {
+                    if self.node_row(ui, tree, index, rect, focus.has_focus(), icons) {
                         clicked = Some(index);
                     }
                 }
@@ -212,17 +221,30 @@ impl ProjectView {
             return None;
         }
         if let Some(index) = clicked {
+            self.reveal_path = None;
             ui.ctx().request_repaint();
             if self.rows[index].status {
                 return Some(self.rows[index].id);
             }
             focus.request_focus();
-            return self.activate(tree, index);
+            return if ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+                self.activate_with_mode(tree, index, crate::ide::OpenMode::Pin)
+            } else {
+                self.activate(tree, index)
+            };
         }
-        load
+        load.or(reveal_load)
     }
 
-    fn node_row(&mut self, ui: &Ui, tree: &Tree, index: usize, rect: egui::Rect, focused: bool) -> bool {
+    fn node_row(
+        &mut self,
+        ui: &Ui,
+        tree: &Tree,
+        index: usize,
+        rect: egui::Rect,
+        focused: bool,
+        icons: &mut icons::Icons,
+    ) -> bool {
         let row = self.rows[index];
         let Some(node) = tree.node(row.id) else { return false };
         let name = node.name().to_string_lossy();
@@ -251,7 +273,19 @@ impl ProjectView {
                 label.left_center() + vec2(5. + icons::SIZE / 2., 0.),
                 egui::Vec2::splat(icons::SIZE),
             );
-            self.icons.paint(ui, tree, node, row, open, icon);
+            let kind = match (row.depth, node.kind()) {
+                (0, _) => icons::Kind::Root(open),
+                (_, app_project::NodeKind::Folder) => icons::Kind::Folder(open),
+                _ => icons::Kind::File,
+            };
+            let path = (row.depth == 2).then(|| tree.path(row.id)).flatten();
+            icons.paint(
+                ui,
+                kind,
+                node.name(),
+                path.as_deref().and_then(|p| p.strip_prefix(tree.root_path()).ok()),
+                icon,
+            );
             label = label.with_min_x(icon.right());
         }
         if node.kind() == NodeKind::Folder {

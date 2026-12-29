@@ -1,9 +1,32 @@
+use super::editor::Editor;
 use crate::ide::ProjectAction;
 use app_project::Session;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
-pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc<Mutex<egui::Context>>) {
+pub(super) fn handle(
+    project: &mut Session,
+    editor: &mut Editor,
+    action: ProjectAction,
+    repaint: &Arc<Mutex<egui::Context>>,
+) {
+    if matches!(
+        action,
+        ProjectAction::Open(_) | ProjectAction::Close | ProjectAction::CloseTab(..) | ProjectAction::RecoverSession
+    ) && editor.protected()
+    {
+        editor.request_exit(super::editor::Exit::Project(action));
+        return;
+    }
+    dispatch(project, editor, action, repaint);
+}
+
+pub(super) fn dispatch(
+    project: &mut Session,
+    editor: &mut Editor,
+    action: ProjectAction,
+    repaint: &Arc<Mutex<egui::Context>>,
+) {
     let target = Arc::downgrade(repaint);
     let wake = move || {
         if let Some(target) = target.upgrade() {
@@ -18,6 +41,11 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
         ProjectAction::RetrySession => project.retry_session(),
         ProjectAction::RecoverSession => project.recover_session(),
         ProjectAction::Refresh => project.refresh(wake),
+        ProjectAction::OpenFile(file, mode) => editor.open(file, mode),
+        ProjectAction::ActivateTab(id, pin) => editor.activate(id, pin),
+        ProjectAction::CloseTab(id, next) => editor.close(id, next),
+        ProjectAction::CancelFile => editor.cancel(),
+        ProjectAction::SaveFile(snapshot, as_new) => editor.enqueue(snapshot, as_new),
         ProjectAction::LoadChildren(id) => project.load_children(id, wake),
         ProjectAction::Edit { target, kind, name } => project.edit(target, kind, name, wake),
         ProjectAction::RejectSelection(error) => project.reject_selection(error),
@@ -25,7 +53,10 @@ pub(super) fn handle(project: &mut Session, action: ProjectAction, repaint: &Arc
         ProjectAction::CancelTransfer => project.cancel_transfer(),
         ProjectAction::DismissTransfer => project.dismiss_transfer(),
         ProjectAction::CancelOpen => project.cancel_open(),
-        ProjectAction::Close => project.close(),
+        ProjectAction::Close => {
+            editor.clear();
+            project.close();
+        }
     }
     let ctx = repaint.lock().expect("window context").clone();
     ctx.request_repaint();
@@ -84,14 +115,20 @@ mod tests {
         let first = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let mut project = Session::default();
+        let mut editor = Editor::new(&app_tasks::Executor::default(), || {});
         let ctx = egui::Context::default();
         let repaint = Arc::new(Mutex::new(ctx));
         let (send, ready) = mpsc::channel();
         project.open(&[first.path().into()], move || send.send(()).unwrap());
         ready.recv_timeout(Duration::from_secs(5)).unwrap();
         project.poll();
-        handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
-        handle(&mut project, ProjectAction::Close, &repaint);
+        handle(
+            &mut project,
+            &mut editor,
+            ProjectAction::Open(vec![other.path().into()]),
+            &repaint,
+        );
+        handle(&mut project, &mut editor, ProjectAction::Close, &repaint);
         project.poll();
         assert_eq!(project.status(), OpenStatus::Idle);
         assert_eq!(project.root(), None);
@@ -103,6 +140,7 @@ mod tests {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
         let mut project = Session::default();
+        let mut editor = Editor::new(&app_tasks::Executor::default(), || {});
         for (current, other) in [(&first, &second), (&second, &first)] {
             let ctx = egui::Context::default();
             let owner = std::thread::current().id();
@@ -113,15 +151,30 @@ mod tests {
                 }
             });
             let repaint = Arc::new(Mutex::new(ctx));
-            handle(&mut project, ProjectAction::Open(vec![current.path().into()]), &repaint);
+            handle(
+                &mut project,
+                &mut editor,
+                ProjectAction::Open(vec![current.path().into()]),
+                &repaint,
+            );
             ready.recv_timeout(Duration::from_secs(5)).unwrap();
             project.poll();
             assert_eq!(project.root(), Some(current.path()));
-            handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
-            handle(&mut project, ProjectAction::CancelOpen, &repaint);
+            handle(
+                &mut project,
+                &mut editor,
+                ProjectAction::Open(vec![other.path().into()]),
+                &repaint,
+            );
+            handle(&mut project, &mut editor, ProjectAction::CancelOpen, &repaint);
             project.poll();
             assert_eq!(project.root(), Some(current.path()));
-            handle(&mut project, ProjectAction::Open(vec![other.path().into()]), &repaint);
+            handle(
+                &mut project,
+                &mut editor,
+                ProjectAction::Open(vec![other.path().into()]),
+                &repaint,
+            );
             project.leave_profile();
             project.poll();
             assert!(project.recent().is_empty());

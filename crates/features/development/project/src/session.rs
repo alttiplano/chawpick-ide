@@ -110,7 +110,12 @@ impl ActiveProject {
 impl Session {
     /// Start native observation only after a project opens. The callback wakes the event loop.
     pub fn with_notifications(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_executor(&app_tasks::Executor::default(), wake)
+    }
+
+    pub fn with_executor(executor: &app_tasks::Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            tasks: FolderTasks::new(executor),
             wake: Some(Arc::new(wake)),
             ..Self::default()
         }

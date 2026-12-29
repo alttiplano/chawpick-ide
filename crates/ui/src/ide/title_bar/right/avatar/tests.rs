@@ -196,7 +196,7 @@ fn explorer_defaults_to_the_first_panel_buttons_lower_left_corner() {
                         MotionPreference::Reduced,
                     ));
                 });
-                panels.show(ui, Language::English, None);
+                panels.show(ui, Language::English, None, &mut Default::default());
                 divider = ui.available_rect_before_wrap().right();
             });
             let first = crate::test_support::find(&output.widgets, "Hide left panel").rect;
