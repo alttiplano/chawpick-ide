@@ -483,9 +483,10 @@ fn history_error_offers_retry_without_blocking_folder_selection() {
     let mut session = app_project::Session::with_notifications(move || tx.send(()).unwrap());
     session.start_profile(Some(directory.path().to_owned()));
     let timeout = std::time::Duration::from_secs(5);
-    rx.recv_timeout(timeout).unwrap();
-    session.poll();
-    assert!(session.history_failed());
+    while !session.history_failed() || session.status() == app_project::OpenStatus::Opening {
+        rx.recv_timeout(timeout).unwrap();
+        session.poll();
+    }
     for language in Language::ALL {
         let mut workspace = super::super::Workspace::default();
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
@@ -510,7 +511,8 @@ fn history_error_offers_retry_without_blocking_folder_selection() {
     }
     std::fs::write(file, br#"{"version":1,"roots":[]}"#).unwrap();
     session.retry_history();
-    rx.recv_timeout(timeout).unwrap();
-    session.poll();
-    assert!(!session.history_failed());
+    while session.history_failed() {
+        rx.recv_timeout(timeout).unwrap();
+        session.poll();
+    }
 }

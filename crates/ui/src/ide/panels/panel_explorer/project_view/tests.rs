@@ -832,3 +832,76 @@ fn trash_dialog_keeps_actions_aligned_below_long_names_after_resize() {
 
 #[cfg(target_os = "linux")]
 mod external;
+
+#[test]
+fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
+    use crate::ide::panels::Panels;
+    let dir = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let branch = dir.path().join("branch");
+    std::fs::create_dir(&branch).unwrap();
+    for i in 0..120 {
+        std::fs::write(branch.join(format!("file{i}")), []).unwrap();
+    }
+    let mut session = Session::default();
+    session.start_profile(Some(profile.path().into()));
+    let (tx, rx) = mpsc::channel();
+    session.open(&[dir.path().into()], move || tx.send(()).unwrap());
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    session.poll();
+    let mut panels = Panels::default();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let draw = |panels: &mut Panels, session: &mut Session, window: &Window, events| {
+        let mut load = None;
+        let widgets = window.frame(events, |ui| {
+            if let Some(ProjectAction::LoadChildren(id)) = panels.show(ui, Language::English, session.tree()) {
+                load = Some(id);
+            }
+        });
+        panels.explorer.save_state(session);
+        (widgets, load)
+    };
+    let pos = find(&draw(&mut panels, &mut session, &window, vec![]).0, "branch")
+        .rect
+        .center();
+    draw(&mut panels, &mut session, &window, pointer(pos, Some(true)));
+    let id = draw(&mut panels, &mut session, &window, pointer(pos, Some(false)))
+        .1
+        .unwrap();
+    finish(&mut session, Some(id));
+    draw(&mut panels, &mut session, &window, press(egui::Key::End));
+    let view = &mut panels.explorer.project;
+    view.offset = 42.25 * view.stride;
+    view.state_dirty = true;
+    panels.explorer.save_state(&mut session);
+    let saved = session.tree().unwrap().explorer_state().clone();
+    assert_eq!(saved.selection, Some("branch/file119".into()));
+    assert_eq!(saved.anchor, Some("branch/file40".into()));
+    assert_eq!(saved.fraction, 0.25);
+    drop(session);
+    std::fs::write(branch.join("added"), []).unwrap();
+    for (size, theme) in [
+        (crate::MIN_SIZE, egui::Theme::Dark),
+        (crate::INITIAL_SIZE, egui::Theme::Light),
+    ] {
+        let window = Window::new(size, 1., 1.);
+        window.set_theme(theme);
+        let mut panels = Panels::default();
+        let (tx, rx) = mpsc::channel();
+        let mut session = Session::with_notifications(move || {
+            let _ = tx.send(());
+        });
+        session.start_profile(Some(profile.path().into()));
+        while session.status() == app_project::OpenStatus::Opening {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            session.poll();
+        }
+        let widgets = draw(&mut panels, &mut session, &window, vec![]).0;
+        find(&widgets, "file40");
+        let view = &panels.explorer.project;
+        assert_eq!(view.selection_path, Some(branch.join("file119")));
+        assert!((view.offset / view.stride - 43.25).abs() < 0.01);
+        assert_eq!(session.tree().unwrap().explorer_state(), &saved);
+        assert_eq!(session.save_status(), app_project::SessionSave::Saved);
+    }
+}

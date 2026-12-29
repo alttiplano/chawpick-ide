@@ -8,7 +8,7 @@ pub(crate) use loading::Listing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 /// A stable key within a directory listing. Never reused across project opens.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -62,6 +62,7 @@ enum Branch {
 
 /// Only the direct children of the root and explicitly requested folders are retained.
 pub struct Tree {
+    pub(crate) explorer: Arc<crate::ExplorerState>,
     root: Node,
     path: PathBuf,
     listings: HashMap<u64, Listing>,
@@ -87,6 +88,7 @@ impl Tree {
             index: usize::MAX,
         };
         Ok(Self {
+            explorer: Arc::default(),
             root: Node {
                 id,
                 name: path.file_name().unwrap_or(path.as_os_str()).to_owned(),
@@ -121,33 +123,67 @@ impl Tree {
         tree.branches.remove(&tree.root.id);
         tree.root.id = root;
         tree.branches.insert(root, Branch::Loaded(listing));
+        tree.load_folders(owner, listing, |path| folders.contains(path))?;
+        Ok(tree)
+    }
+
+    pub fn explorer_state(&self) -> &crate::ExplorerState {
+        &self.explorer
+    }
+
+    pub(crate) fn restore(&mut self, owner: &Weak<()>, state: Arc<crate::ExplorerState>) -> Result<(), OpenError> {
+        // A collapsed parent can still have expanded descendants. Load the path
+        // to them without changing which folders are visible.
+        let mut folders: Vec<_> = state
+            .expanded
+            .iter()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|path| self.path.join(path))
+            .collect();
+        if !folders.is_empty() {
+            folders.sort_unstable();
+            self.load_folders(owner, self.root.id.listing, |path| {
+                let index = folders.partition_point(|p| p.as_path() < path);
+                folders.get(index).is_some_and(|p| p.starts_with(path))
+            })?;
+        }
+        self.explorer = state;
+        Ok(())
+    }
+
+    fn load_folders(
+        &mut self,
+        owner: &Weak<()>,
+        listing: u64,
+        requested_folder: impl Fn(&Path) -> bool,
+    ) -> Result<(), OpenError> {
         let mut pending = vec![listing];
         while let Some(key) = pending.pop() {
             if owner.strong_count() == 0 {
                 return Err(OpenError::Unavailable);
             }
-            let listing = &tree.listings[&key];
+            let listing = &self.listings[&key];
             // Only descend through directories still present in their refreshed parent.
             let requested: Vec<_> = listing
                 .nodes
                 .iter()
                 .filter(|node| node.kind == NodeKind::Folder)
-                .filter(|node| folders.contains(&listing.directory.join(&node.name)))
+                .filter(|node| requested_folder(&listing.directory.join(&node.name)))
                 .map(Node::id)
                 .collect();
             for id in requested {
                 if owner.strong_count() == 0 {
                     return Err(OpenError::Unavailable);
                 }
-                let path = tree.begin(id).expect("new folder");
+                let path = self.begin(id).expect("new folder");
                 let result = Listing::branch(path, owner);
                 if let Ok(listing) = &result {
                     pending.push(listing.id);
                 }
-                tree.finish(id, result);
+                self.finish(id, result);
             }
         }
-        Ok(tree)
+        Ok(())
     }
 
     /// Changes when a manual refresh replaces the listings of the same project.

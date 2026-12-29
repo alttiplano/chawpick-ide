@@ -1,5 +1,5 @@
 use super::{ProjectView, Row};
-use app_project::{Children, NodeId, Tree};
+use app_project::{Children, ExplorerState, NodeId, Tree};
 use std::collections::HashSet;
 
 impl ProjectView {
@@ -19,6 +19,7 @@ impl ProjectView {
         }
         self.external = tree.external_revision();
         self.rows_dirty = true;
+        self.state_dirty = true;
         self.remap_clipboard(tree);
         self.selection_path = self.selection_path.as_deref().map(|p| tree.remap_path(p));
         for path in self.expanded.values_mut() {
@@ -49,8 +50,14 @@ impl ProjectView {
                 self.expanded
                     .extend(tree.requested_folders().filter(|(_, path)| paths.contains(path)));
             } else {
-                self.expanded.insert(root, tree.root_path().to_owned());
+                let saved = tree.explorer_state();
+                self.selection_path = saved.selection.as_ref().map(|p| tree.root_path().join(p));
+                self.expanded.extend(tree.requested_folders().filter(|(_, path)| {
+                    path.strip_prefix(tree.root_path())
+                        .is_ok_and(|p| saved.expanded.contains(p))
+                }));
             }
+            self.state_dirty = true;
             self.generation = Some(tree.generation());
             self.rows.clear();
             self.rows.push(Row {
@@ -99,6 +106,51 @@ impl ProjectView {
         self.revision = tree.revision();
     }
 
+    pub(super) fn restore_scroll(&mut self, tree: &Tree, stride: f32) {
+        let saved = tree.explorer_state();
+        if let Some(anchor) = &saved.anchor
+            && let Some(id) = tree.find_path(&tree.root_path().join(anchor))
+            && let Some(index) = self.rows.iter().position(|r| r.id == id && !r.status)
+        {
+            self.offset = (index as f32 + saved.fraction) * stride;
+        }
+    }
+
+    pub(in crate::ide::panels::panel_explorer) fn take_state(&mut self, tree: &Tree) -> Option<ExplorerState> {
+        if self.root != Some(tree.root().id()) || !std::mem::take(&mut self.state_dirty) {
+            return None;
+        }
+        let relative = |path: &std::path::Path| path.strip_prefix(tree.root_path()).ok().map(std::path::Path::to_owned);
+        let (anchor, fraction) = if self.rows_dirty || self.edit.is_some() {
+            // Hidden rows may still have obsolete IDs. An edit field can also
+            // temporarily displace the row at the top of the viewport.
+            let saved = tree.explorer_state();
+            (
+                saved
+                    .anchor
+                    .as_ref()
+                    .and_then(|p| relative(&tree.remap_path(&tree.root_path().join(p)))),
+                saved.fraction,
+            )
+        } else if self.offset <= 0. {
+            (None, 0.)
+        } else {
+            let position = self.offset / self.stride.max(1.);
+            let anchor = self
+                .rows
+                .get(position as usize)
+                .and_then(|r| tree.path(r.id))
+                .and_then(|p| relative(&p));
+            (anchor, position.fract())
+        };
+        Some(ExplorerState {
+            expanded: self.expanded.values().filter_map(|p| relative(p)).collect(),
+            selection: self.selection_path.as_deref().and_then(relative),
+            anchor,
+            fraction,
+        })
+    }
+
     pub(super) fn collapse_all(&mut self, tree: &Tree) {
         self.expanded.clear();
         self.rows.truncate(1);
@@ -109,6 +161,7 @@ impl ProjectView {
     pub(super) fn toggle(&mut self, tree: &Tree, index: usize) -> Option<NodeId> {
         let row = self.rows[index];
         let children = tree.children(row.id)?;
+        self.state_dirty = true;
         if self.expanded.remove(&row.id).is_some() {
             let end = self.rows[index + 1..]
                 .iter()
@@ -159,6 +212,7 @@ impl ProjectView {
             }
         }
         self.rows.splice(start..end, batch);
+        self.state_dirty = true;
         #[cfg(test)]
         {
             self.updates += 1;
@@ -202,6 +256,7 @@ impl ProjectView {
 
     pub(super) fn select(&mut self, tree: &Tree, index: usize) {
         let row = self.rows[index];
+        self.state_dirty = true;
         self.selected = Some(index);
         self.selection_path = tree.path(row.id);
         self.parent = match row.depth {

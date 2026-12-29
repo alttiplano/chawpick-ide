@@ -13,7 +13,7 @@ fn profile(dir: &Path) -> (Session, Receiver<()>) {
 
 fn wait_history(session: &mut Session, rx: &Receiver<()>) {
     let start = std::time::Instant::now();
-    while session.history.pending() {
+    while session.history.pending() || session.status() == OpenStatus::Opening {
         assert!(start.elapsed() < TIMEOUT);
         rx.recv_timeout(TIMEOUT).expect("history notification");
         session.poll();
@@ -21,7 +21,7 @@ fn wait_history(session: &mut Session, rx: &Receiver<()>) {
 }
 
 #[test]
-fn first_open_persists_only_history_and_temporary_profiles_stay_in_memory() {
+fn first_open_persists_history_and_temporary_profiles_stay_in_memory() {
     let dir = tempdir().unwrap();
     let projects = dir.path().join("profile/projects");
     let root = dir.path().join("root");
@@ -35,7 +35,6 @@ fn first_open_persists_only_history_and_temporary_profiles_stay_in_memory() {
     let doc: serde_json::Value = serde_json::from_slice(&data).unwrap();
     assert_eq!(doc, serde_json::json!({"version":1,"roots":[root]}));
     assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-    assert!(!projects.join("session.json").exists());
     session.start_profile(None);
     assert!(session.recent().is_empty());
     open(&mut session, dir.path());
@@ -45,8 +44,8 @@ fn first_open_persists_only_history_and_temporary_profiles_stay_in_memory() {
     drop(session);
     assert_eq!(fs::read(projects.join("recent.json")).unwrap(), data);
     let (restored, _) = profile(&projects);
+    assert_eq!(restored.root(), Some(root.as_path()));
     assert_eq!(restored.recent(), &[root]);
-    assert!(restored.root().is_none());
 }
 
 #[cfg(unix)]
@@ -148,7 +147,7 @@ fn queued_writes_and_late_replies_stay_with_their_original_profile() {
     session.start_profile(Some(a));
     wait_history(&mut session, &rx);
     assert_eq!(session.recent(), &[first.path()]);
-    assert!(session.root().is_none());
+    assert_eq!(session.root(), Some(first.path()));
     session.start_profile(Some(b));
     wait_history(&mut session, &rx);
     assert_eq!(session.recent(), &[second.path()]);

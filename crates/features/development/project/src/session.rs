@@ -4,6 +4,7 @@ use crate::{
     EditError, EditKind,
     operations::{Change, Operation},
 };
+use crate::{ExplorerState, SessionSave, persistence::Persistence};
 use crate::{
     Transfer, TransferError, TransferResult,
     operations::{Job, Progress},
@@ -20,6 +21,8 @@ pub enum OpenError {
     NotFound,
     PermissionDenied,
     Unavailable,
+    DamagedState,
+    StateUnavailable,
 }
 
 impl From<io::Error> for OpenError {
@@ -71,6 +74,8 @@ struct ActiveProject {
 pub struct Session {
     active: Option<ActiveProject>,
     history: crate::history::History,
+    persistence: Persistence,
+    startup_root: Option<PathBuf>,
     request: Request,
     tasks: FolderTasks,
     wake: Option<Wake>,
@@ -127,7 +132,8 @@ impl Session {
 
     /// A missing directory means the profile is memory-only.
     pub fn start_profile(&mut self, directory: Option<PathBuf>) {
-        self.close();
+        self.detach();
+        self.persistence.bind(directory.clone(), self.wake.clone());
         self.history.bind(directory, self.wake.clone());
     }
 
@@ -135,6 +141,9 @@ impl Session {
     pub fn remove_recent(&mut self, path: PathBuf) {
         if matches!(&self.request, Request::Failed { retry: Some(retry), .. } if retry == &path) {
             self.request = Request::Idle;
+        }
+        if self.startup_root.as_ref() == Some(&path) {
+            self.close();
         }
         self.history.remove(path);
     }
@@ -149,6 +158,7 @@ impl Session {
 
     pub fn status(&self) -> OpenStatus<'_> {
         match &self.request {
+            Request::Idle if self.persistence.loading() => OpenStatus::Opening,
             Request::Idle => OpenStatus::Idle,
             Request::Opening { .. } => OpenStatus::Opening,
             Request::Failed { error, retry } => OpenStatus::Failed {
@@ -161,7 +171,76 @@ impl Session {
     /// An empty selection cancels opening. Asynchronous completion wakes the owner
     /// after publishing the result, which the owner applies with poll().
     pub fn open(&mut self, paths: &[PathBuf], wake: impl FnOnce() + Send + 'static) {
-        self.open_with(paths, wake, Tree::open);
+        self.open_project(paths, wake, false);
+    }
+
+    fn open_project(&mut self, paths: &[PathBuf], wake: impl FnOnce() + Send + 'static, reset: bool) {
+        let [root] = paths else {
+            self.open_with(paths, wake, Tree::open);
+            return;
+        };
+        if matches!(&self.request, Request::Opening { path, .. } if path == root) {
+            return;
+        }
+        let state = self.persistence.read(root.clone(), reset);
+        self.open_with(paths, wake, move |path, owner| {
+            let mut tree = Tree::open(path, owner)?;
+            let state = state
+                .recv()
+                .map_err(|_| OpenError::StateUnavailable)?
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::InvalidData => OpenError::DamagedState,
+                    _ => OpenError::StateUnavailable,
+                })?;
+            tree.restore(owner, state)?;
+            Ok(tree)
+        });
+    }
+
+    /// Recovery is explicit because it backs up and replaces unreadable data.
+    pub fn recover_session(&mut self) {
+        if let Request::Failed {
+            error: OpenError::DamagedState,
+            retry: Some(path),
+        } = &self.request
+        {
+            let path = path.clone();
+            let wake = self.wake.clone();
+            self.open_project(
+                &[path],
+                move || {
+                    if let Some(wake) = wake {
+                        wake()
+                    }
+                },
+                true,
+            );
+        } else if self.persistence.status() == SessionSave::Damaged {
+            self.persistence.retry(true);
+        }
+    }
+
+    pub fn retry_session(&mut self) {
+        self.persistence.retry(false);
+    }
+
+    pub fn save_status(&self) -> SessionSave {
+        self.persistence.status()
+    }
+
+    /// Updates must also wait for writes from a previous account.
+    pub fn restart_status(&self) -> SessionSave {
+        self.persistence.restart_status()
+    }
+
+    pub fn save_explorer(&mut self, root: NodeId, state: ExplorerState) {
+        let Some(active) = &mut self.active else { return };
+        if active.tree.root().id() != root || active.tree.explorer_state() == &state {
+            return;
+        }
+        active.tree.explorer = Arc::new(state);
+        self.persistence
+            .update(Some((active.tree.root_path().to_owned(), active.tree.explorer.clone())));
     }
 
     /// Re-read previously requested directories off-thread. Keep the previous tree
@@ -370,6 +449,15 @@ impl Session {
 
     pub fn poll(&mut self) {
         self.history.poll();
+        if let Some(path) = self.persistence.poll() {
+            let wake = self.wake.clone();
+            self.open(std::slice::from_ref(&path), move || {
+                if let Some(wake) = wake {
+                    wake()
+                }
+            });
+            self.startup_root = Some(path);
+        }
         self.poll_open();
         if let Some(active) = &mut self.active {
             if let Some(rx) = &active.transfer {
@@ -380,7 +468,8 @@ impl Session {
                 };
                 if let Some((replacement, outcome)) = reply {
                     active.transfer = None;
-                    if let Some(tree) = replacement {
+                    if let Some(mut tree) = replacement {
+                        tree.explorer = active.tree.explorer.clone();
                         active.pending.clear();
                         active.tree = tree;
                     }
@@ -427,12 +516,13 @@ impl Session {
                     Monitor::start(tree.root_path().to_owned(), Arc::downgrade(owner), wake.clone()).ok()
                 });
                 tree.stale = self.wake.is_some() && monitor.is_none();
-                // A refresh reuses the root ID and is not a new visit.
-                if self
-                    .active
-                    .as_ref()
-                    .is_none_or(|a| a.tree.root().id() != tree.root().id())
+                // Neither refresh nor automatic restoration is a new history visit.
+                if let Some(active) = &self.active
+                    && active.tree.root().id() == tree.root().id()
                 {
+                    tree.explorer = active.tree.explorer.clone();
+                } else if self.startup_root.take().as_ref() != Some(path) {
+                    self.persistence.update(Some((path.clone(), tree.explorer.clone())));
                     self.history.visit(std::mem::take(path));
                 }
                 self.tasks.cancel_reads();
@@ -448,24 +538,33 @@ impl Session {
             }
             Err(error) => Request::Failed {
                 error,
-                retry: (error != OpenError::ChooseOneFolder).then(|| std::mem::take(path)),
+                retry: (error != OpenError::ChooseOneFolder || self.startup_root.as_ref() == Some(path))
+                    .then(|| std::mem::take(path)),
             },
         };
     }
 
     pub fn cancel_open(&mut self) {
+        self.persistence.cancel_load();
         self.request = Request::Idle;
         self.tasks.cancel_open();
     }
 
     pub fn close(&mut self) {
+        self.detach();
+        self.persistence.update(None);
+    }
+
+    fn detach(&mut self) {
+        self.startup_root = None;
         self.cancel_open();
         self.tasks.cancel_reads();
         self.active = None;
     }
 
     pub fn leave_profile(&mut self) {
-        self.close();
+        self.detach();
+        self.persistence.bind(None, None);
         self.history.bind(None, None);
     }
 }

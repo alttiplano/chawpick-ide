@@ -68,6 +68,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ChooseOneFolder => "Elige una sola carpeta para abrir.",
         Text::FolderNotFound => "No se encontró la carpeta.",
         Text::FolderAccessDenied => "No tienes permiso para abrir esta carpeta.",
+        Text::ProjectSessionFailed => {
+            "No se pudo leer o guardar la sesión del proyecto. Revisa el almacenamiento local y vuelve a intentarlo."
+        }
+        Text::ProjectSessionDamaged => "La sesión del proyecto está dañada o usa un formato incompatible.",
+        Text::RecoverProjectSession => "Crear copia y restablecer",
         Text::FolderOpenFailed => "No se pudo abrir la carpeta.",
         Text::Radar => "Radar",
         Text::RadarPinned => "Fijados",

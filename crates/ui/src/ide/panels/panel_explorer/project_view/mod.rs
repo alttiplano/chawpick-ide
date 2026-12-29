@@ -21,6 +21,7 @@ pub(super) struct ProjectView {
     revision: u64,
     external: u64,
     rows_dirty: bool,
+    state_dirty: bool,
     expanded: HashMap<NodeId, PathBuf>,
     rows: Vec<Row>,
     icons: icons::Icons,
@@ -75,6 +76,7 @@ impl ProjectView {
     }
 
     fn show(&mut self, ui: &mut Ui, language: Language, tree: &Tree) -> Option<NodeId> {
+        let previous_offset = self.offset;
         self.sync(tree);
         let height = ui
             .spacing()
@@ -83,7 +85,9 @@ impl ProjectView {
             .max(ui.text_style_height(&egui::TextStyle::Body) + 6.)
             .max(22.);
         let stride = height + ui.spacing().item_spacing.y;
-        if self.stride > 0. && stride != self.stride {
+        if self.stride == 0. {
+            self.restore_scroll(tree, stride);
+        } else if stride != self.stride {
             self.offset *= stride / self.stride;
         }
         self.stride = stride;
@@ -185,6 +189,7 @@ impl ProjectView {
                 self.active_guide(ui, first, stride, height, tree);
             });
         self.offset = output.state.clamped_offset().y;
+        self.state_dirty |= self.offset != previous_offset;
         if slot.is_some() {
             match outcome {
                 inline_edit::Outcome::Continue => {}

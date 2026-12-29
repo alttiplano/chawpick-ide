@@ -163,6 +163,7 @@ impl App {
             motion,
             &mut self.preference_store,
         );
+        self.ide.save_project(&mut self.project);
         if !matches!(clicked, Some(Clicked::SignOut)) {
             self.update_notes(ui.ctx(), false);
             self.ide.refresh_note_notices(ui.ctx());
@@ -281,7 +282,7 @@ impl eframe::App for &mut App {
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                self.preference_store.restart_save_state(),
+                project::restart_state(&self.project, self.preference_store.restart_save_state()),
                 self.launch,
             ) {
                 self.radar.stop();

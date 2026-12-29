@@ -3,7 +3,7 @@ mod welcome;
 
 use super::ProjectAction;
 use app_i18n::{Language, Text};
-use app_project::{OpenError, OpenStatus, Session};
+use app_project::{OpenError, OpenStatus, Session, SessionSave};
 use eframe::egui;
 
 #[derive(Default)]
@@ -38,30 +38,58 @@ impl Workspace {
         language: Language,
         project: &Session,
     ) -> (egui::Rect, Option<ProjectAction>) {
-        let panel = egui::CentralPanel::default().show(ui, |ui| match project.status() {
-            OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
-            OpenStatus::Idle => {
-                self.empty.show(ui, language, self.has_companion);
-                None
+        let panel = egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(action) = session_notice(ui, language, project.save_status()) {
+                return Some(action);
             }
-            OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
-            OpenStatus::Failed { error, retry } => {
-                let message = match error {
-                    OpenError::ChooseOneFolder => Text::ChooseOneFolder,
-                    OpenError::NotFound => Text::FolderNotFound,
-                    OpenError::PermissionDenied => Text::FolderAccessDenied,
-                    OpenError::Unavailable => Text::FolderOpenFailed,
-                };
-                let action = status(ui, language, message, retry);
-                if project.root().is_none() {
-                    action.or_else(|| self.welcome(ui, language, project))
-                } else {
-                    action
+            match project.status() {
+                OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
+                OpenStatus::Idle => {
+                    self.empty.show(ui, language, self.has_companion);
+                    None
+                }
+                OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
+                OpenStatus::Failed { error, retry } => {
+                    let message = match error {
+                        OpenError::ChooseOneFolder => Text::ChooseOneFolder,
+                        OpenError::NotFound => Text::FolderNotFound,
+                        OpenError::PermissionDenied => Text::FolderAccessDenied,
+                        OpenError::Unavailable => Text::FolderOpenFailed,
+                        OpenError::DamagedState => Text::ProjectSessionDamaged,
+                        OpenError::StateUnavailable => Text::ProjectSessionFailed,
+                    };
+                    let action = status(ui, language, message, retry);
+                    if project.root().is_none() {
+                        action.or_else(|| self.welcome(ui, language, project))
+                    } else {
+                        action
+                    }
                 }
             }
         });
         (panel.response.rect, panel.inner)
     }
+}
+
+fn session_notice(ui: &mut egui::Ui, language: Language, save: SessionSave) -> Option<ProjectAction> {
+    let (message, button, action) = match save {
+        SessionSave::Failed => (Text::ProjectSessionFailed, Text::TryAgain, ProjectAction::RetrySession),
+        SessionSave::Damaged => (
+            Text::ProjectSessionDamaged,
+            Text::RecoverProjectSession,
+            ProjectAction::RecoverSession,
+        ),
+        _ => return None,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(app_design::theme::Palette::of(ui.ctx()).danger, language.text(message));
+        let response = ui.button(language.text(button));
+        if response.clicked_by(egui::PointerButton::Primary) {
+            response.surrender_focus();
+        }
+        response.clicked().then_some(action)
+    })
+    .inner
 }
 
 fn status(
@@ -77,6 +105,15 @@ fn status(
             6.
         });
         ui.label(language.text(message));
+        if message == Text::ProjectSessionDamaged {
+            let recover = ui.button(language.text(Text::RecoverProjectSession));
+            if recover.clicked_by(egui::PointerButton::Primary) {
+                recover.surrender_focus();
+            }
+            if recover.clicked() {
+                return Some(ProjectAction::RecoverSession);
+            }
+        }
         if let Some(path) = retry
             && ui.button(language.text(Text::TryAgain)).clicked()
         {
@@ -137,6 +174,48 @@ mod tests {
     use app_window::test_support::pointer;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn recovery_is_explicit_and_accessible_with_pointer_and_keyboard() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("session.json"), b"{").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut project = Session::with_notifications(move || {
+            let _ = tx.send(());
+        });
+        project.start_profile(Some(dir.path().into()));
+        while project.save_status() == SessionSave::Pending {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            project.poll();
+        }
+        for language in Language::ALL {
+            for keyboard in [true, false] {
+                let window = Window::new(crate::MIN_SIZE, 1., 1.);
+                let mut workspace = Workspace::default();
+                let mut draw = |events| {
+                    let mut action = None;
+                    let widgets = window.frame(events, |ui| {
+                        action = action.take().or(workspace.show(ui, language, &project).1);
+                    });
+                    (widgets, action)
+                };
+                let widgets = draw(vec![]).0;
+                let rect = find(&widgets, language.text(Text::RecoverProjectSession)).rect;
+                assert!(window.screen().contains_rect(rect));
+                let action = if keyboard {
+                    draw(press(egui::Key::Tab));
+                    draw(press(egui::Key::Enter)).1
+                } else {
+                    draw(pointer(rect.center(), Some(true)));
+                    draw(pointer(rect.center(), Some(false))).1
+                };
+                assert!(matches!(action, Some(ProjectAction::RecoverSession)));
+                if !keyboard {
+                    assert!(window.context().memory(|m| m.focused().is_none()));
+                }
+            }
+        }
+    }
 
     #[test]
     fn opening_can_be_cancelled_and_errors_can_be_retried_without_showing_paths() {

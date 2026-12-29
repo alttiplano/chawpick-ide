@@ -62,6 +62,10 @@ texts! {
     ExplorerDelete,
     RemoveRecentProject,
     RecentHistoryFailed,
+    ProjectSessionFailed,
+    ProjectSessionDamaged,
+    RecoverProjectSession,
+
     ExplorerStale,
     ConfirmTrash,
     MoveToTrash,

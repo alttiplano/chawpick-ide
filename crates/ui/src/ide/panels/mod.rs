@@ -35,7 +35,7 @@ pub(super) struct Panels {
     pub(super) explorer_anchor: Option<f32>,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
-    explorer: panel_explorer::Explorer,
+    pub(super) explorer: panel_explorer::Explorer,
 }
 
 impl Panels {
