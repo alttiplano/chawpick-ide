@@ -39,7 +39,8 @@ impl Empty {
         let painter = ui.painter_at(visible);
         artwork::paint(&painter, map, ink, Accent::of(ui.ctx()));
         let logo = self.logo.get_or_insert_with(|| {
-            let image = crate::ide::svg::render(app_assets::icon!("chawpick.svg"), 4.).expect("bundled Chawpick logo");
+            let image =
+                crate::ide::svg::render(app_assets::logo!("chawpick/mark.svg"), 4.).expect("bundled Chawpick logo");
             ui.ctx()
                 .load_texture("empty-project", image, egui::TextureOptions::LINEAR)
         });

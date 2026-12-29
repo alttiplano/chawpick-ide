@@ -198,13 +198,13 @@ fn appearance(
             Text::DarkTheme,
             ThemeChoice::Light,
             &mut icons.moon,
-            title_icon!("i-title-bar-left/moon.svg"),
+            title_icon!("left/moon.svg"),
         ),
         egui::Theme::Light => (
             Text::LightTheme,
             ThemeChoice::Dark,
             &mut icons.sun,
-            title_icon!("i-title-bar-left/sun.svg"),
+            title_icon!("left/sun.svg"),
         ),
     };
     style::heading(ui, language.text(Text::MenuAppearance));
@@ -251,14 +251,14 @@ fn appearance(
             Text::MoveAgentsRight,
             ExplorerSide::Left,
             &mut icons.agents_left,
-            title_icon!("i-title-bar-left/swap-panels.svg"),
+            title_icon!("left/swap-panels.svg"),
         ),
         ExplorerSide::Left => (
             Text::AgentsRight,
             Text::MoveAgentsLeft,
             ExplorerSide::Right,
             &mut icons.agents_right,
-            title_icon!("i-title-bar-left/swap-panels-reversed.svg"),
+            title_icon!("left/swap-panels-reversed.svg"),
         ),
     };
     let swap = style::value_button(ui, icon, source, language.text(Text::MenuAgents), language.text(value));

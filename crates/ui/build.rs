@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
 };
 
-const MANIFEST: &str = "../../assets/icons/explorer-icons/manifest.json";
+const MANIFEST: &str = "../../assets/icons/explorer/manifest.json";
 
 fn is_kebab_case(name: &str) -> bool {
     name.split('-')
@@ -31,7 +31,7 @@ fn main() {
             matches!(path.split_once('/'), Some(("files" | "folders", name)) if name.strip_suffix(".svg").is_some_and(is_kebab_case)),
             "Invalid explorer icon path: {path}"
         );
-        writeln!(code, "app_assets::icon!(\"explorer-icons/{path}\"),").unwrap();
+        writeln!(code, "app_assets::icon!(\"explorer/{path}\"),").unwrap();
     }
     code.push_str("];\n#[cfg(test)] pub(super) static IDS: &[(&str, usize)] = &[\n");
     for (id, path) in definitions {
