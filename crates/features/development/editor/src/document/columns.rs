@@ -1,0 +1,107 @@
+use ropey::RopeSlice;
+use std::ops::Range;
+use unicode_width::UnicodeWidthChar;
+
+const STRIDE: usize = 256;
+
+struct Checkpoint {
+    line: usize,
+    character: usize,
+    column: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Columns {
+    pub(super) widest: usize,
+    line: usize,
+    character: usize,
+    column: usize,
+    checkpoints: Vec<Checkpoint>,
+}
+
+impl Columns {
+    pub(super) fn append(&mut self, text: &str) {
+        for ch in text.chars() {
+            if ch == '\n' {
+                self.line += 1;
+                self.column = 0;
+                self.character = 0;
+                continue;
+            }
+            if self.character != 0 && self.character.is_multiple_of(STRIDE) {
+                // Keep even pathological sequences of zero-width marks bounded
+                // by the number of visible columns.
+                let previous = self
+                    .checkpoints
+                    .last()
+                    .filter(|p| p.line == self.line)
+                    .map_or(0, |p| p.column);
+                self.column = self.column.max(previous + STRIDE / 4);
+                self.checkpoints.push(Checkpoint {
+                    line: self.line,
+                    character: self.character,
+                    column: self.column,
+                });
+            }
+            self.character += 1;
+            self.column += match ch {
+                '\t' => 4,
+                '\r' => 0,
+                ' '..='~' => 1,
+                _ => ch.width().unwrap_or(1),
+            };
+            self.widest = self.widest.max(self.column);
+        }
+    }
+
+    pub(super) fn window(&self, line: usize, text: RopeSlice<'_>, columns: Range<usize>) -> (usize, String) {
+        let index = self
+            .checkpoints
+            .partition_point(|p| (p.line, p.column) <= (line, columns.start));
+        let start = self.checkpoints[..index].last().filter(|p| p.line == line);
+        let (offset, column) = start.map_or((0, 0), |p| (p.character, p.column));
+        let end = self.checkpoints[index..]
+            .iter()
+            .take_while(|p| p.line == line)
+            .find(|p| p.column >= columns.end)
+            .map_or(text.len_chars(), |p| p.character);
+        let mut run = text.slice(offset..end).to_string();
+        if run.ends_with('\n') {
+            run.pop();
+            if run.ends_with('\r') {
+                run.pop();
+            }
+        }
+        (column, run)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Buffer, Document};
+
+    #[test]
+    fn a_combining_mark_run_cannot_force_full_line_layout() {
+        let text = "x".repeat(100) + &"\u{301}".repeat(100_000);
+        let buffer = Buffer::build([text], false, || false).unwrap();
+        let doc = Document::new("sample".into(), buffer);
+        assert!(doc.line_window(0, 0..120).unwrap().1.chars().count() <= 512);
+    }
+
+    #[test]
+    fn bounds_long_runs_without_removing_text_or_line_endings() {
+        let line = "a".repeat(1024 * 1024);
+        let buffer = Buffer::build(["中\tab\r", "\n", &line, "end\nlast"], false, || false).unwrap();
+        let doc = Document::new("sample".into(), buffer);
+        assert_eq!(doc.max_columns(), line.len() + 3);
+        assert_eq!(doc.line_window(0, 0..16).unwrap().1, "中\tab");
+        assert_eq!(doc.line_to_char(1), Some(6));
+        for col in [0, 4096, line.len() - 15] {
+            let (start, text) = doc.line_window(1, col..col + 80).unwrap();
+            assert!(start <= col && col - start < super::STRIDE && text.len() <= 80 + 2 * super::STRIDE);
+            assert_eq!(text.ends_with("end"), col == line.len() - 15);
+        }
+        assert_eq!(doc.line_window(2, 0..30).unwrap().1, "last");
+        assert!(doc.line_window(3, 0..30).is_none());
+    }
+}

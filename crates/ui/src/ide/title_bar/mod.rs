@@ -58,6 +58,10 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
+    pub(super) fn in_code(&self) -> bool {
+        self.left.mode == Mode::Code
+    }
+
     pub(super) fn set_mode(&mut self, mode: Mode) {
         self.left.mode = mode;
     }

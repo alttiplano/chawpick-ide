@@ -278,6 +278,10 @@ impl ProjectView {
 
     pub(super) fn activate(&mut self, tree: &Tree, index: usize) -> Option<NodeId> {
         self.select(tree, index);
+        if let Some(file) = tree.file_request(self.rows[index].id) {
+            self.submission = Some(super::ProjectAction::OpenFile(file));
+            return None;
+        }
         self.toggle(tree, index)
     }
 }

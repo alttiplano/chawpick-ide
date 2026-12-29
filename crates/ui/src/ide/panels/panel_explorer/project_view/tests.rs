@@ -972,3 +972,48 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
         assert_eq!(session.save_status(), app_project::SessionSave::Saved);
     }
 }
+
+#[test]
+fn selecting_and_restoring_are_silent_but_click_and_enter_activate_native_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("字符.rs");
+    std::fs::write(&path, "x").unwrap();
+    let mut session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let mut view = ProjectView::default();
+    view.set_root(Some(tree.root().id()));
+    let window = Window::new(vec2(300., 400.), 1., 1.);
+    let draw = |view: &mut ProjectView, session: &Session, events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            let submitted = view.panel(ui, Language::English, session.tree());
+            if let Some(ProjectAction::OpenFile(file)) = submitted {
+                assert!(action.is_none());
+                action = Some(file.path().to_owned());
+            }
+        });
+        (widgets, action)
+    };
+    let (widgets, action) = draw(&mut view, &session, vec![]);
+    assert!(action.is_none());
+    let pos = find(&widgets, "字符.rs").rect.center();
+    draw(&mut view, &session, pointer(pos, Some(true)));
+    assert_eq!(
+        draw(&mut view, &session, pointer(pos, Some(false))).1.as_ref(),
+        Some(&path)
+    );
+    for key in [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowRight] {
+        assert!(draw(&mut view, &session, press(key)).1.is_none());
+    }
+    assert_eq!(
+        draw(&mut view, &session, press(egui::Key::Enter)).1.as_ref(),
+        Some(&path)
+    );
+    let root = tree.root().id();
+    let saved = view.take_state(tree).unwrap();
+    session.save_explorer(root, saved);
+    let mut restored = ProjectView::default();
+    restored.set_root(Some(root));
+    assert!(draw(&mut restored, &session, vec![]).1.is_none());
+    assert_eq!(restored.selection_path.as_ref(), Some(&path));
+}

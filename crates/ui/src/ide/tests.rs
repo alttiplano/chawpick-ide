@@ -24,7 +24,7 @@ fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
         for frame in 0..8 {
             time += 0.1;
             let output = window.run_at(time, vec![], |ui| {
-                ide.show_workspace(ui, Language::English, project);
+                ide.show_workspace(ui, Language::English, project, Default::default());
                 ide.save_project(project);
             });
             if frame >= 5 {
@@ -46,11 +46,11 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut ide = Ide::default();
     let initial = window.frame(vec![], |ui| {
-        ide.show_workspace(ui, Language::English, &project);
+        ide.show_workspace(ui, Language::English, &project, Default::default());
     });
     let pos = find(&initial, "Second item").rect.center();
     window.frame(vec![Event::PointerMoved(pos)], |ui| {
-        ide.show_workspace(ui, Language::English, &project);
+        ide.show_workspace(ui, Language::English, &project, Default::default());
     });
     for pressed in [true, false] {
         let event = Event::PointerButton {
@@ -60,13 +60,13 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
             modifiers: Modifiers::NONE,
         };
         window.frame(vec![event], |ui| {
-            ide.show_workspace(ui, Language::English, &project);
+            ide.show_workspace(ui, Language::English, &project, Default::default());
         });
     }
     for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
         window.resize(size, 1., 1.);
         let widgets = window.frame(vec![], |ui| {
-            ide.show_workspace(ui, Language::English, &project);
+            ide.show_workspace(ui, Language::English, &project, Default::default());
         });
         let left = find(&widgets, "Second item").rect;
         let center = find(&widgets, "No file open").rect;
@@ -90,7 +90,9 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
             let widgets = window.frame(events, |ui| {
                 ide.panels.set_explorer_side(side);
                 ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
-                space = ide.show_workspace(ui, Language::English, &project).0;
+                space = ide
+                    .show_workspace(ui, Language::English, &project, Default::default())
+                    .0;
             });
             (widgets, space)
         };
@@ -145,6 +147,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     ui,
                     None,
                     Services {
+                        editor: EditorView::default(),
                         project: &app_project::Session::default(),
                         frame: &eframe::Frame::_new_kittest(),
                         updates: updates.as_mut(),
@@ -695,7 +698,9 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
         let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
             let mut load = None;
             let widgets = window.frame(events, |ui| {
-                if let Some(ProjectAction::LoadChildren(id)) = ide.show_workspace(ui, Language::English, project).1 {
+                if let Some(ProjectAction::LoadChildren(id)) =
+                    ide.show_workspace(ui, Language::English, project, Default::default()).1
+                {
                     load = Some(id);
                 }
             });

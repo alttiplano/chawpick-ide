@@ -15,9 +15,18 @@ use eframe::egui;
 
 pub(super) use title_bar::Updates;
 
+#[derive(Default, Clone, Copy)]
+pub(super) struct EditorView<'a> {
+    pub document: Option<&'a app_editor::Document>,
+    pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError)>,
+    pub loading: bool,
+    pub code_size: u8,
+}
+
 pub(super) struct Services<'a> {
     pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
+    pub editor: EditorView<'a>,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
     pub connectivity: app_window::OsConnectivity,
@@ -32,6 +41,8 @@ pub(super) enum ProjectAction {
     RejectSelection(app_project::OpenError),
     Refresh,
     LoadChildren(app_project::NodeId),
+    OpenFile(app_project::FileRequest),
+    CancelFile,
     Edit {
         target: app_project::NodeId,
         kind: app_project::EditKind,
@@ -119,6 +130,7 @@ impl Ide {
     ) -> Option<Clicked> {
         let Services {
             project,
+            editor,
             frame,
             mut updates,
             radar,
@@ -231,7 +243,7 @@ impl Ide {
                 .welcome
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
-            let (bounds, action) = self.show_workspace(ui, language, project);
+            let (bounds, action) = self.show_workspace(ui, language, project, editor);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
@@ -434,15 +446,24 @@ impl Ide {
         self.workspace.welcome.poll()
     }
 
-    fn show_workspace(
+    pub(super) fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
         language: Language,
         project: &app_project::Session,
+        editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
         // Edge panels reserve space before the workspace takes the remaining area.
-        let panel_action = self.panels.show(ui, language, project.tree());
-        let (bounds, action) = self.workspace.show(ui, language, project);
+        let panel_action = self
+            .panels
+            .show(ui, language, project.tree())
+            .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(_)));
+        let editor = if self.title_bar.in_code() {
+            editor
+        } else {
+            EditorView::default()
+        };
+        let (bounds, action) = self.workspace.show(ui, language, project, editor);
         (bounds, action.or(panel_action))
     }
 }

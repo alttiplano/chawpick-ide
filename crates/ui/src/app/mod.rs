@@ -1,6 +1,7 @@
 mod account;
 mod cloud_sync;
 pub(super) mod connectivity;
+mod editor;
 pub(super) mod profile;
 mod project;
 pub(super) mod voice;
@@ -22,6 +23,7 @@ pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    editor: editor::Editor,
     radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
@@ -58,6 +60,7 @@ impl App {
                 ctx.request_repaint();
             }
         };
+        let executor = app_tasks::Executor::default();
         let account = Account::new(web, ctx);
         let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -69,7 +72,8 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
-            project: app_project::Session::with_notifications(wake()),
+            project: app_project::Session::with_executor(&executor, wake()),
+            editor: editor::Editor::new(&executor, wake()),
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
@@ -146,14 +150,16 @@ impl App {
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
         if let Some(action) = self.ide.picked_folder() {
-            project::handle(&mut self.project, action, &self.repaint);
+            project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
         }
         self.project.poll();
+        self.editor.poll(&self.project);
         let clicked = self.ide.show(
             ui,
             self.account.session(),
             ide::Services {
                 project: &self.project,
+                editor: self.editor.view(typography.code.size),
                 frame,
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
@@ -169,7 +175,9 @@ impl App {
             self.ide.refresh_note_notices(ui.ctx());
         }
         match clicked {
-            Some(Clicked::Project(action)) => project::handle(&mut self.project, action, &self.repaint),
+            Some(Clicked::Project(action)) => {
+                project::handle(&mut self.project, &mut self.editor, action, &self.repaint)
+            }
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {

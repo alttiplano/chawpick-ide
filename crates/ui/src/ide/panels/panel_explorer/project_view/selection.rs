@@ -52,6 +52,10 @@ impl ProjectView {
                 self.start_edit(tree, index, app_project::EditKind::Rename);
                 None
             }
+            Key::Enter => {
+                load = self.activate(tree, index);
+                None
+            }
             Key::ArrowDown => (index + 1..self.rows.len()).find(|&n| !self.rows[n].status),
             Key::ArrowUp => (0..index).rev().find(|&n| !self.rows[n].status),
             Key::Home => Some(0),
