@@ -21,6 +21,7 @@ impl Change {
             | Self::VoicePending(_)
             | Self::Theme(_)
             | Self::Accent(_)
+            | Self::ExplorerSide(_)
             | Self::Controls(_)
             | Self::AgentShortcuts(_)
             | Self::Pet(_)

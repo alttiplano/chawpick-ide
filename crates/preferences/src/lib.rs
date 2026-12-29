@@ -13,7 +13,9 @@ use app_i18n::Language;
 pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction};
 use file::Change;
 pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};
-pub use preferences::{AccentChoice, Agent, AgentShortcuts, Companion, OnboardingStep, Pet, Preferences, ThemeChoice};
+pub use preferences::{
+    AccentChoice, Agent, AgentShortcuts, Companion, ExplorerSide, OnboardingStep, Pet, Preferences, ThemeChoice,
+};
 pub use profiles::ProfileState;
 pub use radar::{RadarInterval, RadarMetric, RadarPreferences};
 pub use typography::{FontChoice, FontWeight, Typeface, Typography};
@@ -110,6 +112,10 @@ impl PreferenceStore {
 
     pub fn set_accent(&mut self, accent: AccentChoice) {
         self.change(Change::Accent(accent));
+    }
+
+    pub fn set_explorer_side(&mut self, side: ExplorerSide) {
+        self.change(Change::ExplorerSide(side));
     }
 
     pub fn set_theme(&mut self, theme: ThemeChoice) {

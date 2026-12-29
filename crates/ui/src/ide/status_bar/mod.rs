@@ -3,7 +3,7 @@ mod radar_pin;
 mod start_menu;
 mod surface;
 
-use super::{Clicked, radar::RadarView};
+use super::{Clicked, radar::RadarView, svg::paint_icon};
 use app_i18n::Language;
 use eframe::egui;
 pub(super) use notifications::{Alerts, FloatingNotice, NotificationAction};
@@ -91,31 +91,6 @@ impl StatusBar {
                 action
             })
             .inner
-    }
-}
-
-fn paint_icon(
-    ui: &egui::Ui,
-    texture: &mut Option<egui::TextureHandle>,
-    source: &str,
-    side: f32,
-    rect: egui::Rect,
-    tint: egui::Color32,
-) {
-    let pixels = (rect.width() * ui.pixels_per_point()).round().max(1.) as usize;
-    if texture.as_ref().is_none_or(|icon| icon.resolution()[0] != pixels) {
-        *texture = super::svg::render(source, pixels as f32 / side).map(|image| {
-            ui.ctx()
-                .load_texture("status_icon", image, egui::TextureOptions::LINEAR)
-        });
-    }
-    if let Some(icon) = texture {
-        ui.painter().image(
-            icon.id(),
-            rect,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            tint,
-        );
     }
 }
 

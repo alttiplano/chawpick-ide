@@ -240,7 +240,7 @@ impl PreferenceStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccentChoice, Pet, ThemeChoice};
+    use crate::{AccentChoice, ExplorerSide, Pet, ThemeChoice};
     use app_i18n::Language;
     use std::fs;
     use std::time::{Duration, Instant};
@@ -295,6 +295,26 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("settings.json")).unwrap(), old);
         assert!(!root.join("settings.owner").exists());
         assert!(!root.join("profiles.lock").exists());
+    }
+
+    #[test]
+    fn explorer_side_belongs_to_the_local_profile_and_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = dir.path().join(profile::DEVICE);
+        let mut store = PreferenceStore::device(Some(device.clone()));
+        enter(&mut store, WEB, A);
+        store.set_explorer_side(ExplorerSide::Left);
+        assert_eq!(store.preferences().explorer_side, ExplorerSide::Left);
+        store.close_profile();
+        assert_eq!(store.preferences().explorer_side, ExplorerSide::Right);
+        drop(store);
+
+        let mut restored = PreferenceStore::device(Some(device));
+        enter(&mut restored, WEB, B);
+        assert_eq!(restored.preferences().explorer_side, ExplorerSide::Right);
+        restored.close_profile();
+        enter(&mut restored, WEB, A);
+        assert_eq!(restored.preferences().explorer_side, ExplorerSide::Left);
     }
 
     #[test]

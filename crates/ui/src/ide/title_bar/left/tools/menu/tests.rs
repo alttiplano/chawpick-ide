@@ -14,6 +14,7 @@ struct Harness {
     menu: Menu,
     language: Language,
     updates: bool,
+    explorer_side: ExplorerSide,
     action: Option<Clicked>,
 }
 
@@ -24,6 +25,7 @@ impl Harness {
             menu: Menu::default(),
             language,
             updates: true,
+            explorer_side: ExplorerSide::default(),
             action: None,
         }
     }
@@ -38,7 +40,10 @@ impl Harness {
                 self.language,
                 self.updates,
                 false,
-                Some("en-2"),
+                MenuSelection {
+                    voice: Some("en-2"),
+                    explorer_side: self.explorer_side,
+                },
                 MotionPreference::Reduced,
             ) {
                 self.action = Some(action);
@@ -67,23 +72,49 @@ fn menu_fits_and_only_exposes_available_updates() {
                 h.window.resize(size * scale, scale, 1.);
                 h.window.set_theme(theme);
                 let out = h.open();
-                for text in [Text::AccentColor, Text::SetupLanguage, Text::CheckForUpdates] {
+                for text in [
+                    Text::AccentColor,
+                    Text::MenuAgents,
+                    Text::SetupLanguage,
+                    Text::CheckForUpdates,
+                ] {
                     assert!(
                         h.window
                             .screen()
                             .contains_rect(find(&out.widgets, language.text(text)).rect)
                     );
                 }
+                let agents = find(&out.widgets, language.text(Text::MenuAgents)).rect;
+                assert!(agents.top() > find(&out.widgets, language.text(Text::AccentColor)).rect.bottom());
+                assert!(agents.bottom() < find(&out.widgets, language.text(Text::LanguageAndVoice)).rect.top());
+                assert!(
+                    h.window
+                        .screen()
+                        .contains_rect(find(&out.widgets, &about::title(language)).rect)
+                );
                 let theme_key = if theme == Theme::Dark {
                     Text::DarkTheme
                 } else {
                     Text::LightTheme
                 };
                 let button = find(&out.widgets, language.text(theme_key)).rect;
+                let side = find(&out.widgets, language.text(Text::AgentsLeft)).rect;
+                assert_eq!(side.right(), button.right());
+                assert_eq!(side.height(), button.height());
+                let icons = &h.menu.icons;
+                let theme_icon = match theme {
+                    Theme::Dark => &icons.moon,
+                    Theme::Light => &icons.sun,
+                };
+                for (rect, texture) in [(button, theme_icon), (side, &icons.agents_left)] {
+                    let icon = texture.as_ref().unwrap().id();
+                    assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == icon && rect.contains_rect(mesh.calc_bounds()))));
+                }
                 let hover = h.draw(pointer(button.center(), None));
                 assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Rect(r) if r.rect == button && r.corner_radius.nw > 0)));
-                h.click(button.center());
+                h.click(button.right_center() - vec2(16., 0.));
                 assert!(matches!(
                     (theme, h.action.take()),
                     (Theme::Dark, Some(Clicked::SetTheme(ThemeChoice::Light)))
@@ -102,6 +133,76 @@ fn menu_fits_and_only_exposes_available_updates() {
             }
         }
     }
+}
+
+#[test]
+fn only_the_agents_side_value_switches_panels_and_keeps_the_menu_open() {
+    for language in Language::ALL {
+        let mut h = Harness::new(language);
+        let mut out = h.open();
+        let label = find(&out.widgets, language.text(Text::MenuAgents)).rect;
+        for (value, hint, next) in [
+            (Text::AgentsLeft, Text::MoveAgentsRight, ExplorerSide::Left),
+            (Text::AgentsRight, Text::MoveAgentsLeft, ExplorerSide::Right),
+        ] {
+            let button = find(&out.widgets, language.text(value));
+            assert_eq!(button.description.as_deref(), Some(language.text(hint)));
+            let rect = button.rect;
+            h.click(label.center());
+            h.click(label.right_center().lerp(rect.left_center(), 0.5));
+            assert!(h.action.is_none() && h.menu.is_open());
+            let hover = h.draw(pointer(rect.center(), None));
+            assert!(hover.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Rect(r) if r.rect == rect && r.corner_radius.nw > 0)));
+            h.click(rect.right_center() - vec2(16., 0.));
+            assert!(matches!(h.action.take(), Some(Clicked::SetExplorerSide(side)) if side == next));
+            h.explorer_side = next;
+            out = h.draw(vec![]);
+            let (side, icon) = match next {
+                ExplorerSide::Left => (Text::AgentsRight, &h.menu.icons.agents_right),
+                ExplorerSide::Right => (Text::AgentsLeft, &h.menu.icons.agents_left),
+            };
+            let target = find(&out.widgets, language.text(side)).rect;
+            let id = icon.as_ref().unwrap().id();
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Mesh(mesh) if mesh.texture_id == id && target.contains_rect(mesh.calc_bounds()))));
+            assert!(h.menu.is_open());
+            assert!(!outlined(&out, rect));
+        }
+        let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
+        h.click(pos2(450., 310.));
+        assert!(!h.menu.is_open());
+        assert!(!outlined(&h.draw(vec![]), trigger));
+    }
+}
+
+#[test]
+fn keyboard_switches_agents_side_and_continues_to_language() {
+    let mut h = Harness::new(Language::English);
+    h.draw(vec![]);
+    h.draw(press(Key::Tab));
+    h.draw(press(Key::Enter));
+    h.draw(vec![]);
+    for _ in 0..4 {
+        h.draw(press(Key::ArrowDown));
+    }
+    let out = h.draw(vec![]);
+    find(&out.widgets, "Agents");
+    assert!(outlined(&out, find(&out.widgets, "Left").rect));
+    h.draw(press(Key::Enter));
+    assert!(matches!(
+        h.action.take(),
+        Some(Clicked::SetExplorerSide(ExplorerSide::Left))
+    ));
+    h.explorer_side = ExplorerSide::Left;
+    h.draw(press(Key::Space));
+    assert!(matches!(
+        h.action.take(),
+        Some(Clicked::SetExplorerSide(ExplorerSide::Right))
+    ));
+    h.draw(press(Key::ArrowDown));
+    h.draw(press(Key::Enter));
+    assert!(h.menu.picker.is_open());
 }
 
 #[test]

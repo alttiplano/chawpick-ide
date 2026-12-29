@@ -36,6 +36,7 @@ pub(super) fn show(
         .fade_in(false)
         .sense(Sense::hover())
         .show(ctx, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
             radar::frame(ui)
                 .show(ui, |ui| {
                     ui.set_width(width - 2.);
