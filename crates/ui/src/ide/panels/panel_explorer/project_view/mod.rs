@@ -128,7 +128,7 @@ impl ProjectView {
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
         let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name.as_ref()));
-        let label = rect.with_min_x(start.x + 17.);
+        let mut label = rect.with_min_x(start.x + 17.);
         if selected || response.hovered() {
             ui.painter().rect_filled(
                 label,
@@ -141,12 +141,15 @@ impl ProjectView {
             );
         }
         let open = self.expanded.contains_key(&row.id);
-        let icon = egui::Rect::from_center_size(
-            label.left_center() + vec2(5. + icons::SIZE / 2., 0.),
-            egui::Vec2::splat(icons::SIZE),
-        );
-        self.icons.paint(ui, tree, node, row, open, icon);
-        let label = label.with_min_x(icon.right());
+        let is_root = row.depth == 0;
+        if !is_root {
+            let icon = egui::Rect::from_center_size(
+                label.left_center() + vec2(5. + icons::SIZE / 2., 0.),
+                egui::Vec2::splat(icons::SIZE),
+            );
+            self.icons.paint(ui, tree, node, row, open, icon);
+            label = label.with_min_x(icon.right());
+        }
         if node.kind() == NodeKind::Folder {
             let center = start + vec2(8., 0.);
             let points = if open {
@@ -159,7 +162,9 @@ impl ProjectView {
                 egui::Stroke::new(1.3, palette.foreground),
             ));
         }
-        let color = if self.parent == Some(index) {
+        let color = if is_root {
+            Accent::Blue.color(ui.ctx().theme())
+        } else if self.parent == Some(index) {
             accent
         } else {
             palette.foreground

@@ -318,6 +318,34 @@ fn truncated_names_offer_the_full_name_and_native_path() {
 }
 
 #[test]
+fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let name = tree.root().name().to_string_lossy();
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(vec2(240., 320.), 1., 1.);
+        window.context().set_theme(theme);
+        Accent::Orange.apply(window.context());
+        let mut view = ProjectView::default();
+        view.set_root(Some(tree.root().id()));
+        for expanded in [true, false, true] {
+            let out = window.run(vec![], |ui| {
+                view.show(ui, Language::English, tree);
+            });
+            assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
+            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(t) if t.galley.text() == name && t.galley.job.sections[0].format.color == Accent::Blue.color(theme)
+            )));
+            assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+            )));
+            view.activate(tree, 0);
+        }
+    }
+}
+
+#[test]
 fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
@@ -342,14 +370,14 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
             .collect::<Vec<_>>()
     };
     let closed = draw(&mut view);
-    assert_eq!(closed.len(), 5);
-    assert_eq!(closed[2], closed[3]);
-    assert_ne!(closed[3], closed[4]);
+    assert_eq!(closed.len(), 4);
+    assert_eq!(closed[1], closed[2]);
+    assert_ne!(closed[2], closed[3]);
     assert_eq!(draw(&mut view), closed);
     view.activate(tree, 1);
     let expanded = draw(&mut view);
-    assert_ne!(closed[1], expanded[1]);
-    assert_eq!(closed[2..], expanded[2..]);
+    assert_ne!(closed[0], expanded[0]);
+    assert_eq!(closed[1..], expanded[1..]);
     view.set_root(None);
     assert!(
         closed
