@@ -1,7 +1,9 @@
-use app_design::theme::{self, Accent, Palette};
+use app_design::theme::{self, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
 use std::path::Path;
+
+const SAVE_FILL: Color32 = Color32::from_rgb(22, 115, 82);
 
 pub(super) fn show(
     dialog: egui::Modal,
@@ -11,11 +13,9 @@ pub(super) fn show(
     duplicate: bool,
 ) -> egui::ModalResponse<Option<Text>> {
     let palette = Palette::of(ctx);
-    let green = Accent::Green.color(ctx.theme());
-    let mint = if ctx.theme() == egui::Theme::Dark {
-        green.lerp_to_gamma(Color32::WHITE, 0.36)
-    } else {
-        green
+    let icon = match ctx.theme() {
+        egui::Theme::Dark => Color32::from_rgb(67, 188, 141),
+        egui::Theme::Light => SAVE_FILL,
     };
     let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
         .inner_margin(20)
@@ -43,7 +43,7 @@ pub(super) fn show(
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.;
-                    save_icon(ui, mint);
+                    save_icon(ui, icon);
                     ui.add(egui::Label::new(RichText::new(question).heading().color(palette.foreground)).wrap());
                 });
                 if duplicate {
@@ -60,10 +60,10 @@ pub(super) fn show(
                     Text::EditorDiscard => palette.danger,
                     Text::EditorSave => {
                         let widgets = &mut ui.visuals_mut().widgets;
-                        widgets.inactive.weak_bg_fill = mint;
-                        widgets.hovered.weak_bg_fill = mint.lerp_to_gamma(palette.foreground, 0.12);
-                        widgets.active.weak_bg_fill = mint.lerp_to_gamma(palette.background, 0.14);
-                        Accent::Green.on_color(ctx.theme())
+                        widgets.inactive.weak_bg_fill = SAVE_FILL;
+                        widgets.hovered.weak_bg_fill = Color32::from_rgb(25, 128, 91);
+                        widgets.active.weak_bg_fill = Color32::from_rgb(16, 88, 62);
+                        Color32::WHITE
                     }
                     _ => palette.foreground,
                 };
