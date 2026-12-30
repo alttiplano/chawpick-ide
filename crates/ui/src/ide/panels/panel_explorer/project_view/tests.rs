@@ -1151,7 +1151,17 @@ fn header_creates_in_selected_folder_and_beside_selected_file() {
         let out = draw(vec![]);
         let button = find(&out.widgets, &format!("{label} ({shortcut})")).rect;
         assert!(window.screen().contains_rect(button));
-        assert!(button.right() <= find(&out.widgets, "Explorer actions").rect.left());
+        let actions = find(&out.widgets, "Explorer actions").rect;
+        assert!(button.right() <= actions.left());
+        let hover = draw(pointer(actions.center(), None));
+        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+        let background =
+            |out: &crate::test_support::Output| {
+                out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Rect(r) if r.rect.center() == actions.center() && r.fill != egui::Color32::TRANSPARENT
+            ))
+            };
+        assert!(!background(&out) && background(&hover));
         draw(pointer(button.center(), Some(true)));
         draw(pointer(button.center(), Some(false)));
         let opened = draw(vec![]);

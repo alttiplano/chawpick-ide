@@ -46,7 +46,13 @@ pub(super) fn show(
         let trigger = ui.add_enabled(enabled, egui::Button::new("").frame(false).min_size(vec2(28., height)));
         let label = language.text(Text::ExplorerActions);
         trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-        let trigger = trigger.on_hover_text(label);
+        let trigger = trigger
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(label);
+        if enabled && trigger.hovered() {
+            let face = egui::Rect::from_center_size(trigger.rect.center(), vec2(23., 23.));
+            ui.painter().rect_filled(face, 5., palette.control_hover);
+        }
         let popup = Popup::default_response_id(&trigger);
         let active = trigger.has_focus() || trigger.hovered() || Popup::is_id_open(ui.ctx(), popup);
         let color = if active {
