@@ -1,3 +1,5 @@
+mod fixed;
+
 use super::{Recorder, recorder::details};
 use crate::{View, components::card};
 use app_design::theme::Palette;
@@ -42,7 +44,12 @@ fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Bindin
 // Accept the native symbols as well as names typed on a different keyboard.
 fn normalize_shortcut(value: &str) -> String {
     value
-        .replace([' ', '+'], "")
+        .replace(' ', "")
+        .replace("++", "plus")
+        .replace('+', "")
+        .replace("escape", "esc")
+        .replace("pageup", "pgup")
+        .replace("pagedown", "pgdn")
         .replace("cmd", "ctrl")
         .replace('⌘', "ctrl")
         .replace("option", "alt")
@@ -88,12 +95,7 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
             ui.add_space(12.);
         }
         first = false;
-        ui.label(
-            RichText::new(view.language.text(group))
-                .size(13.)
-                .color(Palette::of(ui.ctx()).muted),
-        );
-        ui.add_space(2.);
+        heading(ui, view.language.text(group));
         card(ui).inner_margin(6).show(ui, |ui| {
             recorder.row(ui, view, binding, label);
             while let Some(row @ (_, binding, label)) = rows.next_if(|row| row.0 == group) {
@@ -104,9 +106,14 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
             }
         });
     }
-    if first {
+    if !fixed::show(ui, view.language, query, first) && first {
         ui.weak(view.language.text(Text::NoSettings));
     }
+}
+
+fn heading(ui: &mut Ui, title: &str) {
+    ui.label(RichText::new(title).size(13.).color(Palette::of(ui.ctx()).muted));
+    ui.add_space(2.);
 }
 
 #[test]

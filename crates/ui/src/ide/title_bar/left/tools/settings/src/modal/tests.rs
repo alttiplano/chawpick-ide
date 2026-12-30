@@ -2230,7 +2230,8 @@ fn settings_navigation_respects_text_fields_popups_theme_cards_and_disabled_grou
     let search_pos = h
         .draw(vec![])
         .into_iter()
-        .find(|w| w.role == egui::accesskit::Role::TextInput)
+        .filter(|w| w.role == egui::accesskit::Role::TextInput)
+        .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
         .unwrap()
         .rect
         .center();
