@@ -804,3 +804,35 @@ fn theme_and_resize_keep_search_selection_and_analysis() {
         }
     }
 }
+
+#[test]
+fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files() {
+    let mut docs = session(&"long_line ".repeat(120));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5)] {
+        window.resize(size * scale, scale, 1.);
+        for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
+            window.set_theme(theme);
+            let out = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+            let code = find(&out.widgets, "Code editor").rect;
+            let map = find(&out.widgets, "Minimap").rect;
+            let column = map.with_max_y(code.bottom());
+            assert_eq!(map.height(), 3.);
+            assert_eq!(code.right(), map.left());
+            let canvas = app_design::theme::syntax::Syntax::of(window.context()).canvas;
+            let background = out.shapes.iter().position(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == column && r.fill == canvas && r.fill.a() == 255)
+            }).unwrap();
+            assert!(out.shapes[..background].iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("long_line") && s.clip_rect.right() <= code.right())
+            }));
+            let shadow = column.with_min_x(column.left() - 8.).with_max_x(column.left());
+            assert!(out.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == shadow && m.vertices.iter().all(|v|
+                    v.color == egui::Color32::from_black_alpha(if v.pos.x == code.right() {alpha} else {0})))
+            }));
+        }
+    }
+}

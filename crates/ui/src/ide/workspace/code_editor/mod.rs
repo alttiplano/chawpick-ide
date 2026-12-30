@@ -171,7 +171,6 @@ impl Reader {
                 area.right_top(),
                 vec2(width, area.height().min(document.line_count() as f32 * 3.)),
             );
-            self.minimap.paint(ui, rect, document, &self.executor);
             ui.set_max_width(area.width());
             Some(rect)
         } else {
@@ -261,6 +260,9 @@ impl Reader {
             scroll = scroll.vertical_scroll_offset(y);
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
+            if map.is_some() {
+                ui.shrink_clip_rect(area);
+            }
             let first = (viewport.top() / layout.stride) as usize;
             let end = (viewport.bottom() / layout.stride).ceil() as usize + 1;
             document.set_visible_lines(first.saturating_sub(1)..end.min(document.line_count()));
@@ -271,7 +273,8 @@ impl Reader {
             }
         });
         self.offset = output.state.clamped_offset();
-        if let Some(track) = track {
+        if let (Some(rect), Some(track)) = (map, track) {
+            self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
             track.overlay(ui, self.offset.y);
         }
         document.set_view(app_editor::persistence::View {

@@ -114,7 +114,7 @@ fn band(old: &ColorImage, new: &ColorImage) -> Option<std::ops::Range<usize>> {
 }
 
 impl Minimap {
-    pub(super) fn paint(&mut self, ui: &Ui, rect: Rect, doc: &Document, executor: &Executor) {
+    pub(super) fn paint(&mut self, ui: &Ui, rect: Rect, bottom: f32, doc: &Document, executor: &Executor) {
         let ctx = ui.ctx();
         let syntax = Syntax::of(ctx);
         let target = Target::new(doc, rect, ctx.pixels_per_point(), syntax);
@@ -165,8 +165,11 @@ impl Minimap {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0., syntax.canvas);
+        // Short files keep a short navigation track over a full-height background.
+        let column = rect.with_max_y(bottom);
+        ui.painter().add(crate::ide::panels::right_shadow(ctx.theme(), column));
+        let painter = ui.painter_at(column);
+        painter.rect_filled(column, 0., syntax.canvas);
         if let Some(tex) = &self.texture {
             painter.image(
                 tex.id(),
