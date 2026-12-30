@@ -748,21 +748,21 @@ fn local_find_wraps_and_jump_checks_lines_and_escapes() {
 
 #[test]
 fn editor_menus_share_commands_and_restore_keyboard_focus() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sample.rs");
-    std::fs::write(&path, "中").unwrap();
-    let mut docs = app_editor::Session::default();
-    docs.open(
-        path.clone(),
-        app_editor::Buffer::build(["中"], false, || false).unwrap(),
-        app_project::inspect(&path).unwrap().unwrap(),
-    );
-    let window = Window::new(crate::MIN_SIZE + vec2(260., 0.), 1., 1.);
-    let mut reader = Reader::default();
-    let mut icons = crate::ide::file_icons::Icons::default();
-    let language = std::cell::Cell::new(Language::English);
-    let mut draw =
-        |events| {
+    for size in [crate::MIN_SIZE + vec2(260., 0.), crate::INITIAL_SIZE] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.rs");
+        std::fs::write(&path, "中").unwrap();
+        let mut docs = app_editor::Session::default();
+        docs.open(
+            path.clone(),
+            app_editor::Buffer::build(["中"], false, || false).unwrap(),
+            app_project::inspect(&path).unwrap().unwrap(),
+        );
+        let window = Window::new(size, 1., 1.);
+        let mut reader = Reader::default();
+        let mut icons = crate::ide::file_icons::Icons::default();
+        let language = std::cell::Cell::new(Language::English);
+        let mut draw = |events| {
             let output = window.run(events, |ui| {
                 // Leave room for the Explorer to the right of the editor.
                 ui.set_max_width(crate::MIN_SIZE.x);
@@ -785,6 +785,7 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
             let background = output.shapes.iter().any(|shape| matches!(
             &shape.shape, egui::Shape::Rect(r) if r.rect.center() == center && r.fill != egui::Color32::TRANSPARENT
         ));
+            let tab_hint = ink(&output).find(|(text, _)| *text == "Tab").map(|(_, pos)| pos);
             let doc = docs.active().unwrap();
             (
                 output.widgets,
@@ -792,97 +793,121 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
                 window.context().memory(|m| m.has_focus(reader.id.unwrap())),
                 output.cursor,
                 background,
+                tab_hint,
             )
         };
-    draw(vec![]);
-    let idle = draw(vec![]);
-    assert!(!idle.4);
-    let widgets = idle.0;
-    let trigger = find(&widgets, "Editor actions").rect.center();
-    let area = find(&widgets, "Code editor").rect;
-    assert!(trigger.y < area.top() && trigger.x > area.right());
-    let hover = draw(pointer(trigger, None));
-    assert_eq!(hover.3, egui::CursorIcon::PointingHand);
-    assert!(hover.4);
-    assert!(!draw(pointer(area.center(), None)).4);
-    let code = area.center();
-    let open = || egui::Popup::is_any_open(window.context());
-    for _ in 0..2 {
-        draw(pointer(trigger, Some(true)));
-        draw(pointer(trigger, Some(false)));
+        draw(vec![]);
+        let idle = draw(vec![]);
+        assert!(!idle.4);
+        let widgets = idle.0;
+        let trigger = find(&widgets, "Editor actions").rect.center();
+        let area = find(&widgets, "Code editor").rect;
+        assert!(trigger.y < area.top() && trigger.x > area.right());
+        let hover = draw(pointer(trigger, None));
+        assert_eq!(hover.3, egui::CursorIcon::PointingHand);
+        assert!(hover.4);
+        assert!(!draw(pointer(area.center(), None)).4);
+        let code = area.center();
+        let open = || egui::Popup::is_any_open(window.context());
+        for _ in 0..2 {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            assert!(open());
+            draw(pointer(code, Some(true)));
+            draw(pointer(code, Some(false)));
+            assert!(!open());
+            assert!(draw(vec![]).2);
+        }
+        draw(modified(Key::F10, egui::Modifiers::SHIFT));
         assert!(open());
-        draw(pointer(code, Some(true)));
-        draw(pointer(code, Some(false)));
+        assert!(draw(press(Key::Escape)).2);
         assert!(!open());
-        assert!(draw(vec![]).2);
-    }
-    draw(modified(Key::F10, egui::Modifiers::SHIFT));
-    assert!(open());
-    assert!(draw(press(Key::Escape)).2);
-    assert!(!open());
-    draw(modified(Key::A, PRIMARY_MODIFIER));
-    draw(pointer(trigger, Some(true)));
-    draw(pointer(trigger, Some(false)));
-    let actions = draw(vec![]).0;
-    let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
-    assert!(!actions.iter().any(|item| item.text == reveal));
-    let item = find(&actions, "Indent").rect;
-    assert!(item.left() < area.right() && item.right() > area.right());
-    assert!(item.right() <= find(&widgets, "Editor actions").rect.right());
-    let indent = item.center();
-    draw(pointer(indent, Some(true)));
-    assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
-    assert!(!open());
-    draw(modified(Key::F10, egui::Modifiers::SHIFT));
-    draw(vec![]);
-    assert_eq!(draw(press(Key::Enter)).1, "中");
-    assert!(!open());
-    for pressed in [true, false] {
-        let mut events = pointer(code, Some(pressed));
-        if let egui::Event::PointerButton { button, .. } = &mut events[1] {
-            *button = egui::PointerButton::Secondary;
+        draw(modified(Key::A, PRIMARY_MODIFIER));
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        let (actions, _, _, _, _, tab_hint) = draw(vec![]);
+        let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
+        assert!(!actions.iter().any(|item| item.text == reveal));
+        let item = find(&actions, "Indent Tab").rect;
+        let hint = tab_hint.expect("Indent shortcut");
+        assert!(item.contains(hint) && hint.x > item.center().x);
+        assert!((item.width() - 280.).abs() <= 1.);
+        assert!(item.left() < area.right() && item.right() > area.right());
+        assert!(item.right() <= find(&widgets, "Editor actions").rect.right());
+        let indent = item.center();
+        draw(pointer(indent, Some(true)));
+        assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
+        assert!(!open());
+        draw(modified(Key::F10, egui::Modifiers::SHIFT));
+        draw(vec![]);
+        assert_eq!(draw(press(Key::Enter)).1, "中");
+        assert!(!open());
+        for pressed in [true, false] {
+            let mut events = pointer(area.center_bottom() - vec2(0., 8.), Some(pressed));
+            if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+                *button = egui::PointerButton::Secondary;
+            }
+            draw(events);
         }
-        draw(events);
-    }
-    assert!(open());
-    let context = draw(vec![]).0;
-    assert!(context.iter().any(|item| item.text == reveal));
-    let redo = find(&context, "Redo").rect.center();
-    draw(pointer(redo, Some(true)));
-    assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
-    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
-    assert!(!open());
-    for visible in [false, true, false, true] {
-        draw(pointer(trigger, Some(true)));
-        draw(pointer(trigger, Some(false)));
-        let checkbox = find(&draw(vec![]).0, "Minimap").rect.center();
-        draw(pointer(checkbox, Some(true)));
-        draw(pointer(checkbox, Some(false)));
+        assert!(open());
+        let context = draw(vec![]).0;
+        assert!(context.iter().any(|item| item.text == reveal));
+        let save_as = if cfg!(target_os = "macos") {
+            "⌘⇧S"
+        } else {
+            "Ctrl+Shift+S"
+        };
+        let last = find(&context, &format!("Save as… {save_as}"));
+        assert!(window.screen().contains_rect(last.rect));
+        let redo_label = if cfg!(target_os = "macos") {
+            "Redo ⌘⇧Z"
+        } else {
+            "Redo Ctrl+Shift+Z"
+        };
+        let redo = find(&context, redo_label).rect.center();
+        draw(pointer(redo, Some(true)));
+        assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
+        assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
         assert!(!open());
-        let next = draw(vec![]).0;
-        assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
-    }
-    for _ in 0..2 {
-        draw(pointer(trigger, Some(true)));
-        draw(pointer(trigger, Some(false)));
-        let checkbox = find(&draw(vec![]).0, "Sticky Scroll").rect.center();
-        draw(pointer(checkbox, Some(true)));
-        assert!(draw(pointer(checkbox, Some(false))).2);
-        assert!(!open());
-    }
-    for lang in Language::ALL {
-        language.set(lang);
-        draw(pointer(trigger, Some(true)));
-        draw(pointer(trigger, Some(false)));
-        let widgets = draw(vec![]).0;
-        for key in [Text::EditorStickyScroll, Text::EditorLineBelow, Text::EditorComment] {
-            let rect = find(&widgets, lang.text(key)).rect;
-            assert!(rect.width() <= 161. && window.screen().contains_rect(rect));
+        for visible in [false, true, false, true] {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let checkbox = find(&draw(vec![]).0, "Minimap").rect.center();
+            draw(pointer(checkbox, Some(true)));
+            draw(pointer(checkbox, Some(false)));
+            assert!(!open());
+            let next = draw(vec![]).0;
+            assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
         }
-        draw(press(Key::Escape));
+        for _ in 0..2 {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let checkbox = find(&draw(vec![]).0, "Sticky Scroll").rect.center();
+            draw(pointer(checkbox, Some(true)));
+            assert!(draw(pointer(checkbox, Some(false))).2);
+            assert!(!open());
+        }
+        window.set_theme(egui::Theme::Light);
+        for lang in Language::ALL {
+            language.set(lang);
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let widgets = draw(vec![]).0;
+            let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+            for label in [
+                lang.text(Text::EditorStickyScroll).to_owned(),
+                format!("{} {primary}Enter", lang.text(Text::EditorLineBelow)),
+                format!("{} {primary}/", lang.text(Text::EditorComment)),
+                format!("{} {save_as}", lang.text(Text::EditorSaveAs)),
+            ] {
+                let rect = find(&widgets, &label).rect;
+                assert!(rect.width() <= 281. && window.screen().contains_rect(rect));
+            }
+            draw(press(Key::Escape));
+        }
+        assert_eq!(reader.sticky_scroll_change, Some(false));
+        assert_eq!(reader.minimap_change, Some(false));
     }
-    assert_eq!(reader.sticky_scroll_change, Some(false));
-    assert_eq!(reader.minimap_change, Some(false));
 }
 
 #[test]

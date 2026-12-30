@@ -1,6 +1,7 @@
 use super::{
     Document, Key, Language, ProjectAction, Reader, Selection, Text, Ui, egui, find::Mode, selection::primary,
 };
+use app_preferences::Shortcut;
 use egui::{Modifiers, Popup, Response};
 
 #[derive(Clone, Copy)]
@@ -24,22 +25,28 @@ pub(super) enum Command {
 
 use Command::*;
 
-const ITEMS: &[(Command, Text)] = &[
-    (Undo, Text::NoteUndo),
-    (Redo, Text::EditorRedo),
-    (Cut, Text::ExplorerCut),
-    (Copy, Text::ExplorerCopy),
-    (Paste, Text::ExplorerPaste),
-    (SelectAll, Text::EditorSelectAll),
-    (Indent, Text::EditorIndent),
-    (Outdent, Text::EditorOutdent),
-    (Comment, Text::EditorComment),
-    (LineBelow, Text::EditorLineBelow),
-    (DeleteLine, Text::EditorDeleteLine),
-    (Find, Text::EditorFind),
-    (Go, Text::EditorGo),
-    (Save, Text::EditorSave),
-    (SaveAs, Text::EditorSaveAs),
+const DELETE_KEY: &str = if cfg!(target_os = "macos") {
+    "Forward Delete"
+} else {
+    "Backspace"
+};
+
+const ITEMS: &[(Command, Text, &str)] = &[
+    (Undo, Text::NoteUndo, "Z"),
+    (Redo, Text::EditorRedo, "Z"),
+    (Cut, Text::ExplorerCut, "X"),
+    (Copy, Text::ExplorerCopy, "C"),
+    (Paste, Text::ExplorerPaste, "V"),
+    (SelectAll, Text::EditorSelectAll, "A"),
+    (Indent, Text::EditorIndent, "Tab"),
+    (Outdent, Text::EditorOutdent, "Tab"),
+    (Comment, Text::EditorComment, "/"),
+    (LineBelow, Text::EditorLineBelow, "Enter"),
+    (DeleteLine, Text::EditorDeleteLine, DELETE_KEY),
+    (Find, Text::EditorFind, "F"),
+    (Go, Text::EditorGo, "G"),
+    (Save, Text::EditorSave, "S"),
+    (SaveAs, Text::EditorSaveAs, "S"),
 ];
 
 impl Command {
@@ -64,6 +71,18 @@ impl Command {
             (Key::Backspace, false) if !cfg!(target_os = "macos") => DeleteLine,
             _ => return None,
         })
+    }
+
+    fn shortcut_text(self, key: &str) -> String {
+        let primary = Shortcut::PRIMARY;
+        let shift = Shortcut::SHIFT;
+        let sep = if cfg!(target_os = "macos") { "" } else { "+" };
+        match self {
+            Indent => key.to_owned(),
+            Outdent => format!("{shift}{sep}{key}"),
+            Redo | SaveAs => format!("{primary}{sep}{shift}{sep}{key}"),
+            _ => format!("{primary}{sep}{key}"),
+        }
     }
 
     fn enabled(self, doc: &Document, selection: Selection) -> bool {
@@ -170,60 +189,74 @@ impl Reader {
         let mut jumped = false;
         popup.show(|ui| {
             let mut first = focus_first;
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 30.).max(60.))
-                .show(ui, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 160.));
-                    if self.context_at.is_some() {
-                        let (reveal, jump) =
-                            super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
-                        if reveal.is_some() || jump.is_some() {
-                            self.reveal = reveal;
-                            if let Some(at) = jump {
-                                self.selection = Selection::at(at);
-                                jumped = true;
-                            }
-                            ui.close();
-                            code.request_focus();
-                            ctx.request_repaint();
+            // Override the popup's default area height so the scroll area can fit all rows.
+            let margins = egui::Frame::popup(ui.style()).total_margin().sum();
+            let height = ctx.content_rect().height() - margins.y;
+            ui.set_max_height(height);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 280.));
+                if self.context_at.is_some() {
+                    let (reveal, jump) =
+                        super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
+                    if reveal.is_some() || jump.is_some() {
+                        self.reveal = reveal;
+                        if let Some(at) = jump {
+                            self.selection = Selection::at(at);
+                            jumped = true;
                         }
+                        ui.close();
+                        code.request_focus();
+                        ctx.request_repaint();
                     }
-                    for (key, hidden, change) in [
-                        (Text::EditorMinimap, &mut self.minimap_hidden, &mut self.minimap_change),
-                        (
-                            Text::EditorStickyScroll,
-                            &mut self.sticky_scroll_hidden,
-                            &mut self.sticky_scroll_change,
-                        ),
-                    ] {
-                        let mut visible = !*hidden;
-                        let toggle = ui.checkbox(&mut visible, lang.text(key));
-                        if toggle.changed() {
-                            toggle.surrender_focus();
-                            *hidden = !visible;
-                            *change = Some(!visible);
-                            ui.close();
-                            code.request_focus();
-                            ctx.request_repaint();
-                        }
+                }
+                if height < 460. {
+                    ui.spacing_mut().interact_size.y = 18.;
+                    ui.spacing_mut().item_spacing.y = 1.;
+                }
+                for (key, hidden, change) in [
+                    (Text::EditorMinimap, &mut self.minimap_hidden, &mut self.minimap_change),
+                    (
+                        Text::EditorStickyScroll,
+                        &mut self.sticky_scroll_hidden,
+                        &mut self.sticky_scroll_change,
+                    ),
+                ] {
+                    let mut visible = !*hidden;
+                    let toggle = ui.checkbox(&mut visible, lang.text(key));
+                    if toggle.changed() {
+                        toggle.surrender_focus();
+                        *hidden = !visible;
+                        *change = Some(!visible);
+                        ui.close();
+                        code.request_focus();
+                        ctx.request_repaint();
                     }
-                    for &(command, label) in ITEMS {
-                        let enabled = command.enabled(doc, self.selection);
-                        let button = ui.add_enabled(enabled, egui::Button::new(lang.text(label)).wrap());
-                        if first && enabled {
-                            button.request_focus();
-                            first = false;
-                        }
-                        if button.gained_focus() {
-                            button.scroll_to_me(None);
-                        }
-                        if button.clicked() {
-                            button.surrender_focus();
-                            chosen = Some(command);
-                            ui.close();
-                        }
+                }
+                for &(command, label, key) in ITEMS {
+                    if matches!(command, Undo | Cut | Indent | Find | Save) {
+                        ui.add(egui::Separator::default().spacing(4.));
                     }
-                });
+                    let enabled = command.enabled(doc, self.selection);
+                    let button = ui.add_enabled(
+                        enabled,
+                        egui::Button::new(lang.text(label))
+                            .shortcut_text(command.shortcut_text(key))
+                            .wrap(),
+                    );
+                    if first && enabled {
+                        button.request_focus();
+                        first = false;
+                    }
+                    if button.gained_focus() {
+                        button.scroll_to_me(None);
+                    }
+                    if button.clicked() {
+                        button.surrender_focus();
+                        chosen = Some(command);
+                        ui.close();
+                    }
+                }
+            });
         });
         if escape || chosen.is_some() {
             Popup::close_id(ctx, id);
