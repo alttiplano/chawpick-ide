@@ -61,6 +61,7 @@ pub(super) struct Reader {
     context_at: Option<egui::Pos2>,
     executor: app_tasks::Executor,
     minimap: minimap::Minimap,
+    pub(super) animate_minimap: bool,
     pub(super) minimap_hidden: bool,
     pub(super) minimap_change: Option<bool>,
     pub(super) sticky_scroll_hidden: bool,
@@ -276,7 +277,7 @@ impl Reader {
         self.offset = output.state.clamped_offset();
         if let (Some(rect), Some(track)) = (map, track) {
             self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
-            track.overlay(ui, self.offset.y);
+            track.overlay(ui, self.offset.y, self.animate_minimap);
         }
         document.set_view(app_editor::persistence::View {
             anchor: self.selection.anchor,

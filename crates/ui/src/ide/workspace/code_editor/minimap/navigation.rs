@@ -33,8 +33,13 @@ impl Track {
         ((y - self.rect.top() - grab * self.thumb) / travel).clamp(0., 1.) * self.limit
     }
 
-    pub(in crate::ide::workspace::code_editor) fn overlay(self, ui: &Ui, offset: f32) {
-        if !self.hovered && !self.pressed {
+    pub(in crate::ide::workspace::code_editor) fn overlay(self, ui: &Ui, offset: f32, animate: bool) {
+        let progress = ui.ctx().animate_bool_with_time(
+            ui.scope_id().with("minimap_hover"),
+            self.hovered || self.pressed,
+            if animate { 0.12 } else { 0. },
+        );
+        if progress == 0. && !self.pressed {
             return;
         }
         let thumb = self
@@ -43,7 +48,7 @@ impl Track {
             .with_max_y(self.top(offset) + self.thumb);
         let accent = Syntax::of(ui.ctx()).active_number;
         let painter = ui.painter_at(self.rect);
-        painter.rect_filled(thumb, 0., accent.gamma_multiply(0.18));
+        painter.rect_filled(thumb, 0., accent.gamma_multiply(0.18 * progress));
         if self.pressed {
             painter.rect_filled(thumb.with_max_x(thumb.left() + 2.), 0., accent.gamma_multiply(0.65));
         }

@@ -817,6 +817,49 @@ fn minimap_highlights_on_hover_and_marks_the_left_edge_only_while_pressed() {
 }
 
 #[test]
+fn minimap_fades_only_the_background_and_settles_after_leaving() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut docs = session(&"body\n".repeat(300));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader {
+        animate_minimap: true,
+        ..Default::default()
+    };
+    let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    let idle = draw(vec![]);
+    let map = find(&idle.widgets, "Minimap").rect;
+    let accent = app_design::theme::syntax::Syntax::of(window.context()).active_number;
+    let alpha = |out: &Output, width| {
+        out.shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.rect.left() == map.left() && r.rect.width() == width && r.fill.a() < 255 => {
+                    Some(r.fill.a())
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let full = accent.gamma_multiply(0.18).a();
+    let pressed = draw(pointer(map.center(), Some(true)));
+    assert!((1..full).contains(&alpha(&pressed, map.width())));
+    assert_eq!(alpha(&pressed, 2.), accent.gamma_multiply(0.65).a());
+    let released = draw(pointer(map.center(), Some(false)));
+    assert_eq!(alpha(&released, 2.), 0);
+    for _ in 0..6 {
+        draw(vec![]);
+    }
+    assert_eq!(alpha(&draw(vec![]), map.width()), full);
+    let leaving = draw(pointer(window.screen().center(), None));
+    assert!((1..full).contains(&alpha(&leaving, map.width())));
+    for _ in 0..8 {
+        draw(vec![]);
+    }
+    assert_eq!(alpha(&draw(vec![]), map.width()), 0);
+}
+
+#[test]
 fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
     let mut docs = session(&("a\n".repeat(999_999) + "last"));
     let doc = docs.active_mut().unwrap();

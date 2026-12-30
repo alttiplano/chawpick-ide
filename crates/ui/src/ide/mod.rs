@@ -267,7 +267,7 @@ impl Ide {
                 ..editor
             };
             self.workspace
-                .set_editor_visibility(preferences.minimap_hidden, preferences.sticky_scroll_hidden);
+                .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
