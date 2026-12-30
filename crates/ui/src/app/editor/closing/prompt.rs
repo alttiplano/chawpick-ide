@@ -3,7 +3,7 @@ use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
 use std::path::Path;
 
-const SAVE_FILL: Color32 = Color32::from_rgb(22, 115, 82);
+const SAVE_FILL: Color32 = Color32::from_rgb(61, 214, 140);
 
 pub(super) fn show(
     dialog: egui::Modal,
@@ -14,8 +14,8 @@ pub(super) fn show(
 ) -> egui::ModalResponse<Option<Text>> {
     let palette = Palette::of(ctx);
     let icon = match ctx.theme() {
-        egui::Theme::Dark => Color32::from_rgb(67, 188, 141),
-        egui::Theme::Light => SAVE_FILL,
+        egui::Theme::Dark => SAVE_FILL,
+        egui::Theme::Light => Color32::from_rgb(22, 115, 82),
     };
     let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
         .inner_margin(20)
@@ -61,9 +61,9 @@ pub(super) fn show(
                     Text::EditorSave => {
                         let widgets = &mut ui.visuals_mut().widgets;
                         widgets.inactive.weak_bg_fill = SAVE_FILL;
-                        widgets.hovered.weak_bg_fill = Color32::from_rgb(25, 128, 91);
-                        widgets.active.weak_bg_fill = Color32::from_rgb(16, 88, 62);
-                        Color32::WHITE
+                        widgets.hovered.weak_bg_fill = SAVE_FILL.lerp_to_gamma(Color32::WHITE, 0.2);
+                        widgets.active.weak_bg_fill = SAVE_FILL.lerp_to_gamma(Color32::BLACK, 0.16);
+                        Palette::for_theme(egui::Theme::Dark).background
                     }
                     _ => palette.foreground,
                 };
