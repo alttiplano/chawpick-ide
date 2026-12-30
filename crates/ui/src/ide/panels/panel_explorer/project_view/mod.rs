@@ -10,6 +10,7 @@ use crate::ide::{ProjectAction, file_icons as icons};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_project::{Children, NodeId, NodeKind, OpenError, Tree};
+use context_menu::Target;
 use eframe::egui::{self, Ui, vec2};
 use std::{collections::HashMap, path::PathBuf};
 
@@ -234,6 +235,12 @@ impl ProjectView {
             }
             return None;
         }
+        let viewport = output.inner_rect;
+        if self.confirmation.is_none() && output.content_size.y < viewport.height() {
+            let blank = viewport.with_min_y(viewport.top() + output.content_size.y);
+            let response = ui.interact(blank, focus.id.with("background"), egui::Sense::CLICK);
+            self.menu.trigger(&response, Target::Background, false);
+        }
         if let Some((id, key, keyboard)) = self.menu.show(tree, &focus, language, self.clipboard.is_some())
             && let Some(index) = self.rows.iter().position(|r| !r.status && r.id == id)
         {
@@ -339,7 +346,7 @@ impl ProjectView {
         ui.painter()
             .galley(label.left_center() + vec2(5., -text.size().y * 0.5), text, color);
         if self.edit.is_none() {
-            self.menu.trigger(&response, row.id, selected && focused);
+            self.menu.trigger(&response, Target::Row(row.id), selected && focused);
         }
         let clicked = response.clicked();
         if truncated {
