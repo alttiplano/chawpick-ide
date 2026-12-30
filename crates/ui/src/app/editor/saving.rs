@@ -223,10 +223,11 @@ impl Editor {
 mod tests {
     use super::super::{Buffer, Executor, mpsc};
     use super::*;
+    use crate::test_support::project_tempdir;
     use std::{fs, time::Duration};
     #[test]
     fn lightweight_save_includes_the_unrendered_tail() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("wide.json");
         let body = "x".repeat(1024 * 1024) + "尾";
         fs::write(&path, &body).unwrap();
@@ -245,7 +246,7 @@ mod tests {
 
     #[test]
     fn snapshots_serialize_and_confirm_only_the_published_revision() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("x");
         fs::write(&path, "").unwrap();
         let (tx, rx) = mpsc::channel();
@@ -275,7 +276,7 @@ mod tests {
 
     #[test]
     fn cancelled_picker_collision_and_replace_leave_the_original_binding() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let mut e = Editor::new(&Executor::default(), || {});
         for name in ["a", "b"] {
             let p = dir.path().join(name);
@@ -306,7 +307,7 @@ mod tests {
     fn retry_keeps_history_and_save_as_changes_path_only_after_success() {
         use crate::test_support::{Window, find};
         use app_window::test_support::pointer;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("source.rs");
         let dest = dir.path().join("copy.rs");
         fs::write(&path, "x").unwrap();

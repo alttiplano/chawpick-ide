@@ -154,10 +154,11 @@ impl Editor {
 mod tests {
     use super::super::{Buffer, Executor, mpsc};
     use super::*;
+    use crate::test_support::project_tempdir;
     use std::{fs, time::Duration};
     #[test]
     fn discard_is_deferred_and_a_failed_second_save_never_exits() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let (tx, rx) = mpsc::channel();
         let mut e = Editor::new(&Executor::new(1), move || {
             let _ = tx.send(());
@@ -196,7 +197,7 @@ mod tests {
     }
     #[test]
     fn tab_exit_is_scoped_and_restart_can_be_cancelled() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("a");
         fs::write(&path, "").unwrap();
         let mut e = Editor::new(&Executor::default(), || {});
@@ -221,7 +222,7 @@ mod tests {
     fn cancelling_the_exit_modal_keeps_the_dirty_document() {
         use crate::test_support::{Window, find};
         use app_window::test_support::pointer;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("example");
         fs::write(&path, "original").unwrap();
         for (theme, scale) in [(egui::Theme::Light, 1.), (egui::Theme::Dark, 2.)] {

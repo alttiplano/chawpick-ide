@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn follow_only_a_unique_paired_rename_with_matching_identity() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::files::project_tempdir();
         let from = dir.path().join("a");
         let to = dir.path().join("b");
         fs::write(&from, "x").unwrap();

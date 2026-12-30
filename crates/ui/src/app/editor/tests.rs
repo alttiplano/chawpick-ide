@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::project_tempdir;
 use std::time::Duration;
 
 #[test]
@@ -482,7 +483,7 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
     use app_i18n::Language;
     use app_window::test_support::PRIMARY_MODIFIER;
     use eframe::egui::{self, Event, Key};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let path = dir.path().join("demo.rs");
     std::fs::write(&path, "\u{feff}original\r\n").unwrap();
     let mut project = app_project::Session::default();
@@ -560,7 +561,7 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
 
 #[test]
 fn hidden_tree_external_changes_preserve_identity_and_pending_edits() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let path = dir.path().join("file");
     std::fs::write(&path, "first").unwrap();
     let mut project = app_project::Session::default();
@@ -631,7 +632,7 @@ fn project_operations_with_no_explorer_serialize_with_saves() {
     use crate::ide::ProjectAction;
     use app_project::{EditKind, Transfer};
     use std::{fs, sync::Mutex, time::Instant};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     for folder in ["src", "out", "copies"] {
         fs::create_dir(root.join(folder)).unwrap();
@@ -696,7 +697,7 @@ fn project_operations_with_no_explorer_serialize_with_saves() {
 
 #[test]
 fn folder_move_reopens_pending_reads_at_the_confirmed_destination() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let from = dir.path().join("from");
     let to = dir.path().join("to");
     std::fs::create_dir(&from).unwrap();
@@ -726,7 +727,7 @@ fn folder_move_reopens_pending_reads_at_the_confirmed_destination() {
 
 #[test]
 fn edit_undo_and_publish_round_trip_the_original_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let path = dir.path().join("input");
     for text in [
         "",
@@ -765,7 +766,7 @@ fn returning_from_a_shorter_tab_preserves_scroll_with_the_caret_offscreen() {
     use app_window::test_support::pointer;
     use eframe::egui::{self, Event, vec2};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let mut project = app_project::Session::default();
     let mut editor = Editor::new(&Executor::default(), || {});
     for (name, lines) in [("example.md", 500), ("example.js", 55)] {

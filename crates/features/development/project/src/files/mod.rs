@@ -84,6 +84,15 @@ impl FileRequest {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) fn project_tempdir() -> tempfile::TempDir {
+    // macOS TMPDIR can start with /var, a symlink rejected by absolute file operations.
+    let base = std::env::temp_dir();
+    #[cfg(unix)]
+    let base = base.canonicalize().unwrap();
+    tempfile::tempdir_in(base).unwrap()
+}
+
 impl FileRequest {
     /// Reopen a native path independently of the explorer's loaded rows.
     pub fn at(project: NodeId, path: PathBuf) -> Option<Self> {

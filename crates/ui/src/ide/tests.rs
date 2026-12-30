@@ -1,9 +1,9 @@
 use super::*;
-use crate::test_support::{Window, find};
+use crate::test_support::{Window, find, project_tempdir};
 use egui::{Event, Key, Modifiers, PointerButton, Theme};
 
 pub(super) fn active_project() -> (tempfile::TempDir, app_project::Session) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path().join("example");
     std::fs::create_dir(&root).unwrap();
     let mut project = app_project::Session::default();
@@ -899,7 +899,7 @@ fn focused_code_routes_workspace_shortcuts_and_stays_focused_during_explorer_ref
     );
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut ide = Ide::default();
-    let mut draw = |project: &app_project::Session, events, focus| {
+    let mut draw = |project: &app_project::Session, events, focus: bool| {
         let mut action = None;
         let widgets = window.frame(events, |ui| {
             if !focus {

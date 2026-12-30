@@ -203,10 +203,12 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::project_tempdir;
     use std::fs;
+
     #[test]
     fn integrity_and_stale_versions() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let p = dir.path().join("sample");
         let blocks = ["\u{feff}中\r\n", "\nlast"];
         let v = save(&p, None, blocks.into_iter(), || false).unwrap();
@@ -231,7 +233,7 @@ mod tests {
     }
     #[test]
     fn failed_writes_and_cancel_leave_original() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let p = dir.path().join("sample");
         fs::write(&p, "original").unwrap();
         let version = inspect(&p).unwrap();
@@ -257,7 +259,7 @@ mod tests {
     #[test]
     fn permissions_links_and_publication_failure() {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let p = dir.path().join("sample");
         fs::write(&p, "original").unwrap();
         fs::set_permissions(&p, Permissions::from_mode(0o750)).unwrap();
@@ -280,9 +282,26 @@ mod tests {
         assert_eq!(fs::read(&other).unwrap(), b"winner");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn save_rejects_a_symlinked_ancestor() {
+        let dir = project_tempdir();
+        let real = dir.path().join("real");
+        let alias = dir.path().join("alias");
+        fs::create_dir_all(real.join("nested")).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let path = alias.join("nested/sample");
+        assert_eq!(inspect(&path).err(), Some(SaveError::Unsafe));
+        assert_eq!(
+            save(&path, None, ["text"].into_iter(), || false).err(),
+            Some(SaveError::Unsafe)
+        );
+        assert!(!real.join("nested/sample").exists());
+    }
+
     #[test]
     fn same_length_external_edit_with_restored_timestamp_is_not_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("x");
         fs::write(&path, "first").unwrap();
         let version = inspect(&path).unwrap().unwrap();
