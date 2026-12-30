@@ -24,13 +24,14 @@ pub(super) struct Layout {
     bold: FontId,
     syntax: &'static Syntax,
     advance: f32,
+    sticky: bool,
     pub(super) stride: f32,
     pub(super) gutter: f32,
     pub(super) extent: Vec2,
 }
 
 impl Layout {
-    pub(super) fn new(ui: &Ui, document: &Document, size: u8) -> Self {
+    pub(super) fn new(ui: &Ui, document: &Document, size: u8, sticky: bool) -> Self {
         let font = FontId::monospace(size.into());
         let (advance, height) = ui.fonts_mut(|fonts| (fonts.glyph_width(&font, '0').max(1.), fonts.row_height(&font)));
         let stride = (height + 4.).ceil();
@@ -49,6 +50,7 @@ impl Layout {
             syntax: Syntax::of(ui.ctx()),
             font,
             advance,
+            sticky,
             stride,
             gutter,
             extent: vec2(width, lines as f32 * stride),
@@ -102,6 +104,98 @@ impl Layout {
             x: run.column as f32 * self.advance,
             galley,
         }
+    }
+
+    fn header_limit(&self, height: f32) -> usize {
+        if self.sticky {
+            ((height / self.stride) as usize).saturating_sub(2).min(2)
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn reveal_top(&self, doc: &Document, line: usize, height: f32) -> f32 {
+        let count = doc.scope_lines(line, self.header_limit(height)).len();
+        ((line - count) as f64 * self.stride as f64) as f32
+    }
+
+    pub(super) fn sticky_rows(
+        &self,
+        ui: &Ui,
+        language: super::Language,
+        doc: &Document,
+        area: Rect,
+        viewport: Rect,
+        blocked: bool,
+    ) -> Option<usize> {
+        let first = (viewport.top() / self.stride) as usize;
+        let limit = self.header_limit(viewport.height());
+        if first == 0 || limit == 0 {
+            return None;
+        }
+        // Follow the content below the overlay so a new section displaces its predecessor.
+        let mut lines = doc.scope_lines(first + limit, limit);
+        if let Some(slot) = lines.iter().enumerate().position(|(slot, &line)| line >= first + slot) {
+            lines.truncate(slot);
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        let palette = Palette::of(ui.ctx());
+        let width = viewport.width().min(area.width());
+        let mut row = Rect::from_min_size(area.min, vec2(width, self.stride));
+        let painter = ui.painter_at(area);
+        let mut jump = None;
+        for line in lines {
+            let response = ui.interact(
+                row,
+                ui.scope_id().with(("sticky", doc.id(), doc.revision(), line)),
+                if blocked {
+                    egui::Sense::hover()
+                } else {
+                    egui::Sense::click()
+                },
+            );
+            let run = self.run(ui, doc, line, 0..(width / self.advance).ceil() as usize + 2, 0..0);
+            if !blocked {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        language.text_with(super::Text::JumpToSymbol, &[("name", run.galley.text().trim())]),
+                    )
+                });
+                if response.clicked() {
+                    response.surrender_focus();
+                    jump = Some(line);
+                }
+            }
+            painter.rect_filled(row, 0., self.syntax.trail);
+            if response.hovered() && !blocked {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                painter.rect_filled(row, 0., palette.control_hover);
+            }
+            let left = row.left() + self.gutter;
+            painter.text(
+                pos2(left - 12., row.center().y),
+                egui::Align2::RIGHT_CENTER,
+                line + 1,
+                self.font.clone(),
+                self.syntax.line_number,
+            );
+            painter.vline(left - 6., row.y_range(), (1., palette.control_pressed));
+            ui.painter_at(row).galley(
+                pos2(left, row.center().y - run.galley.size().y / 2.),
+                run.galley,
+                self.syntax.text,
+            );
+            if response.has_focus() {
+                painter.rect_stroke(row, 0., (1., Accent::of(ui.ctx())), egui::StrokeKind::Inside);
+            }
+            row = row.translate(vec2(0., self.stride));
+        }
+        painter.hline(row.x_range(), row.top() - 0.5, (1., palette.control_pressed));
+        jump
     }
 
     pub(super) fn hit(&self, ui: &Ui, doc: &Document, line: usize, x: f32) -> usize {

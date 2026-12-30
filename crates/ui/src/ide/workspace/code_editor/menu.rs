@@ -121,16 +121,23 @@ impl Command {
     }
 }
 
+pub(super) struct Menu<'a> {
+    pub(super) trigger: Response,
+    pub(super) root: &'a std::path::Path,
+    pub(super) icons: &'a mut crate::ide::file_icons::Icons,
+}
+
 impl Reader {
     pub(super) fn actions(
         &mut self,
         ui: &Ui,
         lang: Language,
         doc: &mut Document,
-        trigger: &Response,
+        menu: Menu<'_>,
         code: &Response,
     ) -> bool {
         let ctx = ui.ctx();
+        let trigger = &menu.trigger;
         let mut popup = Popup::menu(trigger);
         let id = popup.get_id();
         let was_open = Popup::is_id_open(ctx, id);
@@ -156,20 +163,43 @@ impl Reader {
         let focus_first = keyboard || (trigger.clicked() && !trigger.clicked_by(egui::PointerButton::Primary));
         let escape = was_open && ui.input(|i| i.key_pressed(Key::Escape));
         let mut chosen = None;
+        let mut jumped = false;
         popup.show(|ui| {
             let mut first = focus_first;
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 30.).max(60.))
                 .show(ui, |ui| {
-                    let mut visible = !self.minimap_hidden;
-                    let toggle = ui.checkbox(&mut visible, lang.text(Text::EditorMinimap));
-                    if toggle.changed() {
-                        toggle.surrender_focus();
-                        self.minimap_hidden = !visible;
-                        self.minimap_change = Some(!visible);
+                    ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 320.));
+                    let (reveal, jump) =
+                        super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
+                    if reveal.is_some() || jump.is_some() {
+                        self.reveal = reveal;
+                        if let Some(at) = jump {
+                            self.selection = Selection::at(at);
+                            jumped = true;
+                        }
                         ui.close();
                         code.request_focus();
                         ctx.request_repaint();
+                    }
+                    for (key, hidden, change) in [
+                        (Text::EditorMinimap, &mut self.minimap_hidden, &mut self.minimap_change),
+                        (
+                            Text::EditorStickyScroll,
+                            &mut self.sticky_scroll_hidden,
+                            &mut self.sticky_scroll_change,
+                        ),
+                    ] {
+                        let mut visible = !*hidden;
+                        let toggle = ui.checkbox(&mut visible, lang.text(key));
+                        if toggle.changed() {
+                            toggle.surrender_focus();
+                            *hidden = !visible;
+                            *change = Some(!visible);
+                            ui.close();
+                            code.request_focus();
+                            ctx.request_repaint();
+                        }
                     }
                     for &(command, label) in ITEMS {
                         let enabled = command.enabled(doc, self.selection);
@@ -207,7 +237,7 @@ impl Reader {
                 false
             }
             Some(command) => command.apply(ui, doc, &mut self.selection, &mut self.input),
-            None => false,
+            None => jumped,
         }
     }
 }

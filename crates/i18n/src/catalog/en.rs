@@ -41,6 +41,7 @@ pub(super) fn text(text: Text) -> &'static str {
             "Could not read the drafts. Retry or close the project to keep the original data."
         }
         Text::EditorSave => "Save",
+        Text::EditorStickyScroll => "Sticky Scroll",
         Text::EditorMinimap => "Minimap",
         Text::EditorActions => "Editor actions",
         Text::EditorRedo => "Redo",

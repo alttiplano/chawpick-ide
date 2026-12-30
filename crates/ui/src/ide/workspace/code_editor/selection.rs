@@ -228,7 +228,8 @@ impl Selection {
         offset: Vec2,
     ) -> Option<Vec2> {
         let x = layout.x(ui, doc, self.caret);
-        let y = (doc.char_to_line(self.caret)? as f64 * layout.stride as f64) as f32;
+        let line = doc.char_to_line(self.caret)?;
+        let y = (line as f64 * layout.stride as f64) as f32;
         let size = focus.rect.size();
         let visible = vec2(
             (size.x - layout.gutter - 12.).max(0.),
@@ -237,7 +238,7 @@ impl Selection {
         let caret = vec2(x, y);
         Some(
             offset
-                .min(caret)
+                .min(vec2(x, layout.reveal_top(doc, line, size.y)))
                 .max(caret - visible)
                 .clamp(Vec2::ZERO, (layout.extent - size).max(Vec2::ZERO)),
         )

@@ -124,6 +124,27 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+    ) -> (Option<ProjectAction>, egui::Response) {
+        let (_, row) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
+        let button = row.with_min_x((row.right() - 30.).max(row.left()));
+        let strip = row.with_max_x(button.left());
+        let mut tabs = ui.new_child(egui::UiBuilder::new().max_rect(strip));
+        tabs.shrink_clip_rect(strip);
+        let action = self.strip(&mut tabs, language, view, root, icons);
+        let menu = ui
+            .place(button, egui::Button::new("⋯").frame(false))
+            .on_hover_text(language.text(Text::EditorActions));
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, language.text(Text::EditorActions)));
+        (action, menu)
+    }
+
+    fn strip(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        view: &EditorView<'_>,
+        root: &Path,
+        icons: &mut Icons,
     ) -> Option<ProjectAction> {
         let session = view.documents.as_deref()?;
         let active = session.active()?.id();

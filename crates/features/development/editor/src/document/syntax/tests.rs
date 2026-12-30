@@ -435,3 +435,43 @@ fn grammar_cache_evicts_the_least_recently_used() {
     assert!(!a.grammars.contains_key(&Language::Python));
     assert!(a.grammars.contains_key(&Language::Rust));
 }
+
+#[test]
+fn scope_headers_follow_the_viewport_and_keep_distant_highlights() {
+    let mut analyzer = Analyzer::default();
+    for (file, prefix, body, suffix) in [
+        ("test.md", "# Project\n## 计划\n### Tools\n", "Text\n", "# Next\n"),
+        (
+            "test.rs",
+            "mod m {\nimpl Panel {\nfn paint() {\n",
+            "let a = 1;\n",
+            "}\n}\n}\n",
+        ),
+        (
+            "test.js",
+            "class A {\nrun() {\nconst f = () => {\n",
+            "return 1;\n",
+            "};\n}\n}\n",
+        ),
+        (
+            "test.py",
+            "class A:\n  def run(self):\n    def inner():\n",
+            "      x = 1\n",
+            "b = 2\n",
+        ),
+    ] {
+        let text = format!("{prefix}{}{suffix}", body.repeat(100));
+        let mut d = Document::new(file.into(), Buffer::build([text.as_str()], false, || false).unwrap());
+        d.set_visible_lines(80..84);
+        assert!(d.accept_analysis(analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap()));
+        assert_eq!(d.scope_lines(80, 2), [1, 2], "{file}");
+        assert_eq!(d.scope_lines(80, 1), [2]);
+        assert!(d.scope_lines(0, 2).is_empty());
+        assert!(d.scope_lines(80, 0).is_empty());
+        assert!(d.scope_lines(d.line_count() - 1, 2).is_empty());
+        assert!(d.highlights().iter().any(|s| s.bytes.start < prefix.len()), "{file}");
+        assert!(d.highlights().windows(2).all(|p| p[0].bytes.end <= p[1].bytes.start));
+        d.replace(0..0, " ");
+        assert!(d.scope_lines(80, 2).is_empty());
+    }
+}

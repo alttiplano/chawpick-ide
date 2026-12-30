@@ -523,21 +523,24 @@ fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
         })
     };
     draw(&mut docs, vec![]);
-    let widgets = draw(&mut docs, vec![]);
-    let label = |name: &str| Language::English.text_with(Text::JumpToSymbol, &[("name", name)]);
-    let method = find(&widgets, &label("render")).rect.center();
-    let parent = find(&widgets, &label("impl Panel")).rect.center();
-    draw(&mut docs, pointer(method, Some(true)));
-    draw(&mut docs, pointer(method, Some(false)));
     let start = source.find("render").unwrap();
-    assert_eq!(docs.active().unwrap().view().caret, start);
-    draw(&mut docs, pointer(parent, Some(true)));
-    let doc = docs.active_mut().unwrap();
-    doc.replace(0..0, " ");
-    assert!(doc.symbols().is_empty());
-    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
-    draw(&mut docs, pointer(parent, Some(false)));
-    assert_eq!(docs.active().unwrap().view().caret, start);
+    for name in ["render", "impl Panel"] {
+        let trigger = find(&draw(&mut docs, vec![]), "Editor actions").rect.center();
+        draw(&mut docs, pointer(trigger, Some(true)));
+        draw(&mut docs, pointer(trigger, Some(false)));
+        let widgets = draw(&mut docs, vec![]);
+        let label = Language::English.text_with(Text::JumpToSymbol, &[("name", name)]);
+        let target = find(&widgets, &label).rect.center();
+        draw(&mut docs, pointer(target, Some(true)));
+        if name == "impl Panel" {
+            let doc = docs.active_mut().unwrap();
+            doc.replace(0..0, " ");
+            assert!(doc.symbols().is_empty());
+            assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+        }
+        draw(&mut docs, pointer(target, Some(false)));
+        assert_eq!(docs.active().unwrap().view().caret, start);
+    }
 }
 
 #[test]
@@ -687,7 +690,9 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     draw(vec![]);
     let widgets = draw(vec![]).0;
     let trigger = find(&widgets, "Editor actions").rect.center();
-    let code = find(&widgets, "Code editor").rect.center();
+    let area = find(&widgets, "Code editor").rect;
+    assert!(trigger.y < area.top() && trigger.x > area.right());
+    let code = area.center();
     let open = || egui::Popup::is_any_open(window.context());
     for _ in 0..2 {
         draw(pointer(trigger, Some(true)));
@@ -736,6 +741,15 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
         let next = draw(vec![]).0;
         assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
     }
+    for _ in 0..2 {
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        let checkbox = find(&draw(vec![]).0, "Sticky Scroll").rect.center();
+        draw(pointer(checkbox, Some(true)));
+        assert!(draw(pointer(checkbox, Some(false))).2);
+        assert!(!open());
+    }
+    assert_eq!(reader.sticky_scroll_change, Some(false));
     assert_eq!(reader.minimap_change, Some(false));
 }
 
@@ -840,5 +854,57 @@ fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files
                     v.color == egui::Color32::from_black_alpha(if v.pos.x == code.right() {alpha} else {0})))
             }));
         }
+    }
+}
+
+#[test]
+fn sticky_headers_stay_inside_code_and_jump_without_moving_the_minimap() {
+    let text = format!("# Project\n## Features\n### 编辑\n{}", "body\n".repeat(300));
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        "sample.md".into(),
+        app_editor::Buffer::build([text.as_str()], false, || false).unwrap(),
+        (),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(50..90);
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        doc.set_view(app_editor::persistence::View {
+            offset: [0., 1100.],
+            ..Default::default()
+        });
+        let mut reader = Reader::default();
+        let mut draw = |window: &Window, events, hidden| {
+            reader.sticky_scroll_hidden = hidden;
+            window.frame(events, |ui| reader.show(ui, Language::English, doc, 14))
+        };
+        for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
+            window.resize(size, 1., 1.);
+            let widgets = draw(&window, vec![], false);
+            let area = find(&widgets, "Code editor").rect;
+            let map = find(&widgets, "Minimap").rect;
+            let parent = find(&widgets, "Go to ## Features").rect;
+            let child = find(&widgets, "Go to ### 编辑").rect;
+            assert_eq!(parent.top(), area.top());
+            assert_eq!(parent.bottom(), child.top());
+            assert!(child.right() <= map.left());
+            assert_eq!(map.top(), area.top());
+            assert_eq!(widgets.iter().filter(|w| w.text.starts_with("Go to ")).count(), 2);
+            let off = draw(&window, vec![], true);
+            assert_eq!(find(&off, "Minimap").rect, map);
+            assert!(!off.iter().any(|w| w.text.starts_with("Go to ")));
+        }
+        let widgets = draw(&window, vec![], false);
+        let pos = find(&widgets, "Go to ### 编辑").rect.center();
+        draw(&window, pointer(pos, Some(true)), false);
+        draw(&window, pointer(pos, Some(false)), false);
+        let top = draw(&window, vec![], false);
+        assert!(!top.iter().any(|w| w.text.starts_with("Go to ")));
+        assert_eq!(doc.view().caret, doc.line_to_char(2).unwrap());
+        assert!(window.context().memory(|m| m.has_focus(reader.id.unwrap())));
     }
 }

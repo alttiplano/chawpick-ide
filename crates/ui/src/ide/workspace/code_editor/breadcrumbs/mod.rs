@@ -15,7 +15,7 @@ pub(super) fn show(
     path: &Path,
     icons: &mut Icons,
     symbols: &[Symbol],
-) -> (Option<PathBuf>, Option<usize>, egui::Response) {
+) -> (Option<PathBuf>, Option<usize>) {
     let relative = path
         .strip_prefix(root)
         .unwrap_or_else(|_| Path::new(path.file_name().unwrap_or_default()));
@@ -27,12 +27,7 @@ pub(super) fn show(
     let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
     painter.rect_filled(row, 0., syntax.trail);
     painter.hline(row.x_range(), row.bottom() - 0.5, (1., palette.control_pressed));
-    let menu_rect = Rect::from_min_size(egui::pos2(row.right() - 26., row.top()), vec2(26., HEIGHT));
-    let menu = ui
-        .put(menu_rect, egui::Button::new("⋯").frame(false))
-        .on_hover_text(language.text(Text::EditorActions));
-    menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, language.text(Text::EditorActions)));
-    let mut free = (row.width() - 32.).max(1.);
+    let mut free = (row.width() - 6.).max(1.);
     let mut parts = Vec::new();
     let mut labels = Vec::new();
     for (i, part) in relative.ancestors().enumerate() {
@@ -157,7 +152,7 @@ pub(super) fn show(
         painter.galley_with_override_text_color(rect.left_center() + vec2(3., -text.size().y / 2.), text, color);
         x += width;
     }
-    (reveal, jump, menu)
+    (reveal, jump)
 }
 
 #[cfg(test)]

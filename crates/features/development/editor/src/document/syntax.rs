@@ -1,5 +1,6 @@
 mod captures;
 mod languages;
+mod scopes;
 mod symbols;
 mod typing;
 use super::{Document, DocumentId};
@@ -277,7 +278,14 @@ impl Analyzer {
         if cancelled() {
             return None;
         }
-        let spans = self.captures(target.language, &text, &tree, target.lines.clone(), &cancelled)?;
+        // A distant parent can stay pinned while scrolling anywhere inside the cached window.
+        let mut spans = Vec::new();
+        if target.lines.start > 0 {
+            for line in scopes::enclosing(&tree, target.language, target.lines.start, 8) {
+                spans.extend(self.captures(target.language, &text, &tree, line..line + 1, &cancelled)?);
+            }
+        }
+        spans.extend(self.captures(target.language, &text, &tree, target.lines.clone(), &cancelled)?);
         Some(Analysis {
             target,
             tree,

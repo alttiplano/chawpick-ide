@@ -266,7 +266,8 @@ impl Ide {
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };
-            self.workspace.set_minimap_hidden(preferences.minimap_hidden);
+            self.workspace
+                .set_editor_visibility(preferences.minimap_hidden, preferences.sticky_scroll_hidden);
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
@@ -277,6 +278,9 @@ impl Ide {
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
             if let Some(hidden) = self.workspace.take_minimap_change() {
                 store.set_minimap_hidden(hidden);
+            }
+            if let Some(hidden) = self.workspace.take_sticky_scroll_change() {
+                store.set_sticky_scroll_hidden(hidden);
             }
             if sizes_changed {
                 store.set_panel_sizes(self.panels.sizes);

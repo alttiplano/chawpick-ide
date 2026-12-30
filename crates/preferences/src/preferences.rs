@@ -60,6 +60,7 @@ pub struct Preferences {
     pub accent: AccentChoice,
     pub explorer_side: ExplorerSide,
     pub minimap_hidden: bool,
+    pub sticky_scroll_hidden: bool,
     pub panel_sizes: PanelSizes,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,

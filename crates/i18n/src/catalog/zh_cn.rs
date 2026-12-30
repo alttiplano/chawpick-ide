@@ -38,6 +38,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorLocalFailed => "无法保存编辑器会话或草稿。请在退出前重试。",
         Text::EditorRecoveryFailed => "无法读取草稿。请重试或关闭项目以保留原始数据。",
         Text::EditorSave => "保存",
+        Text::EditorStickyScroll => "固定滚动",
         Text::EditorMinimap => "缩略图",
         Text::EditorActions => "编辑器操作",
         Text::EditorRedo => "重做",

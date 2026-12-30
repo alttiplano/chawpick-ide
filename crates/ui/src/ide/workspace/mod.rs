@@ -16,8 +16,13 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
-    pub(super) fn set_minimap_hidden(&mut self, hidden: bool) {
-        self.reader.minimap_hidden = hidden;
+    pub(super) fn set_editor_visibility(&mut self, minimap_hidden: bool, sticky_scroll_hidden: bool) {
+        self.reader.minimap_hidden = minimap_hidden;
+        self.reader.sticky_scroll_hidden = sticky_scroll_hidden;
+    }
+
+    pub(super) fn take_sticky_scroll_change(&mut self) -> Option<bool> {
+        self.reader.sticky_scroll_change.take()
     }
 
     pub(super) fn take_minimap_change(&mut self) -> Option<bool> {

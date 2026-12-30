@@ -54,6 +54,7 @@ texts! {
     EditorSave,
     EditorSaveAs,
     EditorMinimap,
+    EditorStickyScroll,
     EditorActions,
     EditorRedo,
     EditorSelectAll,

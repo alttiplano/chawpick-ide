@@ -63,7 +63,8 @@ pub(super) struct Reader {
     minimap: minimap::Minimap,
     pub(super) minimap_hidden: bool,
     pub(super) minimap_change: Option<bool>,
-    jump: Option<usize>,
+    pub(super) sticky_scroll_hidden: bool,
+    pub(super) sticky_scroll_change: Option<bool>,
     tabs: tabs::Tabs,
     positions: std::collections::HashMap<DocumentId, (Vec2, Selection)>,
     selection: Selection,
@@ -102,25 +103,18 @@ impl Reader {
         }
         let blocked = view.blocked;
         view.blocked |= composing || self.field_focused(ui.ctx());
-        let action = self.tabs.show(ui, language, &view, root, icons);
+        let (action, trigger) = self.tabs.show(ui, language, &view, root, icons);
         view.blocked = blocked;
         let document = view.documents?.active_mut()?;
-        let caret = document.view().caret;
-        let trigger;
-        (self.reveal, self.jump, trigger) = breadcrumbs::show(
+        self.blocked = view.blocked;
+        self.focus = view.focus && !view.blocked;
+        self.draw(
             ui,
             language,
-            root,
-            document.path(),
-            icons,
-            if view.blocked { &[] } else { document.symbols() },
+            document,
+            view.code_size,
+            Some(menu::Menu { trigger, root, icons }),
         );
-        self.blocked = view.blocked;
-        self.focus = (view.focus || self.jump.is_some()) && !view.blocked;
-        self.draw(ui, language, document, view.code_size, Some(trigger));
-        if caret != document.view().caret && !document.highlights().is_empty() {
-            ui.ctx().request_repaint();
-        }
         self.positions.retain(|id, _| self.tabs.contains(*id));
         if !composing && !self.field_focused(ui.ctx()) && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
@@ -157,7 +151,7 @@ impl Reader {
         language: Language,
         document: &mut Document,
         size: u8,
-        trigger: Option<egui::Response>,
+        menu: Option<menu::Menu<'_>>,
     ) {
         if self.document != Some(document.id()) {
             self.find = None;
@@ -180,7 +174,7 @@ impl Reader {
         if !area.is_positive() {
             return;
         }
-        let mut layout = Layout::new(ui, document, size);
+        let mut layout = Layout::new(ui, document, size, !self.sticky_scroll_hidden);
         let response = ui
             .interact(area, ui.scope_id().with("reader"), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Text);
@@ -218,16 +212,10 @@ impl Reader {
         if reveal && let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
             scroll = scroll.scroll_offset(offset);
         }
-        if let Some(at) = self.jump.take() {
-            self.selection = Selection::at(at);
-            if let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
-                scroll = scroll.scroll_offset(offset);
-            }
-        }
         self.selection.caret = self.selection.caret.min(document.char_count());
         self.selection.anchor = self.selection.anchor.min(document.char_count());
         let revision = document.revision();
-        let menu_moved = trigger.is_some_and(|trigger| self.actions(ui, language, document, &trigger, &response));
+        let menu_moved = menu.is_some_and(|menu| self.actions(ui, language, document, menu, &response));
         if !menu_moved && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             if let Some(offset) = self.selection.pointer(ui, &response, document, &layout, self.offset) {
                 scroll = scroll.scroll_offset(offset);
@@ -241,7 +229,7 @@ impl Reader {
             }
         }
         if menu_moved || document.revision() != revision {
-            layout = Layout::new(ui, document, size);
+            layout = Layout::new(ui, document, size, !self.sticky_scroll_hidden);
             scroll = scroll.scroll_offset(
                 self.selection
                     .reveal(ui, &response, document, &layout, self.offset)
@@ -270,6 +258,18 @@ impl Reader {
             layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
             if response.has_focus() && !self.blocked {
                 layout.ime(ui, document, area, viewport, self.selection.caret, &self.input.preedit);
+            }
+            if let Some(line) = layout.sticky_rows(ui, language, document, area, viewport, self.blocked)
+                && let Some(at) = document.line_to_char(line)
+            {
+                self.selection = Selection::at(at);
+                response.request_focus();
+                let top = line.saturating_sub(2) as f32 * layout.stride;
+                ui.scroll_to_rect(
+                    Rect::from_min_size(ui.min_rect().min + vec2(0., top), vec2(1., layout.stride)),
+                    Some(egui::Align::Min),
+                );
+                ui.ctx().request_repaint();
             }
         });
         self.offset = output.state.clamped_offset();

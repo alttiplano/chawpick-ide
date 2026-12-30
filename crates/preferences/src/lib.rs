@@ -125,6 +125,10 @@ impl PreferenceStore {
         self.change(Change::MinimapHidden(hidden));
     }
 
+    pub fn set_sticky_scroll_hidden(&mut self, hidden: bool) {
+        self.change(Change::StickyScrollHidden(hidden));
+    }
+
     pub fn set_panel_sizes(&mut self, sizes: PanelSizes) {
         self.change(Change::PanelSizes(sizes));
     }
