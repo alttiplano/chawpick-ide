@@ -60,7 +60,7 @@ impl Document {
     pub(crate) fn confirm(&mut self, snapshot: Snapshot, path: PathBuf) {
         self.saved = snapshot.text;
         self.detached = false;
-        self.path = path;
+        self.relocate(path);
         self.refresh_dirty();
     }
 

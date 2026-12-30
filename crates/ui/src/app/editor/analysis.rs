@@ -10,7 +10,7 @@ struct Running {
 
 #[derive(Default)]
 pub(super) struct Syntax {
-    analyzer: Option<Arc<Mutex<Option<Analyzer>>>>,
+    analyzer: Option<Arc<Mutex<Analyzer>>>,
     running: Option<Running>,
     failed: Option<Target>,
 }
@@ -52,14 +52,11 @@ impl Editor {
         let (tx, reply) = mpsc::channel();
         let group = self.executor.group(Priority::Normal, 1);
         let started = group.submit(move |token| {
-            let result = analyzer.lock().ok().and_then(|mut slot| {
+            let result = analyzer.lock().ok().and_then(|mut registry| {
                 if token.cancelled() {
                     return None;
                 }
-                if slot.is_none() {
-                    *slot = Analyzer::rust();
-                }
-                slot.as_mut()?.analyze(request, || token.cancelled())
+                registry.analyze(request, || token.cancelled())
             });
             if !token.cancelled() && tx.send(result).is_ok() {
                 wake();

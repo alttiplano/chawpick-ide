@@ -123,6 +123,22 @@ fn role(language: &str, key: &str) -> Option<[Ink;6]> {
         ("rust", "attribute")                           => [bold(0xB2C9FF), bold(0xFFB884), bold(0xC1E986), bold(0x6739B8), bold(0x703DA1), bold(0x7C3AED)],
         ("rust", "lifetime")                            => [italic(0xD6ABFF), italic(0xEFA7DA), italic(0xF7ACD9), italic(0x6739B8), italic(0x703DA1), italic(0x7C3AED)],
         ("rust", "type.trait")                          => [both(0x81DFFF), both(0x7DDCE5), both(0x71E5D8), both(0x00658D), both(0x006978), both(0x135AE7)],
+        ("json", "string.special.key")                  => [plain(0x42BBFF), plain(0xFF9354), plain(0x35D68A), plain(0x0E589E), plain(0xA13F0A), plain(0xB33F06)],
+        ("yaml", "string.special.key")                  => [plain(0x42BBFF), plain(0xFF9354), plain(0x35D68A), plain(0x284AA0), plain(0x844D0B), plain(0x9A4F04)],
+        ("toml", "property")                            => [plain(0xCEE3F6), plain(0xD6E7F4), plain(0xD3EDE1), plain(0x115D79), plain(0x235B80), plain(0x005B88)],
+        ("toml", "boolean")                             => [italic(0xE4A8FA), italic(0xFF9354), italic(0xFFA996), italic(0x0E589E), italic(0xA13F0A), italic(0xB33F06)],
+        ("toml", "type")                                => [plain(0x42BBFF), plain(0xFF9354), plain(0x35D68A), plain(0x6739B8), plain(0x703DA1), plain(0x7C3AED)],
+        ("css", "property")                             => [plain(0xCEE3F6), plain(0xD6E7F4), plain(0xD3EDE1), plain(0x1F2937), plain(0x1F2937), plain(0x1F2937)],
+        ("css", "tag")                                  => [plain(0x42BBFF), plain(0xFF9354), plain(0x35D68A), plain(0x115D79), plain(0x235B80), plain(0x005B88)],
+        (_, "string.regex" | "string.regexp")           => [plain(0xFFAD66), plain(0x35D68A), plain(0xF6CF83), plain(0x006D59), plain(0x65399F), plain(0x00546B)],
+        (_, "string.special.key")                       => [plain(0xCEE3F6), plain(0xD6E7F4), plain(0xD3EDE1), plain(0x006D59), plain(0x65399F), plain(0x00546B)],
+        (_, "tag")                                      => [bold(0x42BBFF), bold(0xFF9354), bold(0x35D68A), bold(0xBE1E1E), bold(0xBE1E1E), bold(0xBE1E1E)],
+        (_, "tag.attribute")                            => [plain(0xB2C9FF), plain(0xFFB884), plain(0xC1E986), plain(0x6739B8), plain(0x703DA1), plain(0x7C3AED)],
+        (_, "markup.heading" | "text.title")            => [bold(0x42BBFF), bold(0xFF9354), bold(0x35D68A), bold(0x6944B8), bold(0x005DB0), bold(0x007650)],
+        (_, "markup.bold" | "text.strong")              => [bold(0x42BBFF), bold(0xFF9354), bold(0x35D68A), bold(0x6337A4), bold(0x8B381D), bold(0xB32365)],
+        (_, "markup.italic" | "text.emphasis")          => [italic(0x8CCFFF), italic(0xFFBA90), italic(0x7DE6B0), italic(0x6337A4), italic(0x8B381D), italic(0xB32365)],
+        (_, "markup.raw" | "text.literal")              => [plain(0xFFAD66), plain(0x35D68A), plain(0xF6CF83), plain(0x6739B8), plain(0x703DA1), plain(0x7C3AED)],
+        (_, "markup.link" | "text.uri")                 => [plain(0xFFD38B), plain(0x28A5FF), plain(0x79C9FF), plain(0x00658D), plain(0x006978), plain(0x135AE7)],
         (_, "attribute")                                => [bold(0xB2C9FF), bold(0xFFB884), bold(0xC1E986), bold(0x6739B8), bold(0x703DA1), bold(0x7C3AED)],
         (_, "boolean" | "constant.builtin")             => [bold(0xE4A8FA), bold(0xFF9354), bold(0xFFA996), bold(0x7F388B), bold(0x903577), bold(0x0E7534)],
         (_, "comment")                                  => [italic(0x99A8B8), italic(0xA1A1A1), italic(0x97ADA5), italic(0x566779), italic(0x706159), italic(0x60676C)],
@@ -383,5 +399,27 @@ fn lynx_contrast_on_canvas_active_line_and_both_selections() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn embedded_roles_use_the_child_language_in_each_palette() {
+    for palette in &PALETTES {
+        for (lang, role) in [
+            ("html", "tag"),
+            ("jsx", "tag.attribute"),
+            ("javascript", "string.regexp"),
+            ("json", "string.special.key"),
+            ("toml", "boolean"),
+            ("yaml", "string.special.key"),
+            ("css", "property"),
+            ("markdown", "text.uri"),
+        ] {
+            assert!(self::role(lang, role).is_some());
+            assert_eq!(palette.ink(lang, role), self::role(lang, role).unwrap()[palette.index]);
+        }
+        assert!(palette.ink("markdown", "text.strong").bold);
+        assert!(palette.ink("markdown", "text.emphasis").italic);
     }
 }

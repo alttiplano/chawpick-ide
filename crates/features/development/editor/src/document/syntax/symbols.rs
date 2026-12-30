@@ -20,6 +20,9 @@ impl Symbol {
 impl Document {
     pub fn symbols(&self) -> &[Symbol] {
         let Some(result) = self.analysis() else { return &[] };
+        if result.target.language != super::Language::Rust {
+            return &[];
+        }
         result.symbols.get_or_init(|| {
             let byte = self.buffer.text.char_to_byte(self.view.caret.min(self.char_count()));
             let root = result.tree.root_node();

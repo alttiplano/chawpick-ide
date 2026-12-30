@@ -439,7 +439,7 @@ fn rust_sample_matches_all_six_lynx_palettes_without_reparsing() {
     doc.relocate("mod.rs".into());
     doc.replace(0..0, " ");
     doc.set_visible_lines(0..doc.line_count());
-    let mut analyzer = app_editor::syntax::Analyzer::rust().unwrap();
+    let mut analyzer = app_editor::syntax::Analyzer::default();
     assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
@@ -502,7 +502,7 @@ fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
         anchor: caret,
         ..Default::default()
     });
-    let mut analyzer = app_editor::syntax::Analyzer::rust().unwrap();
+    let mut analyzer = app_editor::syntax::Analyzer::default();
     assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader::default();

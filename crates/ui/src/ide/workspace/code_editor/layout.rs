@@ -68,8 +68,8 @@ impl Layout {
                 break_on_newline: false,
                 ..Default::default()
             };
-            let mut append = |mut a: usize, b: usize, key: &str| {
-                let ink = self.syntax.ink("rust", key);
+            let mut append = |mut a: usize, b: usize, language: &str, key: &str| {
+                let ink = self.syntax.ink(language, key);
                 let font = if ink.bold { &self.bold } else { &self.font };
                 while a < b {
                     let inside = selected.contains(&a);
@@ -90,11 +90,11 @@ impl Layout {
             let mut at = start;
             let first = spans.partition_point(|s| s.bytes.end <= start);
             for span in spans[first..].iter().take_while(|s| s.bytes.start < end) {
-                append(at, span.bytes.start, "");
+                append(at, span.bytes.start, "", "");
                 at = span.bytes.end.min(end);
-                append(span.bytes.start.max(start), at, &span.category);
+                append(span.bytes.start.max(start), at, span.language, &span.category);
             }
-            append(at, end, "");
+            append(at, end, "", "");
             ui.painter().layout_job(job)
         };
         Run {

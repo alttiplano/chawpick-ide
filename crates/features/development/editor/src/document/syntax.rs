@@ -1,7 +1,9 @@
 mod captures;
+mod languages;
 mod symbols;
 use super::{Document, DocumentId};
 pub use captures::Span;
+use languages::Language;
 use ropey::Rope;
 use std::{
     cell::OnceCell,
@@ -12,28 +14,35 @@ use std::{
 pub use symbols::Symbol;
 use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Query, Tree};
 
-pub fn supports(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+#[derive(Default)]
+pub struct Analyzer {
+    grammars: std::collections::HashMap<Language, Option<Grammar>>,
 }
 
-pub struct Analyzer {
+impl Analyzer {
+    fn grammar(&mut self, language: Language) -> Option<&mut Grammar> {
+        self.grammars
+            .entry(language)
+            .or_insert_with(|| language.load())
+            .as_mut()
+    }
+}
+
+struct Grammar {
+    language: Language,
     parser: Parser,
     query: Query,
     categories: Vec<Arc<str>>,
 }
 
-impl Analyzer {
-    pub fn rust() -> Option<Self> {
-        Self::with_query(&format!("{}\n{}", tree_sitter_rust::HIGHLIGHTS_QUERY, captures::RUST))
-    }
-
-    fn with_query(source: &str) -> Option<Self> {
-        let language = tree_sitter_rust::LANGUAGE.into();
+impl Grammar {
+    fn compile(language: Language, grammar: tree_sitter::Language, sources: &[&str]) -> Option<Self> {
         let mut parser = Parser::new();
-        parser.set_language(&language).ok()?;
-        let query = Query::new(&language, source).ok()?;
+        parser.set_language(&grammar).ok()?;
+        let query = Query::new(&grammar, &sources.join("\n")).ok()?;
         let categories = query.capture_names().iter().map(|&name| Arc::from(name)).collect();
         Some(Self {
+            language,
             parser,
             query,
             categories,
@@ -81,6 +90,13 @@ fn position(text: &Rope, at: usize) -> (usize, Point) {
 }
 
 impl State {
+    pub(super) fn moved(&mut self, from: &Path, to: &Path) {
+        if Language::detect(from) != Language::detect(to) {
+            self.result = None;
+            self.edits.clear();
+        }
+    }
+
     pub(super) fn cursor_changed(&mut self) {
         if let Some(result) = &mut self.result {
             result.symbols.take();
@@ -117,6 +133,7 @@ impl State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
+    language: Language,
     id: DocumentId,
     revision: u64,
     lines: Range<usize>,
@@ -124,7 +141,8 @@ pub struct Target {
 
 impl Target {
     pub fn covers(&self, other: &Self) -> bool {
-        self.id == other.id
+        self.language == other.language
+            && self.id == other.id
             && self.revision == other.revision
             && self.lines.start <= other.lines.start
             && self.lines.end >= other.lines.end
@@ -150,7 +168,7 @@ impl Document {
         self.syntax
             .result
             .as_ref()
-            .filter(|r| r.target.revision == self.revision && supports(self.path()))
+            .filter(|r| r.target.revision == self.revision)
     }
 
     pub fn highlights(&self) -> &[Span] {
@@ -164,10 +182,11 @@ impl Document {
     pub fn syntax_target(&self) -> Option<Target> {
         // A queued viewport can still refer to lines removed by the latest edit.
         let lines = self.syntax.visible.start..self.syntax.visible.end.min(self.line_count());
-        if lines.is_empty() || !supports(self.path()) {
+        if lines.is_empty() {
             return None;
         }
         let target = Target {
+            language: Language::detect(self.path())?,
             id: self.id,
             revision: self.revision,
             lines,
@@ -197,7 +216,10 @@ impl Document {
     }
 
     pub fn accept_analysis(&mut self, result: Analysis) -> bool {
-        if result.target.id != self.id || result.target.revision != self.revision || !supports(self.path()) {
+        if result.target.id != self.id
+            || result.target.revision != self.revision
+            || Language::detect(self.path()) != Some(result.target.language)
+        {
             return false;
         }
         self.syntax.result = Some(result);
@@ -217,6 +239,7 @@ impl Analyzer {
         if cancelled() {
             return None;
         }
+        let grammar = self.grammar(target.language)?;
         if let Some(tree) = &mut previous {
             for edit in &edits {
                 tree.edit(edit);
@@ -224,12 +247,12 @@ impl Analyzer {
         }
         let tree = match previous {
             Some(tree) if edits.is_empty() => tree,
-            old => self.parse(&text, old.as_ref(), &cancelled)?,
+            old => grammar.parse(&text, old.as_ref(), &cancelled)?,
         };
         if cancelled() {
             return None;
         }
-        let spans = self.captures(&text, &tree, target.lines.clone(), &cancelled)?;
+        let spans = self.captures(target.language, &text, &tree, target.lines.clone(), &cancelled)?;
         Some(Analysis {
             target,
             tree,

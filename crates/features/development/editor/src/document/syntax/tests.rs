@@ -9,15 +9,15 @@ fn doc(source: &str) -> Document {
 
 #[test]
 fn rust_is_optional_and_accepts_incomplete_input() {
-    assert!(!supports(Path::new("notes")));
-    assert!(supports(Path::new("lib.RS")));
+    assert!(Language::detect(Path::new("notes")).is_none());
+    assert!(Language::detect(Path::new("lib.RS")) == Some(Language::Rust));
     let language: tree_sitter::Language = tree_sitter_rust::LANGUAGE.into();
     assert!(
         (tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION..=tree_sitter::LANGUAGE_VERSION)
             .contains(&language.abi_version())
     );
-    assert!(Analyzer::with_query("(unknown_node) @type").is_none());
-    let mut analyzer = Analyzer::rust().unwrap();
+    assert!(Grammar::compile(Language::Rust, language, &["(unknown_node) @type"]).is_none());
+    let mut analyzer = Language::Rust.load().unwrap();
     assert!(!analyzer.query.capture_names().is_empty());
     for (source, error) in [("fn main() {}", false), ("fn main( {", true)] {
         let tree = analyzer.parse(&Rope::from_str(source), None, &|| false).unwrap();
@@ -27,7 +27,7 @@ fn rust_is_optional_and_accepts_incomplete_input() {
 
 #[test]
 fn incremental_unicode_edits_match_fresh_parse_and_reject_late_results() {
-    let mut a = Analyzer::rust().unwrap();
+    let mut a = Analyzer::default();
     let mut d = doc(&format!("/*{}*/\r\nfn main() {{}}", "中\n".repeat(800)));
     let mut other = doc("fn other() {}");
     let analyze = |a: &mut Analyzer, d: &Document| a.analyze(d.syntax_request().unwrap(), || false).unwrap();
@@ -42,11 +42,21 @@ fn incremental_unicode_edits_match_fresh_parse_and_reject_late_results() {
         let request = d.syntax_request().unwrap();
         assert!(request.previous.is_some());
         let result = a.analyze(request, || false).unwrap();
-        let full = a.parse(&d.buffer.text, None, &|| false).unwrap();
+        let full = a
+            .grammar(Language::Rust)
+            .unwrap()
+            .parse(&d.buffer.text, None, &|| false)
+            .unwrap();
         assert_eq!(
             result.spans,
-            a.captures(&d.buffer.text, &full, result.target.lines.clone(), &|| false)
-                .unwrap()
+            a.captures(
+                Language::Rust,
+                &d.buffer.text,
+                &full,
+                result.target.lines.clone(),
+                &|| false
+            )
+            .unwrap()
         );
         assert_eq!(result.tree.root_node().to_sexp(), full.root_node().to_sexp());
         assert!(d.accept_analysis(result));
@@ -57,7 +67,9 @@ fn incremental_unicode_edits_match_fresh_parse_and_reject_late_results() {
     }
     assert!(d.syntax_request().unwrap().previous.is_none());
     assert!(
-        a.parse(&Rope::from_str(&"fn a() {}\n".repeat(1000)), None, &|| true)
+        a.grammar(Language::Rust)
+            .unwrap()
+            .parse(&Rope::from_str(&"fn a() {}\n".repeat(1000)), None, &|| true)
             .is_none()
     );
     assert!(!analyze(&mut a, &other).tree.root_node().has_error());
@@ -65,7 +77,7 @@ fn incremental_unicode_edits_match_fresh_parse_and_reject_late_results() {
 
 #[test]
 fn visible_captures_keep_multiline_context_and_rust_roles() {
-    let mut a = Analyzer::rust().unwrap();
+    let mut a = Analyzer::default();
     let source = format!(
         "/*{}中 */\n#[inline]\nfn demo<'a>(x: &'a str) {{ println!(\"中\"); let n: u16 = 320; }}\n{}fn hidden() {{}}",
         "text\n".repeat(100),
@@ -100,7 +112,7 @@ fn visible_captures_keep_multiline_context_and_rust_roles() {
 
 #[test]
 fn nested_symbols_use_scalar_offsets_and_expire_on_edit() {
-    let mut a = Analyzer::rust().unwrap();
+    let mut a = Analyzer::default();
     let source = "// 中文\nmod outer { impl Display for Panel { fn fmt(&self) { fn inner() { let x = 1; } } } }";
     let mut d = doc(source);
     assert!(d.accept_analysis(a.analyze(d.syntax_request().unwrap(), || false).unwrap()));
@@ -133,4 +145,254 @@ fn removing_lines_before_the_next_frame_invalidates_the_old_viewport() {
     assert!(d.syntax_request().is_none());
     d.set_visible_lines(0..10);
     assert_eq!(d.syntax_request().unwrap().target.lines, 0..1);
+}
+
+#[test]
+fn rename_to_plain_rejects_old_analysis_and_preserves_edits() {
+    let mut d = doc("fn f() {}");
+    let mut a = Analyzer::default();
+    assert!(a.grammars.is_empty());
+    let late = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    d.relocate("no_extension".into());
+    assert!(!d.accept_analysis(late));
+    assert!(d.syntax_request().is_none());
+    d.replace(3..4, "main");
+    d.relocate("lib.RS".into());
+    a.grammars.insert(Language::Rust, None);
+    assert!(a.analyze(d.syntax_request().unwrap(), || false).is_none());
+    assert!(d.highlights().is_empty());
+    assert_eq!(d.snapshot().blocks().collect::<String>(), "\u{feff}fn main() {}");
+    assert!(d.undo().is_some());
+}
+
+fn check_sample(a: &mut Analyzer, path: &str, source: &str, expected: &[(&str, &str)]) {
+    let mut d = doc(source);
+    d.relocate(path.into());
+    d.set_visible_lines(0..d.line_count());
+    let request = d.syntax_request().unwrap();
+    let language = request.target.language;
+    let result = a.analyze(request, || false).unwrap();
+    assert!(
+        result
+            .spans
+            .windows(2)
+            .all(|pair| pair[0].bytes.end <= pair[1].bytes.start)
+    );
+    for &(token, role) in expected {
+        assert!(
+            result
+                .spans
+                .iter()
+                .any(|s| &source[s.bytes.clone()] == token && &*s.category == role),
+            "{path}: {token} {role}, got {:?}",
+            result
+                .spans
+                .iter()
+                .map(|s| (&source[s.bytes.clone()], &s.category))
+                .collect::<Vec<_>>()
+        );
+    }
+    let original = result.spans.clone();
+    assert!(d.accept_analysis(result));
+    d.replace(0..0, " ");
+    let request = d.syntax_request().unwrap();
+    assert!(request.previous.is_some());
+    let incremental = a.analyze(request, || false).unwrap();
+    let mut full = d.syntax_request().unwrap();
+    full.previous = None;
+    let full = a.analyze(full, || false).unwrap();
+    assert_eq!(incremental.spans, full.spans, "{language:?}");
+    assert_eq!(incremental.tree.root_node().to_sexp(), full.tree.root_node().to_sexp());
+    assert!(d.accept_analysis(incremental));
+    d.undo();
+    assert_eq!(
+        a.analyze(d.syntax_request().unwrap(), || false).unwrap().spans,
+        original
+    );
+}
+
+#[test]
+fn javascript_family_composes_types_templates_and_tags() {
+    let mut a = Analyzer::default();
+    check_sample(
+        &mut a,
+        "app.MJS",
+        "const msg = `Hi ${user.name}`;",
+        &[("const", "keyword"), ("`Hi ", "string"), ("name", "property")],
+    );
+    check_sample(
+        &mut a,
+        "app.jsx",
+        "const a = <Panel size={1+2}/>;",
+        &[("Panel", "tag"), ("size", "tag.attribute"), ("2", "number")],
+    );
+    check_sample(
+        &mut a,
+        "app.ts",
+        "function id<T>(x:T):T { return x; } let n:number=1;",
+        &[("T", "type"), ("number", "type.builtin"), ("return", "keyword")],
+    );
+    check_sample(
+        &mut a,
+        "app.TSX",
+        "const a = <Panel<T> size={user.width}/>;",
+        &[
+            ("Panel", "tag"),
+            ("T", "type"),
+            ("size", "tag.attribute"),
+            ("width", "property"),
+        ],
+    );
+    for path in ["app.js", "app.ts", "app.jsx", "app.tsx"] {
+        check_sample(&mut a, path, "const a = <Panel size={", &[("const", "keyword")]);
+    }
+}
+
+#[test]
+fn grammar_failures_and_renames_are_scoped_by_language() {
+    let mut a = Analyzer::default();
+    a.grammars.insert(Language::Tsx, None);
+    let mut d = doc("fn f() {}");
+    let late = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    d.relocate("app.tsx".into());
+    assert!(!d.accept_analysis(late));
+    assert!(a.analyze(d.syntax_request().unwrap(), || false).is_none());
+    check_sample(&mut a, "file.rs", "fn ok() {}", &[("ok", "function")]);
+    d.relocate("app.JS".into());
+    assert!(d.syntax_request().unwrap().previous.is_none());
+    assert!(a.analyze(d.syntax_request().unwrap(), || false).is_some());
+}
+
+#[test]
+fn html_and_css_bound_child_languages_even_when_a_closer_disappears() {
+    let mut a = Analyzer::default();
+    check_sample(
+        &mut a,
+        "plain.css",
+        ".card { color: red; width: 42px; }",
+        &[("card", "tag"), ("color", "property"), ("42", "number")],
+    );
+    for (element, body, token, lang) in [
+        ("style", "p { color:red; }", "color", "css"),
+        ("script", "const n = 3;", "const", "javascript"),
+    ] {
+        let source = format!("<p title=\"中\">A</p><{element}>{body}</{element}><footer>const n = 4;</footer>");
+        check_sample(
+            &mut a,
+            "index.html",
+            &source,
+            &[("title", "tag.attribute"), ("footer", "tag")],
+        );
+        let mut d = doc(&source);
+        d.relocate("index.html".into());
+        let result = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
+        let start = source.find(token).unwrap();
+        assert!(
+            result
+                .spans
+                .iter()
+                .any(|s| s.language == lang && s.bytes == (start..start + token.len()))
+        );
+        assert!(
+            result
+                .spans
+                .iter()
+                .filter(|s| s.language == lang)
+                .all(|s| s.bytes.end <= source.find(&format!("</{element}>")).unwrap())
+        );
+        assert!(d.accept_analysis(result));
+        let offset = source[..source.find(&format!("</{element}>")).unwrap()].chars().count();
+        d.replace(offset..offset + element.len() + 3, "");
+        let broken = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
+        assert!(broken.spans.iter().all(|s| s.language == "html"));
+        assert!(d.accept_analysis(broken));
+        d.undo();
+        let restored = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
+        assert!(restored.spans.iter().any(|s| s.language == lang));
+        assert!(
+            restored
+                .spans
+                .iter()
+                .any(|s| &source[s.bytes.clone()] == "footer" && s.language == "html")
+        );
+    }
+}
+
+#[test]
+fn python_and_data_formats_distinguish_keys_values_and_multiline_literals() {
+    let mut a = Analyzer::default();
+    check_sample(
+        &mut a,
+        "demo.PY",
+        "def greet(x):\n    msg = \"\"\"中\nhi\"\"\"\n    return f\"{x}\"\n",
+        &[
+            ("greet", "function"),
+            ("return", "keyword"),
+            ("\"\"\"中\nhi\"\"\"", "string"),
+            ("x", "variable"),
+        ],
+    );
+    check_sample(
+        &mut a,
+        "data.json",
+        r#"{"name":"value","active":true,"size":2}"#,
+        &[
+            ("\"name\"", "string.special.key"),
+            ("\"value\"", "string"),
+            ("true", "constant.builtin"),
+            ("2", "number"),
+        ],
+    );
+    check_sample(
+        &mut a,
+        "Pipfile",
+        "[packages]\nname = \"\"\"a\nb\"\"\"\n\"on\" = true\n",
+        &[
+            ("packages", "type"),
+            ("name", "property"),
+            ("\"on\"", "property"),
+            ("true", "boolean"),
+            ("\"\"\"a\nb\"\"\"", "string"),
+        ],
+    );
+    check_sample(
+        &mut a,
+        "data.yml",
+        "root:\n  name: value\n  enabled: true\n  list: {n: 42}\n  text: |\n    line\n    two\n",
+        &[
+            ("root", "string.special.key"),
+            ("name", "string.special.key"),
+            ("value", "string"),
+            ("true", "boolean"),
+            ("n", "string.special.key"),
+            ("42", "number"),
+            ("\n    line\n    two\n", "string"),
+        ],
+    );
+    assert_eq!(Language::detect(Path::new("src/CARGO.LOCK")), Some(Language::Toml));
+}
+
+#[test]
+fn markdown_coordinates_inline_and_fenced_content() {
+    let mut a = Analyzer::default();
+    let source = "# Intro\n\n**bold** and *em* [site](https://example.org)\n\n```rust\nfn demo() {}\n```\n\nAfter\n";
+    check_sample(
+        &mut a,
+        "README.md",
+        source,
+        &[
+            ("Intro", "text.title"),
+            ("bold", "text.strong"),
+            ("em", "text.emphasis"),
+            ("site", "text.uri"),
+            ("https://example.org", "text.uri"),
+            ("demo", "function"),
+        ],
+    );
+    check_sample(
+        &mut a,
+        "README.markdown",
+        "```unknown\n**literal**\n```\n",
+        &[("**literal**\n", "text.literal")],
+    );
 }

@@ -209,6 +209,7 @@ impl Document {
     }
 
     pub fn relocate(&mut self, path: PathBuf) {
+        self.syntax.moved(&self.path, &path);
         self.path = path;
     }
 
