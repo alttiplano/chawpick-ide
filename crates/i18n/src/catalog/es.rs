@@ -88,6 +88,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Explorer => "Explorador",
         Text::ExplorerFiles => "Archivos",
         Text::ExplorerSearch => "Buscar",
+        Text::ExplorerSourceControl => "Control de versiones",
         Text::ExplorerActions => "Acciones del explorador",
         Text::RefreshExplorer => "Actualizar",
         Text::CollapseAll => "Contraer todo",

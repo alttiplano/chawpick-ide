@@ -32,8 +32,6 @@ pub(super) fn show(
 ) -> Option<Action> {
     let mut action = None;
     ui.horizontal(|ui| {
-        let width = ui.available_width();
-        let height = ui.text_style_height(&egui::TextStyle::Heading).max(27.);
         let palette = Palette::of(ui.ctx());
         let controls = if has_root {
             ui.spacing_mut().item_spacing.x = 2.;
@@ -41,14 +39,7 @@ pub(super) fn show(
         } else {
             28. + ui.spacing().item_spacing.x
         };
-        let size = vec2((width - controls).max(1.), height);
-        ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_size(size);
-            let title = egui::RichText::new(language.text(Text::Explorer))
-                .text_style(egui::TextStyle::Body)
-                .color(palette.muted);
-            ui.add(egui::Label::new(title).truncate());
-        });
+        let height = super::super::title(ui, language.text(Text::Explorer), controls);
         if has_root {
             action = create_buttons(ui, language, enabled, height, icons);
         }
@@ -101,7 +92,7 @@ pub(super) fn show(
             trigger.request_focus();
         }
     });
-    divider(ui);
+    super::super::divider(ui);
     action
 }
 
@@ -143,27 +134,6 @@ fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32, i
         }
     }
     action
-}
-
-fn divider(ui: &mut Ui) {
-    let egui::widget_style::SeparatorStyle { spacing, stroke } =
-        ui.widget_style(ui.next_auto_id(), &Default::default());
-    // Register the response that widget_style looks up on the next frame.
-    let (rect, _) = ui.allocate_at_least(vec2(ui.available_width(), spacing), egui::Sense::hover());
-    let mut y = rect.center().y;
-    stroke.round_center_to_pixel(ui.pixels_per_point(), &mut y);
-    let fade = (rect.width() * 0.25).clamp(1., 64.);
-    let path = vec![
-        egui::pos2(rect.left(), y),
-        egui::pos2(rect.left() + fade, y),
-        egui::pos2(rect.right() - fade, y),
-        egui::pos2(rect.right(), y),
-    ];
-    let line = egui::epaint::PathStroke::new_uv(stroke.width, move |_, pos| {
-        let edge = (pos.x - rect.left()).min(rect.right() - pos.x);
-        stroke.color.gamma_multiply(0.65 * (edge / fade).clamp(0., 1.))
-    });
-    ui.painter().add(egui::Shape::line(path, line));
 }
 
 #[cfg(test)]
@@ -245,7 +215,7 @@ mod tests {
             assert!(matches!(draw(pointer(refresh, Some(false))).1, Some(Action::Refresh)));
             draw(vec![]);
             assert!(window.context().memory(|m| m.focused().is_none()));
-            for _ in 0..4 {
+            for _ in 0..6 {
                 draw(press(egui::Key::Tab));
             }
             let trigger_id = window.context().memory(|m| m.focused()).unwrap();

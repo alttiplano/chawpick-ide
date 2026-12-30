@@ -96,6 +96,7 @@ texts! {
     Explorer,
     ExplorerFiles,
     ExplorerSearch,
+    ExplorerSourceControl,
     ExplorerActions,
     RefreshExplorer,
     CollapseAll,

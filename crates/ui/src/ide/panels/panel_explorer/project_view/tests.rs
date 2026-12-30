@@ -283,6 +283,14 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let offset = view.offset;
     assert!(offset > 0.);
     assert_eq!(selection, Some(301));
+    for tab in ["Search", "Source Control", "Files"] {
+        let pos = find(&end, tab).rect.center();
+        draw(&mut panels, &window, &session, pointer(pos, Some(true)));
+        let widgets = draw(&mut panels, &window, &session, pointer(pos, Some(false))).0;
+        assert_eq!(widgets.iter().any(|w| w.text == "file299"), tab == "Files");
+        assert_eq!(panels.explorer.project.selected, selection);
+        assert_eq!(panels.explorer.project.offset, offset);
+    }
     panels.visibility.right = false;
     assert!(
         !draw(&mut panels, &window, &session, vec![])
@@ -1106,6 +1114,7 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
         panels.visibility.left = false;
         panels.visibility.right = false;
         panels.explorer.project.collapse_all(project.tree().unwrap());
+        panels.explorer.activity_bar.active = super::super::View::SourceControl;
         panels.reveal(file.clone());
         for path in [dir.path().join("src"), parent.clone()] {
             let request = draw(&mut panels, &project).1.unwrap();

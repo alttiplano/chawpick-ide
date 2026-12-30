@@ -82,6 +82,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Explorer => "资源管理器",
         Text::ExplorerFiles => "文件",
         Text::ExplorerSearch => "搜索",
+        Text::ExplorerSourceControl => "源代码管理",
         Text::ExplorerActions => "资源管理器操作",
         Text::RefreshExplorer => "刷新",
         Text::CollapseAll => "全部折叠",
