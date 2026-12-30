@@ -2,6 +2,7 @@ mod file_icons;
 mod panels;
 mod radar;
 mod shortcuts;
+mod slanted_tab;
 mod status_bar;
 mod svg;
 mod title_bar;

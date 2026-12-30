@@ -128,15 +128,18 @@ mod tests {
                 assert_eq!(sample(points.len() - 1), egui::Color32::TRANSPARENT);
                 assert!(sample(1).a() > 0);
                 assert_eq!(sample(1), sample(points.len() - 2));
-                if lines == 0 {
-                    assert_eq!(
-                        sample(points.len() / 2),
-                        sample(1).lerp_to_gamma(accent.color(theme), 0.55)
-                    );
+                if lines == 1 {
+                    assert_eq!(points.len(), 3);
+                    assert_eq!(sample(1), accent.color(theme));
+                    assert!(points[0].x < points[1].x && points[2].x < points[1].x);
+                    assert_eq!(points[0].y, points[1].y);
+                    assert!(points[2].y > points[1].y);
+                } else {
+                    assert_ne!(sample(1), accent.color(theme));
                 }
                 lines += 1;
             }
-            assert_eq!(lines, 2);
+            assert_eq!(lines, 3);
         }
     }
 

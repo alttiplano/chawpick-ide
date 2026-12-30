@@ -2,7 +2,7 @@ use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
 
-use crate::ide::svg::paint_icon;
+use crate::ide::{slanted_tab, svg::paint_icon};
 
 const FILES: &str = app_assets::icon!("layout/panels/explorer/files.svg");
 const SEARCH: &str = app_assets::icon!("layout/panels/explorer/search.svg");
@@ -21,30 +21,20 @@ impl ActivityBar {
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
-        let (x, y) = (tab.left(), tab.bottom());
-        let fade = (bar.width() * 0.25).min(64.).min((x - 6. - bar.left()).max(1.));
-        let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, y)];
-        for (cx, cy, start, turn) in [
-            (x - 5., y - 5., 1., -1.),
-            (x + 6., y - 27., 2., 1.),
-            (x + 30., y - 27., 3., 1.),
-            (x + 41., y - 5., 2., -1.),
-        ] {
-            let radius = if turn < 0. { 5. } else { 6. };
-            for step in 0..=6 {
-                let angle = (start + turn * step as f32 / 6.) * std::f32::consts::FRAC_PI_2;
-                path.push(pos2(cx, cy) + egui::Vec2::angled(angle) * radius);
-            }
-        }
-        path.extend([pos2(bar.right() - fade, y), bar.right_bottom()]);
+        let points = slanted_tab::points(tab);
+        let fade = (bar.width() * 0.25)
+            .min(64.)
+            .min((points[0].x - bar.left() - 1.).max(1.));
         let border = ui.visuals().widgets.noninteractive.bg_stroke;
         let outline = egui::epaint::PathStroke::new_uv(border.width, move |_, pos| {
-            let rise = ((tab.bottom() - pos.y) / tab.height()).clamp(0., 1.);
-            let color = border.color.lerp_to_gamma(accent, 0.55 * rise);
             let edge = (pos.x - bar.left()).min(bar.right() - pos.x);
-            color.gamma_multiply((edge / fade).clamp(0., 1.))
+            border.color.gamma_multiply((edge / fade).clamp(0., 1.))
         });
+        let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, bar.bottom())];
+        path.extend(points);
+        path.extend([pos2(bar.right() - fade, bar.bottom()), bar.right_bottom()]);
         painter.add(egui::Shape::line(path, outline));
+        slanted_tab::paint_accent(painter, points, accent);
 
         let files = ui
             .interact(tab, ui.scope_id().with("files"), Sense::click())
@@ -57,7 +47,11 @@ impl ActivityBar {
             files.surrender_focus();
         }
         if files.hovered() || files.has_focus() {
-            painter.rect_filled(tab.shrink(3.), 5., accent.gamma_multiply(0.17));
+            painter.add(egui::Shape::convex_polygon(
+                slanted_tab::points(tab.shrink(3.)).to_vec(),
+                accent.gamma_multiply(0.17),
+                egui::Stroke::NONE,
+            ));
         }
         let icon = |button: Rect| Rect::from_center_size(button.center().round(), vec2(16., 16.));
         paint_icon(ui, &mut self.files, FILES, 16., icon(tab), accent);
