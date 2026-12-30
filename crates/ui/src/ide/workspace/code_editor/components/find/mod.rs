@@ -1,6 +1,6 @@
 mod bar;
 mod markers;
-use super::{Document, Key, Language, Reader, Selection, Text, Ui, egui, selection::primary};
+use super::super::{Document, Key, Language, Reader, Selection, Text, Ui, egui, input::primary};
 use app_tasks::{Executor, Group, Priority};
 use std::sync::mpsc;
 
@@ -15,7 +15,7 @@ struct Pending {
     rx: mpsc::Receiver<app_editor::Matches>,
 }
 
-pub(super) struct Find {
+pub(in crate::ide::workspace::code_editor) struct Find {
     mode: Mode,
     query: String,
     revision: u64,
@@ -62,7 +62,13 @@ impl Reader {
         });
     }
 
-    pub(super) fn find_bar(&mut self, ui: &mut Ui, area: egui::Rect, lang: Language, doc: &Document) -> bool {
+    pub(in crate::ide::workspace::code_editor) fn find_bar(
+        &mut self,
+        ui: &mut Ui,
+        area: egui::Rect,
+        lang: Language,
+        doc: &Document,
+    ) -> bool {
         let focused = self.field_focused(ui.ctx());
         let active = |id| self.id == Some(id) || (self.find.is_some() && bar::owns(id));
         let code = ui.memory(|m| m.focused().is_some_and(active));
@@ -224,7 +230,7 @@ impl Reader {
                     close |= bar::button(ui, lang, bar::Action::Close, true);
                 });
                 if let Some(message) = message {
-                    let palette = super::Palette::of(ui.ctx());
+                    let palette = app_design::theme::Palette::of(ui.ctx());
                     ui.colored_label(if find.error { palette.danger } else { palette.muted }, message);
                 }
             });
@@ -248,14 +254,18 @@ impl Find {
         selection
     }
 
-    pub(super) fn jump_to_marker(&mut self, ui: &Ui, index: usize) -> Selection {
+    pub(in crate::ide::workspace::code_editor) fn jump_to_marker(&mut self, ui: &Ui, index: usize) -> Selection {
         self.index = index;
         ui.memory_mut(|m| m.request_focus(field()));
         ui.ctx().request_repaint();
         self.match_selection()
     }
 
-    pub(super) fn is_current_match(&self, selection: Selection, doc: &Document) -> bool {
+    pub(in crate::ide::workspace::code_editor) fn is_current_match(
+        &self,
+        selection: Selection,
+        doc: &Document,
+    ) -> bool {
         let range = selection.range();
         !range.is_empty()
             && self.revision == doc.revision()

@@ -15,13 +15,13 @@ use eframe::egui::{self, Key, Rect, Ui, vec2};
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
 use crate::onboarding::{
-    components::{
-        audio_controls::{self, Playback, Spot, Toggled},
-        navigation,
-    },
     flow::Step,
     layout as onboarding_layout,
     scene::{FullSceneOptions, IntroState, Logos, Scene},
+    widgets::{
+        audio_controls::{self, Playback, Spot, Toggled},
+        navigation,
+    },
 };
 use app_design::motion::{MotionPreference, ease_out_cubic};
 

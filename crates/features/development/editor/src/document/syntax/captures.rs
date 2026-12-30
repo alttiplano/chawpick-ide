@@ -1,15 +1,6 @@
-use super::{Analyzer, Arc, ControlFlow, Grammar, Language, Range, Rope, Tree};
+use super::{Analyzer, Grammar, Language, Range, Rope, Tree};
+use std::{ops::ControlFlow, sync::Arc};
 use tree_sitter::{Node, QueryCursor, QueryCursorOptions, StreamingIterator};
-
-// Override generic literal and label captures with the roles used by Rust.
-pub(super) const RUST: &str = r#"
-[(integer_literal) (float_literal)] @number
-(lifetime) @lifetime
-(trait_item name: (type_identifier) @type.trait)
-(impl_item trait: (type_identifier) @type.trait)
-(macro_invocation macro: (scoped_identifier name: (identifier) @function.macro) "!" @function.macro)
-((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]+$"))
-"#;
 
 /// Non-overlapping UTF-8 byte ranges in the document, excluding the BOM.
 #[derive(Clone, Debug, PartialEq, Eq)]

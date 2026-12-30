@@ -1,4 +1,4 @@
-use super::{Document, Layout, Range, Rect, Run, egui, pos2};
+use super::{Document, Layout, Range, Rect, egui, pos2, text::Run};
 
 // One tab or two two-space indents share a tint, independent of the active guide.
 const BAND_COLUMNS: usize = 4;

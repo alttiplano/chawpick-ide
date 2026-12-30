@@ -1,26 +1,36 @@
-use super::{Document, DocumentId, Reader, Rect, Ui, egui};
+use super::{Rect, Ui, egui};
+use app_editor::DocumentId;
 use std::time::Duration;
 
-pub(super) struct Blink {
+struct Blink {
     position: (DocumentId, u64, usize),
     since: f64,
 }
 
-impl Reader {
-    pub(super) fn paint_caret(&mut self, ui: &Ui, doc: &Document, rect: Option<Rect>, color: egui::Color32) {
+#[derive(Default)]
+pub(in crate::ide::workspace::code_editor) struct Caret {
+    blink: Option<Blink>,
+}
+
+impl Caret {
+    pub(in crate::ide::workspace::code_editor) fn paint(
+        &mut self,
+        ui: &Ui,
+        rect: Option<Rect>,
+        color: egui::Color32,
+        position: (DocumentId, u64, usize),
+        animate: bool,
+    ) {
         let Some(mut rect) = rect.filter(|r| ui.is_rect_visible(*r)) else {
             self.blink = None;
             return;
         };
-        if self.animate_overlays
-            && !self.blocked
-            && self.input.preedit.is_empty()
+        if animate
             && !egui::Popup::is_any_open(ui.ctx())
             && app_window::frame::is_visible(ui)
             && !ui.input(|i| i.pointer.primary_down())
         {
             let now = ui.input(|i| i.time);
-            let position = (doc.id(), doc.revision(), self.selection.caret);
             let blink = self.blink.get_or_insert(Blink { position, since: now });
             if blink.position != position {
                 *blink = Blink { position, since: now };

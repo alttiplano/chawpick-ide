@@ -1,10 +1,10 @@
 mod navigation;
-use super::{Document, DocumentId, Rect, Ui, egui};
+use super::super::{Document, DocumentId, Rect, Ui, egui};
 use app_design::theme::syntax::Syntax;
 use app_editor::Snapshot;
 use app_tasks::{Executor, Group, Priority};
 use egui::{Color32, ColorImage, TextureHandle, TextureOptions};
-pub(super) use navigation::Track;
+pub(in crate::ide::workspace::code_editor) use navigation::Track;
 use std::sync::mpsc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -94,7 +94,7 @@ struct Pending {
 }
 
 #[derive(Default)]
-pub(super) struct Minimap {
+pub(in crate::ide::workspace::code_editor) struct Minimap {
     grab: Option<f32>,
     target: Option<Target>,
     pending: Option<Pending>,
@@ -114,7 +114,14 @@ fn band(old: &ColorImage, new: &ColorImage) -> Option<std::ops::Range<usize>> {
 }
 
 impl Minimap {
-    pub(super) fn paint(&mut self, ui: &Ui, rect: Rect, bottom: f32, doc: &Document, executor: &Executor) {
+    pub(in crate::ide::workspace::code_editor) fn paint(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        bottom: f32,
+        doc: &Document,
+        executor: &Executor,
+    ) {
         let ctx = ui.ctx();
         let syntax = Syntax::of(ctx);
         let target = Target::new(doc, rect, ctx.pixels_per_point(), syntax);
@@ -213,7 +220,7 @@ fn bands_follow_edits_and_geometry_but_not_scrolling() {
 
 #[test]
 fn narrow_workspace_releases_resources_and_preserves_choice() {
-    use super::{Language, Reader};
+    use super::super::{Language, Reader};
     use crate::test_support::Window;
     let mut docs = app_editor::Session::default();
     docs.open(

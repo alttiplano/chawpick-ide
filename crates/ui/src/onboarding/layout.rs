@@ -6,8 +6,8 @@ use eframe::egui::{
     Color32, FontId, Galley, Label, Mesh, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use super::components::navigation;
 use super::flow::Screen;
+use super::widgets::navigation;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
 use app_design::theme;

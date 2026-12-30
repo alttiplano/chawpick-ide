@@ -20,6 +20,10 @@ IDE/
 │   │   ├── assets/                              # Compile-time access to bundled artwork, fonts and audio.
 │   │   ├── design/src/
 │   │   │   ├── theme/                           # Palettes, accents, fonts and dimensions.
+│   │   │   │   └── syntax/                      # Code styles for the editor and settings previews.
+│   │   │   │       ├── roles.rs                 # Map language and capture names to text styles.
+│   │   │   │       ├── surfaces.rs              # Editor surfaces, whitespace and indentation guides.
+│   │   │   │       └── palettes/                # Blue, orange and green variants for dark and light modes.
 │   │   │   ├── components/                      # Reusable controls, SVG rendering and notices.
 │   │   │   └── motion/                          # Motion preferences and easing.
 │   │   ├── lines/                               # Line insertion and LF or CRLF handling.
@@ -45,9 +49,11 @@ IDE/
 │   │   │   │   ├── persistence/                 # Saved project sessions and per-root explorer state.
 │   │   │   │   └── storage.rs                   # Native paths and local state file I/O.
 │   │   │   ├── editor/src/                      # Document sessions and active document (app-editor).
-│   │   │   │   ├── document.rs                  # Text buffers, snapshots and revisions.
-│   │   │   │   ├── document/                    # Line and column indexing, editing, undo and search.
-│   │   │   │   │   └── syntax/                  # Incremental parsing, highlighting and symbols.
+│   │   │   │   ├── document/                    # Text buffers, snapshots, revisions and line indexing.
+│   │   │   │   │   ├── editing/                 # Text edits, undo, redo and search.
+│   │   │   │   │   └── syntax/                  # Highlight ranges, scopes, symbols and typing rules.
+│   │   │   │   │       ├── analyzer.rs          # Incremental parsing and grammar cache.
+│   │   │   │   │       └── languages/           # Language detection, grammars and highlight queries.
 │   │   │   │   └── persistence/                 # Local sessions and recovery drafts.
 │   │   │   ├── search/                          # Planned project queries and incremental results.
 │   │   │   └── git/                             # Planned repository operations and change notifications.
@@ -80,7 +86,7 @@ IDE/
 │           │       ├── notes/                   # Note uploads and downloads.
 │           │       └── appearance/              # Planned appearance preferences across devices.
 │           ├── onboarding/                      # First-run flow, screens and scenes.
-│           │   └── components/                  # Controls shared across onboarding screens.
+│           │   └── widgets/                     # Controls shared across onboarding screens.
 │           │       ├── audio_controls/          # Music and animation playback controls.
 │           │       └── navigation/              # Back and Continue buttons and keyboard navigation.
 │           ├── test_support.rs                  # UI test helpers and simulated audio.
@@ -130,10 +136,11 @@ IDE/
 │               └── workspace/                   # Central view, opening status and recovery actions.
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.
 │                   ├── empty/                   # Open project with no document selected.
-│                   └── code_editor/             # Visible text, input, selection, search and menus.
-│                       ├── tabs/                # Preview, pinning, reordering and closing.
-│                       ├── breadcrumbs/         # File path and current symbol.
-│                       └── minimap/             # Document overview and scroll navigation.
+│                   └── code_editor/             # Editor layout, focus and per-document view state.
+│                       ├── components/          # Tabs, breadcrumbs, search, menus and minimap.
+│                       ├── input/               # Commands, keyboard, pointer and selection.
+│                       ├── renderer/            # Visible text, gutter, sticky headers, guides and caret.
+│                       └── tests/               # Editing, navigation, rendering, search and theme tests.
 ├── assets/                                      # Artwork, fonts and audio.
 │   ├── app-icon/                                # Native window, desktop and installer icons.
 │   ├── icons/                                   # Interface and filesystem icons.

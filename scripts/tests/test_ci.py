@@ -21,13 +21,13 @@ class Policy(unittest.TestCase):
 
     def test_dev_core_checks_cover_the_workspace(self):
         paths = [
-            "crates/ui/src/ide/workspace/code_editor/tests.rs",
+            "crates/ui/src/ide/workspace/code_editor/tests/mod.rs",
             "crates/ui/src/ide/title_bar/left/tools/mod.rs",
             "crates/ui/src/ide/title_bar/left/tools/radar/mod.rs",
             "crates/ui/src/ide/title_bar/left/tools/settings/src/lib.rs",
-            "crates/features/development/editor/src/document.rs",
+            "crates/features/development/editor/src/document/mod.rs",
             "crates/features/development/project/src/session.rs",
-            "crates/shared/design/src/theme/syntax.rs",
+            "crates/shared/design/src/theme/syntax/mod.rs",
             "crates/i18n/src/catalog/es.rs",
             "crates/preferences/src/preferences.rs",
             "assets/icons/layout/panels/explorer/new-file.svg",

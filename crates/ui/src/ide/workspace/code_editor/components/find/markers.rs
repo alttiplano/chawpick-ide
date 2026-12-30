@@ -13,7 +13,7 @@ pub(super) struct Markers {
 }
 
 impl Find {
-    pub(in super::super) fn prepare_markers(&mut self, doc: &Document, map: Rect) {
+    pub(in crate::ide::workspace::code_editor) fn prepare_markers(&mut self, doc: &Document, map: Rect) {
         if self.revision != doc.revision() || self.hits.is_empty() {
             self.markers = Markers::default();
             return;
@@ -63,7 +63,7 @@ impl Find {
         })
     }
 
-    pub(in super::super) fn paint_markers(&self, ui: &Ui, map: Rect) {
+    pub(in crate::ide::workspace::code_editor) fn paint_markers(&self, ui: &Ui, map: Rect) {
         let painter = ui.painter_at(map);
         for (slot, group) in &self.markers.groups {
             let color = if group.contains(&self.index) { ACTIVE } else { OTHER };
