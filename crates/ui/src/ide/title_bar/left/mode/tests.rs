@@ -113,6 +113,9 @@ fn selected_mode_matches_the_idle_panel_and_inactive_mode_shows_the_bar() {
                 let egui::Shape::Path(path) = &item.shape else {
                     return None;
                 };
+                if !path.closed {
+                    return None;
+                }
                 let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
                     return None;
                 };
@@ -139,7 +142,7 @@ fn selected_mode_matches_the_idle_panel_and_inactive_mode_shows_the_bar() {
 }
 
 #[test]
-fn only_the_selected_mode_has_a_right_accent_line() {
+fn only_the_selected_mode_has_a_fading_corner_accent() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         window.set_theme(theme);
@@ -159,37 +162,28 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);
-                let line = app_design::theme::Accent::default()
-                    .color(theme)
-                    .lerp_to_gamma(egui::Color32::BLACK, 0.18);
-                let lines: Vec<_> = output
-                    .shapes
-                    .iter()
-                    .filter_map(|item| match &item.shape {
-                        egui::Shape::LineSegment { points, stroke } if stroke.color == line => Some(*points),
-                        _ => None,
-                    })
-                    .collect();
-                let skew = vec2(SLANT / 2., 0.);
-                assert_eq!(lines, [[selected.right_top() + skew, selected.right_bottom() - skew]]);
-                let glow = app_design::theme::Accent::default()
-                    .color(theme)
-                    .lerp_to_gamma(egui::Color32::BLACK, 0.22)
-                    .gamma_multiply(0.34);
-                let mut meshes = output.shapes.iter().filter_map(|item| match &item.shape {
-                    egui::Shape::Mesh(mesh) if mesh.vertices.first().is_some_and(|v| v.color == glow) => Some(mesh),
+                let mut accents = output.shapes.iter().filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if !path.closed => Some(path),
                     _ => None,
                 });
-                let mesh = meshes.next().unwrap();
-                assert!(meshes.next().is_none());
-                for (edge, top) in lines[0].iter().zip(mesh.vertices.iter()) {
-                    assert_eq!(top.pos, *edge);
-                }
-                for pair in mesh.vertices.windows(3) {
-                    assert!(pair[2].pos.x < pair[0].pos.x);
-                    assert!(pair[2].color.a() <= pair[0].color.a());
-                }
-                assert_eq!(mesh.vertices.last().unwrap().color.a(), 0);
+                let path = accents.next().unwrap();
+                assert!(accents.next().is_none());
+                let skew = vec2(SLANT / 2., 0.);
+                assert_eq!(
+                    path.points,
+                    [
+                        selected.left_top() + skew,
+                        selected.right_top() + skew,
+                        selected.right_bottom() - skew
+                    ]
+                );
+                let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
+                    panic!("expected a fading accent");
+                };
+                let accent = app_design::theme::Accent::of(window.context());
+                assert_eq!(color(selected, path.points[0]), egui::Color32::TRANSPARENT);
+                assert_eq!(color(selected, path.points[1]), accent);
+                assert_eq!(color(selected, path.points[2]), egui::Color32::TRANSPARENT);
             }
         }
     }
