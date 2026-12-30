@@ -42,7 +42,10 @@ impl ProjectView {
             self.rows_dirty = false;
             self.external = tree.external_revision();
             if replaced {
-                self.edit = None;
+                // An unsubmitted draft follows the selected path across a refresh.
+                if self.edit.as_ref().is_some_and(|edit| !edit.can_cancel()) {
+                    self.edit = None;
+                }
                 self.confirmation = None;
             }
             self.submission = None;

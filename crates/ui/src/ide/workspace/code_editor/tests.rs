@@ -560,8 +560,13 @@ fn focused_line_edits_are_atomic_and_keep_tab_focus() {
     assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "    中\r\n    β");
     assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "中\r\nβ");
     assert_eq!(draw(modified(Key::Enter, PRIMARY_MODIFIER)), "中\r\nβ\r\n");
-    assert_eq!(draw(modified(Key::Delete, PRIMARY_MODIFIER)), "中\r\nβ");
-    assert_eq!(draw(modified(Key::Backspace, PRIMARY_MODIFIER)), "中");
+    let delete_line = if cfg!(target_os = "macos") {
+        Key::Delete
+    } else {
+        Key::Backspace
+    };
+    assert_eq!(draw(modified(delete_line, PRIMARY_MODIFIER)), "中\r\nβ");
+    assert_eq!(draw(modified(delete_line, PRIMARY_MODIFIER)), "中");
 }
 
 #[test]

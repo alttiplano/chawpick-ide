@@ -566,9 +566,9 @@ fn shortcut_recording_transfers_keys_and_restores_defaults() {
     assert_eq!(h.store.preferences().controls.panels[0], None);
     assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(left);
-    h.press(Key::R, Modifiers::ALT | Modifiers::SHIFT);
+    h.press(Key::T, Modifiers::ALT | Modifiers::SHIFT);
     let replacement = h.store.preferences().controls.panels[0].unwrap();
-    assert_eq!(replacement.key, 'R');
+    assert_eq!(replacement.key, 'T');
     assert!(replacement.shift);
     assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(Language::English.text(Text::ResetKeys));

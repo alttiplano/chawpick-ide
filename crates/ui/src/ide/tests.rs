@@ -311,11 +311,11 @@ fn a_wheel_sweep_can_start_and_finish_between_two_frames() {
     let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut controls = Controls::default();
     let modifiers = Modifiers::ALT | Modifiers::SHIFT;
-    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::R, None, modifiers);
+    controls.wheels[0].shortcut = app_settings::shortcut(egui::Key::T, None, modifiers);
     let origin = window.screen().center();
     window.frame(vec![Event::PointerMoved(origin)], |_| {});
     let key = |pressed| Event::Key {
-        key: egui::Key::R,
+        key: egui::Key::T,
         physical_key: None,
         pressed,
         repeat: false,
@@ -644,37 +644,50 @@ fn offline_saved_session_startup_and_account_switch_isolation() {
     assert!(!out.widgets.iter().any(|w| w.text == "Conexión restablecida"));
 }
 
+const CLOSE_KEY: Key = if cfg!(target_os = "macos") {
+    Key::Backspace
+} else {
+    Key::Delete
+};
+
+fn project_chord(key: Key) -> Vec<Event> {
+    let mut events = vec![Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: if key == Key::R {
+            Modifiers::SHIFT | Modifiers::ALT
+        } else {
+            app_window::test_support::PRIMARY_MODIFIER
+        },
+    }];
+    if key == Key::R {
+        events.push(Event::Text("R".into()));
+    }
+    events
+}
+
 #[test]
-fn close_project_ignores_repeats_and_preserves_the_text_editing_chord() {
-    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
-    let ide = Ide::default();
-    let key = if cfg!(target_os = "macos") {
-        Key::Backspace
-    } else {
-        Key::Delete
-    };
-    let chord = |repeat| {
-        vec![Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: true,
-            repeat,
-            modifiers: app_window::test_support::PRIMARY_MODIFIER,
-        }]
-    };
-    window.frame(chord(false), |ui| {
-        assert!(ide.close_project_pressed(ui.ctx()));
-        assert!(!ui.input(|i| i.key_pressed(key)));
-    });
-    window.frame(chord(true), |ui| {
-        assert!(!ide.close_project_pressed(ui.ctx()));
-        ui.text_edit_singleline(&mut String::new()).request_focus();
-    });
-    window.frame(chord(false), |ui| {
-        assert!(ui.ctx().text_edit_focused());
-        assert!(!ide.close_project_pressed(ui.ctx()));
-        assert!(ui.input(|i| i.key_pressed(key)));
-    });
+fn project_shortcuts_consume_repeats_and_leave_focused_text_intact() {
+    for key in [CLOSE_KEY, Key::R] {
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let ide = Ide::default();
+        let mut text = "file".to_owned();
+        window.frame(vec![], |ui| {
+            ui.text_edit_singleline(&mut text).request_focus();
+        });
+        for repeat in [false, true] {
+            window.frame(project_chord(key), |ui| {
+                assert!(ui.ctx().text_edit_focused());
+                let action = ide.project_shortcut(ui.ctx());
+                assert_eq!(action.is_none(), repeat);
+                assert!(!ui.input(|i| i.key_pressed(key)));
+                ui.text_edit_singleline(&mut text);
+            });
+            assert_eq!(text, "file");
+        }
+    }
 }
 
 #[test]
@@ -739,8 +752,8 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
 }
 
 #[test]
-fn focused_code_keeps_the_project_close_chord_local() {
-    let (_dir, project) = active_project();
+fn focused_code_routes_project_shortcuts_and_stays_focused_during_refresh() {
+    let (_dir, mut project) = active_project();
     let path = project.root().unwrap().join("x.rs");
     std::fs::write(&path, "x").unwrap();
     let mut documents = app_editor::Session::default();
@@ -751,33 +764,45 @@ fn focused_code_keeps_the_project_close_chord_local() {
     );
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut ide = Ide::default();
-    window.frame(vec![], |ui| {
-        ide.show_workspace(
-            ui,
-            Language::English,
-            &project,
-            EditorView {
-                documents: Some(&mut documents),
-                focus: true,
-                code_size: 14,
-                ..Default::default()
-            },
-        );
-    });
-    let key = if cfg!(target_os = "macos") {
-        Key::Backspace
-    } else {
-        Key::Delete
+    let mut draw = |project: &app_project::Session, events, focus| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            if !focus {
+                assert!(ide.workspace.editor_focused(ui.ctx()));
+            }
+            action = action.take().or_else(|| ide.project_shortcut(ui.ctx()));
+            ide.show_workspace(
+                ui,
+                Language::English,
+                project,
+                EditorView {
+                    documents: Some(&mut documents),
+                    focus,
+                    code_size: 14,
+                    ..Default::default()
+                },
+            );
+        });
+        find(&widgets, "Code editor");
+        action
     };
-    let mut chord = app_window::test_support::press(key);
-    if let Event::Key { modifiers, .. } = &mut chord[0] {
-        *modifiers = app_window::test_support::PRIMARY_MODIFIER;
-    }
-    window.frame(chord, |ui| {
-        assert!(ide.workspace.editor_focused(ui.ctx()));
-        assert!(!ide.close_project_pressed(ui.ctx()));
-        assert!(ui.input(|input| input.key_pressed(key)));
-    });
+    draw(&project, vec![], true);
+    assert!(matches!(
+        draw(&project, project_chord(Key::R), false),
+        Some(ProjectAction::Refresh)
+    ));
+    let (send, ready) = std::sync::mpsc::channel();
+    project.refresh(move || send.send(()).unwrap());
+    draw(&project, vec![], false);
+    ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    project.poll();
+    draw(&project, vec![], false);
+    assert!(matches!(
+        draw(&project, project_chord(CLOSE_KEY), false),
+        Some(ProjectAction::Close)
+    ));
+    let doc = documents.active().unwrap();
+    assert_eq!(doc.text_range(0..doc.char_count()).unwrap(), "x");
 }
 
 #[test]

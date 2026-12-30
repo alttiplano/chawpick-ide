@@ -1,6 +1,7 @@
+use super::ProjectAction;
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
-use eframe::egui::{Context, Event, Key, Pos2, Ui};
+use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Ui};
 
 // Delete is a fixed workspace command outside the character-based shortcut store.
 pub(super) const CLOSE_PROJECT: &str = if cfg!(target_os = "macos") {
@@ -9,7 +10,7 @@ pub(super) const CLOSE_PROJECT: &str = if cfg!(target_os = "macos") {
     "Ctrl+Delete"
 };
 
-fn close_chord(key: Key, modifiers: eframe::egui::Modifiers, mac: bool) -> bool {
+fn close_chord(key: Key, modifiers: Modifiers, mac: bool) -> bool {
     !modifiers.alt
         && !modifiers.shift
         && if mac {
@@ -20,25 +21,39 @@ fn close_chord(key: Key, modifiers: eframe::egui::Modifiers, mac: bool) -> bool 
         }
 }
 
-pub(super) fn close_project(ctx: &Context) -> bool {
+pub(super) fn project(ctx: &Context) -> Option<ProjectAction> {
     ctx.input_mut(|input| {
-        let mut close = false;
+        let mut action = None;
+        let mut skip_text = false;
         input.events.retain(|event| {
-            if let Event::Key {
+            // winit can emit text immediately after an Alt+Shift key press.
+            if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
+                return false;
+            }
+            let Event::Key {
                 key,
                 pressed: true,
                 repeat,
                 modifiers,
                 ..
             } = event
-                && close_chord(*key, *modifiers, cfg!(target_os = "macos"))
-            {
-                close |= !repeat;
-                return false;
+            else {
+                return true;
+            };
+            let command = if close_chord(*key, *modifiers, cfg!(target_os = "macos")) {
+                ProjectAction::Close
+            } else if *key == Key::R && *modifiers == Modifiers::ALT | Modifiers::SHIFT {
+                skip_text = true;
+                ProjectAction::Refresh
+            } else {
+                return true;
+            };
+            if !repeat {
+                action.get_or_insert(command);
             }
-            true
+            false
         });
-        close
+        action
     })
 }
 
@@ -114,7 +129,6 @@ mod tests {
     use super::*;
     use crate::test_support::Window;
     use app_preferences::{Mode, Panel};
-    use eframe::egui::Modifiers;
 
     #[test]
     fn close_project_matches_only_the_platform_delete_chord() {

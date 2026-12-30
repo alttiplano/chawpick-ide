@@ -74,6 +74,41 @@ fn finish(session: &mut Session, branch: Option<NodeId>) {
 }
 
 #[test]
+fn refresh_preserves_the_rename_draft_and_cursor_on_the_same_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("file.rs");
+    std::fs::write(&original, []).unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let tree = session.tree().unwrap();
+    view.set_root(Some(tree.root().id()));
+    view.sync(tree);
+    view.start_edit(tree, 1, app_project::EditKind::Rename);
+    let window = Window::new(vec2(300., 400.), 1., 1.);
+    let mut draw = |session: &Session, events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            view.set_root(Some(session.tree().unwrap().root().id()));
+            let submitted = view.panel(ui, Language::English, session.tree(), &mut Default::default());
+            action = action.take().or(submitted);
+        });
+        (widgets, action)
+    };
+    draw(&session, vec![]);
+    draw(&session, vec![egui::Event::Text("draft".into())]);
+    std::fs::write(dir.path().join("another.rs"), []).unwrap();
+    finish(&mut session, None);
+    find(&draw(&session, vec![]).0, "another.rs");
+    draw(&session, vec![egui::Event::Text("2".into())]);
+    let (_, action) = draw(&session, press(egui::Key::Enter));
+    let Some(ProjectAction::Edit { target, name, .. }) = action else {
+        panic!("expected a rename")
+    };
+    assert_eq!(session.tree().unwrap().path(target).unwrap(), original);
+    assert_eq!(name, "draft2.rs");
+}
+
+#[test]
 fn branch_guides_fade_only_at_the_bottom() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["a", "b", "c"] {

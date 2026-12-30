@@ -7,6 +7,11 @@ use egui::{Align2, FontId, RichText, Sense, Ui, WidgetInfo, vec2};
 
 const PRIMARY: &str = Shortcut::PRIMARY;
 const SHIFT: &str = Shortcut::SHIFT;
+const DELETE_LINE: &str = if cfg!(target_os = "macos") {
+    "Forward Delete"
+} else {
+    "Backspace"
+};
 const ARROWS: &str = "← ↑ ↓ →";
 const WORD: &str = if cfg!(target_os = "macos") {
     Shortcut::ALT
@@ -16,7 +21,7 @@ const WORD: &str = if cfg!(target_os = "macos") {
 
 type Row = (Text, &'static [&'static str], &'static str);
 
-// These commands are handled by the focused view, outside the editable binding store.
+// Fixed workspace and view commands live outside the editable binding store.
 const GROUPS: &[(Text, &[Row])] = &[
     (
         Text::ShortcutWorkspace,
@@ -51,7 +56,7 @@ const GROUPS: &[(Text, &[Row])] = &[
             (Text::EditorComment, &[PRIMARY], "/"),
             (Text::ShortcutNewline, &[], "Enter"),
             (Text::EditorLineBelow, &[PRIMARY], "Enter"),
-            (Text::EditorDeleteLine, &[PRIMARY], "Backspace / Delete"),
+            (Text::EditorDeleteLine, &[PRIMARY], DELETE_LINE),
             (Text::ShortcutErase, &[], "Backspace / Delete"),
             (Text::EditorActions, &[SHIFT], "F10"),
         ],
@@ -83,6 +88,7 @@ const GROUPS: &[(Text, &[Row])] = &[
     (
         Text::Explorer,
         &[
+            (Text::RefreshExplorer, &[SHIFT, Shortcut::ALT], "R"),
             (Text::ShortcutTreeMove, &[], "↑ / ↓"),
             (Text::ShortcutTreeEdges, &[], "Home / End"),
             (Text::ShortcutTreeLeft, &[], "←"),
@@ -282,7 +288,13 @@ mod tests {
         for lang in Language::ALL {
             for (query, group, action) in [
                 ("ctrl+delete".to_owned(), Text::ShortcutWorkspace, Text::CloseProject),
-                ("cmd + delete".to_owned(), Text::CodeEditor, Text::EditorDeleteLine),
+                (
+                    format!("cmd + {DELETE_LINE}").to_lowercase(),
+                    Text::CodeEditor,
+                    Text::EditorDeleteLine,
+                ),
+                ("shift+alt+r".to_owned(), Text::Explorer, Text::RefreshExplorer),
+                ("alt+shift+r".to_owned(), Text::Explorer, Text::RefreshExplorer),
                 ("⌘B".to_lowercase(), Text::Notes, Text::NoteBold),
                 ("ctrl++".to_owned(), Text::ShortcutWorkspace, Text::ShortcutZoomIn),
                 (

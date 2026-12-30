@@ -69,18 +69,24 @@ impl Workspace {
         if project.root().is_none() || editor.documents.as_deref().is_some_and(|s| s.active().is_none()) {
             self.reader = Default::default();
         }
-        if editor.documents.as_deref().and_then(|s| s.active()).is_none() || project.status() != OpenStatus::Idle {
+        let has_document = editor.documents.as_deref().and_then(|s| s.active()).is_some();
+        // A refresh reopens the tree without blocking the current document like a project switch does.
+        let open_status = match project.status() {
+            OpenStatus::Opening if has_document && project.root().is_some() && !editor.blocked => OpenStatus::Idle,
+            status => status,
+        };
+        if !has_document || open_status != OpenStatus::Idle {
             self.reader.hide_minimap();
         }
         let panel = egui::CentralPanel::default().show(ui, |ui| {
             if let Some(action) = session_notice(ui, language, project.save_status()) {
                 return Some(action);
             }
-            match project.status() {
+            match open_status {
                 OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
                 OpenStatus::Idle => {
                     let action = code_editor::notice(ui, language, &editor);
-                    if editor.documents.as_deref().and_then(|s| s.active()).is_some() {
+                    if has_document {
                         let tab = self.reader.panel(ui, language, editor, project.root()?, icons);
                         action.or(tab)
                     } else {

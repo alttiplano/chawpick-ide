@@ -60,7 +60,8 @@ impl Command {
             (Key::A, false) => SelectAll,
             (Key::Slash, false) => Comment,
             (Key::Enter, false) => LineBelow,
-            (Key::Delete | Key::Backspace, false) => DeleteLine,
+            (Key::Delete, false) if cfg!(target_os = "macos") => DeleteLine,
+            (Key::Backspace, false) if !cfg!(target_os = "macos") => DeleteLine,
             _ => return None,
         })
     }

@@ -55,6 +55,7 @@ fn normalize_shortcut(value: &str) -> String {
         .replace("option", "alt")
         .replace('⌥', "alt")
         .replace('⇧', "shift")
+        .replace("altshift", "shiftalt")
 }
 
 pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) -> bool {

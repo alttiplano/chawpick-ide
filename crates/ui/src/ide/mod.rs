@@ -165,9 +165,10 @@ impl Ide {
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
-                if project.root().is_some() && self.close_project_pressed(ui.ctx()) {
-                    project_action = Some(ProjectAction::Close);
-                } else {
+                if project.root().is_some() && !editor.blocked {
+                    project_action = self.project_shortcut(ui.ctx());
+                }
+                if project_action.is_none() {
                     self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
                 }
             }
@@ -303,8 +304,11 @@ impl Ide {
             .or_else(|| project_action.map(Clicked::Project))
     }
 
-    fn close_project_pressed(&self, ctx: &egui::Context) -> bool {
-        !self.workspace.editor_focused(ctx) && !self.project_input_blocked(ctx) && shortcuts::close_project(ctx)
+    fn project_shortcut(&self, ctx: &egui::Context) -> Option<ProjectAction> {
+        if self.workspace_blocked(ctx) {
+            return None;
+        }
+        shortcuts::project(ctx)
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {

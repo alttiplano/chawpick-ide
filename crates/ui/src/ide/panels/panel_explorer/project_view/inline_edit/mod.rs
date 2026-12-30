@@ -182,7 +182,8 @@ impl Editor {
             egui::Vec2::splat(icons::SIZE),
         );
         let field = rect.with_min_x(icon.right() + 3.);
-        let id = ui.scope_id().with(("edit-name", self.target));
+        // Child IDs change on refresh. Keep the draft's cursor and selection.
+        let id = ui.scope_id().with(("edit-name", tree.root().id()));
         if std::mem::take(&mut self.initial) {
             let mut state = egui::text_edit::TextEditState::default();
             let end = selection_end(&self.name, self.folder);

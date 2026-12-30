@@ -435,7 +435,7 @@ fn ctrl_delete_reaches_notes_instead_of_closing_the_project() {
         *modifiers = Modifiers::CTRL;
     }
     window.frame(delete, |ui| {
-        assert!(!h.ide.close_project_pressed(ui.ctx()));
+        assert!(h.ide.project_shortcut(ui.ctx()).is_none());
         assert!(ui.input(|i| i.key_pressed(Key::Delete)));
         h.ide
             .show_mini_apps(ui, lang, None, app_design::motion::MotionPreference::Reduced);
