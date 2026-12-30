@@ -5,6 +5,8 @@ pub(in crate::ide::workspace::code_editor) struct Track {
     rect: Rect,
     thumb: f32,
     limit: f32,
+    hovered: bool,
+    pressed: bool,
 }
 
 impl Track {
@@ -14,6 +16,8 @@ impl Track {
             rect,
             thumb,
             limit: (height - view).max(0.),
+            hovered: false,
+            pressed: false,
         }
     }
 
@@ -30,6 +34,9 @@ impl Track {
     }
 
     pub(in crate::ide::workspace::code_editor) fn overlay(self, ui: &Ui, offset: f32) {
+        if !self.hovered && !self.pressed {
+            return;
+        }
         let thumb = self
             .rect
             .with_min_y(self.top(offset))
@@ -37,7 +44,9 @@ impl Track {
         let accent = Syntax::of(ui.ctx()).active_number;
         let painter = ui.painter_at(self.rect);
         painter.rect_filled(thumb, 0., accent.gamma_multiply(0.18));
-        painter.rect_filled(thumb.with_max_x(thumb.left() + 2.), 0., accent.gamma_multiply(0.65));
+        if self.pressed {
+            painter.rect_filled(thumb.with_max_x(thumb.left() + 2.), 0., accent.gamma_multiply(0.65));
+        }
     }
 }
 
@@ -45,7 +54,7 @@ impl Minimap {
     pub(in crate::ide::workspace::code_editor) fn navigate(
         &mut self,
         ui: &Ui,
-        track: Track,
+        track: &mut Track,
         current: f32,
         label: &str,
     ) -> Option<f32> {
@@ -57,7 +66,9 @@ impl Minimap {
         if pressed || !down && !response.drag_stopped_by(egui::PointerButton::Primary) {
             self.grab = None;
         }
-        if !(down && response.is_pointer_button_down_on()
+        track.hovered = response.hovered();
+        track.pressed = down && response.is_pointer_button_down_on();
+        if !(track.pressed
             || response.clicked_by(egui::PointerButton::Primary)
             || response.drag_stopped_by(egui::PointerButton::Primary))
         {

@@ -238,9 +238,9 @@ impl Reader {
             );
             ui.ctx().request_repaint();
         }
-        let track = map.map(|rect| minimap::Track::new(rect, area.height(), layout.extent.y));
+        let mut track = map.map(|rect| minimap::Track::new(rect, area.height(), layout.extent.y));
         if !self.blocked
-            && let Some(track) = track
+            && let Some(track) = track.as_mut()
             && let Some(y) = self
                 .minimap
                 .navigate(ui, track, self.offset.y, language.text(Text::EditorMinimap))

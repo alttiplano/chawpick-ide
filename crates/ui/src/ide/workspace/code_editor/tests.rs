@@ -781,6 +781,42 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
 }
 
 #[test]
+fn minimap_highlights_on_hover_and_marks_the_left_edge_only_while_pressed() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut docs = session(&"body\n".repeat(300));
+        let doc = docs.active_mut().unwrap();
+        let mut reader = Reader::default();
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        let idle = draw(vec![]);
+        let map = find(&idle.widgets, "Minimap").rect;
+        let accent = app_design::theme::syntax::Syntax::of(window.context()).active_number;
+        let overlay = |out: &Output| {
+            let has = |width, opacity| {
+                out.shapes.iter().any(|item| {
+                    matches!(&item.shape,
+                        egui::Shape::Rect(r) if r.rect.left() == map.left() && r.rect.width() == width
+                            && r.fill == accent.gamma_multiply(opacity)
+                    )
+                })
+            };
+            (has(map.width(), 0.18), has(2., 0.65))
+        };
+        assert_eq!(overlay(&idle), (false, false));
+        let inside = map.center();
+        let outside = inside - vec2(map.width(), 20.);
+        assert_eq!(overlay(&draw(pointer(inside, None))), (true, false));
+        assert_eq!(overlay(&draw(pointer(inside, Some(true)))), (true, true));
+        assert_eq!(overlay(&draw(pointer(outside, None))), (true, true));
+        assert_eq!(overlay(&draw(pointer(outside, Some(false)))), (false, false));
+        assert_eq!(overlay(&draw(pointer(inside, Some(true)))), (true, true));
+        assert_eq!(overlay(&draw(pointer(inside, Some(false)))), (true, false));
+        assert_eq!(overlay(&draw(pointer(outside, None))), (false, false));
+    }
+}
+
+#[test]
 fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
     let mut docs = session(&("a\n".repeat(999_999) + "last"));
     let doc = docs.active_mut().unwrap();
