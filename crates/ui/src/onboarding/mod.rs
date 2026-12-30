@@ -1,4 +1,3 @@
-mod components;
 mod controller;
 mod flow;
 mod layout;
@@ -7,6 +6,7 @@ mod preparation;
 mod scene;
 mod screens;
 mod style;
+mod widgets;
 
 use app_i18n::Language;
 use app_preferences::{Preferences, ThemeChoice};
@@ -21,7 +21,7 @@ pub(super) use screens::waiting::{Outcome as WaitingOutcome, Progress, Workspace
 use flow::{Flow, Move, Screen, Step};
 use screens::voice::{Ask, Signals};
 
-use components::audio_controls::{self, Spot, Toggled};
+use widgets::audio_controls::{self, Spot, Toggled};
 
 use audio_controls::Playback;
 
