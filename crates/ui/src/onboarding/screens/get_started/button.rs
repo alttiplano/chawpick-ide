@@ -1,7 +1,7 @@
 use super::{IntroState, Layout};
+use crate::onboarding::components::navigation;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::onboarding::widgets::navigation;
 use app_design::theme;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Color32, FontId, Mesh, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};

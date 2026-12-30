@@ -79,7 +79,10 @@ IDE/
 │           │       ├── controls_keymaps/        # Shortcuts, action wheels and conflict review.
 │           │       ├── notes/                   # Note uploads and downloads.
 │           │       └── appearance/              # Planned appearance preferences across devices.
-│           ├── onboarding/                      # First-run flow, screens, scenes and widgets.
+│           ├── onboarding/                      # First-run flow, screens and scenes.
+│           │   └── components/                  # Controls shared across onboarding screens.
+│           │       ├── audio_controls/          # Music and animation playback controls.
+│           │       └── navigation/              # Back and Continue buttons and keyboard navigation.
 │           ├── test_support.rs                  # UI test helpers and simulated audio.
 │           └── ide/                             # IDE layout and panel placement.
 │               ├── mod.rs                       # Compose the IDE and return user actions.
