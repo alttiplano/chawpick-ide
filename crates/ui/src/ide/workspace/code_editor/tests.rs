@@ -757,13 +757,15 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
         app_editor::Buffer::build(["中"], false, || false).unwrap(),
         app_project::inspect(&path).unwrap().unwrap(),
     );
-    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let window = Window::new(crate::MIN_SIZE + vec2(260., 0.), 1., 1.);
     let mut reader = Reader::default();
     let mut icons = crate::ide::file_icons::Icons::default();
     let language = std::cell::Cell::new(Language::English);
     let mut draw =
         |events| {
             let output = window.run(events, |ui| {
+                // Leave room for the Explorer to the right of the editor.
+                ui.set_max_width(crate::MIN_SIZE.x);
                 reader.panel(
                     ui,
                     language.get(),
@@ -824,7 +826,10 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     let actions = draw(vec![]).0;
     let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
     assert!(!actions.iter().any(|item| item.text == reveal));
-    let indent = find(&actions, "Indent").rect.center();
+    let item = find(&actions, "Indent").rect;
+    assert!(item.left() < area.right() && item.right() > area.right());
+    assert!(item.right() <= find(&widgets, "Editor actions").rect.right());
+    let indent = item.center();
     draw(pointer(indent, Some(true)));
     assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
     assert!(!open());

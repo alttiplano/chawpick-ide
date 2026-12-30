@@ -138,7 +138,7 @@ impl Reader {
     ) -> bool {
         let ctx = ui.ctx();
         let trigger = &menu.trigger;
-        let mut popup = Popup::menu(trigger);
+        let mut popup = Popup::menu(trigger).align(egui::RectAlign::BOTTOM_END);
         let id = popup.get_id();
         let was_open = Popup::is_id_open(ctx, id);
         let keyboard = code.has_focus()
@@ -149,7 +149,7 @@ impl Reader {
             trigger.surrender_focus();
         }
         if keyboard {
-            self.context_at = Some(trigger.rect.left_bottom());
+            self.context_at = Some(trigger.rect.right_bottom());
         } else if trigger.clicked() {
             self.context_at = None;
         } else if code.secondary_clicked() && (!self.blocked || was_open) {
@@ -161,6 +161,8 @@ impl Reader {
         }
         if let Some(pos) = self.context_at {
             popup = popup.at_position(pos);
+        } else {
+            popup = popup.align_alternatives(&[]);
         }
         let focus_first = keyboard || (trigger.clicked() && !trigger.clicked_by(egui::PointerButton::Primary));
         let escape = was_open && ui.input(|i| i.key_pressed(Key::Escape));
