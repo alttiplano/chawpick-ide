@@ -4,21 +4,21 @@ mod contrast;
 mod resolver;
 
 use eframe::egui::{self, Color32, Rect, Ui, emath::GuiRounding};
-pub(super) use resolver::Kind;
+pub(in crate::ide) use resolver::Kind;
 use std::{ffi::OsStr, path::Path};
 
-pub(super) const SIZE: f32 = 16.;
+pub(in crate::ide) const SIZE: f32 = 16.;
 
 #[derive(Default)]
-pub(super) struct Icons(cache::Cache);
+pub(in crate::ide) struct Icons(cache::Cache);
 
 impl Icons {
-    pub(super) fn begin(&mut self, ui: &Ui) {
+    pub(in crate::ide) fn begin(&mut self, ui: &Ui) {
         let pixels = (SIZE * ui.pixels_per_point()).round().clamp(1., 128.) as u32;
         self.0.begin(ui.ctx(), pixels);
     }
 
-    pub(super) fn paint(&mut self, ui: &Ui, kind: Kind, name: &OsStr, relative: Option<&Path>, rect: Rect) {
+    pub(in crate::ide) fn paint(&mut self, ui: &Ui, kind: Kind, name: &OsStr, relative: Option<&Path>, rect: Rect) {
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -26,7 +26,7 @@ impl Icons {
         self.paint_icon(ui, kind, id, rect);
     }
 
-    pub(super) fn preview(&mut self, ui: &Ui, name: &str, folder: bool, rect: Rect) {
+    pub(in crate::ide) fn preview(&mut self, ui: &Ui, name: &str, folder: bool, rect: Rect) {
         let kind = if folder { Kind::Folder(false) } else { Kind::File };
         let id = kind.resolve(name, None, None, ui.ctx().theme());
         self.paint_icon(ui, kind, id, rect);

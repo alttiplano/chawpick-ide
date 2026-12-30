@@ -1,10 +1,7 @@
-mod file_icons;
+mod components;
 mod panels;
-mod radar;
 mod shortcuts;
-mod slanted_tab;
 mod status_bar;
-mod svg;
 mod title_bar;
 mod workspace;
 
@@ -13,6 +10,7 @@ use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, PreferenceStore, Wheel, WheelAction};
+use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
 pub(super) use title_bar::Updates;

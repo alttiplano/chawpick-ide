@@ -5,13 +5,13 @@ use app_radar::{History, Metric, Reading};
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, StrokeKind, Ui, vec2};
 
 #[derive(Clone, Copy)]
-pub(super) struct RadarView<'a> {
+pub(in crate::ide) struct RadarView<'a> {
     pub preferences: &'a RadarPreferences,
     pub history: &'a History,
     pub failed: bool,
 }
 
-pub(super) fn label(language: Language, metric: Metric) -> &'static str {
+pub(in crate::ide) fn label(language: Language, metric: Metric) -> &'static str {
     language.text(match metric {
         Metric::Cpu => Text::RadarCpu,
         Metric::Ram => Text::RadarRam,
@@ -24,7 +24,7 @@ pub(super) fn label(language: Language, metric: Metric) -> &'static str {
     })
 }
 
-pub(super) fn value(language: Language, metric: Metric, reading: Reading) -> String {
+pub(in crate::ide) fn value(language: Language, metric: Metric, reading: Reading) -> String {
     let decimal = |n: f64| {
         let text = format!("{n:.1}");
         if language == Language::Spanish {
@@ -67,7 +67,7 @@ pub(super) fn value(language: Language, metric: Metric, reading: Reading) -> Str
     }
 }
 
-pub(super) fn frame(ui: &Ui) -> egui::Frame {
+pub(in crate::ide) fn frame(ui: &Ui) -> egui::Frame {
     let palette = Palette::of(ui.ctx());
     egui::Frame::popup(ui.style())
         .fill(palette.background)
@@ -76,13 +76,13 @@ pub(super) fn frame(ui: &Ui) -> egui::Frame {
         .inner_margin(0)
 }
 
-pub(super) fn unpin_icon(p: &Painter, center: Pos2, size: f32, ink: Color32) {
+pub(in crate::ide) fn unpin_icon(p: &Painter, center: Pos2, size: f32, ink: Color32) {
     app_design::components::paint_pin_icon(p, center, size, ink, false);
     let delta = egui::Vec2::splat(size * 0.5);
     p.line_segment([center - delta, center + delta], (1.5 * size / 14., ink));
 }
 
-pub(super) fn icon(p: &Painter, metric: Metric, center: Pos2, size: f32, color: Color32) {
+pub(in crate::ide) fn icon(p: &Painter, metric: Metric, center: Pos2, size: f32, color: Color32) {
     let scale = size / 20.;
     let at = |x, y| center + vec2(x, y) * scale;
     let stroke = (1.65 * scale, color);

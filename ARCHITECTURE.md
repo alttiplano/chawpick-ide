@@ -84,8 +84,11 @@ IDE/
 │           └── ide/                             # IDE layout and panel placement.
 │               ├── mod.rs                       # Compose the IDE and return user actions.
 │               ├── shortcuts.rs                 # Global and workspace shortcut handling.
-│               ├── svg.rs                       # Monochrome IDE artwork and icon painting.
-│               ├── file_icons/                  # Icon lookup, contrast and caching for the tree and tabs.
+│               ├── components/                  # Visual components shared across IDE regions.
+│               │   ├── file_icons/              # Icon lookup, contrast and caching for the tree and tabs.
+│               │   ├── radar/                   # Metric labels, values, icons and popup frame for both bars.
+│               │   ├── slanted_tab/             # Tab geometry and accent shared by the bars and editor.
+│               │   └── svg/                     # Monochrome IDE artwork and icon painting.
 │               ├── title_bar/                   # Compose the three regions and coordinate overlays.
 │               │   ├── left/
 │               │   │   ├── tools/               # Radar, settings and quick menu.
@@ -101,7 +104,6 @@ IDE/
 │               │       ├── update/              # Update button, popup, progress and client integration.
 │               │       ├── panels/              # Left, bottom and right panel toggles.
 │               │       └── avatar/              # Profile picture, account menu and sign-out action.
-│               ├── radar.rs                     # Metric labels, values, icons and popup frame for both bars.
 │               ├── status_bar/                  # Accent logo, pinned readings and notification controls.
 │               │   ├── notifications/           # Bell badge, notification center, read state and floating notices.
 │               │   ├── radar_pin/               # Pinned readings, unpin menu and overflow summary.
