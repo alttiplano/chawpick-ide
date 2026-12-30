@@ -7,6 +7,23 @@ fn palettes() -> impl Iterator<Item = &'static Syntax> {
 }
 
 #[test]
+fn editor_follows_the_application_background_across_accents() {
+    for palette in palettes() {
+        let bg = crate::theme::Palette::for_theme(palette.theme).background;
+        assert_eq!(palette.canvas, bg);
+        match palette.theme {
+            Theme::Dark => {
+                assert_eq!(bg, rgb(0x0D0E10));
+                assert_eq!(palette.tab, bg);
+                assert_eq!(palette.trail, bg);
+                assert_eq!(palette.other_tab, rgb(0x0A0B0D));
+            }
+            Theme::Light => assert_eq!(bg, rgb(0xF7F5EF)),
+        }
+    }
+}
+
+#[test]
 fn exact_language_then_prefix_then_text() {
     for palette in palettes() {
         assert_eq!(palette.ink("rust", "@function.call"), palette.ink("rust", "function"));

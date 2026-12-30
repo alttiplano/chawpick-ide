@@ -3,7 +3,7 @@ use egui::Theme;
 
 pub(super) static PALETTE: Syntax = Syntax {
     theme: Theme::Dark,
-    canvas: rgb(0x141413),
+    canvas: super::BACKGROUND,
     text: rgb(0xFFFFFF),
     line_number: rgb(0x898681),
     active_number: rgb(0x0096FF),
@@ -11,14 +11,14 @@ pub(super) static PALETTE: Syntax = Syntax {
     caret: rgb(0x0096FF),
     selection: rgba(0x0096FF46),
     inactive_selection: rgba(0x0096FF2C),
-    tab: rgb(0x141413),
+    tab: super::BACKGROUND,
     tab_text: rgb(0xFFFFFF),
-    other_tab: rgb(0x10100F),
+    other_tab: super::INACTIVE_TAB,
     other_tab_text: rgb(0xA1A1A1),
     tab_border: rgb(0x282929),
     tab_hover: rgba(0xFFFFFF14),
     tab_hover_text: rgb(0xFFFFFF),
-    trail: rgb(0x141413),
+    trail: super::BACKGROUND,
     trail_text: rgb(0xA1A1A1),
     dirty: rgb(0xFFFFFF),
 
