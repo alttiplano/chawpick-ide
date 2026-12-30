@@ -763,3 +763,44 @@ fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
     let back = draw(&window, pointer(top, Some(false)));
     assert_eq!((back.1, back.2), (0..1, 0.));
 }
+
+#[test]
+fn theme_and_resize_keep_search_selection_and_analysis() {
+    use app_design::theme::Accent;
+    let mut docs = session("fn selected() {}\n");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("sample.rs".into());
+    doc.set_visible_lines(0..2);
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for events in [
+        vec![],
+        modified(Key::ArrowRight, egui::Modifiers::SHIFT),
+        modified(Key::F, PRIMARY_MODIFIER),
+    ] {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    }
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            accent.apply(window.context());
+            for (size, scale, font) in [(crate::MIN_SIZE, 2., 20), (crate::INITIAL_SIZE, 1., 12)] {
+                window.resize(size * scale, scale, 1.);
+                for lang in Language::ALL {
+                    let out = window.run(vec![], |ui| reader.show(ui, lang, doc, font));
+                    assert!(reader.field_focused(window.context()));
+                    assert_eq!(reader.selection.range(), 0..1);
+                    assert!(doc.syntax_target().is_none() && !doc.highlights().is_empty());
+                    for key in [Text::CodeEditor, Text::EditorMinimap, Text::Close] {
+                        assert!(window.screen().contains_rect(find(&out.widgets, lang.text(key)).rect));
+                    }
+                }
+            }
+        }
+    }
+}

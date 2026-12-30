@@ -693,3 +693,34 @@ fn folder_move_reopens_pending_reads_at_the_confirmed_destination() {
     assert_eq!(doc.snapshot().blocks().collect::<String>(), "current");
     assert!(!from.exists());
 }
+
+#[test]
+fn edit_undo_and_publish_round_trip_the_original_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input");
+    for text in [
+        "",
+        "\u{feff}hello\r\n",
+        "a\r\nb\nc\r\nlast",
+        "cafe\u{301}\t字符\t👩🏽‍💻\tñ\n",
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let mut project = app_project::Session::default();
+        load_project(&mut project, dir.path());
+        let tree = project.tree().unwrap();
+        let request = tree.file_request(tree.find_path(&path).unwrap()).unwrap();
+        let data = request.read(|| false).unwrap();
+        let mut docs = Session::default();
+        docs.open(
+            path.clone(),
+            Buffer::build(data.blocks, data.bom, || false).unwrap(),
+            data.version,
+        );
+        let doc = docs.active_mut().unwrap();
+        doc.replace(0..0, "test");
+        doc.undo();
+        assert!(doc.is_saved());
+        app_project::save(&path, Some(data.version), doc.snapshot().blocks(), || false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());
+    }
+}

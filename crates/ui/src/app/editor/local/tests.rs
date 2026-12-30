@@ -340,3 +340,58 @@ fn recovery_dialog_keeps_drafts_on_escape_and_recovers_by_pointer_after_resize()
         }
     }
 }
+
+#[test]
+fn queued_saves_tab_switch_and_move_preserve_the_offline_recovery_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let profile = dir.path().join("first");
+    fs::create_dir(&root).unwrap();
+    let original = root.join("first.rs");
+    let other = root.join("second.rs");
+    let moved = root.join("renamed.rs");
+    fs::write(&original, "中\r\n").unwrap();
+    fs::write(&other, "other").unwrap();
+    let project = project(&root);
+    let mut e = editor(&profile);
+    wait(&mut e, &project, ready);
+    let tree = project.tree().unwrap();
+    let request = |p: &Path| tree.file_request(tree.find_path(p).unwrap()).unwrap();
+    e.open(request(&original), OpenMode::Pin);
+    wait(&mut e, &project, |e| e.pending.is_empty());
+    let first = e.documents.active().unwrap().id();
+    e.documents.active_mut().unwrap().replace(0..0, "1");
+    e.save_active(false);
+    e.documents.active_mut().unwrap().replace(0..0, "2");
+    e.save_active(false);
+    e.open(request(&other), OpenMode::Pin);
+    wait(&mut e, &project, |e| e.pending.is_empty() && !e.saving());
+    let second = e.documents.active().unwrap().id();
+    assert_ne!(first, second);
+    assert_eq!(fs::read_to_string(&original).unwrap(), "21中\r\n");
+    e.activate(first, false);
+    e.documents.active_mut().unwrap().replace(0..0, "draft");
+    fs::rename(&original, &moved).unwrap();
+    e.moved(&original, &moved);
+    e.close(second, None);
+    e.checkpoint(&egui::Context::default(), true);
+    wait(&mut e, &project, ready);
+    drop(e);
+    fs::write(&moved, "external").unwrap();
+    let mut isolated = editor(&dir.path().join("second"));
+    wait(&mut isolated, &project, ready);
+    assert!(isolated.documents.active().is_none());
+    let mut reopened = editor(&profile);
+    wait(&mut reopened, &project, offered);
+    reopened.resolve_recovery(Text::EditorRecover);
+    wait(&mut reopened, &project, ready);
+    assert_eq!(reopened.documents.iter().len(), 1);
+    let doc = reopened.documents.active().unwrap();
+    assert_eq!(doc.path(), moved);
+    assert_eq!(doc.snapshot().blocks().collect::<String>(), "draft21中\r\n");
+    reopened.save_active(false);
+    wait(&mut reopened, &project, |e| e.save_prompt());
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "external");
+    assert_eq!(fs::read_to_string(other).unwrap(), "other");
+    assert!(!original.exists());
+}
