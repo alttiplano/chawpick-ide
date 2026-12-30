@@ -23,6 +23,21 @@ fn session(text: &str) -> app_editor::Session<()> {
     session
 }
 
+fn reader_with_minimap_barrier() -> (Reader, impl Fn()) {
+    // A single worker runs the barrier after the minimap has requested its final repaint.
+    let executor = app_tasks::Executor::new(1);
+    let barrier = executor.group(app_tasks::Priority::Background, 1);
+    let reader = Reader {
+        executor,
+        ..Default::default()
+    };
+    (reader, move || {
+        let (done, drained) = std::sync::mpsc::channel();
+        barrier.submit(move |_| done.send(()).unwrap()).unwrap();
+        drained.recv_timeout(Duration::from_secs(5)).unwrap();
+    })
+}
+
 #[test]
 fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
     let text = "first\n".to_owned() + &"中\tbody\n".repeat(10_000) + "last";
@@ -37,7 +52,7 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
         let mut window = Window::new(crate::INITIAL_SIZE * scale, scale, 1.);
         window.set_theme(theme);
         app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
-        let mut reader = Reader::default();
+        let (mut reader, wait_for_minimap) = reader_with_minimap_barrier();
         for (size, font) in [(crate::INITIAL_SIZE, 12), (crate::MIN_SIZE, 20)] {
             window.resize(size * scale, scale, 1.);
             for language in Language::ALL {
@@ -60,6 +75,7 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
                 assert!(ink(&end).any(|(s, p)| s == "last" && area.contains(p)));
                 assert!(ink(&end).any(|(s, _)| s == "10002"));
                 draw(modified(Key::Home, PRIMARY_MODIFIER));
+                wait_for_minimap();
                 for _ in 0..8 {
                     draw(vec![]);
                 }
@@ -377,10 +393,8 @@ fn caret_pulses_from_the_center_and_resets_on_input() {
     let mut docs = session("abc");
     let doc = docs.active_mut().unwrap();
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
-    let mut reader = Reader {
-        focus: true,
-        ..Default::default()
-    };
+    let (mut reader, wait_for_minimap) = reader_with_minimap_barrier();
+    reader.focus = true;
     let mut draw = |time, events, animate| {
         reader.animate_overlays = animate;
         let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
@@ -415,6 +429,7 @@ fn caret_pulses_from_the_center_and_resets_on_input() {
             .is_none()
     );
     draw(2.6, press(Key::ArrowLeft), true);
+    wait_for_minimap();
     window.set_occluded(true);
     for step in 1..=8 {
         draw(2.6 + step as f64 * 0.1, vec![], true);
@@ -830,9 +845,19 @@ fn local_find_wraps_and_jump_checks_lines_and_escapes() {
     assert_eq!((end.0, end.1, end.3), (4..4, false, 6));
 }
 
-#[test]
-fn editor_menus_share_commands_and_restore_keyboard_focus() {
-    for size in [crate::MIN_SIZE + vec2(260., 0.), crate::INITIAL_SIZE] {
+// ----------------------------- MARK: Editor menus
+
+struct MenuEditor {
+    dir: tempfile::TempDir,
+    docs: app_editor::Session<app_project::FileVersion>,
+    window: Window,
+    reader: Reader,
+    icons: crate::ide::file_icons::Icons,
+    language: Language,
+}
+
+impl MenuEditor {
+    fn new(size: Vec2) -> Self {
         let dir = project_tempdir();
         let path = dir.path().join("sample.rs");
         std::fs::write(&path, "中").unwrap();
@@ -842,157 +867,207 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
             app_editor::Buffer::build(["中"], false, || false).unwrap(),
             app_project::inspect(&path).unwrap().unwrap(),
         );
-        let window = Window::new(size, 1., 1.);
-        let mut reader = Reader::default();
-        let mut icons = crate::ide::file_icons::Icons::default();
-        let language = std::cell::Cell::new(Language::English);
-        let mut draw = |events| {
-            let output = window.run(events, |ui| {
-                // Leave room for the Explorer to the right of the editor.
-                ui.set_max_width(crate::MIN_SIZE.x);
-                reader.panel(
-                    ui,
-                    language.get(),
-                    EditorView {
-                        documents: Some(&mut docs),
-                        code_size: 14,
-                        blocked: egui::Popup::is_any_open(ui.ctx()),
-                        ..Default::default()
-                    },
-                    dir.path(),
-                    &mut icons,
-                );
-            });
-            let center = find(&output.widgets, language.get().text(Text::EditorActions))
-                .rect
-                .center();
-            let background = output.shapes.iter().any(|shape| matches!(
-            &shape.shape, egui::Shape::Rect(r) if r.rect.center() == center && r.fill != egui::Color32::TRANSPARENT
-        ));
-            let tab_hint = ink(&output).find(|(text, _)| *text == "Tab").map(|(_, pos)| pos);
-            let doc = docs.active().unwrap();
-            (
-                output.widgets,
-                doc.text_range(0..doc.char_count()).unwrap(),
-                window.context().memory(|m| m.has_focus(reader.id.unwrap())),
-                output.cursor,
-                background,
-                tab_hint,
-            )
+        let mut editor = Self {
+            dir,
+            docs,
+            window: Window::new(size, 1., 1.),
+            reader: Reader::default(),
+            icons: Default::default(),
+            language: Language::English,
         };
-        draw(vec![]);
-        let idle = draw(vec![]);
-        assert!(!idle.4);
-        let widgets = idle.0;
-        let trigger = find(&widgets, "Editor actions").rect.center();
-        let area = find(&widgets, "Code editor").rect;
+        editor.draw(vec![]);
+        editor
+    }
+
+    fn draw(&mut self, events: Vec<egui::Event>) -> Output {
+        self.window.run(events, |ui| {
+            // Leave room for the Explorer to the right of the editor.
+            ui.set_max_width(crate::MIN_SIZE.x);
+            self.reader.panel(
+                ui,
+                self.language,
+                EditorView {
+                    documents: Some(&mut self.docs),
+                    code_size: 14,
+                    blocked: egui::Popup::is_any_open(ui.ctx()),
+                    ..Default::default()
+                },
+                self.dir.path(),
+                &mut self.icons,
+            );
+        })
+    }
+
+    fn click(&mut self, point: egui::Pos2) {
+        self.draw(pointer(point, Some(true)));
+        self.draw(pointer(point, Some(false)));
+    }
+
+    fn menu_open(&self) -> bool {
+        egui::Popup::is_any_open(self.window.context())
+    }
+
+    fn focused(&self) -> bool {
+        self.window.context().memory(|m| m.has_focus(self.reader.id.unwrap()))
+    }
+
+    fn text(&self) -> String {
+        let doc = self.docs.active().unwrap();
+        doc.text_range(0..doc.char_count()).unwrap()
+    }
+}
+
+fn menu_sizes() -> [Vec2; 2] {
+    [crate::MIN_SIZE + vec2(260., 0.), crate::INITIAL_SIZE]
+}
+
+const SAVE_AS_HINT: &str = if cfg!(target_os = "macos") {
+    "⌘⇧S"
+} else {
+    "Ctrl+Shift+S"
+};
+
+#[test]
+fn editor_menu_trigger_tracks_hover_and_dismissal_restores_focus() {
+    for size in menu_sizes() {
+        let mut editor = MenuEditor::new(size);
+        let idle = editor.draw(vec![]);
+        let trigger = find(&idle.widgets, "Editor actions").rect.center();
+        let area = find(&idle.widgets, "Code editor").rect;
+        let background = |out: &Output| {
+            out.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(r) if r.rect.center() == trigger && r.fill != egui::Color32::TRANSPARENT)
+            })
+        };
+        assert!(!background(&idle));
         assert!(trigger.y < area.top() && trigger.x > area.right());
-        let hover = draw(pointer(trigger, None));
-        assert_eq!(hover.3, egui::CursorIcon::PointingHand);
-        assert!(hover.4);
-        assert!(!draw(pointer(area.center(), None)).4);
-        let code = area.center();
-        let open = || egui::Popup::is_any_open(window.context());
+        let hover = editor.draw(pointer(trigger, None));
+        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+        assert!(background(&hover));
+        assert!(!background(&editor.draw(pointer(area.center(), None))));
         for _ in 0..2 {
-            draw(pointer(trigger, Some(true)));
-            draw(pointer(trigger, Some(false)));
-            assert!(open());
-            draw(pointer(code, Some(true)));
-            draw(pointer(code, Some(false)));
-            assert!(!open());
-            assert!(draw(vec![]).2);
+            editor.click(trigger);
+            assert!(editor.menu_open());
+            editor.click(area.center());
+            assert!(!editor.menu_open());
+            editor.draw(vec![]);
+            assert!(editor.focused());
         }
-        draw(modified(Key::F10, egui::Modifiers::SHIFT));
-        assert!(open());
-        assert!(draw(press(Key::Escape)).2);
-        assert!(!open());
-        draw(modified(Key::A, PRIMARY_MODIFIER));
-        draw(pointer(trigger, Some(true)));
-        draw(pointer(trigger, Some(false)));
-        let (actions, _, _, _, _, tab_hint) = draw(vec![]);
+        editor.draw(modified(Key::F10, egui::Modifiers::SHIFT));
+        assert!(editor.menu_open());
+        editor.draw(press(Key::Escape));
+        assert!(editor.focused());
+        assert!(!editor.menu_open());
+    }
+}
+
+#[test]
+fn editor_menus_share_commands_and_restore_keyboard_focus() {
+    for size in menu_sizes() {
+        let mut editor = MenuEditor::new(size);
+        let idle = editor.draw(vec![]);
+        let trigger = find(&idle.widgets, "Editor actions").rect;
+        let area = find(&idle.widgets, "Code editor").rect;
+        editor.click(area.center());
+        editor.draw(modified(Key::A, PRIMARY_MODIFIER));
+        editor.click(trigger.center());
+        let actions = editor.draw(vec![]);
         let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
-        assert!(!actions.iter().any(|item| item.text == reveal));
-        let item = find(&actions, "Indent Tab").rect;
-        let hint = tab_hint.expect("Indent shortcut");
+        assert!(!actions.widgets.iter().any(|item| item.text == reveal));
+        let item = find(&actions.widgets, "Indent Tab").rect;
+        let (_, hint) = ink(&actions).find(|(text, _)| *text == "Tab").expect("Indent shortcut");
         assert!(item.contains(hint) && hint.x > item.center().x);
         assert!((item.width() - 280.).abs() <= 1.);
         assert!(item.left() < area.right() && item.right() > area.right());
-        assert!(item.right() <= find(&widgets, "Editor actions").rect.right());
-        let indent = item.center();
-        draw(pointer(indent, Some(true)));
-        assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
-        assert!(!open());
-        draw(modified(Key::F10, egui::Modifiers::SHIFT));
-        draw(vec![]);
-        assert_eq!(draw(press(Key::Enter)).1, "中");
-        assert!(!open());
+        assert!(item.right() <= trigger.right());
+        editor.click(item.center());
+        assert_eq!(editor.text(), "    中");
+        assert!(!editor.menu_open());
+        editor.draw(modified(Key::F10, egui::Modifiers::SHIFT));
+        editor.draw(vec![]);
+        editor.draw(press(Key::Enter));
+        assert_eq!(editor.text(), "中");
+        assert!(editor.focused());
+        assert!(!editor.menu_open());
         for pressed in [true, false] {
             let mut events = pointer(area.center_bottom() - vec2(0., 8.), Some(pressed));
             if let egui::Event::PointerButton { button, .. } = &mut events[1] {
                 *button = egui::PointerButton::Secondary;
             }
-            draw(events);
+            editor.draw(events);
         }
-        assert!(open());
-        let context = draw(vec![]).0;
+        assert!(editor.menu_open());
+        let context = editor.draw(vec![]).widgets;
         assert!(context.iter().any(|item| item.text == reveal));
-        let save_as = if cfg!(target_os = "macos") {
-            "⌘⇧S"
-        } else {
-            "Ctrl+Shift+S"
-        };
-        let last = find(&context, &format!("Save as… {save_as}"));
-        assert!(window.screen().contains_rect(last.rect));
+        let last = find(&context, &format!("Save as… {SAVE_AS_HINT}"));
+        assert!(editor.window.screen().contains_rect(last.rect));
         let redo_label = if cfg!(target_os = "macos") {
             "Redo ⌘⇧Z"
         } else {
             "Redo Ctrl+Shift+Z"
         };
-        let redo = find(&context, redo_label).rect.center();
-        draw(pointer(redo, Some(true)));
-        assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
-        assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
-        assert!(!open());
+        editor.click(find(&context, redo_label).rect.center());
+        assert_eq!(editor.text(), "    中");
+        editor.draw(modified(Key::Z, PRIMARY_MODIFIER));
+        assert_eq!(editor.text(), "中");
+        assert!(!editor.menu_open());
+    }
+}
+
+#[test]
+fn editor_menu_toggles_minimap_and_sticky_scroll_repeatedly() {
+    for size in menu_sizes() {
+        let mut editor = MenuEditor::new(size);
+        let trigger = find(&editor.draw(vec![]).widgets, "Editor actions").rect.center();
         for visible in [false, true, false, true] {
-            draw(pointer(trigger, Some(true)));
-            draw(pointer(trigger, Some(false)));
-            let checkbox = find(&draw(vec![]).0, "Minimap").rect.center();
-            draw(pointer(checkbox, Some(true)));
-            draw(pointer(checkbox, Some(false)));
-            assert!(!open());
-            let next = draw(vec![]).0;
+            editor.click(trigger);
+            let checkbox = find(&editor.draw(vec![]).widgets, "Minimap").rect.center();
+            editor.click(checkbox);
+            assert!(!editor.menu_open());
+            let next = editor.draw(vec![]).widgets;
             assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
         }
         for _ in 0..2 {
-            draw(pointer(trigger, Some(true)));
-            draw(pointer(trigger, Some(false)));
-            let checkbox = find(&draw(vec![]).0, "Sticky Scroll").rect.center();
-            draw(pointer(checkbox, Some(true)));
-            assert!(draw(pointer(checkbox, Some(false))).2);
-            assert!(!open());
+            editor.click(trigger);
+            let checkbox = find(&editor.draw(vec![]).widgets, "Sticky Scroll").rect.center();
+            editor.click(checkbox);
+            assert!(editor.focused());
+            assert!(!editor.menu_open());
         }
-        window.set_theme(egui::Theme::Light);
+        assert_eq!(editor.reader.sticky_scroll_change, Some(false));
+        assert_eq!(editor.reader.minimap_change, Some(false));
+    }
+}
+
+#[test]
+fn editor_menu_localized_labels_and_shortcuts_fit_the_window() {
+    for size in menu_sizes() {
+        let mut editor = MenuEditor::new(size);
+        editor.window.set_theme(egui::Theme::Light);
+        let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
         for lang in Language::ALL {
-            language.set(lang);
-            draw(pointer(trigger, Some(true)));
-            draw(pointer(trigger, Some(false)));
-            let widgets = draw(vec![]).0;
-            let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+            editor.language = lang;
+            let trigger = find(&editor.draw(vec![]).widgets, lang.text(Text::EditorActions))
+                .rect
+                .center();
+            editor.click(trigger);
+            let widgets = editor.draw(vec![]).widgets;
             for label in [
                 lang.text(Text::EditorStickyScroll).to_owned(),
                 format!("{} {primary}Enter", lang.text(Text::EditorLineBelow)),
                 format!("{} {primary}/", lang.text(Text::EditorComment)),
-                format!("{} {save_as}", lang.text(Text::EditorSaveAs)),
+                format!("{} {SAVE_AS_HINT}", lang.text(Text::EditorSaveAs)),
             ] {
                 let rect = find(&widgets, &label).rect;
-                assert!(rect.width() <= 281. && window.screen().contains_rect(rect));
+                assert!(rect.width() <= 281. && editor.window.screen().contains_rect(rect));
             }
-            draw(press(Key::Escape));
+            editor.draw(press(Key::Escape));
+            assert!(!editor.menu_open());
         }
-        assert_eq!(reader.sticky_scroll_change, Some(false));
-        assert_eq!(reader.minimap_change, Some(false));
     }
 }
+
+// ----------------------------- MARK: Minimap
 
 #[test]
 fn minimap_highlights_on_hover_and_marks_the_left_edge_only_while_pressed() {
