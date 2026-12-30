@@ -1,0 +1,243 @@
+mod captures;
+mod symbols;
+use super::{Document, DocumentId};
+pub use captures::Span;
+use ropey::Rope;
+use std::{
+    cell::OnceCell,
+    ops::{ControlFlow, Range},
+    path::Path,
+    sync::Arc,
+};
+pub use symbols::Symbol;
+use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Query, Tree};
+
+pub fn supports(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+}
+
+pub struct Analyzer {
+    parser: Parser,
+    query: Query,
+    categories: Vec<Arc<str>>,
+}
+
+impl Analyzer {
+    pub fn rust() -> Option<Self> {
+        Self::with_query(&format!("{}\n{}", tree_sitter_rust::HIGHLIGHTS_QUERY, captures::RUST))
+    }
+
+    fn with_query(source: &str) -> Option<Self> {
+        let language = tree_sitter_rust::LANGUAGE.into();
+        let mut parser = Parser::new();
+        parser.set_language(&language).ok()?;
+        let query = Query::new(&language, source).ok()?;
+        let categories = query.capture_names().iter().map(|&name| Arc::from(name)).collect();
+        Some(Self {
+            parser,
+            query,
+            categories,
+        })
+    }
+
+    fn parse(&mut self, text: &Rope, old: Option<&Tree>, cancelled: &dyn Fn() -> bool) -> Option<Tree> {
+        let mut progress = |_: &tree_sitter::ParseState| {
+            if cancelled() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        let options = ParseOptions::new().progress_callback(&mut progress);
+        let tree = self.parser.parse_with_options(
+            &mut |offset, _| {
+                if offset >= text.len_bytes() {
+                    return &[][..];
+                }
+                let (chunk, start, ..) = text.chunk_at_byte(offset);
+                &chunk.as_bytes()[offset - start..]
+            },
+            old,
+            Some(options),
+        );
+        if tree.is_none() {
+            self.parser.reset();
+        }
+        tree
+    }
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    result: Option<Analysis>,
+    edits: Vec<InputEdit>,
+    visible: Range<usize>,
+}
+
+fn position(text: &Rope, at: usize) -> (usize, Point) {
+    let row = text.char_to_line(at);
+    let byte = text.char_to_byte(at);
+    (byte, Point::new(row, byte - text.line_to_byte(row)))
+}
+
+impl State {
+    pub(super) fn cursor_changed(&mut self) {
+        if let Some(result) = &mut self.result {
+            result.symbols.take();
+        }
+    }
+
+    pub(super) fn begin(&mut self, text: &Rope, range: &Range<usize>) -> Option<InputEdit> {
+        self.result.as_ref()?;
+        // Bound the backlog even when edits arrive faster than analysis.
+        if self.edits.len() >= 64 {
+            self.result = None;
+            self.edits.clear();
+            return None;
+        }
+        let (start_byte, start_position) = position(text, range.start);
+        let (old_end_byte, old_end_position) = position(text, range.end);
+        Some(InputEdit {
+            start_byte,
+            start_position,
+            old_end_byte,
+            old_end_position,
+            new_end_byte: start_byte,
+            new_end_position: start_position,
+        })
+    }
+
+    pub(super) fn finish(&mut self, text: &Rope, edit: Option<InputEdit>, caret: usize) {
+        if let Some(mut edit) = edit {
+            (edit.new_end_byte, edit.new_end_position) = position(text, caret);
+            self.edits.push(edit);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    id: DocumentId,
+    revision: u64,
+    lines: Range<usize>,
+}
+
+impl Target {
+    pub fn covers(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.revision == other.revision
+            && self.lines.start <= other.lines.start
+            && self.lines.end >= other.lines.end
+    }
+}
+
+pub struct Request {
+    pub target: Target,
+    text: Rope,
+    previous: Option<Tree>,
+    edits: Vec<InputEdit>,
+}
+
+pub struct Analysis {
+    target: Target,
+    tree: Tree,
+    spans: Vec<Span>,
+    symbols: OnceCell<Vec<Symbol>>,
+}
+
+impl Document {
+    fn analysis(&self) -> Option<&Analysis> {
+        self.syntax
+            .result
+            .as_ref()
+            .filter(|r| r.target.revision == self.revision && supports(self.path()))
+    }
+
+    pub fn highlights(&self) -> &[Span] {
+        self.analysis().map_or(&[], |a| &a.spans)
+    }
+
+    pub fn set_visible_lines(&mut self, lines: Range<usize>) {
+        self.syntax.visible = lines;
+    }
+
+    pub fn syntax_target(&self) -> Option<Target> {
+        // A queued viewport can still refer to lines removed by the latest edit.
+        let lines = self.syntax.visible.start..self.syntax.visible.end.min(self.line_count());
+        if lines.is_empty() || !supports(self.path()) {
+            return None;
+        }
+        let target = Target {
+            id: self.id,
+            revision: self.revision,
+            lines,
+        };
+        if self.syntax.result.as_ref().is_some_and(|r| r.target.covers(&target)) {
+            return None;
+        }
+        Some(target)
+    }
+
+    pub fn syntax_request(&self) -> Option<Request> {
+        let mut target = self.syntax_target()?;
+        target.lines.start = target.lines.start.saturating_sub(32);
+        target.lines.end = target.lines.end.saturating_add(32).min(self.line_count());
+        let previous = self
+            .syntax
+            .result
+            .as_ref()
+            .filter(|r| r.target.revision + self.syntax.edits.len() as u64 == self.revision)
+            .map(|r| r.tree.clone());
+        Some(Request {
+            target,
+            previous,
+            text: self.buffer.text.clone(),
+            edits: self.syntax.edits.clone(),
+        })
+    }
+
+    pub fn accept_analysis(&mut self, result: Analysis) -> bool {
+        if result.target.id != self.id || result.target.revision != self.revision || !supports(self.path()) {
+            return false;
+        }
+        self.syntax.result = Some(result);
+        self.syntax.edits.clear();
+        true
+    }
+}
+
+impl Analyzer {
+    pub fn analyze(&mut self, request: Request, cancelled: impl Fn() -> bool) -> Option<Analysis> {
+        let Request {
+            text,
+            target,
+            mut previous,
+            edits,
+        } = request;
+        if cancelled() {
+            return None;
+        }
+        if let Some(tree) = &mut previous {
+            for edit in &edits {
+                tree.edit(edit);
+            }
+        }
+        let tree = match previous {
+            Some(tree) if edits.is_empty() => tree,
+            old => self.parse(&text, old.as_ref(), &cancelled)?,
+        };
+        if cancelled() {
+            return None;
+        }
+        let spans = self.captures(&text, &tree, target.lines.clone(), &cancelled)?;
+        Some(Analysis {
+            target,
+            tree,
+            spans,
+            symbols: OnceCell::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

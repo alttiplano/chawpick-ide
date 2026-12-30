@@ -129,6 +129,7 @@ impl Tabs {
         let active = session.active()?.id();
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
+        let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
         let mut action = if view.blocked { None } else { self.shortcut(ui, active) };
@@ -151,7 +152,11 @@ impl Tabs {
                         let relative = &tab.path;
                         let path = relative.to_string_lossy();
                         let name = relative.file_name().unwrap_or_default();
-                        let color = if selected { palette.foreground } else { palette.muted };
+                        let color = if selected {
+                            syntax.tab_text
+                        } else {
+                            syntax.other_tab_text
+                        };
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             tab.label.clone(),
                             egui::TextStyle::Body.resolve(ui.style()),
@@ -220,17 +225,13 @@ impl Tabs {
                             rect.right_bottom() - shift,
                         ];
                         let fill = if selected {
-                            palette.control_pressed
+                            syntax.tab
                         } else if button.hovered() {
-                            palette.control_hover
+                            syntax.other_tab.blend(syntax.tab_hover)
                         } else {
-                            egui::Color32::TRANSPARENT
+                            syntax.other_tab
                         };
-                        let edge = if button.has_focus() {
-                            accent
-                        } else {
-                            palette.control_pressed
-                        };
+                        let edge = if button.has_focus() { accent } else { syntax.tab_border };
                         ui.painter()
                             .add(egui::Shape::convex_polygon(points.to_vec(), fill, (1., edge)));
                         if selected {
@@ -238,13 +239,21 @@ impl Tabs {
                         }
                         let icon = Rect::from_center_size(rect.left_center() + vec2(19., 0.), egui::Vec2::splat(SIZE));
                         icons.paint(ui, Kind::File, name, Some(relative), icon);
-                        ui.painter()
-                            .galley(rect.left_center() + vec2(33., -text.size().y / 2.), text, color);
+                        let label_color = if !selected && button.hovered() {
+                            syntax.tab_hover_text
+                        } else {
+                            color
+                        };
+                        ui.painter().galley_with_override_text_color(
+                            rect.left_center() + vec2(33., -text.size().y / 2.),
+                            text,
+                            label_color,
+                        );
                         if x.hovered() || x.has_focus() {
                             ui.painter().rect_filled(close, 4., palette.control_pressed);
                         }
                         if tab.dirty && !x.hovered() && !x.has_focus() {
-                            ui.painter().circle_filled(close.center(), 3.5, color);
+                            ui.painter().circle_filled(close.center(), 3.5, syntax.dirty);
                         } else {
                             for dy in [3.5, -3.5] {
                                 let d = vec2(3.5, dy);

@@ -1,5 +1,6 @@
 use super::{Document, FontId, Palette, Rect, Selection, Ui, Vec2, egui, pos2, vec2};
-use app_design::theme::Accent;
+use app_design::theme::{Accent, fonts, syntax::Syntax};
+use std::ops::Range;
 use std::sync::Arc;
 
 struct Run {
@@ -20,6 +21,8 @@ impl Run {
 
 pub(super) struct Layout {
     font: FontId,
+    bold: FontId,
+    syntax: &'static Syntax,
     advance: f32,
     pub(super) stride: f32,
     pub(super) gutter: f32,
@@ -34,7 +37,16 @@ impl Layout {
         let lines = document.line_count();
         let gutter = (lines.ilog10() + 1) as f32 * advance + 24.;
         let width = gutter + document.max_columns() as f32 * advance + 16.;
+        let bold = FontId::new(font.size, fonts::bold_family(ui, font.family.clone()));
+        // Keep hit testing on the same grid when a fallback face has a different advance.
+        let bold = if ui.fonts_mut(|f| f.glyph_width(&bold, '0')) == advance {
+            bold
+        } else {
+            font.clone()
+        };
         Self {
+            bold,
+            syntax: Syntax::of(ui.ctx()),
             font,
             advance,
             stride,
@@ -43,11 +55,48 @@ impl Layout {
         }
     }
 
-    fn run(&self, ui: &Ui, doc: &Document, line: usize, columns: std::ops::Range<usize>) -> Run {
+    fn run(&self, ui: &Ui, doc: &Document, line: usize, columns: Range<usize>, selected: Range<usize>) -> Run {
         let run = doc.line_run(line, columns).expect("existing line");
-        let galley = ui
-            .painter()
-            .layout_no_wrap(run.text, self.font.clone(), Palette::of(ui.ctx()).foreground);
+        let spans = doc.highlights();
+        let galley = if spans.is_empty() && selected.is_empty() {
+            ui.painter()
+                .layout_no_wrap(run.text, self.font.clone(), self.syntax.text)
+        } else {
+            let start = doc.char_to_byte(run.start).unwrap();
+            let end = start + run.text.len();
+            let mut job = egui::text::LayoutJob {
+                break_on_newline: false,
+                ..Default::default()
+            };
+            let mut append = |mut a: usize, b: usize, key: &str| {
+                let ink = self.syntax.ink("rust", key);
+                let font = if ink.bold { &self.bold } else { &self.font };
+                while a < b {
+                    let inside = selected.contains(&a);
+                    let next = if a < selected.start {
+                        selected.start.min(b)
+                    } else if inside {
+                        selected.end.min(b)
+                    } else {
+                        b
+                    };
+                    let color = self.syntax.foreground(ink, inside, false);
+                    let mut format = egui::TextFormat::simple(font.clone(), color);
+                    format.italics = ink.italic;
+                    job.append(&run.text[a - start..next - start], 0., format);
+                    a = next;
+                }
+            };
+            let mut at = start;
+            let first = spans.partition_point(|s| s.bytes.end <= start);
+            for span in spans[first..].iter().take_while(|s| s.bytes.start < end) {
+                append(at, span.bytes.start, "");
+                at = span.bytes.end.min(end);
+                append(span.bytes.start.max(start), at, &span.category);
+            }
+            append(at, end, "");
+            ui.painter().layout_job(job)
+        };
         Run {
             start: run.start,
             x: run.column as f32 * self.advance,
@@ -57,7 +106,7 @@ impl Layout {
 
     pub(super) fn hit(&self, ui: &Ui, doc: &Document, line: usize, x: f32) -> usize {
         let column = ((x / self.advance) as usize).min(doc.max_columns());
-        let run = self.run(ui, doc, line, column..column + 2);
+        let run = self.run(ui, doc, line, column..column + 2, 0..0);
         let cursor = run.galley.cursor_from_pos(vec2(x - run.x, run.galley.size().y / 2.));
         let at = run.start + cursor.index.0;
         if at == 0 {
@@ -70,7 +119,7 @@ impl Layout {
     pub(super) fn x(&self, ui: &Ui, doc: &Document, character: usize) -> f32 {
         let line = doc.char_to_line(character).unwrap_or(0);
         let column = doc.column_at(character).unwrap_or(0);
-        self.run(ui, doc, line, column..column + 2).x_at(character)
+        self.run(ui, doc, line, column..column + 2, 0..0).x_at(character)
     }
 
     pub(super) fn ime(&self, ui: &Ui, doc: &Document, area: Rect, viewport: Rect, caret: usize, text: &str) {
@@ -117,6 +166,11 @@ impl Layout {
         let code = ui.painter_at(clip);
         let active = document.char_to_line(selection.caret);
         let selected = selection.range();
+        let bytes = if selected.is_empty() {
+            0..0
+        } else {
+            document.char_to_byte(selected.start).unwrap()..document.char_to_byte(selected.end).unwrap()
+        };
         let top = viewport.top() as f64 / self.stride as f64;
         let first = (top.floor() as usize).saturating_sub(1);
         let end = (viewport.bottom() / self.stride).ceil() as usize + 1;
@@ -131,7 +185,7 @@ impl Layout {
             );
             let current = Some(index) == active;
             if current {
-                code.rect_filled(row, 0., accent.gamma_multiply(0.10));
+                code.rect_filled(row, 0., self.syntax.line_fill);
                 painter.rect_filled(row.with_max_x(left - 3.), 0., accent);
             }
             painter.text(
@@ -139,9 +193,13 @@ impl Layout {
                 egui::Align2::RIGHT_CENTER,
                 index + 1,
                 self.font.clone(),
-                if current { accent } else { palette.muted },
+                if current {
+                    self.syntax.active_number
+                } else {
+                    self.syntax.line_number
+                },
             );
-            let run = self.run(ui, document, index, columns.clone());
+            let run = self.run(ui, document, index, columns.clone(), bytes.clone());
             let x = left - viewport.left();
             let line_start = document.line_to_char(index).unwrap_or(0);
             let next = document.line_to_char(index + 1).unwrap_or(document.char_count());
@@ -157,7 +215,11 @@ impl Layout {
                 code.rect_filled(
                     Rect::from_x_y_ranges(a..=b, row.y_range()),
                     0.,
-                    accent.gamma_multiply(0.30),
+                    if focus {
+                        self.syntax.selection
+                    } else {
+                        self.syntax.inactive_selection
+                    },
                 );
             }
             if run.start == line_start {
@@ -170,7 +232,7 @@ impl Layout {
                     }
                     if spaces >= 4 {
                         let guide = x + run.x_at(line_start + i + 1) - self.advance * 4.;
-                        code.vline(guide, row.y_range(), (1., palette.control_pressed));
+                        code.vline(guide, row.y_range(), (1., self.syntax.guide));
                         spaces %= 4;
                     }
                 }
@@ -180,7 +242,11 @@ impl Layout {
                 && selected.is_empty()
                 && (run.start..=run.start + run.galley.text().chars().count()).contains(&selection.caret)
             {
-                code.vline(x + run.x_at(selection.caret), row.shrink(2.).y_range(), (1.4, accent));
+                code.vline(
+                    x + run.x_at(selection.caret),
+                    row.shrink(2.).y_range(),
+                    (1.4, self.syntax.caret),
+                );
             }
             if !run.galley.is_empty() {
                 code.galley(

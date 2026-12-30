@@ -1,5 +1,6 @@
 mod columns;
 mod editing;
+pub mod syntax;
 pub use editing::Snapshot;
 
 use columns::Columns;
@@ -54,6 +55,7 @@ pub struct Document {
     revision: u64,
     saved: Rope,
     history: editing::History,
+    syntax: syntax::State,
     dirty: bool,
     detached: bool,
     view: crate::persistence::View,
@@ -69,6 +71,7 @@ impl Document {
             revision: 0,
             saved: buffer.text.clone(),
             history: Default::default(),
+            syntax: Default::default(),
             dirty: false,
             detached: false,
             view: Default::default(),
@@ -172,6 +175,7 @@ impl Document {
         self.revision += 1;
         self.saved = buffer.text.clone();
         self.buffer = buffer;
+        self.syntax = Default::default();
         self.set_view(self.view);
         self.history = Default::default();
         self.dirty = false;
@@ -185,6 +189,9 @@ impl Document {
         view.caret = view.caret.min(self.char_count());
         view.anchor = view.anchor.min(self.char_count());
         view.offset = view.offset.map(|x| if x.is_finite() { x.max(0.) } else { 0. });
+        if self.view.caret != view.caret {
+            self.syntax.cursor_changed();
+        }
         self.view = view;
     }
     pub fn order(&self) -> usize {

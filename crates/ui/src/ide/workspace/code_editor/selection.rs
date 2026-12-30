@@ -12,6 +12,14 @@ pub(super) fn primary(m: egui::Modifiers) -> bool {
 }
 
 impl Selection {
+    pub(super) fn at(caret: usize) -> Self {
+        Self {
+            anchor: caret,
+            caret,
+            goal_x: None,
+        }
+    }
+
     pub(super) fn range(&self) -> std::ops::Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }

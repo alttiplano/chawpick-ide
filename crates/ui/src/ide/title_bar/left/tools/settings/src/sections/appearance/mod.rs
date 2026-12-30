@@ -1,5 +1,4 @@
 mod accent;
-mod syntax;
 mod theme;
 mod typography;
 

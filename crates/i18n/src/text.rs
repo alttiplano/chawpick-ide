@@ -38,6 +38,7 @@ texts! {
     NoRecentProjects,
     NoFileOpen,
     RevealInExplorer,
+    JumpToSymbol,
     CloseTab,
     EditorReload,
     EditorLost,

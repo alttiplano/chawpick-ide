@@ -100,8 +100,10 @@ impl Document {
         let old_last = text.char_to_line(range.end);
         let caret = range.start + value.chars().count();
         let start = range.start;
+        let edit = self.syntax.begin(text, &range);
         text.remove(range);
         text.insert(start, value);
+        self.syntax.finish(text, edit, caret);
         self.buffer
             .columns
             .update(text, first, old_last, text.char_to_line(caret));

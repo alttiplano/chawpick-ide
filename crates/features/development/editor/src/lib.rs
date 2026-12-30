@@ -1,3 +1,4 @@
+pub use document::syntax;
 mod document;
 pub mod persistence;
 pub use document::Snapshot;

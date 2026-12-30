@@ -1,3 +1,4 @@
+mod analysis;
 mod closing;
 mod external;
 mod local;
@@ -22,6 +23,7 @@ struct Pending {
 }
 
 pub(super) struct Editor {
+    syntax: analysis::Syntax,
     documents: Session<FileVersion>,
     pub(super) profile: Option<std::path::PathBuf>,
     local: Option<local::Local>,
@@ -45,6 +47,7 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            syntax: Default::default(),
             documents: Session::default(),
             profile: None,
             local: None,
@@ -90,6 +93,7 @@ impl Editor {
         self.focus = false;
         self.project = None;
         self.documents.clear();
+        self.syntax = Default::default();
         self.local = None;
         self.deferred = None;
         self.mutating = false;

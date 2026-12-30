@@ -22,6 +22,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::DropFolderToOpen => "Drop folder to open",
         Text::RecentProjects => "Recent projects",
         Text::NoRecentProjects => "No recent projects yet.",
+        Text::JumpToSymbol => "Go to {name}",
         Text::RevealInExplorer => "Reveal {path} in Explorer",
         Text::CloseTab => "Close tab {name}",
         Text::EditorReload => "Discard edits and reload",

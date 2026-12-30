@@ -317,7 +317,7 @@ fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spa
                     .unwrap()
             };
             let marker = rect(accent);
-            let row = rect(accent.gamma_multiply(0.10));
+            let row = rect(app_design::theme::syntax::Syntax::of(window.context()).line_fill);
             let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
             assert_eq!(row.y_range(), marker.y_range());
             assert!(marker.right() < start.x && row.contains(start));
@@ -427,4 +427,115 @@ fn a_new_reader_resumes_the_saved_selection() {
     let mut reader = Reader::default();
     window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
     assert_eq!(reader.selection.range(), 1..3);
+}
+
+#[test]
+fn rust_sample_matches_all_six_lynx_palettes_without_reparsing() {
+    use app_design::theme::{Accent, syntax::Syntax};
+    use egui::Theme::{Dark, Light};
+    let source = "// Visible panels · 面板\npub struct Panels {\n    width: u16,\n}\n\nfn main() {\n    let width = 320;\n    println!(\"Ancho: {width}\");\n}";
+    let mut session = session(source);
+    let doc = session.active_mut().unwrap();
+    doc.relocate("mod.rs".into());
+    doc.replace(0..0, " ");
+    doc.set_visible_lines(0..doc.line_count());
+    let mut analyzer = app_editor::syntax::Analyzer::rust().unwrap();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+    let mut reader = Reader::default();
+    let mut position = None;
+    for (theme, accent, swatches) in [
+        (Dark, Accent::Blue, [0x42BBFF, 0xFFD38B, 0xE4A8FA, 0xFFAD66]),
+        (Dark, Accent::Orange, [0xFF9354, 0x28A5FF, 0xDEB2FF, 0x35D68A]),
+        (Dark, Accent::Green, [0x35D68A, 0x79C9FF, 0xFFA996, 0xF6CF83]),
+        (Light, Accent::Blue, [0x005DB0, 0x6944B8, 0x953873, 0x924307]),
+        (Light, Accent::Orange, [0xAC4208, 0x005DB0, 0x933466, 0x14643D]),
+        (Light, Accent::Green, [0xAD2091, 0x007650, 0x846000, 0x144610]),
+    ] {
+        window.set_theme(theme);
+        accent.apply(window.context());
+        let frame = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+        for (token, hex) in ["fn", "main", "320", "\"Ancho: {width}\""].into_iter().zip(swatches) {
+            let color = egui::Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+            assert!(
+                frame.shapes.iter().any(|item| {
+                    let egui::Shape::Text(t) = &item.shape else {
+                        return false;
+                    };
+                    t.galley.job.sections.iter().any(|s| {
+                        let range = &s.byte_range;
+                        &t.galley.text()[range.start.0..range.end.0] == token && s.format.color == color
+                    })
+                }),
+                "{theme:?} {accent:?} {token}"
+            );
+        }
+        assert!(doc.syntax_target().is_none());
+        assert!(doc.view() == *position.get_or_insert(doc.view()));
+        assert_eq!(
+            Syntax::of(window.context()).canvas,
+            Palette::of(window.context()).background
+        );
+    }
+    assert_eq!(doc.undo(), Some(0));
+    assert!(doc.is_saved());
+}
+
+#[test]
+fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mod.rs");
+    let source = "impl Panel { fn render(&self) { let x = 3; } }";
+    std::fs::write(&path, source).unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build([source], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(0..1);
+    let caret = source.find("let").unwrap();
+    doc.set_view(app_editor::persistence::View {
+        caret,
+        anchor: caret,
+        ..Default::default()
+    });
+    let mut analyzer = app_editor::syntax::Analyzer::rust().unwrap();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let mut icons = crate::ide::file_icons::Icons::default();
+    let mut draw = |docs: &mut app_editor::Session<app_project::FileVersion>, events| {
+        window.frame(events, |ui| {
+            reader.panel(
+                ui,
+                Language::English,
+                EditorView {
+                    documents: Some(docs),
+                    code_size: 14,
+                    ..Default::default()
+                },
+                dir.path(),
+                &mut icons,
+            );
+        })
+    };
+    draw(&mut docs, vec![]);
+    let widgets = draw(&mut docs, vec![]);
+    let label = |name: &str| Language::English.text_with(Text::JumpToSymbol, &[("name", name)]);
+    let method = find(&widgets, &label("render")).rect.center();
+    let parent = find(&widgets, &label("impl Panel")).rect.center();
+    draw(&mut docs, pointer(method, Some(true)));
+    draw(&mut docs, pointer(method, Some(false)));
+    let start = source.find("render").unwrap();
+    assert_eq!(docs.active().unwrap().view().caret, start);
+    draw(&mut docs, pointer(parent, Some(true)));
+    let doc = docs.active_mut().unwrap();
+    doc.replace(0..0, " ");
+    assert!(doc.symbols().is_empty());
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    draw(&mut docs, pointer(parent, Some(false)));
+    assert_eq!(docs.active().unwrap().view().caret, start);
 }

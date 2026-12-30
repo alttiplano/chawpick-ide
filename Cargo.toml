@@ -50,6 +50,8 @@ app-editor = { path = "crates/features/development/editor" }
 unicode-width = { version = "0.2.3", default-features = false } # Column estimates for horizontal text windows
 unicode-segmentation = "1.13.3" # Grapheme boundaries in the editor
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] } # UTF-8 blocks with LF line indexing
+tree-sitter = "0.27.3" # Incremental syntax trees and highlight queries
+tree-sitter-rust = "0.24.2" # Bundled Rust grammar and queries
 app-project = { path = "crates/features/development/project" }
 app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes

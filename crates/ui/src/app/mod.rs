@@ -201,6 +201,7 @@ impl App {
             &mut self.preference_store,
         );
 
+        self.editor.analyze_visible();
         self.ide.save_project(&mut self.project);
         if !matches!(clicked, Some(Clicked::SignOut)) {
             self.update_notes(ui.ctx(), false);

@@ -54,6 +54,7 @@ pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
     pub(super) id: Option<egui::Id>,
     input: Input,
+    jump: Option<usize>,
     tabs: tabs::Tabs,
     positions: std::collections::HashMap<DocumentId, (Vec2, Selection)>,
     selection: Selection,
@@ -80,10 +81,21 @@ impl Reader {
     ) -> Option<ProjectAction> {
         let action = self.tabs.show(ui, language, &view, root, icons);
         let document = view.documents?.active_mut()?;
-        self.reveal = breadcrumbs::show(ui, language, root, document.path(), icons);
+        let caret = document.view().caret;
+        (self.reveal, self.jump) = breadcrumbs::show(
+            ui,
+            language,
+            root,
+            document.path(),
+            icons,
+            if view.blocked { &[] } else { document.symbols() },
+        );
         self.blocked = view.blocked;
-        self.focus = view.focus && !view.blocked;
+        self.focus = (view.focus || self.jump.is_some()) && !view.blocked;
         self.show(ui, language, document, view.code_size);
+        if caret != document.view().caret && !document.highlights().is_empty() {
+            ui.ctx().request_repaint();
+        }
         self.positions.retain(|id, _| self.tabs.contains(*id));
         if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
@@ -149,6 +161,12 @@ impl Reader {
             }
             scroll = scroll.scroll_offset(self.offset);
         }
+        if let Some(at) = self.jump.take() {
+            self.selection = Selection::at(at);
+            if let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
+                scroll = scroll.scroll_offset(offset);
+            }
+        }
         self.selection.caret = self.selection.caret.min(document.char_count());
         self.selection.anchor = self.selection.anchor.min(document.char_count());
         if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
@@ -174,6 +192,9 @@ impl Reader {
             }
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
+            let first = (viewport.top() / layout.stride) as usize;
+            let end = (viewport.bottom() / layout.stride).ceil() as usize + 1;
+            document.set_visible_lines(first.saturating_sub(1)..end.min(document.line_count()));
             ui.set_min_size(layout.extent);
             layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
             if response.has_focus() && !self.blocked {

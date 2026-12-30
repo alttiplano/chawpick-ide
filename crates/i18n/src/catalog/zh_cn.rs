@@ -23,6 +23,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::DropFolderToOpen => "松开以打开文件夹",
         Text::RecentProjects => "最近的项目",
         Text::NoRecentProjects => "暂无最近打开的项目。",
+        Text::JumpToSymbol => "转到 {name}",
         Text::RevealInExplorer => "在资源管理器中显示 {path}",
         Text::CloseTab => "关闭标签页 {name}",
         Text::EditorReload => "放弃更改并重新加载",
