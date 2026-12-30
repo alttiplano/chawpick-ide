@@ -2,6 +2,14 @@ use app_audio::Loudness;
 pub(crate) use app_window::test_support::{Output, Widget, Window, find, press};
 use eframe::egui::{Color32, Rgba};
 
+pub(crate) fn project_tempdir() -> tempfile::TempDir {
+    // Use a real directory even when TMPDIR contains a symlink, as on macOS.
+    let base = std::env::temp_dir();
+    #[cfg(unix)]
+    let base = base.canonicalize().unwrap();
+    tempfile::tempdir_in(base).unwrap()
+}
+
 /// Stands in for `app_audio::Sound`, so tests never open a device and can see what was asked.
 pub(crate) struct Sound {
     pub music_paused: bool,

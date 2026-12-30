@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{Output, Window, find, press};
+use crate::test_support::{Output, Window, find, press, project_tempdir};
 use app_window::test_support::{PRIMARY_MODIFIER, pointer};
 use std::time::Duration;
 
@@ -568,7 +568,7 @@ fn rust_sample_matches_all_six_lynx_palettes_without_reparsing() {
 
 #[test]
 fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let path = dir.path().join("mod.rs");
     let source = "impl Panel { fn render(&self) { let x = 3; } }";
     std::fs::write(&path, source).unwrap();
@@ -833,7 +833,7 @@ fn local_find_wraps_and_jump_checks_lines_and_escapes() {
 #[test]
 fn editor_menus_share_commands_and_restore_keyboard_focus() {
     for size in [crate::MIN_SIZE + vec2(260., 0.), crate::INITIAL_SIZE] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let path = dir.path().join("sample.rs");
         std::fs::write(&path, "中").unwrap();
         let mut docs = app_editor::Session::default();

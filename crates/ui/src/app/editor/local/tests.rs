@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::editor::{Buffer, Executor};
+use crate::test_support::project_tempdir;
 use std::fs;
 
 fn wait(editor: &mut Editor, project: &app_project::Session, done: impl Fn(&Editor) -> bool) {
@@ -44,7 +45,7 @@ fn open(editor: &mut Editor, path: &Path) {
 
 #[test]
 fn offline_reopen_reads_active_first_preserves_order_and_skips_missing_files() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let project = project(root);
@@ -88,7 +89,7 @@ fn offered(editor: &Editor) -> bool {
 
 #[test]
 fn crash_recovers_only_the_last_generation_after_consent_and_leaves_disk_and_other_profile_intact() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let file = root.join("file");
     let profile = root.join("one");
@@ -133,7 +134,7 @@ fn crash_recovers_only_the_last_generation_after_consent_and_leaves_disk_and_oth
 
 #[test]
 fn older_save_keeps_the_newer_draft_and_cleanup_waits_for_the_writer() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let project = project(root);
@@ -163,7 +164,7 @@ fn older_save_keeps_the_newer_draft_and_cleanup_waits_for_the_writer() {
 
 #[test]
 fn internal_reopen_keeps_edits_and_expiration_persists_without_touching_disk() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let project = project(root);
@@ -192,7 +193,7 @@ fn internal_reopen_keeps_edits_and_expiration_persists_without_touching_disk() {
 
 #[test]
 fn discarding_one_tab_retains_the_other_draft_and_restart_waits_for_cleanup() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let project = project(root);
@@ -230,7 +231,7 @@ fn discarding_one_tab_retains_the_other_draft_and_restart_waits_for_cleanup() {
 
 #[test]
 fn storage_failure_blocks_restart_and_can_be_retried() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("blocked");
     let project = project(root);
@@ -257,7 +258,7 @@ fn storage_failure_blocks_restart_and_can_be_retried() {
 
 #[test]
 fn explicit_open_during_restore_keeps_the_saved_selection_and_tab_order() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let project = project(root);
     let mut e = editor(&root.join("profile"));
@@ -289,7 +290,7 @@ fn recovery_dialog_keeps_drafts_on_escape_and_recovers_by_pointer_after_resize()
     use crate::test_support::{Window, find, press};
     use app_i18n::Language;
     use app_window::test_support::pointer;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let path = root.join("file");
@@ -343,7 +344,7 @@ fn recovery_dialog_keeps_drafts_on_escape_and_recovers_by_pointer_after_resize()
 
 #[test]
 fn queued_saves_tab_switch_and_move_preserve_the_offline_recovery_boundary() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path().join("workspace");
     let profile = dir.path().join("first");
     fs::create_dir(&root).unwrap();
@@ -398,7 +399,7 @@ fn queued_saves_tab_switch_and_move_preserve_the_offline_recovery_boundary() {
 
 #[test]
 fn manual_restart_can_cancel_then_save_and_restore_the_active_tab() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project_tempdir();
     let root = dir.path();
     let profile = root.join("profile");
     let project = project(root);

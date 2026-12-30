@@ -95,11 +95,12 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::app::editor::{Buffer, Executor};
+    use crate::test_support::project_tempdir;
     use std::{fs, time::Duration};
 
     #[test]
     fn switching_roots_keeps_grammars_but_discards_ready_analysis_even_for_the_same_name() {
-        let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let roots = [project_tempdir(), project_tempdir()];
         let mut project = app_project::Session::default();
         let (tx, rx) = mpsc::channel();
         let mut editor = Editor::new(&Executor::default(), move || tx.send(()).unwrap());
@@ -131,7 +132,7 @@ mod tests {
 
     #[test]
     fn starts_only_for_visible_rust_and_ignores_superseded_replies() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project_tempdir();
         let (tx, rx) = mpsc::channel();
         let mut e = Editor::new(&Executor::default(), move || {
             let _ = tx.send(());
