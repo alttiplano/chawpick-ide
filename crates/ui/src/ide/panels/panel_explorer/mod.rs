@@ -19,6 +19,7 @@ pub(in crate::ide) struct Explorer {
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
+        self.project.focus_requested = tab == View::Files;
     }
 
     pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {

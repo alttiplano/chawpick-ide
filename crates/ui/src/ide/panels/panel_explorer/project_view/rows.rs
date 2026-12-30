@@ -7,6 +7,8 @@ impl ProjectView {
         if self.root != root {
             *self = Self {
                 root,
+                // Shortcut dispatch precedes project tracking in the same frame.
+                focus_requested: self.focus_requested && root.is_some(),
                 ..Default::default()
             };
         }

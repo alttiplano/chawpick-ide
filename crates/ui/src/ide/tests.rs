@@ -819,6 +819,74 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
 }
 
 #[test]
+fn explorer_shortcuts_leave_code_untouched_and_files_takes_keyboard_focus() {
+    use crate::test_support::press;
+    use app_preferences::ExplorerSide;
+    let (_dir, mut project) = active_project();
+    let file = project.root().unwrap().join("a.rs");
+    std::fs::write(&file, "code").unwrap();
+    let (send, ready) = std::sync::mpsc::channel();
+    project.refresh(move || send.send(()).unwrap());
+    ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    project.poll();
+
+    let alt = |key: Key| {
+        let event = |pressed| Event::Key {
+            key,
+            pressed,
+            physical_key: Some(key),
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        };
+        vec![event(true), Event::Text(key.symbol_or_name().into()), event(false)]
+    };
+    for (side, theme) in [(ExplorerSide::Left, Theme::Dark), (ExplorerSide::Right, Theme::Light)] {
+        let mut documents = app_editor::Session::default();
+        documents.open(
+            file.clone(),
+            app_editor::Buffer::build(["code"], false, || false).unwrap(),
+            app_project::inspect(&file).unwrap().unwrap(),
+        );
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let controls = Controls::default();
+        let mut ide = Ide::default();
+        ide.panels.set_explorer_side(side);
+        ide.panels.visibility.left = false;
+        ide.panels.visibility.right = false;
+        let mut draw = |events, focus| {
+            let mut action = None;
+            window.frame(events, |ui| {
+                assert!(ide.workspace_shortcut(ui.ctx(), &project).is_none());
+                ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
+                let editor = EditorView {
+                    documents: Some(&mut documents),
+                    focus,
+                    code_size: 14,
+                    ..Default::default()
+                };
+                action = action
+                    .take()
+                    .or(ide.show_workspace(ui, Language::English, &project, editor).1);
+            });
+            let doc = documents.active().unwrap();
+            assert_eq!(doc.text_range(0..doc.char_count()).unwrap(), "code");
+            (ide.workspace.editor_focused(window.context()), action)
+        };
+        assert!(draw(vec![], true).0);
+        for key in [Key::Num2, Key::Num3] {
+            assert!(draw(alt(key), false).0);
+        }
+        assert!(matches!(draw(alt(Key::Num1), false), (false, None)));
+        assert!(draw(press(Key::ArrowDown), false).1.is_none());
+        assert!(draw(vec![], true).0);
+        assert!(matches!(draw(alt(Key::Num1), false), (false, None)));
+        assert!(matches!(draw(press(Key::Enter), false).1,
+            Some(ProjectAction::OpenFile(request, OpenMode::Pin)) if request.path() == file));
+    }
+}
+
+#[test]
 fn focused_code_routes_workspace_shortcuts_and_stays_focused_during_explorer_refresh() {
     let (_dir, mut project) = active_project();
     let path = project.root().unwrap().join("x.rs");

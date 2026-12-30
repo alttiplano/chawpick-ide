@@ -27,15 +27,26 @@ pub(super) enum Workspace {
     Create(EditKind),
 }
 
+// winit can emit text immediately after an Alt keypress. Consume the pair
+// only when the shortcut was handled, including automatic repeats.
+fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
+    let mut skip_text = false;
+    events.retain(|event| {
+        if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
+            return false;
+        }
+        let retained = keep(event);
+        skip_text = !retained
+            && matches!(event, Event::Key { modifiers, .. }
+            if modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd);
+        retained
+    });
+}
+
 pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Workspace> {
     ctx.input_mut(|input| {
         let mut action = None;
-        let mut skip_text = false;
-        input.events.retain(|event| {
-            // winit can emit text immediately after an Alt shortcut.
-            if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
-                return false;
-            }
+        retain_unhandled(&mut input.events, |event| {
             let Event::Key {
                 key,
                 pressed: true,
@@ -49,14 +60,12 @@ pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Workspace> 
             let command = if project_open && close_chord(*key, *modifiers, cfg!(target_os = "macos")) {
                 Workspace::Close
             } else if project_open && *modifiers == Modifiers::ALT && matches!(key, Key::C | Key::X) {
-                skip_text = true;
                 Workspace::Create(if *key == Key::C {
                     EditKind::NewFolder
                 } else {
                     EditKind::NewFile
                 })
             } else if *key == Key::R && *modifiers == Modifiers::ALT | Modifiers::SHIFT {
-                skip_text = true;
                 Workspace::Restart
             } else {
                 return true;
@@ -104,7 +113,7 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.
         let mut pointer = input.pointer.latest_pos().map(|pos| pos - input.pointer.delta());
-        input.events.retain(|e| {
+        retain_unhandled(&mut input.events, |e| {
             match e {
                 Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => pointer = Some(*pos),
                 Event::PointerGone => pointer = None,
@@ -194,6 +203,53 @@ mod tests {
                 assert!(ui.input(|i| i.key_pressed(Key::Quote)));
             },
         );
+    }
+
+    #[test]
+    fn alt_shortcuts_consume_only_their_own_text() {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut controls = Controls::default();
+        let press = |key, modifiers| Event::Key {
+            key,
+            modifiers,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+        };
+        for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
+            let events = vec![
+                press(key, Modifiers::ALT),
+                Event::Text(key.symbol_or_name().into()),
+                press(key, Modifiers::ALT),
+                Event::Text(key.symbol_or_name().into()),
+                press(Key::A, Modifiers::NONE),
+                Event::Text("a".into()),
+                press(Key::Q, Modifiers::CTRL | Modifiers::ALT),
+                Event::Text("@".into()),
+            ];
+            window.frame(events, |ui| {
+                assert_eq!(
+                    pressed(ui.ctx(), &controls, false).unwrap().binding,
+                    Binding::Explorer(tab)
+                );
+                ui.input(|i| {
+                    let text: String = i
+                        .events
+                        .iter()
+                        .filter_map(|e| match e {
+                            Event::Text(s) => Some(s.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(text, "a@");
+                });
+            });
+        }
+        controls.set_shortcut(Binding::Explorer(ExplorerTab::Files), None);
+        window.frame(vec![press(Key::Num1, Modifiers::ALT), Event::Text("1".into())], |ui| {
+            assert!(pressed(ui.ctx(), &controls, false).is_none());
+            assert!(ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Text(s) if s == "1"))));
+        });
     }
 
     #[test]

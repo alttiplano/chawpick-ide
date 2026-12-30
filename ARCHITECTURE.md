@@ -83,7 +83,7 @@ IDE/
 │           ├── test_support.rs                  # UI test helpers and simulated audio.
 │           └── ide/                             # IDE layout and panel placement.
 │               ├── mod.rs                       # Compose the IDE and return user actions.
-│               ├── shortcuts.rs                 # Workspace shortcuts and close-project command.
+│               ├── shortcuts.rs                 # Global and workspace shortcut handling.
 │               ├── svg.rs                       # Monochrome IDE artwork and icon painting.
 │               ├── file_icons/                  # Icon lookup, contrast and caching for the tree and tabs.
 │               ├── title_bar/                   # Compose the three regions and coordinate overlays.
@@ -95,7 +95,7 @@ IDE/
 │               │   │   │   │   ├── modal/       # Dialog layout, dismissal and focus.
 │               │   │   │   │   └── sections/    # Preferences, shortcuts and account controls.
 │               │   │   │   └── menu/            # Quick preferences, About and update checks.
-│               │   │   └── mode/                # Code and Zen selector.
+│               │   │   └── mode/                # CODE and ZEN selector with a shared toggle shortcut.
 │               │   ├── mid/                     # Centered wordmark and expandable notch.
 │               │   └── right/
 │               │       ├── update/              # Update button, popup, progress and client integration.
@@ -109,18 +109,18 @@ IDE/
 │               ├── panels/                      # Visibility, sizing and interchangeable side panels.
 │               │   ├── panel_agents/            # Placeholder selection list, left by default.
 │               │   │   └── sidebar/             # Planned navigation and panel switching.
-│               │   ├── panel_explorer/          # Project navigation, on the right by default.
-│               │   │   ├── activity_bar/        # Active Files tab and inactive Search tab.
+│               │   ├── panel_explorer/          # Explorer view selection and headings, on the right by default.
+│               │   │   ├── activity_bar/        # Files, Source Control and Search tabs with shortcut hints.
 │               │   │   ├── project_view/        # Virtualized file tree and project actions.
-│               │   │   │   ├── header/          # Refresh and collapse menu.
+│               │   │   │   ├── header/          # New file and folder buttons, refresh and collapse menu.
 │               │   │   │   ├── rows.rs          # Expanded branches and visible row order.
 │               │   │   │   ├── selection.rs     # Navigation, selection and scroll position.
 │               │   │   │   ├── guides.rs        # Tree connectors and selection guides.
-│               │   │   │   ├── context_menu/    # File and folder commands.
+│               │   │   │   ├── context_menu/    # Commands for entries and empty tree space.
 │               │   │   │   ├── inline_edit/     # Create and rename fields.
 │               │   │   │   └── transfer/        # Clipboard, progress and trash confirmation.
 │               │   │   ├── search_view/         # Planned search controls and results.
-│               │   │   └── git_view/            # Planned source control view.
+│               │   │   └── git_view/            # Planned Git status and repository actions.
 │               │   └── panel_bottom/            # Resizable area below the central workspace.
 │               └── workspace/                   # Central view, opening status and recovery actions.
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.

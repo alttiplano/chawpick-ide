@@ -28,6 +28,7 @@ pub(super) struct ProjectView {
     menu: context_menu::Menu,
     clipboard: Option<transfer::Clipboard>,
     confirmation: Option<transfer::Confirmation>,
+    pub(super) focus_requested: bool,
     restore_focus: bool,
     edit: Option<inline_edit::Editor>,
     submission: Option<ProjectAction>,
@@ -72,6 +73,9 @@ impl ProjectView {
         tree: Option<&Tree>,
         icons: &mut icons::Icons,
     ) -> Option<ProjectAction> {
+        if tree.is_none_or(|tree| tree.root_missing()) {
+            self.focus_requested = false;
+        }
         if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
             self.track_paths(tree);
             let action = header::show(ui, language, true, false, &mut self.header_icons);
@@ -137,6 +141,14 @@ impl ProjectView {
             ui.scope_id().with(("tree", root)),
             egui::Sense::focusable_noninteractive(),
         );
+        if std::mem::take(&mut self.focus_requested)
+            && self.edit.is_none()
+            && self.confirmation.is_none()
+            && tree.transfer_progress().is_none()
+        {
+            focus.request_focus();
+            self.reveal_selection = true;
+        }
         // The modal still owns its layer during the closing pass.
         if self.restore_focus && tree.transfer_progress().is_none() {
             self.restore_focus = false;
