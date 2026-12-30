@@ -1,7 +1,18 @@
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_project::EditKind;
-use eframe::egui::{self, Popup, Ui, vec2};
+use eframe::egui::{self, Popup, Ui, emath::GuiRounding as _, vec2};
+
+use crate::ide::svg::paint_icon;
+
+const FILE_ICON: &str = app_assets::icon!("layout/panels/explorer/new-file.svg");
+const FOLDER_ICON: &str = app_assets::icon!("layout/panels/explorer/new-folder.svg");
+
+#[derive(Default)]
+pub(super) struct Icons {
+    file: Option<egui::TextureHandle>,
+    folder: Option<egui::TextureHandle>,
+}
 
 pub(super) const NEW_FILE: &str = if cfg!(target_os = "macos") { "⌥X" } else { "Alt+X" };
 pub(super) const NEW_FOLDER: &str = if cfg!(target_os = "macos") { "⌥C" } else { "Alt+C" };
@@ -12,7 +23,13 @@ pub(super) enum Action {
     Collapse,
 }
 
-pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool, has_root: bool) -> Option<Action> {
+pub(super) fn show(
+    ui: &mut Ui,
+    language: Language,
+    enabled: bool,
+    has_root: bool,
+    icons: &mut Icons,
+) -> Option<Action> {
     let mut action = None;
     ui.horizontal(|ui| {
         let width = ui.available_width();
@@ -33,7 +50,7 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool, has_root: boo
             ui.add(egui::Label::new(title).truncate());
         });
         if has_root {
-            action = create_buttons(ui, language, enabled, height);
+            action = create_buttons(ui, language, enabled, height, icons);
         }
         let trigger = ui.add_enabled(enabled, egui::Button::new("").frame(false).min_size(vec2(28., height)));
         let label = language.text(Text::ExplorerActions);
@@ -88,12 +105,18 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool, has_root: boo
     action
 }
 
-fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32) -> Option<Action> {
+fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32, icons: &mut Icons) -> Option<Action> {
     let palette = Palette::of(ui.ctx());
     let mut action = None;
-    for (kind, key, shortcut) in [
-        (EditKind::NewFile, Text::NewFile, NEW_FILE),
-        (EditKind::NewFolder, Text::NewFolder, NEW_FOLDER),
+    for (kind, key, shortcut, source, texture) in [
+        (EditKind::NewFile, Text::NewFile, NEW_FILE, FILE_ICON, &mut icons.file),
+        (
+            EditKind::NewFolder,
+            Text::NewFolder,
+            NEW_FOLDER,
+            FOLDER_ICON,
+            &mut icons.folder,
+        ),
     ] {
         let title = language.text(key);
         let label = language.text_with(Text::PanelTooltip, &[("action", title), ("shortcut", shortcut)]);
@@ -109,7 +132,9 @@ fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32) -
         } else {
             palette.muted
         };
-        create_icon(ui, button.rect.center(), kind == EditKind::NewFolder, color);
+        let rect =
+            egui::Rect::from_center_size(button.rect.center(), vec2(16., 16.)).round_to_pixels(ui.pixels_per_point());
+        paint_icon(ui, texture, source, 16., rect, color);
         if button.clicked() {
             if button.clicked_by(egui::PointerButton::Primary) {
                 button.surrender_focus();
@@ -118,30 +143,6 @@ fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32) -
         }
     }
     action
-}
-
-fn create_icon(ui: &Ui, center: egui::Pos2, folder: bool, color: egui::Color32) {
-    let origin = center.round() - vec2(8., 8.);
-    let p = |x, y| origin + vec2(x, y);
-    let stroke = egui::Stroke::new(1.25, color);
-    let outline = if folder {
-        vec![
-            p(8., 14.),
-            p(1., 14.),
-            p(1., 3.),
-            p(6., 3.),
-            p(8., 5.),
-            p(15., 5.),
-            p(15., 8.),
-        ]
-    } else {
-        ui.painter()
-            .add(egui::Shape::line(vec![p(9., 1.), p(9., 5.), p(13., 5.)], stroke));
-        vec![p(7., 15.), p(3., 15.), p(3., 1.), p(9., 1.), p(13., 5.), p(13., 8.)]
-    };
-    ui.painter().add(egui::Shape::line(outline, stroke));
-    ui.painter().line_segment([p(9., 12.), p(15., 12.)], stroke);
-    ui.painter().line_segment([p(12., 9.), p(12., 15.)], stroke);
 }
 
 fn divider(ui: &mut Ui) {
@@ -181,11 +182,15 @@ mod tests {
             let window = Window::new(vec2(width, 320.) * scale, scale, 1.);
             window.set_theme(theme);
             accent.apply(window.context());
+            let mut icons = Icons::default();
             let mut bar = super::super::super::activity_bar::ActivityBar::default();
             let output = window.run_at(0., vec![], |ui| {
                 bar.show(ui, Language::English);
-                show(ui, Language::English, true, true);
+                show(ui, Language::English, true, true, &mut icons);
             });
+            for texture in [icons.file, icons.folder] {
+                assert_eq!(texture.unwrap().resolution(), [(16. * scale) as usize; 2]);
+            }
             let mut lines = 0;
             for item in output.shapes {
                 let egui::Shape::Path(path) = item.shape else { continue };
@@ -217,12 +222,13 @@ mod tests {
     fn actions_are_localized_and_pointer_dismissal_leaves_no_focus() {
         for language in Language::ALL {
             let window = Window::new(vec2(170., 320.), 1., 1.);
+            let mut icons = Icons::default();
             let mut bar = super::super::super::activity_bar::ActivityBar::default();
             let mut draw = |events| {
                 let mut action = None;
                 let widgets = window.frame(events, |ui| {
                     bar.show(ui, language);
-                    action = show(ui, language, true, true).or(action.take());
+                    action = show(ui, language, true, true, &mut icons).or(action.take());
                 });
                 (widgets, action)
             };

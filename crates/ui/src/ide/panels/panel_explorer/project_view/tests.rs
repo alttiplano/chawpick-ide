@@ -681,10 +681,15 @@ fn duplicate_keeps_draft_in_a_separate_row_and_retries_with_live_icon() {
     view.sync(tree);
     view.start_edit(tree, 0, app_project::EditKind::NewFile);
     let icon = |out: crate::test_support::Output| {
+        let header_bottom = find(&out.widgets, "Explorer actions").rect.bottom();
         out.shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => Some(mesh.texture_id),
+                egui::Shape::Mesh(mesh)
+                    if mesh.texture_id != egui::TextureId::default() && mesh.calc_bounds().top() > header_bottom =>
+                {
+                    Some(mesh.texture_id)
+                }
                 _ => None,
             })
             .unwrap()

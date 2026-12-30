@@ -16,6 +16,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Default)]
 pub(super) struct ProjectView {
+    header_icons: header::Icons,
     root: Option<NodeId>,
     generation: Option<u64>,
     revision: u64,
@@ -73,7 +74,7 @@ impl ProjectView {
     ) -> Option<ProjectAction> {
         if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
             self.track_paths(tree);
-            let action = header::show(ui, language, true, false);
+            let action = header::show(ui, language, true, false, &mut self.header_icons);
             ui.scope(|ui| missing_root(ui, language, tree));
             return matches!(action, Some(header::Action::Refresh)).then_some(ProjectAction::Refresh);
         }
@@ -82,6 +83,7 @@ impl ProjectView {
             language,
             tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none() && self.confirmation.is_none(),
             tree.is_some(),
+            &mut self.header_icons,
         );
         let tree = tree?;
         if tree.stale() {
