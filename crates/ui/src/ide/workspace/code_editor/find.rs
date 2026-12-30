@@ -1,4 +1,5 @@
 mod bar;
+mod markers;
 use super::{Document, Key, Language, Reader, Selection, Text, Ui, egui, selection::primary};
 use app_tasks::{Executor, Group, Priority};
 use std::sync::mpsc;
@@ -21,6 +22,7 @@ pub(super) struct Find {
     initial: Selection,
     pending: Option<Pending>,
     hits: app_editor::Matches,
+    markers: markers::Markers,
     index: usize,
     error: bool,
     fresh: bool,
@@ -52,6 +54,7 @@ impl Reader {
             initial: self.selection,
             pending: None,
             hits: Default::default(),
+            markers: Default::default(),
             index: 0,
             error: false,
             fresh: true,
@@ -200,9 +203,7 @@ impl Reader {
                                 reveal = true;
                             }
                             if reveal {
-                                let at = find.hits.position(find.index).unwrap();
-                                self.selection = Selection::at(at + find.query.chars().count());
-                                self.selection.anchor = at;
+                                self.selection = find.match_selection();
                             }
                             let matches = lang.text_with(
                                 Text::EditorMatches,
@@ -239,6 +240,20 @@ impl Reader {
 }
 
 impl Find {
+    fn match_selection(&self) -> Selection {
+        let at = self.hits.position(self.index).unwrap();
+        let mut selection = Selection::at(at + self.query.chars().count());
+        selection.anchor = at;
+        selection
+    }
+
+    pub(super) fn jump_to_marker(&mut self, ui: &Ui, index: usize) -> Selection {
+        self.index = index;
+        ui.memory_mut(|m| m.request_focus(field()));
+        ui.ctx().request_repaint();
+        self.match_selection()
+    }
+
     pub(super) fn is_current_match(&self, selection: Selection, doc: &Document) -> bool {
         let range = selection.range();
         !range.is_empty()
@@ -250,6 +265,7 @@ impl Find {
     fn restart(&mut self, doc: &Document, executor: &Executor, ctx: &egui::Context) {
         self.pending = None;
         self.hits = Default::default();
+        self.markers = Default::default();
         self.error = false;
         if self.mode == Mode::Line || self.query.is_empty() {
             return;

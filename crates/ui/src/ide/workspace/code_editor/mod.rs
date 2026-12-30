@@ -239,15 +239,30 @@ impl Reader {
             );
             ui.ctx().request_repaint();
         }
+        if let (Some(rect), Some(find)) = (map, self.find.as_mut()) {
+            find.prepare_markers(document, rect);
+        }
         let mut track = map.map(|rect| minimap::Track::new(rect, area.height(), layout.extent.y));
         if !self.blocked
             && let Some(track) = track.as_mut()
-            && let Some(y) = self
-                .minimap
-                .navigate(ui, track, self.offset.y, language.text(Text::EditorMinimap))
+            && let Some(y) = self.minimap.navigate(
+                ui,
+                track,
+                self.offset.y,
+                language.text(Text::EditorMinimap),
+                self.find.as_ref(),
+            )
         {
             response.request_focus();
             scroll = scroll.vertical_scroll_offset(y);
+        }
+        if let Some(index) = track.and_then(|track| track.marker)
+            && let Some(find) = &mut self.find
+        {
+            self.selection = find.jump_to_marker(ui, index);
+            if let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
+                scroll = scroll.scroll_offset(offset);
+            }
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
             if map.is_some() {
@@ -282,6 +297,9 @@ impl Reader {
         if let (Some(rect), Some(track)) = (map, track) {
             self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
             track.overlay(ui, self.offset.y, self.animate_overlays);
+            if let Some(find) = &self.find {
+                find.paint_markers(ui, rect);
+            }
         }
         document.set_view(app_editor::persistence::View {
             anchor: self.selection.anchor,

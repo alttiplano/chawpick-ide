@@ -1,3 +1,4 @@
+use super::super::find::Find;
 use super::{Minimap, Rect, Syntax, Ui, egui};
 
 #[derive(Clone, Copy)]
@@ -7,6 +8,7 @@ pub(in crate::ide::workspace::code_editor) struct Track {
     limit: f32,
     hovered: bool,
     pressed: bool,
+    pub(in crate::ide::workspace::code_editor) marker: Option<usize>,
 }
 
 impl Track {
@@ -18,6 +20,7 @@ impl Track {
             limit: (height - view).max(0.),
             hovered: false,
             pressed: false,
+            marker: None,
         }
     }
 
@@ -62,6 +65,7 @@ impl Minimap {
         track: &mut Track,
         current: f32,
         label: &str,
+        find: Option<&Find>,
     ) -> Option<f32> {
         let response = ui
             .interact(track.rect, ui.scope_id().with("minimap"), egui::Sense::click_and_drag())
@@ -79,7 +83,18 @@ impl Minimap {
         {
             return None;
         }
-        let y = response.interact_pointer_pos()?.y;
+        let pos = response.interact_pointer_pos()?;
+        if self.grab.is_none()
+            && !response.dragged()
+            && !response.drag_stopped()
+            && let Some(index) = find.and_then(|find| find.marker_at(track.rect, pos))
+        {
+            if response.clicked_by(egui::PointerButton::Primary) {
+                track.marker = Some(index);
+            }
+            return None;
+        }
+        let y = pos.y;
         let grab = self.grab.get_or_insert_with(|| {
             let relative = (y - track.top(current)) / track.thumb;
             if (0. ..=1.).contains(&relative) { relative } else { 0.5 }

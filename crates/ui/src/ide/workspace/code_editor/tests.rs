@@ -950,6 +950,63 @@ fn minimap_fades_only_the_background_and_settles_after_leaving() {
 }
 
 #[test]
+fn minimap_markers_jump_cycle_and_clear_with_search() {
+    let text = "x\n".to_owned() + &"body\n".repeat(500) + "x x";
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut docs = session(&text);
+        let doc = docs.active_mut().unwrap();
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader {
+            focus: true,
+            ..Default::default()
+        };
+        let mut draw = |events| {
+            let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+            let map = find(&out.widgets, "Minimap").rect;
+            let markers = out
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if map.contains_rect(r.rect) && r.rect.size() == vec2(5., 5.) => {
+                        Some((r.rect.center(), r.fill))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (markers, reader.selection.range(), reader.offset.y, map)
+        };
+        let map = draw(vec![]).3;
+        draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT));
+        draw(modified(Key::F, PRIMARY_MODIFIER));
+        let until = std::time::Instant::now() + Duration::from_secs(4);
+        let markers = loop {
+            let result = draw(vec![]);
+            if result.0.len() == 2 {
+                break result.0;
+            }
+            assert!(std::time::Instant::now() < until, "{result:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        let [(top, active), (bottom, other)] = markers[..] else {
+            unreachable!()
+        };
+        assert_ne!(active, other);
+        assert!(top.y < map.top() + 5. && bottom.y > map.bottom() - 5.);
+        assert_eq!(draw(pointer(bottom, Some(true))).2, 0.);
+        let jumped = draw(pointer(bottom, Some(false)));
+        assert_eq!(jumped.0, [(top, other), (bottom, active)]);
+        assert_eq!(jumped.1, text.len() - 3..text.len() - 2);
+        assert!(jumped.2 > 0.);
+        assert_eq!(jumped.3, map);
+        draw(pointer(bottom, Some(true)));
+        assert_eq!(draw(pointer(bottom, Some(false))).1, text.len() - 1..text.len());
+        assert_eq!(draw(press(Key::Enter)).1, 0..1);
+        assert!(draw(press(Key::Escape)).0.is_empty());
+    }
+}
+
+#[test]
 fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
     let mut docs = session(&("a\n".repeat(999_999) + "last"));
     let doc = docs.active_mut().unwrap();
