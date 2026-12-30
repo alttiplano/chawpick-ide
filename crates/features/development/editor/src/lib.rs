@@ -85,11 +85,14 @@ impl<V> Session<V> {
         id
     }
 
-    pub fn close(&mut self, id: DocumentId) {
-        self.documents.retain(|(document, _)| document.id() != id);
+    /// Detach immediately so the host can release a large document off the UI thread.
+    pub fn close(&mut self, id: DocumentId) -> Option<Document> {
+        let index = self.documents.iter().position(|(doc, _)| doc.id() == id)?;
+        let (document, _) = self.documents.remove(index);
         if self.active == Some(id) {
             self.active = self.documents.last().map(|(d, _)| d.id());
         }
+        Some(document)
     }
 
     pub fn clear(&mut self) {
@@ -136,7 +139,10 @@ mod tests {
         assert_eq!(session.active().unwrap().id(), active);
         session.activate(id);
         assert_eq!(session.disk_version(), Some(&1));
-        session.close(id);
+        let detached = session.close(id).unwrap();
+        assert_eq!(detached.id(), id);
+        assert!(session.get(id).is_none());
+        assert!(session.close(id).is_none());
         assert_eq!(session.active().unwrap().id(), active);
         session.clear();
         assert!(session.active().is_none() && session.disk_version().is_none());

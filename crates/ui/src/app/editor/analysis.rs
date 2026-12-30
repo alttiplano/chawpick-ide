@@ -1,10 +1,13 @@
-use super::{Editor, Group, Priority, mpsc};
+use super::{DocumentId, Editor, Group, Priority, mpsc};
 use app_editor::syntax::{Analysis, Analyzer, Target};
 use std::sync::{Arc, Mutex};
 
+type Reply = mpsc::Receiver<Option<Analysis>>;
+
 struct Running {
+    document: DocumentId,
     target: Target,
-    reply: mpsc::Receiver<Option<Analysis>>,
+    reply: Reply,
     _group: Group,
 }
 
@@ -15,11 +18,24 @@ pub(super) struct Syntax {
     failed: Option<Target>,
 }
 
+impl Syntax {
+    pub(super) fn detach(&mut self, id: DocumentId) -> Option<Reply> {
+        self.running.as_ref().filter(|work| work.document == id)?;
+        self.reset()
+    }
+
+    pub(super) fn reset(&mut self) -> Option<Reply> {
+        self.failed = None;
+        // Cancel now, but release any queued tree together with the old document.
+        self.running.take().map(|work| work.reply)
+    }
+}
+
 impl Editor {
     pub(in crate::app) fn analyze_visible(&mut self) {
         let state = &mut self.syntax;
         let Some(doc) = self.documents.active_mut() else {
-            *state = Syntax::default();
+            state.reset();
             return;
         };
         let Some(target) = doc.syntax_target() else {
@@ -64,6 +80,7 @@ impl Editor {
         });
         if started.is_ok() {
             state.running = Some(Running {
+                document: doc.id(),
                 target,
                 reply,
                 _group: group,
@@ -79,6 +96,38 @@ mod tests {
     use super::*;
     use crate::app::editor::{Buffer, Executor};
     use std::{fs, time::Duration};
+
+    #[test]
+    fn switching_roots_keeps_grammars_but_discards_ready_analysis_even_for_the_same_name() {
+        let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let mut project = app_project::Session::default();
+        let (tx, rx) = mpsc::channel();
+        let mut editor = Editor::new(&Executor::default(), move || tx.send(()).unwrap());
+        let mut cache = None;
+        for (root, text) in roots.iter().zip(["const x = <Old />;", "const y = <New />;"]) {
+            let path = root.path().join("card.test.tsx");
+            fs::write(&path, text).unwrap();
+            super::super::tests::load_project(&mut project, root.path());
+            editor.poll(&project);
+            editor.analyze_visible();
+            assert!(editor.syntax.running.is_none());
+            assert!(editor.documents.active().is_none());
+            editor.documents.open(
+                path.clone(),
+                Buffer::build([text], false, || false).unwrap(),
+                app_project::inspect(&path).unwrap().unwrap(),
+            );
+            editor.documents.active_mut().unwrap().set_visible_lines(0..1);
+            editor.analyze_visible();
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let analyzer = editor.syntax.analyzer.as_ref().unwrap();
+            assert!(Arc::ptr_eq(cache.get_or_insert_with(|| analyzer.clone()), analyzer));
+        }
+        editor.analyze_visible();
+        assert!(!editor.documents.active().unwrap().highlights().is_empty());
+        editor.leave_profile();
+        assert!(editor.syntax.analyzer.is_none());
+    }
 
     #[test]
     fn starts_only_for_visible_rust_and_ignores_superseded_replies() {
@@ -110,8 +159,10 @@ mod tests {
         assert!(e.documents.active().unwrap().syntax_target().is_none());
         e.analyze_visible();
         assert!(e.syntax.running.is_none());
-        e.documents.clear();
+        e.clear();
         e.analyze_visible();
+        assert!(e.syntax.analyzer.is_some());
+        e.leave_profile();
         assert!(e.syntax.analyzer.is_none());
     }
 }

@@ -2,6 +2,36 @@ use super::*;
 use std::time::Duration;
 
 #[test]
+fn cleanup_defers_large_batches_and_never_builds_an_unbounded_backlog() {
+    let editor = Editor::new(&Executor::new(1), || {});
+    let (resume, wait) = mpsc::channel();
+    let (started, running) = mpsc::channel();
+    editor
+        .cleanup
+        .submit(move |_| {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        })
+        .unwrap();
+    running.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let retained = Arc::new(());
+    release(&editor.cleanup, DEFER_RELEASE_CHARS - 1, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 1);
+    release(&editor.cleanup, DEFER_RELEASE_CHARS, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 2);
+    release(&editor.cleanup, DEFER_RELEASE_CHARS, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 2);
+
+    let (done, drained) = mpsc::channel();
+    let barrier = editor.executor.group(Priority::Background, 1);
+    barrier.submit(move |_| done.send(()).unwrap()).unwrap();
+    resume.send(()).unwrap();
+    drained.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(Arc::strong_count(&retained), 1);
+}
+
+#[test]
 fn refresh_keeps_the_document_when_the_file_row_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sample.rs");

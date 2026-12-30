@@ -351,7 +351,7 @@ fn measure_explorer_scroll() {
     let mut icons = Default::default();
     let mut frame = |view: &mut ProjectView, time: f64| {
         let out = window.run_at(time, vec![], |ui| {
-            bar.show(ui, Language::English);
+            bar.show(ui, Language::English, [None; 3]);
             view.panel(ui, Language::English, Some(tree), &mut icons);
         });
         assert!(out.widgets.len() < 60);

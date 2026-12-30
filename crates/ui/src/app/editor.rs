@@ -14,6 +14,16 @@ type Reply = Result<(Buffer, FileVersion), ReadError>;
 
 const MAX_PENDING: usize = 16;
 
+// Small previews cost less to drop inline than to start a worker.
+const DEFER_RELEASE_CHARS: usize = 32 * 1024;
+
+fn release(group: &Group, chars: usize, retired: impl Send + 'static) {
+    if chars >= DEFER_RELEASE_CHARS {
+        // A full queue or a failed thread start drops the closure here, bounding retention.
+        let _ = group.submit(move |_| drop(retired));
+    }
+}
+
 struct Pending {
     file: FileRequest,
     result: mpsc::Receiver<Reply>,
@@ -36,6 +46,7 @@ pub(super) struct Editor {
     closing: Option<closing::Closing>,
     project: Option<NodeId>,
     executor: Executor,
+    cleanup: Group,
     pending: Vec<Pending>,
     delayed: Option<(FileRequest, OpenMode)>,
     failed: Option<(FileRequest, ReadError, OpenMode)>,
@@ -60,6 +71,7 @@ impl Editor {
             closing: None,
             project: None,
             executor: executor.clone(),
+            cleanup: executor.group(Priority::Background, 1),
             pending: vec![],
             delayed: None,
             failed: None,
@@ -90,6 +102,12 @@ impl Editor {
         }
     }
 
+    pub(super) fn leave_profile(&mut self) {
+        self.clear();
+        self.syntax = Default::default();
+        self.profile = None;
+    }
+
     pub(super) fn clear(&mut self) {
         self.pending.clear();
         self.delayed = None;
@@ -97,8 +115,11 @@ impl Editor {
         self.preview = None;
         self.focus = false;
         self.project = None;
-        self.documents.clear();
-        self.syntax = Default::default();
+        let documents = std::mem::take(&mut self.documents);
+        let chars = documents
+            .iter()
+            .fold(0usize, |total, doc| total.saturating_add(doc.char_count()));
+        release(&self.cleanup, chars, (documents, self.syntax.reset()));
         self.local = None;
         self.deferred = None;
         self.mutating = false;
@@ -143,7 +164,9 @@ impl Editor {
             self.supersede();
             self.focus = true;
         }
-        self.documents.close(id);
+        if let Some(doc) = self.documents.close(id) {
+            release(&self.cleanup, doc.char_count(), (doc, self.syntax.detach(id)));
+        }
         if let Some(next) = next {
             self.documents.activate(next);
         }
@@ -242,6 +265,7 @@ impl Editor {
         if self.mutating {
             return;
         }
+        let mut replaced_preview = None;
         self.pending.retain(|pending| {
             let reply = match pending.result.try_recv() {
                 Ok(reply) => reply,
@@ -257,11 +281,8 @@ impl Editor {
                     if pending.foreground {
                         self.documents.activate(id);
                         self.focus = pending.mode == OpenMode::Pin;
-                        if pending.mode == OpenMode::Preview
-                            && let Some(old) = self.preview.replace(id)
-                            && old != id
-                        {
-                            self.documents.close(old);
+                        if pending.mode == OpenMode::Preview {
+                            replaced_preview = self.preview.replace(id).filter(|&old| old != id);
                         }
                     }
                 }
@@ -270,6 +291,9 @@ impl Editor {
             }
             false
         });
+        if let Some(old) = replaced_preview {
+            self.close(old, None);
+        }
         self.poll_local();
         if !self.local.as_ref().is_some_and(local::Local::awaiting)
             && let Some((file, mode)) = self.delayed.take()
