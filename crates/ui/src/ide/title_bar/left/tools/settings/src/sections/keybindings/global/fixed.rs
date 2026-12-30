@@ -222,15 +222,15 @@ pub(super) fn show(ui: &mut Ui, lang: Language, query: &str, first: bool) -> boo
         if matches.peek().is_none() {
             continue;
         }
-        if !shown {
+        if !shown && !query.is_empty() {
             if !first {
-                ui.add_space(20.);
+                ui.add_space(32.);
             }
             ui.label(RichText::new(lang.text(Text::FixedShortcuts)).size(16.).strong());
-            shown = true;
+            ui.add_space(16.);
         }
-        ui.add_space(12.);
-        heading(ui, title);
+        heading(ui, title, !shown);
+        shown = true;
         card(ui).inner_margin(6).show(ui, |ui| {
             for (index, (action, modifiers, key)) in matches.enumerate() {
                 if index > 0 {

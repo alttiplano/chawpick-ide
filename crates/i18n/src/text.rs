@@ -380,6 +380,7 @@ texts! {
     ApplyToAllAgents,
     AgentShortcutsFuture,
     AgentShortcutSlot,
+    FixedKeys,
     FixedShortcuts,
     ShortcutWorkspace,
     ShortcutTabs,

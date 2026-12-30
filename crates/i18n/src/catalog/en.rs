@@ -308,6 +308,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ApplyToAllAgents => "Apply to all agents",
         Text::AgentShortcutsFuture => "(Future)",
         Text::AgentShortcutSlot => "Shortcut {number}",
+        Text::FixedKeys => "Fixed",
         Text::FixedShortcuts => "Fixed shortcuts",
         Text::ShortcutWorkspace => "Workspace",
         Text::ShortcutTabs => "Editor tabs",

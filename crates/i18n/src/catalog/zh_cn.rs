@@ -299,6 +299,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::ApplyToAllAgents => "应用于所有智能体",
         Text::AgentShortcutsFuture => "（即将推出）",
         Text::AgentShortcutSlot => "快捷键 {number}",
+        Text::FixedKeys => "固定",
         Text::FixedShortcuts => "固定快捷键",
         Text::ShortcutWorkspace => "工作区",
         Text::ShortcutTabs => "编辑器标签页",

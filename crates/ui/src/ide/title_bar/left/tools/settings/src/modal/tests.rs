@@ -318,7 +318,8 @@ fn shortcut_search_shares_the_global_and_modes_heading_space() {
                     .unwrap();
                 assert!(field.left() > modes.right());
                 assert!((field.center().y - heading.union(modes).center().y).abs() < 2.);
-                assert!(field.bottom() > modes.center().y && field.bottom() < row.top());
+                assert!(field.bottom() > modes.top() && field.bottom() < row.top());
+                assert!(modes.top() - heading.bottom() >= 14.);
                 assert!((field.right() - row.right() - 7.).abs() < 1.);
             }
         }
@@ -369,6 +370,39 @@ fn both_searches_clear_and_handle_escape_before_settings() {
         h.press(Key::Escape, Modifiers::NONE);
         assert!(!h.dialog.closing);
         assert!(!h.window.context().text_edit_focused());
+    }
+}
+
+#[test]
+fn fixed_sidebar_link_jumps_to_the_list_and_search_keeps_one_heading() {
+    let mut h = Harness::new();
+    for (size, theme) in [
+        (app_window::INITIAL_SIZE, Theme::Dark),
+        (app_window::MIN_SIZE, Theme::Light),
+    ] {
+        h.window.resize(size, 1., 1.);
+        h.window.set_theme(theme);
+        h.click("Fixed");
+        let widgets = h.draw(vec![]);
+        assert_eq!(h.dialog.nav.group, Text::FixedKeys);
+        let title = find(&widgets, "Fixed shortcuts").rect;
+        let workspace = find(&widgets, "Workspace").rect;
+        assert!(h.window.screen().contains_rect(title));
+        assert!(workspace.top() - title.bottom() >= 14.);
+        h.press(egui::Key::F, egui::Modifiers::CTRL);
+        h.draw(vec![]);
+        h.draw(vec![Event::Text("F2".into())]);
+        let results = h.draw(vec![]);
+        let headings: Vec<_> = results.iter().filter(|w| w.text == "Fixed shortcuts").collect();
+        assert_eq!(
+            headings.iter().filter(|w| w.role == egui::Role::Label).count(),
+            1,
+            "{headings:?}"
+        );
+        find(&results, "Explorer");
+        h.click("Global");
+        assert_eq!(h.dialog.nav.group, Text::GlobalKeys);
+        find(&h.draw(vec![]), "Modes");
     }
 }
 
@@ -517,6 +551,7 @@ fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
 fn shortcut_recording_transfers_keys_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
+    h.click("Global");
     let left = Language::English.text(Text::ToggleLeft);
     assert!(h.dialog.allows_start_menu(h.window.context()));
     h.click(left);
@@ -1721,6 +1756,7 @@ fn clearing_down_from_a_full_wheel_keeps_balanced_add_buttons_and_inserts_into_a
 fn restoring_one_shortcut_preserves_other_changes_and_handles_a_transfer() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
+    h.click("Global");
     let left = Language::English.text(Text::ToggleLeft);
     let bottom = Language::English.text(Text::ToggleBottom);
     h.click(left);

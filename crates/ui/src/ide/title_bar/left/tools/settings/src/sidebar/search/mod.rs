@@ -22,6 +22,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
     }
     let extra: &[Text] = match group {
         Text::Agents => &[Text::ApplyToAllAgents, Text::Shortcuts],
+        Text::FixedKeys => &[Text::FixedShortcuts],
         Text::GlobalKeys => &[
             Text::ShortcutModes,
             Text::SwitchCode,

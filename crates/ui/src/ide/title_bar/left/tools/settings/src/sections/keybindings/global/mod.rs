@@ -61,7 +61,7 @@ pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) 
     // Share the two heading lines without moving the first shortcut card.
     let space = ui.available_rect_before_wrap();
     let width = (space.width() * 0.46).clamp(190., 424.);
-    let field = Rect::from_min_size(pos2(space.right() - width, top + 3.), vec2(width, 40.));
+    let field = Rect::from_min_size(pos2(space.right() - width, top + 7.), vec2(width, 40.));
     let mut child = ui.new_child(UiBuilder::new().id_salt("shortcut_search").max_rect(field));
     let search = crate::components::search(&mut child, query, lang, Text::SearchShortcuts);
     let mut changed = search.changed();
@@ -91,11 +91,8 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
         if !includes(view, query, row) {
             continue;
         }
-        if !first {
-            ui.add_space(12.);
-        }
+        heading(ui, view.language.text(group), first);
         first = false;
-        heading(ui, view.language.text(group));
         card(ui).inner_margin(6).show(ui, |ui| {
             recorder.row(ui, view, binding, label);
             while let Some(row @ (_, binding, label)) = rows.next_if(|row| row.0 == group) {
@@ -106,14 +103,21 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
             }
         });
     }
-    if !fixed::show(ui, view.language, query, first) && first {
+    if !query.is_empty() && !fixed::show(ui, view.language, query, first) && first {
         ui.weak(view.language.text(Text::NoSettings));
     }
 }
 
-fn heading(ui: &mut Ui, title: &str) {
+pub(super) fn show_fixed(ui: &mut Ui, lang: Language) {
+    fixed::show(ui, lang, "", true);
+}
+
+fn heading(ui: &mut Ui, title: &str, first: bool) {
+    if !first {
+        ui.add_space(22.);
+    }
     ui.label(RichText::new(title).size(13.).color(Palette::of(ui.ctx()).muted));
-    ui.add_space(2.);
+    ui.add_space(7.);
 }
 
 #[test]
