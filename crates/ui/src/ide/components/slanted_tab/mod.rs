@@ -1,8 +1,8 @@
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, vec2};
 
-pub(super) const SLANT: f32 = 10.;
+pub(in crate::ide) const SLANT: f32 = 10.;
 
-pub(super) fn points(rect: Rect) -> [Pos2; 4] {
+pub(in crate::ide) fn points(rect: Rect) -> [Pos2; 4] {
     let shift = vec2(SLANT / 2., 0.);
     [
         rect.left_bottom() - shift,
@@ -12,7 +12,7 @@ pub(super) fn points(rect: Rect) -> [Pos2; 4] {
     ]
 }
 
-pub(super) fn paint_accent(painter: &Painter, [_, left, corner, bottom]: [Pos2; 4], accent: Color32) {
+pub(in crate::ide) fn paint_accent(painter: &Painter, [_, left, corner, bottom]: [Pos2; 4], accent: Color32) {
     painter.add(tab_glow(left, corner, bottom, accent));
     let stroke = egui::epaint::PathStroke::new_uv(2., move |_, pos| {
         accent.gamma_multiply(intensity(left, corner, bottom, pos))

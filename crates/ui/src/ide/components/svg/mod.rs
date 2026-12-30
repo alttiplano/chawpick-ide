@@ -2,11 +2,11 @@
 
 use eframe::egui;
 
-pub(super) fn render(source: &str, scale: f32) -> Option<egui::ColorImage> {
+pub(in crate::ide) fn render(source: &str, scale: f32) -> Option<egui::ColorImage> {
     app_design::components::render_svg(source, scale)
 }
 
-pub(super) fn paint_icon(
+pub(in crate::ide) fn paint_icon(
     ui: &egui::Ui,
     texture: &mut Option<egui::TextureHandle>,
     source: &str,
