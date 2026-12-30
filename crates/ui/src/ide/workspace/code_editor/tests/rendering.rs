@@ -66,7 +66,14 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
 
 #[test]
 fn line_number_gap_stays_clear_and_clicks_select_the_line_start() {
-    for (lines, size, scale) in [(2, 12, 1.), (10, 14, 1.5), (10, 14, 2.), (100, 20, 1.)] {
+    for (lines, size, scale) in [
+        (2, 12, 1.),
+        (9, 14, 1.5),
+        (10, 14, 1.5),
+        (10, 14, 2.),
+        (99, 20, 1.),
+        (100, 20, 1.),
+    ] {
         let mut docs = session(&"abcd\n".repeat(lines - 1));
         let doc = docs.active_mut().unwrap();
         let window = Window::new(crate::MIN_SIZE * scale, scale, 1.);
@@ -91,7 +98,7 @@ fn line_number_gap_stays_clear_and_clicks_select_the_line_start() {
             .fonts_mut(|fonts| fonts.row_height(&FontId::monospace(size.into())));
         assert!((stride - (height + 5.).ceil()).abs() <= 1.);
         let code = bounds("abcd");
-        assert!((code.left() - number.right() - 38.).abs() <= 1.);
+        assert!((code.left() - number.right() - 28.).abs() <= 1.);
         let gap = pos2(code.left() - 14., bounds("2").center().y);
         draw(pointer(code.center(), Some(true)));
         draw(pointer(code.center(), Some(false)));
