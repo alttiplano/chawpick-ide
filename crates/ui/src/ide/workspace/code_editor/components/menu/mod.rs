@@ -1,5 +1,6 @@
 use super::super::{Document, Key, Language, Reader, Selection, Text, Ui, egui, input::Command};
 use super::find::Mode;
+use app_design::theme::Accent;
 use app_preferences::Shortcut;
 use egui::{Modifiers, Popup, Response};
 
@@ -47,6 +48,37 @@ pub(in crate::ide::workspace::code_editor) struct Menu<'a> {
     pub(in crate::ide::workspace::code_editor) trigger: Response,
     pub(in crate::ide::workspace::code_editor) root: &'a std::path::Path,
     pub(in crate::ide::workspace::code_editor) icons: &'a mut crate::ide::file_icons::Icons,
+}
+
+fn action_button(ui: &mut Ui, label: &str, shortcut: String, enabled: bool) -> Response {
+    let button = egui::Button::new(label).wrap();
+    let hovered = enabled && ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.hovered());
+    if !hovered {
+        return ui.add_enabled(enabled, button.shortcut_text(shortcut));
+    }
+
+    let accent = Accent::of(ui.ctx());
+    let hint = accent.lerp_to_gamma(ui.visuals().text_color(), 0.25);
+    let background = ui.painter().add(egui::Shape::Noop);
+    let response = ui.add(
+        button
+            .fill(egui::Color32::TRANSPARENT)
+            .stroke(egui::Stroke::NONE)
+            .right_text(egui::RichText::new(shortcut).color(hint)),
+    );
+    let rect = response.rect;
+    let mut mesh = egui::Mesh::default();
+    let left = accent.gamma_multiply(0.16);
+    let right = accent.gamma_multiply(0.04);
+    mesh.colored_vertex(rect.left_top(), left);
+    mesh.colored_vertex(rect.right_top(), right);
+    mesh.colored_vertex(rect.right_bottom(), right);
+    mesh.colored_vertex(rect.left_bottom(), left);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    mesh.add_colored_rect(rect.with_max_x(rect.left() + 2.), accent);
+    ui.painter().set(background, mesh);
+    response
 }
 
 impl Reader {
@@ -140,12 +172,7 @@ impl Reader {
                         ui.add(egui::Separator::default().spacing(4.));
                     }
                     let enabled = command.enabled(doc, self.selection);
-                    let button = ui.add_enabled(
-                        enabled,
-                        egui::Button::new(lang.text(label))
-                            .shortcut_text(command.shortcut_text(key))
-                            .wrap(),
-                    );
+                    let button = action_button(ui, lang.text(label), command.shortcut_text(key), enabled);
                     if first && enabled {
                         button.request_focus();
                         first = false;

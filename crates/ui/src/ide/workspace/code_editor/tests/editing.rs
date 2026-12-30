@@ -390,6 +390,30 @@ fn editor_menu_trigger_tracks_hover_and_dismissal_restores_focus() {
 }
 
 #[test]
+fn editor_menu_hover_keeps_the_shortcut_in_place_and_clears_on_exit() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let mut editor = MenuEditor::new(crate::MIN_SIZE);
+        editor.window.set_theme(theme);
+        let trigger = find(&editor.draw(vec![]).widgets, "Editor actions").rect.center();
+        editor.click(trigger);
+        let idle = editor.draw(vec![]);
+        let item = find(&idle.widgets, "Indent Tab").rect;
+        let shortcut = |out: &Output| ink(out).find(|(text, _)| *text == "Tab").unwrap().1;
+        let highlighted = |out: &Output| {
+            out.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == item
+                    && m.vertices[0].color.a() > m.vertices[1].color.a())
+            })
+        };
+        assert!(!highlighted(&idle));
+        let hover = editor.draw(pointer(item.center(), None));
+        assert!(highlighted(&hover));
+        assert_eq!(shortcut(&idle), shortcut(&hover));
+        assert!(!highlighted(&editor.draw(pointer(trigger, None))));
+    }
+}
+
+#[test]
 fn editor_menus_share_commands_and_restore_keyboard_focus() {
     for size in menu_sizes() {
         let mut editor = MenuEditor::new(size);
