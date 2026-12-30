@@ -3,7 +3,7 @@ use crate::ide::file_icons::{Icons, Kind, SIZE};
 use app_design::theme::{Accent, Palette};
 use app_editor::DocumentId;
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Rect, Ui, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Ui, vec2};
 use std::path::{Path, PathBuf};
 
 const HEIGHT: f32 = 32.;
@@ -231,11 +231,26 @@ impl Tabs {
                         } else {
                             syntax.other_tab
                         };
-                        let edge = if button.has_focus() { accent } else { syntax.tab_border };
+                        let edge = if selected {
+                            Color32::TRANSPARENT
+                        } else if button.has_focus() {
+                            accent
+                        } else {
+                            syntax.tab_border
+                        };
                         ui.painter()
                             .add(egui::Shape::convex_polygon(points.to_vec(), fill, (1., edge)));
                         if selected {
-                            ui.painter().add(egui::Shape::line(points[1..].to_vec(), (2., accent)));
+                            let [bottom_left, left, corner, bottom] = points;
+                            ui.painter().add(tab_glow(left, corner, bottom, accent));
+                            let stroke = egui::epaint::PathStroke::new_uv(2., move |_, pos| {
+                                accent.gamma_multiply(intensity(left, corner, bottom, pos))
+                            });
+                            ui.painter().add(egui::Shape::line(vec![left, corner, bottom], stroke));
+                            if button.has_focus() {
+                                ui.painter()
+                                    .add(egui::Shape::line(vec![left, bottom_left, bottom], (1., accent)));
+                            }
                         }
                         let icon = Rect::from_center_size(rect.left_center() + vec2(19., 0.), egui::Vec2::splat(SIZE));
                         icons.paint(ui, Kind::File, name, Some(relative), icon);
@@ -290,6 +305,30 @@ impl Tabs {
     }
 }
 
+// Measure across the slanted tab so both ends of the accent fade to zero.
+fn intensity(left: Pos2, corner: Pos2, bottom: Pos2, pos: Pos2) -> f32 {
+    let depth = ((pos.y - corner.y) / (bottom.y - corner.y)).clamp(0., 1.);
+    let across = (pos.x - left.x + depth * (corner.x - bottom.x)) / (corner.x - left.x);
+    across.clamp(0., 1.) * (1. - depth)
+}
+
+fn tab_glow(left: Pos2, corner: Pos2, bottom: Pos2, accent: Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    for row in 0..=2 {
+        for col in 0..=2 {
+            let pos = left + (corner - left) * (col as f32 / 2.) + (bottom - corner) * (row as f32 / 2.);
+            let strength = intensity(left, corner, bottom, pos);
+            mesh.colored_vertex(pos, accent.gamma_multiply(0.24 * strength * strength));
+            if row > 0 && col > 0 {
+                let i = row * 3 + col;
+                mesh.add_triangle(i - 4, i - 3, i);
+                mesh.add_triangle(i - 4, i, i - 1);
+            }
+        }
+    }
+    mesh
+}
+
 // Compare native components before lossily converting only the visible suffix.
 fn label(order: &[Tab], index: usize) -> String {
     let path = &order[index].path;
@@ -321,4 +360,30 @@ fn label(order: &[Tab], index: usize) -> String {
         components.as_path().to_owned()
     };
     format!("{name}  ·  {}", suffix.display())
+}
+
+#[test]
+fn active_accent_fades_at_both_tips_and_stays_inside_the_tab() {
+    for width in [102., 254.] {
+        let left = egui::pos2(5., 0.);
+        let corner = left + vec2(width, 0.);
+        let bottom = corner + vec2(-SLANT, HEIGHT);
+        assert_eq!(intensity(left, corner, bottom, left), 0.);
+        assert_eq!(intensity(left, corner, bottom, bottom), 0.);
+        assert_eq!(intensity(left, corner, bottom, corner), 1.);
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+                let mesh = tab_glow(left, corner, bottom, accent.color(theme));
+                assert!(mesh.is_valid());
+                for v in &mesh.vertices {
+                    let x = v.pos.x - left.x + SLANT * v.pos.y / HEIGHT;
+                    assert!((0.0..=width).contains(&x));
+                    if x == 0. || v.pos.y == HEIGHT {
+                        assert_eq!(v.color, Color32::TRANSPARENT);
+                    }
+                }
+                assert!(mesh.vertices[2].color.a() > mesh.vertices[4].color.a());
+            }
+        }
+    }
 }
