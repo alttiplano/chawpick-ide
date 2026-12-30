@@ -13,10 +13,10 @@ fn editor_follows_the_application_background_across_accents() {
         assert_eq!(palette.canvas, bg);
         match palette.theme {
             Theme::Dark => {
-                assert_eq!(bg, rgb(0x0D0E10));
+                assert_eq!(bg, rgb(0x141413));
                 assert_eq!(palette.tab, bg);
                 assert_eq!(palette.trail, bg);
-                assert_eq!(palette.other_tab, rgb(0x0A0B0D));
+                assert_eq!(palette.other_tab, rgb(0x10100F));
             }
             Theme::Light => assert_eq!(bg, rgb(0xF7F5EF)),
         }

@@ -23,7 +23,7 @@ pub struct Palette {
 
 #[rustfmt::skip]
 const DARK: Palette = Palette {
-    background:           Color32::from_rgb(0x0d, 0x0e, 0x10),
+    background:           Color32::from_rgb(0x14, 0x14, 0x13),
     foreground:           Color32::from_rgb(0xff, 0xff, 0xff),
     muted:                Color32::from_rgb(0xa1, 0xa1, 0xa1),
     info:                 Accent::Blue.color(Theme::Dark),

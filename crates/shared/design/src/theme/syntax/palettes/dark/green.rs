@@ -9,7 +9,7 @@ pub(super) static PALETTE: Syntax = Syntax {
     active_number: rgb(0x35D68A),
     line_fill: rgba(0x35D68A14),
     caret: rgb(0x35D68A),
-    selection: rgba(0x35D68A46),
+    selection: rgba(0x35D68A43),
     inactive_selection: rgba(0x35D68A2C),
     tab: super::BACKGROUND,
     tab_text: rgb(0xFFFFFF),
