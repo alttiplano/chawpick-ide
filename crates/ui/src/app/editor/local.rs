@@ -103,12 +103,30 @@ impl Local {
         self.load.is_some() || self.read_error || self.offer || !self.recovered.is_empty()
     }
 
+    pub(super) fn restore_view(&mut self, doc: &mut Document) {
+        let matches = |(_, tab): &(usize, Tab)| doc.path() == Path::new(&tab.path);
+        let saved = if self.reading.as_ref().is_some_and(matches) {
+            self.reading.take()
+        } else {
+            // An explicit open can overtake a queued background tab.
+            self.queue.iter().position(matches).and_then(|i| self.queue.remove(i))
+        };
+        if let Some((order, tab)) = saved {
+            doc.set_view(tab.view);
+            doc.set_order(order);
+        }
+    }
+
     fn restoring(&self) -> bool {
         self.awaiting() || self.reading.is_some() || !self.queue.is_empty()
     }
 }
 
 impl Editor {
+    pub(in crate::app) fn restoring_tabs(&self) -> bool {
+        self.local.as_ref().is_some_and(Local::restoring)
+    }
+
     pub(in crate::app) fn storage_failed(&self) -> bool {
         self.local.as_ref().is_some_and(|s| s.failed || s.read_error)
     }
@@ -168,17 +186,8 @@ impl Editor {
         if state.load.is_some() || state.read_error || state.offer || !self.pending.is_empty() {
             return;
         }
-        if let Some((order, tab)) = state.reading.take() {
-            let id = self
-                .documents
-                .iter()
-                .find(|d| d.path() == Path::new(&tab.path))
-                .map(|d| d.id());
-            if let Some(doc) = id.and_then(|id| self.documents.get_mut(id)) {
-                doc.set_view(tab.view);
-                doc.set_order(order);
-            }
-        }
+        // All reads have completed, including missing or cancelled files.
+        state.reading = None;
         while let Some((order, tab)) = state.queue.pop_front() {
             if let Some(i) = state
                 .recovered

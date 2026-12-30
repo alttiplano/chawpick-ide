@@ -4,7 +4,7 @@ use app_project::FileWatch;
 use eframe::egui;
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -158,20 +158,21 @@ impl Editor {
     }
 }
 
+fn destination(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = path.strip_prefix(from).ok()?;
+    Some(if rest.as_os_str().is_empty() {
+        to.to_owned()
+    } else {
+        to.join(rest)
+    })
+}
+
 impl Editor {
-    pub(in crate::app) fn moved(&mut self, from: &std::path::Path, to: &std::path::Path) {
+    pub(in crate::app) fn moved(&mut self, from: &Path, to: &Path) {
         let affected: Vec<_> = self
             .documents
             .iter()
-            .filter_map(|doc| {
-                let rest = doc.path().strip_prefix(from).ok()?;
-                let target = if rest.as_os_str().is_empty() {
-                    to.to_owned()
-                } else {
-                    to.join(rest)
-                };
-                Some((doc.id(), target))
-            })
+            .filter_map(|doc| Some((doc.id(), destination(doc.path(), from, to)?)))
             .collect();
         for (id, target) in affected {
             let occupied = self.documents.iter().any(|d| d.id() != id && d.path() == target);
@@ -184,6 +185,19 @@ impl Editor {
                 doc.relocate(target);
             }
         }
-        self.pending.retain(|p| !p.file.path().starts_with(from));
+        // A reply from the old path may already be queued, even after a successful rename.
+        let moved: Vec<_> = self
+            .pending
+            .extract_if(.., |p| p.file.path().starts_with(from))
+            .collect();
+        for request in moved {
+            if let Some(path) = destination(request.file.path(), from, to)
+                && !self.documents.iter().any(|d| d.path() == path)
+                && !self.pending.iter().any(|p| p.file.path() == path)
+                && let Some(file) = FileRequest::at(request.file.project(), path)
+            {
+                self.read(file, request.mode, request.foreground);
+            }
+        }
     }
 }

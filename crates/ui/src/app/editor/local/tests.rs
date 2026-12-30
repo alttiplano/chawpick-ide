@@ -254,3 +254,89 @@ fn storage_failure_blocks_restart_and_can_be_retried() {
     assert!(!e.storage_failed());
     assert!(matches!(e.decide(Text::EditorWaiting), Some(Exit::Window)));
 }
+
+#[test]
+fn explicit_open_during_restore_keeps_the_saved_selection_and_tab_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = project(root);
+    let mut e = editor(&root.join("profile"));
+    wait(&mut e, &project, ready);
+    let path = root.join("queued");
+    fs::write(&path, "text").unwrap();
+    let view = View {
+        caret: 1,
+        anchor: 4,
+        offset: [0., 2.],
+    };
+    e.local.as_mut().unwrap().queue.push_back((
+        3,
+        Tab {
+            path: path.clone().into_os_string(),
+            view,
+        },
+    ));
+    e.open(FileRequest::at(e.project.unwrap(), path).unwrap(), OpenMode::Pin);
+    wait(&mut e, &project, ready);
+    let doc = e.documents.active().unwrap();
+    assert!(doc.view() == view);
+    assert_eq!(doc.order(), 3);
+    assert_eq!(e.documents.iter().len(), 1);
+}
+
+#[test]
+fn recovery_dialog_keeps_drafts_on_escape_and_recovers_by_pointer_after_resize() {
+    use crate::test_support::{Window, find, press};
+    use app_i18n::Language;
+    use app_window::test_support::pointer;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let profile = root.join("profile");
+    let path = root.join("file");
+    let project = project(root);
+    let mut first = editor(&profile);
+    wait(&mut first, &project, ready);
+    open(&mut first, &path);
+    first.documents.active_mut().unwrap().replace(0..0, "!");
+    first.checkpoint(&egui::Context::default(), true);
+    wait(&mut first, &project, ready);
+    drop(first);
+    for (theme, scale) in [(egui::Theme::Light, 1.), (egui::Theme::Dark, 2.)] {
+        for language in Language::ALL {
+            let mut window = Window::new(crate::INITIAL_SIZE * scale, scale, 1.);
+            window.set_theme(theme);
+            app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+            let mut e = editor(&profile);
+            wait(&mut e, &project, offered);
+            let draw = |window: &Window, e: &mut Editor, events| {
+                let mut exit = None;
+                let widgets = window.frame(events, |ui| {
+                    exit = exit.take().or_else(|| e.dialogs(ui.ctx(), language));
+                });
+                (widgets, exit)
+            };
+            draw(&window, &mut e, vec![]);
+            draw(&window, &mut e, vec![]);
+            let (_, exit) = draw(&window, &mut e, press(egui::Key::Escape));
+            assert!(matches!(exit, Some(Exit::Project(ProjectAction::Close))));
+            e.clear();
+            wait(&mut e, &project, offered);
+            window.resize(crate::MIN_SIZE * scale, scale, 1.);
+            draw(&window, &mut e, vec![]);
+            let (buttons, _) = draw(&window, &mut e, vec![]);
+            for key in [Text::EditorRecover, Text::EditorDiscard, Text::Cancel] {
+                assert!(window.screen().contains_rect(find(&buttons, language.text(key)).rect));
+            }
+            let pos = find(&buttons, language.text(Text::EditorRecover)).rect.center();
+            draw(&window, &mut e, pointer(pos, Some(true)));
+            draw(&window, &mut e, pointer(pos, Some(false)));
+            assert!(!offered(&e));
+            wait(&mut e, &project, ready);
+            assert_eq!(
+                e.documents.active().unwrap().snapshot().blocks().collect::<String>(),
+                "!abcde"
+            );
+            assert_eq!(fs::read(&path).unwrap(), b"abcde");
+        }
+    }
+}

@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -72,10 +72,19 @@ impl FileWatch {
             let mut watched = HashSet::<PathBuf>::new();
             let mut files: Vec<(FileRequest, FileVersion)> = Vec::new();
             let mut seen = HashMap::<PathBuf, Seen>::new();
+            let interval = Duration::from_secs(2);
+            let mut check_at = Instant::now() + interval;
             loop {
-                let periodic = rx.recv_timeout(Duration::from_secs(2)).is_err();
-                if !periodic {
+                if rx
+                    .recv_timeout(check_at.saturating_duration_since(Instant::now()))
+                    .is_ok()
+                {
                     thread::sleep(BATCH_WINDOW);
+                }
+                // Unrelated events in a busy parent must not postpone a missed-event check.
+                let periodic = Instant::now() >= check_at;
+                if periodic {
+                    check_at = Instant::now() + interval;
                 }
                 let batch = std::mem::take(&mut *inbox.lock().unwrap());
                 if batch.stop {
@@ -103,6 +112,9 @@ impl FileWatch {
                     }
                 }
                 for (file, base) in &files {
+                    if inbox.lock().unwrap().stop {
+                        return;
+                    }
                     let path = file.path();
                     let previous = seen.get(path).filter(|entry| entry.base == *base);
                     let last = previous.map_or(Ok(*base), |entry| entry.version);

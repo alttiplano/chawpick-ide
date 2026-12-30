@@ -172,6 +172,7 @@ impl Document {
         self.revision += 1;
         self.saved = buffer.text.clone();
         self.buffer = buffer;
+        self.set_view(self.view);
         self.history = Default::default();
         self.dirty = false;
         self.detached = false;

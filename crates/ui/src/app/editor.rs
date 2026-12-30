@@ -203,6 +203,9 @@ impl Editor {
             });
         } else if foreground {
             self.failed = Some((file, ReadError::Unavailable, mode));
+        } else {
+            // There will be no worker callback to advance the restore queue.
+            (self.wake)();
         }
     }
 
@@ -226,6 +229,10 @@ impl Editor {
                 ));
             }
         }
+        // Reconcile any confirmed move before consuming reads from the old paths.
+        if self.mutating {
+            return;
+        }
         self.pending.retain(|pending| {
             let reply = match pending.result.try_recv() {
                 Ok(reply) => reply,
@@ -235,6 +242,9 @@ impl Editor {
             match reply {
                 Ok((buffer, version)) => {
                     let id = self.documents.insert(pending.file.path().into(), buffer, version);
+                    if let Some(state) = &mut self.local {
+                        state.restore_view(self.documents.get_mut(id).unwrap());
+                    }
                     if pending.foreground {
                         self.documents.activate(id);
                         self.focus = pending.mode == OpenMode::Pin;
@@ -257,7 +267,7 @@ impl Editor {
         {
             self.open(file, mode);
         }
-        if !self.mutating && !self.switching {
+        if !self.switching {
             self.poll_external();
         }
     }

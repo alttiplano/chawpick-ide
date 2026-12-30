@@ -15,6 +15,7 @@ pub(super) fn poll(project: &mut Session, editor: &mut Editor, repaint: &Arc<Mut
     if !editor.mutating {
         editor.start_next();
         if !editor.saving()
+            && !editor.restoring_tabs()
             && let Some(action) = editor.deferred.take()
         {
             dispatch(project, editor, action, repaint);
@@ -46,7 +47,9 @@ pub(super) fn dispatch(
     repaint: &Arc<Mutex<egui::Context>>,
 ) {
     // Serialize native mutations with publication, including the final version check.
-    if matches!(action, ProjectAction::Edit { .. } | ProjectAction::Transfer(..)) && editor.saving() {
+    if matches!(action, ProjectAction::Edit { .. } | ProjectAction::Transfer(..))
+        && (editor.saving() || editor.restoring_tabs())
+    {
         editor.deferred.get_or_insert(action);
         return;
     }

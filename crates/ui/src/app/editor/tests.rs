@@ -551,11 +551,19 @@ fn hidden_tree_external_changes_preserve_identity_and_pending_edits() {
     };
     wait(&mut editor);
     let id = editor.documents.active().unwrap().id();
+    let view = app_editor::persistence::View {
+        anchor: 1,
+        caret: 5,
+        offset: [1., 2.],
+    };
+    editor.documents.active_mut().unwrap().set_view(view);
     std::fs::write(&path, "second").unwrap();
     wait(&mut editor);
     assert_eq!(editor.documents.active().unwrap().id(), id);
     assert_eq!(editor.documents.active().unwrap().char_count(), 6);
+    assert!(editor.documents.active().unwrap().view() == view);
     editor.documents.active_mut().unwrap().replace(0..0, "!");
+    let published = editor.documents.active().unwrap().revision();
     editor.save_active(false);
     while editor.saving() {
         wait(&mut editor);
@@ -567,7 +575,8 @@ fn hidden_tree_external_changes_preserve_identity_and_pending_edits() {
     while editor.external.conflicts.is_empty() {
         wait(&mut editor);
     }
-    assert_eq!(editor.documents.active().unwrap().revision(), rev + 1);
+    assert_eq!(rev, published);
+    assert_eq!(editor.documents.active().unwrap().revision(), published + 1);
     assert_eq!(
         editor
             .documents
@@ -653,4 +662,34 @@ fn project_operations_with_no_explorer_serialize_with_saves() {
     assert_eq!(fs::read(root.join("out/src/b")).unwrap(), b"?!one");
     assert_eq!(fs::read(root.join("copies/src/b")).unwrap(), b"!one");
     assert!(!root.join("src/b").exists());
+}
+
+#[test]
+fn folder_move_reopens_pending_reads_at_the_confirmed_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    std::fs::create_dir(&from).unwrap();
+    std::fs::write(from.join("file"), "old").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || tx.send(()).unwrap());
+    editor.poll(&project);
+    let request = FileRequest::at(editor.project.unwrap(), from.join("file")).unwrap();
+    editor.open(request, OpenMode::Pin);
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.mutating = true;
+    editor.poll(&project);
+    assert!(editor.documents.active().is_none());
+    std::fs::rename(&from, &to).unwrap();
+    std::fs::write(to.join("file"), "current").unwrap();
+    editor.moved(&from, &to);
+    editor.mutating = false;
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    let doc = editor.documents.active().unwrap();
+    assert_eq!(doc.path(), to.join("file"));
+    assert_eq!(doc.snapshot().blocks().collect::<String>(), "current");
+    assert!(!from.exists());
 }
