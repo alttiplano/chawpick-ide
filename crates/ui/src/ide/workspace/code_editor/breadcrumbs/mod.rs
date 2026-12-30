@@ -64,7 +64,7 @@ pub(super) fn show(
             }
         }
     }
-    let mut x = row.left() + 3.;
+    let mut x = row.left() + 3. + free.max(0.) * 0.5;
     let separator = |x: f32| {
         let c = egui::pos2(x + GAP * 0.5, row.center().y);
         painter.add(egui::Shape::line(
@@ -164,6 +164,25 @@ mod tests {
     use super::*;
     use crate::test_support::{Window, find};
     use app_window::test_support::pointer;
+
+    #[test]
+    fn menu_centers_the_file_icon_and_name_together() {
+        let window = Window::new(vec2(160., 100.), 1., 1.);
+        let mut icons = Icons::default();
+        let widgets = window.frame(vec![], |ui| {
+            icons.begin(ui);
+            show(
+                ui,
+                Language::English,
+                Path::new("project"),
+                Path::new("project/example.md"),
+                &mut icons,
+                &[],
+            );
+        });
+        let label = Language::English.text_with(Text::RevealInExplorer, &[("path", "example.md")]);
+        assert!((find(&widgets, &label).rect.center().x - window.screen().center().x).abs() < 1.);
+    }
 
     #[test]
     fn narrow_paths_keep_the_filename_and_segments_return_the_native_target() {
