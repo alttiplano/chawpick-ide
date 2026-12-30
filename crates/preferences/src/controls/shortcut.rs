@@ -93,12 +93,12 @@ fn reservations_apply_to_whole_chords_only() {
         alt: false,
         shift: false,
     };
-    let refresh = Shortcut {
+    let restart = Shortcut {
         shift: true,
         ..Shortcut::alt('R')
     };
-    assert!(refresh.valid());
-    assert_eq!(refresh.issue(), Some(ShortcutIssue::Ide));
+    assert!(restart.valid());
+    assert_eq!(restart.issue(), Some(ShortcutIssue::Ide));
     assert_eq!(Shortcut::alt('R').issue(), None);
     for key in "QHMWCVXZASFG0".chars() {
         assert!(Shortcut { key, ..primary }.issue().is_some());

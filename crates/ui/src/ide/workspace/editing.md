@@ -8,8 +8,9 @@ and [the editor integration](../../../../features/toolbox/mini_apps/notes/src/ui
 | Ctrl+Enter | Insert a blank line after the logical line and move the caret to its start. |
 | Ctrl+Backspace (⌘+Forward Delete on macOS) | Delete the caret's logical line, including its line break. On the last line remove the preceding break instead. |
 
-With a project open, Ctrl+Delete (⌘+Delete on macOS) closes the project and
-Shift+Alt+R refreshes the Explorer, including while editing code or a filename.
+Ctrl+Delete (⌘+Delete on macOS) closes the project, including while editing code
+or a filename. Shift+Alt+R restarts the IDE with or without a project open.
+Finish editing a filename first. Use Refresh in the Explorer menu to reload the tree.
 
 Keep the line editing bindings local to the focused editor. Name fields, dialogs, search
 and terminals have their own editing behavior. Wrapped rows belong to one line.

@@ -71,6 +71,7 @@ pub(super) enum ProjectAction {
 }
 
 pub(super) enum Clicked {
+    Restart,
     Project(ProjectAction),
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
@@ -155,7 +156,7 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
-        let mut project_action = None;
+        let mut shortcut = None;
         if session.is_some() {
             self.panels.set_explorer_side(preferences.explorer_side);
             self.panels.sizes = preferences.panel_sizes;
@@ -165,10 +166,10 @@ impl Ide {
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
-                if project.root().is_some() && !editor.blocked {
-                    project_action = self.project_shortcut(ui.ctx());
+                if !editor.blocked {
+                    shortcut = self.workspace_shortcut(ui.ctx(), project.root().is_some());
                 }
-                if project_action.is_none() {
+                if shortcut.is_none() {
                     self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
                 }
             }
@@ -266,7 +267,10 @@ impl Ide {
             };
             self.workspace.set_minimap_hidden(preferences.minimap_hidden);
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
-            project_action = project_action.or(action);
+            shortcut = match shortcut {
+                Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
+                _ => shortcut.or_else(|| action.map(Clicked::Project)),
+            };
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
@@ -299,16 +303,20 @@ impl Ide {
                 None => {}
             }
         }
-        clicked
-            .or(status_action)
-            .or_else(|| project_action.map(Clicked::Project))
+        clicked.or(status_action).or(shortcut)
     }
 
-    fn project_shortcut(&self, ctx: &egui::Context) -> Option<ProjectAction> {
+    fn workspace_shortcut(&self, ctx: &egui::Context, project_open: bool) -> Option<Clicked> {
         if self.workspace_blocked(ctx) {
             return None;
         }
-        shortcuts::project(ctx)
+        let action = shortcuts::workspace(ctx, project_open)?;
+        if matches!(action, Clicked::Restart)
+            && (self.workspace.editor_composing(ctx) || (ctx.text_edit_focused() && !self.workspace.find_focused(ctx)))
+        {
+            return None;
+        }
+        Some(action)
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {

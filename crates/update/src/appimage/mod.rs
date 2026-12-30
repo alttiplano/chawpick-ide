@@ -17,6 +17,17 @@ use super::{
     transfer::{self, Source},
 };
 
+/// Resolve the launcher backing this mount without requiring an update or a writable image.
+pub fn running_appimage() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os("APPIMAGE")?);
+    let info = fs::symlink_metadata(&path).ok()?;
+    if !path.is_absolute() || !info.is_file() || rustix::process::geteuid().is_root() {
+        return None;
+    }
+    mount::validate(&path, &info).ok()?;
+    Some(path)
+}
+
 pub(super) struct Target {
     path: PathBuf,
     dir: File,

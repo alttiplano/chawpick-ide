@@ -27,6 +27,7 @@ const GROUPS: &[(Text, &[Row])] = &[
         Text::ShortcutWorkspace,
         &[
             (Text::CloseProject, &[PRIMARY], "Delete"),
+            (Text::RestartIde, &[SHIFT, Shortcut::ALT], "R"),
             (Text::ShortcutZoomIn, &[PRIMARY], "+ / ="),
             (Text::ShortcutZoomOut, &[PRIMARY], "-"),
             (Text::ShortcutZoomReset, &[PRIMARY], "0"),
@@ -88,7 +89,6 @@ const GROUPS: &[(Text, &[Row])] = &[
     (
         Text::Explorer,
         &[
-            (Text::RefreshExplorer, &[SHIFT, Shortcut::ALT], "R"),
             (Text::ShortcutTreeMove, &[], "↑ / ↓"),
             (Text::ShortcutTreeEdges, &[], "Home / End"),
             (Text::ShortcutTreeLeft, &[], "←"),
@@ -293,8 +293,8 @@ mod tests {
                     Text::CodeEditor,
                     Text::EditorDeleteLine,
                 ),
-                ("shift+alt+r".to_owned(), Text::Explorer, Text::RefreshExplorer),
-                ("alt+shift+r".to_owned(), Text::Explorer, Text::RefreshExplorer),
+                ("shift+alt+r".to_owned(), Text::ShortcutWorkspace, Text::RestartIde),
+                ("alt+shift+r".to_owned(), Text::ShortcutWorkspace, Text::RestartIde),
                 ("⌘B".to_lowercase(), Text::Notes, Text::NoteBold),
                 ("ctrl++".to_owned(), Text::ShortcutWorkspace, Text::ShortcutZoomIn),
                 (

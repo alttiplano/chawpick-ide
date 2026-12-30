@@ -69,6 +69,10 @@ impl Editor {
         }
     }
 
+    pub(super) fn opening_files(&self) -> bool {
+        !self.pending.is_empty() || self.delayed.is_some() || self.restoring_tabs()
+    }
+
     pub(super) fn view(&mut self, code_size: u8) -> crate::ide::EditorView<'_> {
         let blocked = self.closing.is_some()
             || self.save_prompt()

@@ -1,4 +1,4 @@
-use super::ProjectAction;
+use super::{Clicked, ProjectAction};
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
 use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Ui};
@@ -21,7 +21,7 @@ fn close_chord(key: Key, modifiers: Modifiers, mac: bool) -> bool {
         }
 }
 
-pub(super) fn project(ctx: &Context) -> Option<ProjectAction> {
+pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Clicked> {
     ctx.input_mut(|input| {
         let mut action = None;
         let mut skip_text = false;
@@ -40,11 +40,11 @@ pub(super) fn project(ctx: &Context) -> Option<ProjectAction> {
             else {
                 return true;
             };
-            let command = if close_chord(*key, *modifiers, cfg!(target_os = "macos")) {
-                ProjectAction::Close
+            let command = if project_open && close_chord(*key, *modifiers, cfg!(target_os = "macos")) {
+                Clicked::Project(ProjectAction::Close)
             } else if *key == Key::R && *modifiers == Modifiers::ALT | Modifiers::SHIFT {
                 skip_text = true;
-                ProjectAction::Refresh
+                Clicked::Restart
             } else {
                 return true;
             };

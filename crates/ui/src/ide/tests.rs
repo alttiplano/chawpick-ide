@@ -650,7 +650,7 @@ const CLOSE_KEY: Key = if cfg!(target_os = "macos") {
     Key::Delete
 };
 
-fn project_chord(key: Key) -> Vec<Event> {
+fn workspace_chord(key: Key) -> Vec<Event> {
     let mut events = vec![Event::Key {
         key,
         physical_key: Some(key),
@@ -669,7 +669,24 @@ fn project_chord(key: Key) -> Vec<Event> {
 }
 
 #[test]
-fn project_shortcuts_consume_repeats_and_leave_focused_text_intact() {
+fn restart_works_without_a_project_and_ignores_key_repeat() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let ide = Ide::default();
+    for repeat in [false, true] {
+        window.frame(workspace_chord(Key::R), |ui| {
+            let action = ide.workspace_shortcut(ui.ctx(), false);
+            assert_eq!(matches!(action, Some(Clicked::Restart)), !repeat);
+            assert!(!ui.input(|i| i.key_pressed(Key::R) || i.events.iter().any(|e| matches!(e, Event::Text(_)))));
+        });
+    }
+    window.frame(workspace_chord(CLOSE_KEY), |ui| {
+        assert!(ide.workspace_shortcut(ui.ctx(), false).is_none());
+        assert!(ui.input(|i| i.key_pressed(CLOSE_KEY)));
+    });
+}
+
+#[test]
+fn workspace_shortcuts_consume_repeats_and_protect_filename_drafts() {
     for key in [CLOSE_KEY, Key::R] {
         let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
         let ide = Ide::default();
@@ -678,10 +695,10 @@ fn project_shortcuts_consume_repeats_and_leave_focused_text_intact() {
             ui.text_edit_singleline(&mut text).request_focus();
         });
         for repeat in [false, true] {
-            window.frame(project_chord(key), |ui| {
+            window.frame(workspace_chord(key), |ui| {
                 assert!(ui.ctx().text_edit_focused());
-                let action = ide.project_shortcut(ui.ctx());
-                assert_eq!(action.is_none(), repeat);
+                let action = ide.workspace_shortcut(ui.ctx(), true);
+                assert_eq!(action.is_none(), repeat || key == Key::R);
                 assert!(!ui.input(|i| i.key_pressed(key)));
                 ui.text_edit_singleline(&mut text);
             });
@@ -752,7 +769,7 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
 }
 
 #[test]
-fn focused_code_routes_project_shortcuts_and_stays_focused_during_refresh() {
+fn focused_code_routes_workspace_shortcuts_and_stays_focused_during_explorer_refresh() {
     let (_dir, mut project) = active_project();
     let path = project.root().unwrap().join("x.rs");
     std::fs::write(&path, "x").unwrap();
@@ -770,7 +787,7 @@ fn focused_code_routes_project_shortcuts_and_stays_focused_during_refresh() {
             if !focus {
                 assert!(ide.workspace.editor_focused(ui.ctx()));
             }
-            action = action.take().or_else(|| ide.project_shortcut(ui.ctx()));
+            action = action.take().or_else(|| ide.workspace_shortcut(ui.ctx(), true));
             ide.show_workspace(
                 ui,
                 Language::English,
@@ -788,8 +805,8 @@ fn focused_code_routes_project_shortcuts_and_stays_focused_during_refresh() {
     };
     draw(&project, vec![], true);
     assert!(matches!(
-        draw(&project, project_chord(Key::R), false),
-        Some(ProjectAction::Refresh)
+        draw(&project, workspace_chord(Key::R), false),
+        Some(Clicked::Restart)
     ));
     let (send, ready) = std::sync::mpsc::channel();
     project.refresh(move || send.send(()).unwrap());
@@ -798,8 +815,8 @@ fn focused_code_routes_project_shortcuts_and_stays_focused_during_refresh() {
     project.poll();
     draw(&project, vec![], false);
     assert!(matches!(
-        draw(&project, project_chord(CLOSE_KEY), false),
-        Some(ProjectAction::Close)
+        draw(&project, workspace_chord(CLOSE_KEY), false),
+        Some(Clicked::Project(ProjectAction::Close))
     ));
     let doc = documents.active().unwrap();
     assert_eq!(doc.text_range(0..doc.char_count()).unwrap(), "x");

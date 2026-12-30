@@ -8,6 +8,7 @@ pub(in crate::app) enum Exit {
     Window,
     SignOut,
     Expired,
+    ManualRestart,
     Restart,
     CancelRestart,
 }

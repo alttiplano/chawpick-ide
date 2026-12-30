@@ -395,3 +395,35 @@ fn queued_saves_tab_switch_and_move_preserve_the_offline_recovery_boundary() {
     assert_eq!(fs::read_to_string(other).unwrap(), "other");
     assert!(!original.exists());
 }
+
+#[test]
+fn manual_restart_can_cancel_then_save_and_restore_the_active_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let profile = root.join("profile");
+    let project = project(root);
+    let mut first = editor(&profile);
+    let ctx = egui::Context::default();
+    wait(&mut first, &project, ready);
+    let path = root.join("example.rs");
+    open(&mut first, &path);
+    first.documents.active_mut().unwrap().replace(0..0, "!");
+    first.request_exit(Exit::ManualRestart);
+    assert!(first.decide(Text::Cancel).is_none());
+    assert!(first.closing.is_none() && first.protected());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "abcde");
+    first.request_exit(Exit::ManualRestart);
+    assert!(first.decide(Text::EditorSave).is_none());
+    wait(&mut first, &project, |e| !e.saving());
+    first.checkpoint(&ctx, false);
+    assert!(first.decide(Text::EditorWaiting).is_none());
+    wait(&mut first, &project, ready);
+    assert!(matches!(first.decide(Text::EditorWaiting), Some(Exit::ManualRestart)));
+    drop(first);
+    let mut reopened = editor(&profile);
+    wait(&mut reopened, &project, ready);
+    let doc = reopened.documents.active().unwrap();
+    assert_eq!(doc.path(), path);
+    assert_eq!(doc.text_range(0..doc.char_count()).unwrap(), "!abcde");
+    assert!(doc.is_saved());
+}
