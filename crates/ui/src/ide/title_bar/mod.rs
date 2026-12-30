@@ -58,8 +58,12 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
-    pub(super) fn set_mode(&mut self, mode: Mode) {
-        self.left.mode = mode;
+    pub(super) fn in_code(&self) -> bool {
+        self.left.mode == Mode::Code
+    }
+
+    pub(super) fn toggle_mode(&mut self) {
+        self.left.mode = if self.in_code() { Mode::Zen } else { Mode::Code };
     }
 
     pub(super) fn radar_open(&self) -> bool {
@@ -98,7 +102,7 @@ impl TitleBar {
                 separator(ui, 0.);
             }
             // Reserve the right side before sizing the mode selector.
-            let modes = panels.shortcuts.modes;
+            let toggle_mode = panels.shortcuts.toggle_mode;
             if let Some((avatar, left)) = self
                 .right
                 .show(ui, session, updates.as_deref_mut(), language, motion, panels)
@@ -107,7 +111,7 @@ impl TitleBar {
                 triggers.panel_left = Some(left);
             }
             if session.is_some()
-                && let Some(tool) = self.left.show(ui, language, motion, modes)
+                && let Some(tool) = self.left.show(ui, language, motion, toggle_mode)
             {
                 if let Some(updates) = updates {
                     updates.dismiss();

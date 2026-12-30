@@ -1,81 +1,88 @@
 use app_design::theme::{Accent, Palette};
-use app_i18n::{Language, Text};
+use app_i18n::Language;
+use app_preferences::{ExplorerTab as View, Shortcut};
 use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
 
-use crate::ide::svg::paint_icon;
+use crate::ide::{slanted_tab, svg::paint_icon};
 
 const FILES: &str = app_assets::icon!("layout/panels/explorer/files.svg");
 const SEARCH: &str = app_assets::icon!("layout/panels/explorer/search.svg");
+const SOURCE_CONTROL: &str = app_assets::icon!("layout/panels/explorer/source-control.svg");
 
 #[derive(Default)]
 pub(super) struct ActivityBar {
+    pub(super) active: View,
     files: Option<egui::TextureHandle>,
     search: Option<egui::TextureHandle>,
+    source_control: Option<egui::TextureHandle>,
 }
 
 impl ActivityBar {
-    pub(super) fn show(&mut self, ui: &mut Ui, language: Language) {
+    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, shortcuts: [Option<Shortcut>; 3]) -> View {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        let size = vec2(36., 33.);
-        let tab = Rect::from_min_size(bar.center_top() + vec2(-size.x, 1.), size);
-        let palette = Palette::of(ui.ctx());
-        let accent = Accent::of(ui.ctx());
-        let painter = ui.painter();
-        let (x, y) = (tab.left(), tab.bottom());
-        let fade = (bar.width() * 0.25).min(64.).min((x - 6. - bar.left()).max(1.));
-        let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, y)];
-        for (cx, cy, start, turn) in [
-            (x - 5., y - 5., 1., -1.),
-            (x + 6., y - 27., 2., 1.),
-            (x + 30., y - 27., 3., 1.),
-            (x + 41., y - 5., 2., -1.),
-        ] {
-            let radius = if turn < 0. { 5. } else { 6. };
-            for step in 0..=6 {
-                let angle = (start + turn * step as f32 / 6.) * std::f32::consts::FRAC_PI_2;
-                path.push(pos2(cx, cy) + egui::Vec2::angled(angle) * radius);
+        let size = vec2(36., 30.);
+        let mut rect = Rect::from_min_size(bar.center_bottom() - vec2(1.5 * size.x, size.y), size);
+        let tabs = [
+            (View::Files, FILES, &mut self.files),
+            (View::SourceControl, SOURCE_CONTROL, &mut self.source_control),
+            (View::Search, SEARCH, &mut self.search),
+        ]
+        .map(|(view, source, texture)| {
+            let label = language.text(view.title());
+            let response = ui
+                .interact(rect, ui.scope_id().with(view), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_ui(|ui| crate::ide::shortcuts::tooltip(ui, language, label, shortcuts[view as usize]));
+            if response.clicked() {
+                self.active = view;
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    response.surrender_focus();
+                }
             }
-        }
-        path.extend([pos2(bar.right() - fade, y), bar.right_bottom()]);
-        let border = ui.visuals().widgets.noninteractive.bg_stroke;
-        let outline = egui::epaint::PathStroke::new_uv(border.width, move |_, pos| {
-            let rise = ((tab.bottom() - pos.y) / tab.height()).clamp(0., 1.);
-            let color = border.color.lerp_to_gamma(accent, 0.55 * rise);
-            let edge = (pos.x - bar.left()).min(bar.right() - pos.x);
-            color.gamma_multiply((edge / fade).clamp(0., 1.))
+            rect = rect.translate(vec2(size.x, 0.));
+            (view, label, source, texture, response)
         });
-        painter.add(egui::Shape::line(path, outline));
 
-        let files = ui
-            .interact(tab, ui.scope_id().with("files"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(language.text(Text::ExplorerFiles));
-        files.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, true, language.text(Text::ExplorerFiles))
-        });
-        if files.clicked_by(egui::PointerButton::Primary) {
-            files.surrender_focus();
+        let muted = Palette::of(ui.ctx()).muted;
+        let accent = Accent::of(ui.ctx());
+        for (view, label, source, texture, response) in tabs {
+            let selected = self.active == view;
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+            let tab = response.rect;
+            if selected {
+                paint_outline(ui, bar, tab, accent);
+            }
+            let highlighted = response.hovered() || response.has_focus();
+            if highlighted {
+                ui.painter().add(egui::Shape::convex_polygon(
+                    slanted_tab::points(tab.shrink(3.)).to_vec(),
+                    accent.gamma_multiply(0.17),
+                    egui::Stroke::NONE,
+                ));
+            }
+            let icon = Rect::from_center_size(tab.center().round(), vec2(16., 16.));
+            let tint = if selected || highlighted { accent } else { muted };
+            paint_icon(ui, texture, source, 16., icon, tint);
         }
-        if files.hovered() || files.has_focus() {
-            painter.rect_filled(tab.shrink(3.), 5., accent.gamma_multiply(0.17));
-        }
-        let icon = |button: Rect| Rect::from_center_size(button.center().round(), vec2(16., 16.));
-        paint_icon(ui, &mut self.files, FILES, 16., icon(tab), accent);
-
-        let search = tab.translate(vec2(tab.width(), 0.));
-        let label = language.text(Text::ExplorerSearch);
-        ui.interact(search, ui.scope_id().with("search"), Sense::hover())
-            .on_hover_text(label)
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, label));
-        paint_icon(
-            ui,
-            &mut self.search,
-            SEARCH,
-            16.,
-            icon(search),
-            palette.muted.gamma_multiply(0.65),
-        );
+        self.active
     }
+}
+
+fn paint_outline(ui: &Ui, bar: Rect, tab: Rect, accent: egui::Color32) {
+    let painter = ui.painter();
+    let points = slanted_tab::points(tab);
+    let space = (points[0].x - bar.left()).min(bar.right() - points[3].x);
+    let fade = (bar.width() * 0.25).min(64.).min((space - 1.).max(1.));
+    let border = ui.visuals().widgets.noninteractive.bg_stroke;
+    let outline = egui::epaint::PathStroke::new_uv(border.width, move |_, pos| {
+        let edge = (pos.x - bar.left()).min(bar.right() - pos.x);
+        border.color.gamma_multiply((edge / fade).clamp(0., 1.))
+    });
+    let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, bar.bottom())];
+    path.extend(points);
+    path.extend([pos2(bar.right() - fade, bar.bottom()), bar.right_bottom()]);
+    painter.add(egui::Shape::line(path, outline));
+    slanted_tab::paint_accent(painter, points, accent);
 }
 
 #[cfg(test)]
@@ -83,9 +90,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tabs_leave_space_above_and_keep_the_original_baseline() {
+        let window = crate::test_support::Window::new(vec2(294., 380.), 1., 1.);
+        let mut bar = ActivityBar::default();
+        window.run(vec![], |ui| {
+            let top = ui.next_widget_position().y;
+            bar.show(ui, Language::English, [None; 3]);
+            for view in [View::Files, View::SourceControl, View::Search] {
+                let tab = ui.ctx().read_response(ui.scope_id().with(view)).unwrap().rect;
+                assert_eq!(tab.top(), top + 4.);
+                assert_eq!(tab.bottom(), top + 34.);
+            }
+        });
+    }
+
+    #[test]
     fn glyphs_render_at_supported_scales() {
         for scale in [1., 1.5, 2.] {
-            for source in [FILES, SEARCH] {
+            for source in [FILES, SEARCH, SOURCE_CONTROL] {
                 let image = crate::ide::svg::render(source, scale).unwrap();
                 assert_eq!(image.resolution(), [(16. * scale) as usize; 2]);
                 assert!(image.pixels().iter().any(|pixel| pixel.a() > 128));

@@ -22,7 +22,8 @@ IDE/
 │   │   │   ├── theme/                           # Palettes, accents, fonts and dimensions.
 │   │   │   ├── components/                      # Reusable controls, SVG rendering and notices.
 │   │   │   └── motion/                          # Motion preferences and easing.
-│   │   ├── tasks/                               # Planned shared background jobs and cancellation.
+│   │   ├── lines/                               # Line insertion and LF or CRLF handling.
+│   │   ├── tasks/                               # Background job priorities and cancellation.
 │   │   └── window/
 │   │       ├── src/                             # Native controls, window state, appearance and connectivity.
 │   │       │   ├── dialog.rs                    # Secondary dialog windows and focus.
@@ -37,12 +38,17 @@ IDE/
 │   │   │   │   ├── session.rs                   # Active root, profile lifecycle and pending requests.
 │   │   │   │   ├── tasks.rs                     # Background folder opens and branch reads.
 │   │   │   │   ├── tree/                        # Lazy listings, natural ordering and change reconciliation.
-│   │   │   │   ├── watch/                       # Filesystem events for loaded folders.
+│   │   │   │   ├── files/                       # File reads, version checks and atomic saves.
+│   │   │   │   ├── watch/                       # Changes to loaded folders and open files.
 │   │   │   │   ├── operations/                  # Create, rename, copy, move and trash.
 │   │   │   │   ├── history/                     # Recent projects for the active profile.
 │   │   │   │   ├── persistence/                 # Saved project sessions and per-root explorer state.
 │   │   │   │   └── storage.rs                   # Native paths and local state file I/O.
-│   │   │   ├── editor/                          # Planned document buffers, edits and undo history.
+│   │   │   ├── editor/src/                      # Document sessions and active document (app-editor).
+│   │   │   │   ├── document.rs                  # Text buffers, snapshots and revisions.
+│   │   │   │   ├── document/                    # Line and column indexing, editing, undo and search.
+│   │   │   │   │   └── syntax/                  # Incremental parsing, highlighting and symbols.
+│   │   │   │   └── persistence/                 # Local sessions and recovery drafts.
 │   │   │   ├── search/                          # Planned project queries and incremental results.
 │   │   │   └── git/                             # Planned repository operations and change notifications.
 │   │   ├── terminal/                            # Planned terminal support.
@@ -58,7 +64,7 @@ IDE/
 │   │           └── share_code/                  # Planned code image export.
 │   │
 │   └── ui/                                      # Desktop application UI (app-ui).
-│       ├── build.rs                             # Generate the explorer icon catalog from its manifest.
+│       ├── build.rs                             # Generate the shared file and folder icon catalog.
 │       └── src/
 │           ├── lib.rs                           # Public App and window exports.
 │           ├── app/                             # App lifetime, navigation and service coordination.
@@ -66,17 +72,26 @@ IDE/
 │           │   ├── connectivity.rs              # Connectivity tracking and recovery events per account.
 │           │   ├── profile.rs                   # Profile loading, workspace preparation and sign-out.
 │           │   ├── project.rs                   # Project action dispatch and restart readiness.
+│           │   ├── editor.rs                    # Open documents and coordinate editor requests.
+│           │   ├── editor/                      # Analysis, saves, external changes, recovery and closing.
 │           │   ├── voice.rs                     # Voice errors and background recovery.
 │           │   └── cloud_sync/                  # Background sync for the active profile.
 │           │       ├── controls_keymaps/        # Shortcuts, action wheels and conflict review.
 │           │       ├── notes/                   # Note uploads and downloads.
 │           │       └── appearance/              # Planned appearance preferences across devices.
-│           ├── onboarding/                      # First-run flow, screens, scenes and widgets.
+│           ├── onboarding/                      # First-run flow, screens and scenes.
+│           │   └── components/                  # Controls shared across onboarding screens.
+│           │       ├── audio_controls/          # Music and animation playback controls.
+│           │       └── navigation/              # Back and Continue buttons and keyboard navigation.
 │           ├── test_support.rs                  # UI test helpers and simulated audio.
 │           └── ide/                             # IDE layout and panel placement.
 │               ├── mod.rs                       # Compose the IDE and return user actions.
-│               ├── shortcuts.rs                 # Workspace shortcuts and close-project command.
-│               ├── svg.rs                       # Monochrome IDE artwork and icon painting.
+│               ├── shortcuts.rs                 # Global and workspace shortcut handling.
+│               ├── components/                  # Visual components shared across IDE regions.
+│               │   ├── file_icons/              # Icon lookup, contrast and caching for the tree and tabs.
+│               │   ├── radar/                   # Metric labels, values, icons and popup frame for both bars.
+│               │   ├── slanted_tab/             # Tab geometry and accent shared by the bars and editor.
+│               │   └── svg/                     # Monochrome IDE artwork and icon painting.
 │               ├── title_bar/                   # Compose the three regions and coordinate overlays.
 │               │   ├── left/
 │               │   │   ├── tools/               # Radar, settings and quick menu.
@@ -86,13 +101,12 @@ IDE/
 │               │   │   │   │   ├── modal/       # Dialog layout, dismissal and focus.
 │               │   │   │   │   └── sections/    # Preferences, shortcuts and account controls.
 │               │   │   │   └── menu/            # Quick preferences, About and update checks.
-│               │   │   └── mode/                # Code and Zen selector.
+│               │   │   └── mode/                # CODE and ZEN selector with a shared toggle shortcut.
 │               │   ├── mid/                     # Centered wordmark and expandable notch.
 │               │   └── right/
 │               │       ├── update/              # Update button, popup, progress and client integration.
 │               │       ├── panels/              # Left, bottom and right panel toggles.
 │               │       └── avatar/              # Profile picture, account menu and sign-out action.
-│               ├── radar.rs                     # Metric labels, values, icons and popup frame for both bars.
 │               ├── status_bar/                  # Accent logo, pinned readings and notification controls.
 │               │   ├── notifications/           # Bell badge, notification center, read state and floating notices.
 │               │   ├── radar_pin/               # Pinned readings, unpin menu and overflow summary.
@@ -100,28 +114,30 @@ IDE/
 │               ├── panels/                      # Visibility, sizing and interchangeable side panels.
 │               │   ├── panel_agents/            # Placeholder selection list, left by default.
 │               │   │   └── sidebar/             # Planned navigation and panel switching.
-│               │   ├── panel_explorer/          # Project navigation, on the right by default.
-│               │   │   ├── activity_bar/        # Active Files tab and inactive Search tab.
+│               │   ├── panel_explorer/          # Explorer view selection and headings, on the right by default.
+│               │   │   ├── activity_bar/        # Files, Source Control and Search tabs with shortcut hints.
 │               │   │   ├── project_view/        # Virtualized file tree and project actions.
-│               │   │   │   ├── header/          # Refresh and collapse menu.
+│               │   │   │   ├── header/          # New file and folder buttons, refresh and collapse menu.
 │               │   │   │   ├── rows.rs          # Expanded branches and visible row order.
 │               │   │   │   ├── selection.rs     # Navigation, selection and scroll position.
 │               │   │   │   ├── guides.rs        # Tree connectors and selection guides.
-│               │   │   │   ├── icons/           # Icon resolution, contrast and texture cache.
-│               │   │   │   ├── context_menu/    # File and folder commands.
+│               │   │   │   ├── context_menu/    # Commands for entries and empty tree space.
 │               │   │   │   ├── inline_edit/     # Create and rename fields.
 │               │   │   │   └── transfer/        # Clipboard, progress and trash confirmation.
 │               │   │   ├── search_view/         # Planned search controls and results.
-│               │   │   └── git_view/            # Planned source control view.
+│               │   │   └── git_view/            # Planned Git status and repository actions.
 │               │   └── panel_bottom/            # Resizable area below the central workspace.
 │               └── workspace/                   # Central view, opening status and recovery actions.
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.
 │                   ├── empty/                   # Open project with no document selected.
-│                   └── code_editor/             # Planned document rendering and editing controls.
+│                   └── code_editor/             # Visible text, input, selection, search and menus.
+│                       ├── tabs/                # Preview, pinning, reordering and closing.
+│                       ├── breadcrumbs/         # File path and current symbol.
+│                       └── minimap/             # Document overview and scroll navigation.
 ├── assets/                                      # Artwork, fonts and audio.
 │   ├── app-icon/                                # Native window, desktop and installer icons.
-│   ├── icons/                                   # Interface icons and explorer artwork.
-│   │   ├── explorer/                            # File and folder SVGs and association manifest.
+│   ├── icons/                                   # Interface and filesystem icons.
+│   │   ├── filesystem/                          # File and folder SVGs and association manifest.
 │   │   ├── layout/                              # Icons grouped by the component that displays them.
 │   │   │   ├── panels/                          # Controls for the agents, explorer and bottom panels.
 │   │   │   ├── status-bar/                      # Notification bell.

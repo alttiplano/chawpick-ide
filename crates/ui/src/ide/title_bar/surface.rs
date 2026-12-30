@@ -1,3 +1,4 @@
+use crate::ide::slanted_tab;
 use app_design::motion::MotionPreference;
 use app_design::theme::{self, Accent, Palette};
 use app_preferences::Mode;
@@ -191,37 +192,21 @@ fn face(ui: &Ui, points: [Pos2; 4], response: &Response, mode: Option<Mode>, opa
     painter.add(Shape::closed_line(points.to_vec(), stroke));
 }
 
-pub(super) fn mode(
-    ui: &Ui,
-    points: [Pos2; 4],
-    response: &Response,
-    mode: Mode,
-    selected: bool,
-    motion: MotionPreference,
-) {
+pub(super) fn mode(ui: &Ui, response: &Response, mode: Mode, selected: bool, motion: MotionPreference) {
     let progress = transition(ui, response, selected, motion);
     let hover = if response.hovered() { 1. } else { 0. };
-    face(ui, points, response, Some(mode), progress.max(hover), hover);
+    let points = slanted_tab::points(response.rect);
+    let [base_left, left, right, base_right] = points;
+    face(
+        ui,
+        [left, right, base_right, base_left],
+        response,
+        Some(mode),
+        progress.max(hover),
+        hover,
+    );
     if selected && progress > 0. {
-        let accent = Accent::of(ui.ctx());
-        let line = accent.lerp_to_gamma(Color32::BLACK, 0.18).gamma_multiply(progress);
-        let tint = accent.lerp_to_gamma(Color32::BLACK, 0.22);
-        let mut glow = Mesh::default();
-        let width = response.rect.width().min(52.);
-        for step in 0..=10 {
-            let t = step as f32 / 10.;
-            let inset = vec2(width * t, 0.);
-            let color = tint.gamma_multiply(progress * 0.34 * (1. - t).powi(4));
-            let index = glow.vertices.len() as u32;
-            glow.colored_vertex(points[1] - inset, color);
-            glow.colored_vertex(points[2] - inset, color);
-            if step > 0 {
-                glow.add_triangle(index - 2, index - 1, index);
-                glow.add_triangle(index, index - 1, index + 1);
-            }
-        }
-        ui.painter().add(glow);
-        ui.painter().line_segment([points[1], points[2]], (2., line));
+        slanted_tab::paint_accent(ui.painter(), points, Accent::of(ui.ctx()).gamma_multiply(progress));
     }
 }
 

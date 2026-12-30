@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AccentChoice {
-    #[default]
     Blue,
+    #[default]
     Orange,
     Green,
 }
@@ -59,6 +59,8 @@ pub struct Preferences {
     pub theme: ThemeChoice,
     pub accent: AccentChoice,
     pub explorer_side: ExplorerSide,
+    pub minimap_hidden: bool,
+    pub sticky_scroll_hidden: bool,
     pub panel_sizes: PanelSizes,
     pub onboarding_step: OnboardingStep,
     pub animation_paused: bool,
@@ -141,11 +143,22 @@ pub enum Companion {
     Orbit,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Pet {
     pub companion: Companion,
     pub name: String,
     pub color: AccentChoice,
     pub follow: bool,
+}
+
+impl Default for Pet {
+    fn default() -> Self {
+        Self {
+            companion: Companion::None,
+            name: String::new(),
+            color: AccentChoice::Blue,
+            follow: false,
+        }
+    }
 }

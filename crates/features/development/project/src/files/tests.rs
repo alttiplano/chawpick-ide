@@ -1,0 +1,107 @@
+use super::*;
+use crate::Session;
+use std::{cell::Cell, fs, sync::mpsc, time::Duration};
+
+fn fixture(data: &[u8]) -> (tempfile::TempDir, Session, FileRequest) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input");
+    fs::write(&path, data).unwrap();
+    let mut project = Session::default();
+    let (wake, ready) = mpsc::channel();
+    project.open(&[dir.path().into()], move || wake.send(()).unwrap());
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    let tree = project.tree().unwrap();
+    assert!(tree.file_request(tree.root().id()).is_none());
+    let request = tree.file_request(tree.find_path(&path).unwrap()).unwrap();
+    (dir, project, request)
+}
+
+#[test]
+fn preserves_bom_line_endings_final_line_and_split_utf8() {
+    for text in ["", "\u{feff}", "a\r\nb\nc\r\nlast", "last\n", "\u{feff}\u{feff}a"] {
+        let (_dir, _session, file) = fixture(text.as_bytes());
+        let data = file.read(|| false).unwrap();
+        assert_eq!(data.bom, text.starts_with('\u{feff}'));
+        assert_eq!(data.blocks.concat(), text.strip_prefix('\u{feff}').unwrap_or(text));
+        assert_eq!(data.version.bytes, text.len() as u64);
+    }
+    let text = "a".repeat(65535) + "💡中文" + &"ñ".repeat(600_000);
+    let (_dir, _session, file) = fixture(text.as_bytes());
+    let data = file.read(|| false).unwrap();
+    assert!(data.blocks.len() > 16);
+    assert_eq!(data.blocks.concat(), text);
+}
+
+#[test]
+fn failures_keep_the_active_tree_and_can_be_retried() {
+    let (dir, session, file) = fixture(&[]);
+    for (data, error) in [
+        (b"a\0b".as_slice(), ReadError::Binary),
+        (b"\xff", ReadError::InvalidUtf8),
+        (b"\xc3", ReadError::InvalidUtf8),
+    ] {
+        fs::write(file.path(), data).unwrap();
+        assert_eq!(file.read(|| false).err(), Some(error));
+    }
+    fs::File::create(file.path())
+        .unwrap()
+        .set_len(129 * 1024 * 1024)
+        .unwrap();
+    assert_eq!(file.read(|| false).err(), Some(ReadError::TooLarge));
+    fs::remove_file(file.path()).unwrap();
+    assert_eq!(file.read(|| false).err(), Some(ReadError::NotFound));
+    assert_eq!(session.root(), Some(dir.path()));
+    fs::write(file.path(), b"retry").unwrap();
+    assert_eq!(file.read(|| false).unwrap().blocks, ["retry"]);
+}
+
+#[test]
+fn stops_between_blocks_and_rejects_replacements() {
+    let (dir, _session, file) = fixture(&vec![1; 150_000]);
+    let calls = Cell::new(0);
+    assert_eq!(
+        file.read(|| calls.replace(calls.get() + 1) == 2).err(),
+        Some(ReadError::Cancelled)
+    );
+    let moved = dir.path().join("moved");
+    calls.set(0);
+    let result = file.read(|| {
+        if calls.replace(calls.get() + 1) == 2 {
+            fs::rename(file.path(), &moved).unwrap();
+            fs::write(file.path(), b"new").unwrap();
+        }
+        false
+    });
+    assert_eq!(result.err(), Some(ReadError::Changed));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn denies_links_including_replaced_parent_and_permission_failures() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (dir, _session, mut file) = fixture(b"text");
+    fs::set_permissions(file.path(), fs::Permissions::from_mode(0o000)).unwrap();
+    if !rustix::process::geteuid().is_root() {
+        assert_eq!(file.read(|| false).err(), Some(ReadError::PermissionDenied));
+    }
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("file");
+    fs::write(&target, b"outside").unwrap();
+    fs::remove_file(file.path()).unwrap();
+    symlink(&target, file.path()).unwrap();
+    assert_eq!(file.read(|| false).err(), Some(ReadError::UnsafeTarget));
+    symlink(outside.path(), dir.path().join("branch")).unwrap();
+    file.path = dir.path().join("branch/file");
+    assert_eq!(file.read(|| false).err(), Some(ReadError::UnsafeTarget));
+    file.path = dir.path().join("../other");
+    assert_eq!(file.read(|| false).err(), Some(ReadError::UnsafeTarget));
+}
+
+#[test]
+fn insufficient_budget_never_exposes_a_partial_document() {
+    let text = "a".repeat(65536) + "尾";
+    let (_dir, _session, file) = fixture(text.as_bytes());
+    assert_eq!(file.read_with_budget(65536, || false).err(), Some(ReadError::TooLarge));
+    assert_eq!(file.read(|| false).unwrap().blocks.concat(), text);
+}

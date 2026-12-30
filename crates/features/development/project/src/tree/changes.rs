@@ -72,6 +72,7 @@ impl Tree {
             id,
             name: change.name,
             kind: change.kind,
+            ignored: change.ignored,
         };
         let index = listing.nodes.partition_point(|n| sorting::compare(n, &node).is_lt());
         listing.nodes.insert(index, node);

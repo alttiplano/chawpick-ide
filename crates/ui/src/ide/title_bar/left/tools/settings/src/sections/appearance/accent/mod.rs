@@ -9,9 +9,9 @@ pub(in crate::sections) fn choose(ui: &mut Ui, lang: Language, current: &mut Acc
         ui.spacing_mut().item_spacing.x = 8.;
         ui.spacing_mut().interact_size.y = 32.;
         for (choice, accent, key) in [
-            (AccentChoice::Blue, Accent::Blue, Text::AccentBlue),
             (AccentChoice::Orange, Accent::Orange, Text::AccentOrange),
             (AccentChoice::Green, Accent::Green, Text::AccentGreen),
+            (AccentChoice::Blue, Accent::Blue, Text::AccentBlue),
         ] {
             if color_button(ui, lang.text(key), accent, *current == choice) {
                 *current = choice;

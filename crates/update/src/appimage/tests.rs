@@ -28,7 +28,7 @@ fn reject_other_cpu_even_with_valid_appimage_magic() {
 }
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
     let path = dir.path().join("My IDE.AppImage");
     fs::write(&path, bytes(1)).unwrap();

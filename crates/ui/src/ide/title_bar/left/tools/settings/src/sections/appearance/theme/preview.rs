@@ -1,4 +1,4 @@
-use super::super::syntax::{DAY_CODE, NIGHT_CODE, Syntax};
+use app_design::theme::syntax::Syntax;
 use std::sync::LazyLock;
 
 use app_preferences::ThemeChoice;
@@ -40,8 +40,11 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: ThemeChoice, reveal: 
         } else {
             (DAY_SKY, DAY_INK)
         };
-        let syntax = if night { &NIGHT_CODE } else { &DAY_CODE };
-        let sky = sky.lerp_to_gamma(syntax.background, reveal);
+        let syntax = Syntax::get(
+            if night { egui::Theme::Dark } else { egui::Theme::Light },
+            app_design::theme::Accent::current(painter.ctx()),
+        );
+        let sky = sky.lerp_to_gamma(syntax.canvas, reveal);
         let half = if !split {
             rect
         } else if night {
@@ -97,20 +100,20 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: ThemeChoice, reveal: 
 fn paint_code(painter: &Painter, rect: Rect, syntax: &Syntax, reveal: f32) {
     let scale = (rect.width() / SWATCH_WIDTH).min(rect.height() * SWATCH_ASPECT / SWATCH_WIDTH);
     let font = FontId::monospace(SWATCH_CODE_SIZE * scale);
-    let gutter = syntax.text.gamma_multiply(0.44);
+    let gutter = syntax.line_number;
     let mut job = LayoutJob::default();
     for (text, color) in [
         ("1  ", gutter),
-        ("fn ", syntax.keyword),
-        ("main", syntax.function),
+        ("fn ", syntax.ink("rust", "keyword").color),
+        ("main", syntax.ink("rust", "function").color),
         ("() {\n", syntax.text),
         ("2  ", gutter),
-        ("  let ", syntax.keyword),
+        ("  let ", syntax.ink("rust", "keyword").color),
         ("n = ", syntax.text),
-        ("7", syntax.number),
+        ("7", syntax.ink("rust", "number").color),
         (";\n", syntax.text),
         ("3  ", gutter),
-        ("  dbg!", syntax.macro_name),
+        ("  dbg!", syntax.ink("rust", "function.macro").color),
         ("(n);\n", syntax.text),
         ("4  ", gutter),
         ("}", syntax.text),

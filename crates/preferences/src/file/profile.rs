@@ -22,6 +22,8 @@ impl Change {
             | Self::Theme(_)
             | Self::Accent(_)
             | Self::ExplorerSide(_)
+            | Self::MinimapHidden(_)
+            | Self::StickyScrollHidden(_)
             | Self::PanelSizes(_)
             | Self::Controls(_)
             | Self::AgentShortcuts(_)

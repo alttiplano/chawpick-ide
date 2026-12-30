@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod appimage;
 #[cfg(target_os = "linux")]
+pub use appimage::running_appimage;
+#[cfg(target_os = "linux")]
 mod deb;
 #[cfg(all(target_os = "linux", feature = "deb-helper"))]
 pub use deb::helper::run_deb_helper;

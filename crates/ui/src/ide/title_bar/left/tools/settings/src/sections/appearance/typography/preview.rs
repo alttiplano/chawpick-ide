@@ -1,5 +1,5 @@
-use super::super::syntax::{DAY_CODE, NIGHT_CODE, Syntax};
 use super::picker::family_name;
+use app_design::theme::syntax::Syntax;
 use app_design::theme::{Accent, Palette, fonts};
 use app_i18n::{Language, Text};
 use app_preferences::FontChoice;
@@ -11,9 +11,9 @@ use egui::{
 pub(super) fn show(ui: &mut Ui, lang: Language, choice: FontChoice, code: bool) {
     let palette = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
-    let syntax = if ui.visuals().dark_mode { &NIGHT_CODE } else { &DAY_CODE };
+    let syntax = Syntax::of(ui.ctx());
     let fill = if code {
-        syntax.background
+        syntax.canvas
     } else {
         palette.background.lerp_to_gamma(palette.foreground, 0.035)
     };
@@ -63,20 +63,20 @@ pub(super) fn show(ui: &mut Ui, lang: Language, choice: FontChoice, code: bool) 
 }
 
 fn sample_code(font: FontId, syntax: &Syntax) -> LayoutJob {
-    let gutter = syntax.text.gamma_multiply(0.55);
+    let gutter = syntax.line_number;
     let mut job = LayoutJob::default();
     for (text, color) in [
         ("1  ", gutter),
-        ("fn ", syntax.keyword),
-        ("main", syntax.function),
+        ("fn ", syntax.ink("rust", "keyword").color),
+        ("main", syntax.ink("rust", "function").color),
         ("() {\n", syntax.text),
         ("2  ", gutter),
-        ("  let ", syntax.keyword),
+        ("  let ", syntax.ink("rust", "keyword").color),
         ("sea = ", syntax.text),
-        ("7", syntax.number),
+        ("7", syntax.ink("rust", "number").color),
         (";\n", syntax.text),
         ("3  ", gutter),
-        ("  println!", syntax.macro_name),
+        ("  println!", syntax.ink("rust", "function.macro").color),
         ("(\"{sea}\");\n", syntax.text),
         ("4  ", gutter),
         ("}", syntax.text),

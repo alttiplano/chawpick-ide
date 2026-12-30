@@ -1,74 +1,40 @@
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use std::{io, thread};
+use app_tasks::{Executor, Group, Priority};
+use std::io;
 
-type Job = Box<dyn FnOnce() + Send>;
-
-#[derive(Default)]
-struct Queue {
-    running: u8,
-    open: Option<Job>,
-    reads: VecDeque<Job>,
+pub(super) struct FolderTasks {
+    roots: Group,
+    branches: Group,
 }
 
-/// A new root takes precedence over queued branch reads. Workers exit when idle.
-#[derive(Default)]
-pub(super) struct FolderTasks(Arc<Mutex<Queue>>);
+impl Default for FolderTasks {
+    fn default() -> Self {
+        Self::new(&Executor::default())
+    }
+}
 
 impl FolderTasks {
+    pub(super) fn new(executor: &Executor) -> Self {
+        Self {
+            roots: executor.group(Priority::Urgent, 1),
+            branches: executor.group(Priority::Normal, 32),
+        }
+    }
+
     pub(super) fn open(&self, job: impl FnOnce() + Send + 'static) -> io::Result<()> {
-        self.start(Box::new(job), true)
+        self.cancel_open();
+        self.roots.submit(move |_| job())
     }
 
     pub(super) fn read(&self, job: impl FnOnce() + Send + 'static) -> io::Result<()> {
-        self.start(Box::new(job), false)
-    }
-
-    fn start(&self, job: Job, opening: bool) -> io::Result<()> {
-        let mut queue = self.0.lock().expect("folder tasks");
-        if queue.running == 2 {
-            if opening {
-                queue.open = Some(job);
-            } else if queue.reads.len() < 32 {
-                queue.reads.push_back(job);
-            } else {
-                return Err(io::ErrorKind::WouldBlock.into());
-            }
-            return Ok(());
-        }
-
-        let shared = Arc::clone(&self.0);
-        thread::Builder::new().name("project-folder".into()).spawn(move || {
-            job();
-            loop {
-                let next = {
-                    let mut queue = shared.lock().expect("folder tasks");
-                    let Some(next) = queue.open.take().or_else(|| queue.reads.pop_front()) else {
-                        queue.running -= 1;
-                        return;
-                    };
-                    next
-                };
-                next();
-            }
-        })?;
-        queue.running += 1;
-        Ok(())
+        self.branches.submit(move |_| job())
     }
 
     pub(super) fn cancel_open(&self) {
-        self.0.lock().expect("folder tasks").open = None;
+        self.roots.cancel();
     }
 
     pub(super) fn cancel_reads(&self) {
-        self.0.lock().expect("folder tasks").reads.clear();
-    }
-}
-
-impl Drop for FolderTasks {
-    fn drop(&mut self) {
-        self.cancel_open();
-        self.cancel_reads();
+        self.branches.cancel();
     }
 }
 

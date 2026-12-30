@@ -5,11 +5,11 @@ pub(in crate::onboarding) use carousel::{Ask, Carousel, Choices, Signals};
 use app_i18n::{Language, Text};
 use eframe::egui::{Ui, Vec2, pos2, vec2};
 
+use crate::onboarding::components::navigation;
 use crate::onboarding::flow::Step;
 use crate::onboarding::layout;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::onboarding::widgets::navigation;
 use carousel::Layout;
 
 pub(in crate::onboarding) fn needs(ui: &Ui, palette: &Palette, language: Language) -> Vec2 {

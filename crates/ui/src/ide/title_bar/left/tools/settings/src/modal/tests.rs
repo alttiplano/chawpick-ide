@@ -304,7 +304,7 @@ fn shortcut_search_shares_the_global_and_modes_heading_space() {
                     .unwrap()
                     .rect;
                 let modes = find(&output.widgets, lang.text(Text::ShortcutModes)).rect;
-                let row = find(&output.widgets, lang.text(Text::SwitchCode)).rect;
+                let row = find(&output.widgets, lang.text(Text::ToggleMode)).rect;
                 let field = output
                     .shapes
                     .iter()
@@ -318,7 +318,8 @@ fn shortcut_search_shares_the_global_and_modes_heading_space() {
                     .unwrap();
                 assert!(field.left() > modes.right());
                 assert!((field.center().y - heading.union(modes).center().y).abs() < 2.);
-                assert!(field.bottom() > modes.center().y && field.bottom() < row.top());
+                assert!(field.bottom() > modes.top() && field.bottom() < row.top());
+                assert!(modes.top() - heading.bottom() >= 14.);
                 assert!((field.right() - row.right() - 7.).abs() < 1.);
             }
         }
@@ -334,7 +335,7 @@ fn both_searches_clear_and_handle_escape_before_settings() {
         let restored = if sidebar {
             "Appearance"
         } else {
-            Language::English.text(Text::SwitchCode)
+            Language::English.text(Text::ToggleMode)
         };
         if sidebar {
             let field = h
@@ -373,11 +374,44 @@ fn both_searches_clear_and_handle_escape_before_settings() {
 }
 
 #[test]
+fn fixed_sidebar_link_jumps_to_the_list_and_search_keeps_one_heading() {
+    let mut h = Harness::new();
+    for (size, theme) in [
+        (app_window::INITIAL_SIZE, Theme::Dark),
+        (app_window::MIN_SIZE, Theme::Light),
+    ] {
+        h.window.resize(size, 1., 1.);
+        h.window.set_theme(theme);
+        h.click("Fixed");
+        let widgets = h.draw(vec![]);
+        assert_eq!(h.dialog.nav.group, Text::FixedKeys);
+        let title = find(&widgets, "Fixed shortcuts").rect;
+        let workspace = find(&widgets, "Workspace").rect;
+        assert!(h.window.screen().contains_rect(title));
+        assert!(workspace.top() - title.bottom() >= 14.);
+        h.press(egui::Key::F, egui::Modifiers::CTRL);
+        h.draw(vec![]);
+        h.draw(vec![Event::Text("F2".into())]);
+        let results = h.draw(vec![]);
+        let headings: Vec<_> = results.iter().filter(|w| w.text == "Fixed shortcuts").collect();
+        assert_eq!(
+            headings.iter().filter(|w| w.role == egui::Role::Label).count(),
+            1,
+            "{headings:?}"
+        );
+        find(&results, "Explorer");
+        h.click("Global");
+        assert_eq!(h.dialog.nav.group, Text::GlobalKeys);
+        find(&h.draw(vec![]), "Modes");
+    }
+}
+
+#[test]
 fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     let left = Language::English.text(Text::ToggleLeft);
-    let code = Language::English.text(Text::SwitchCode);
+    let code = Language::English.text(Text::ToggleMode);
     h.click("Global");
     h.press(Key::F, Modifiers::CTRL);
     let results = h.draw(vec![Event::Text("aLt + Q".into())]);
@@ -427,12 +461,12 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     use app_preferences::Controls;
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
-    let code = Language::English.text(Text::SwitchCode);
+    let code = Language::English.text(Text::ToggleMode);
     let menu = Language::English.text(Text::ToggleStartMenu);
     h.click("Global");
     h.click(code);
     h.press(Key::Backtick, app_window::test_support::PRIMARY_MODIFIER);
-    let ctrl = h.store.preferences().controls.modes[0].unwrap();
+    let ctrl = h.store.preferences().controls.toggle_mode.unwrap();
     assert_eq!(ctrl.to_string(), format!("{}+`", app_preferences::Shortcut::PRIMARY));
 
     let press = |key, physical_key, modifiers| {
@@ -452,14 +486,14 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
         Key::Quote,
         app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
     ));
-    assert_eq!(h.store.preferences().controls.modes[0], Some(ctrl));
+    assert_eq!(h.store.preferences().controls.toggle_mode, Some(ctrl));
     h.draw(press(
         Key::Pipe,
         Key::Backtick,
         app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
     ));
     assert_eq!(
-        h.store.preferences().controls.modes[0].unwrap().to_string(),
+        h.store.preferences().controls.toggle_mode.unwrap().to_string(),
         format!(
             "{}+{}+`",
             app_preferences::Shortcut::PRIMARY,
@@ -488,27 +522,22 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     ));
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.start_menu, None);
-    assert_eq!(controls.modes[0], Some(Controls::DEFAULT_START_MENU));
+    assert_eq!(controls.toggle_mode, Some(Controls::DEFAULT_START_MENU));
 }
 
 #[test]
-fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
+fn mode_toggle_can_take_an_explorer_key_and_be_cleared_and_reset() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
-    let code = Language::English.text(Text::SwitchCode);
-    let zen = Language::English.text(Text::SwitchZen);
-    let rows = h.draw(vec![]);
-    assert!(find(&rows, code).rect.bottom() < find(&rows, zen).rect.top());
-    assert!(find(&rows, zen).rect.bottom() < find(&rows, Language::English.text(Text::ToggleLeft)).rect.top());
-    h.click(zen);
+    let toggle = Language::English.text(Text::ToggleMode);
+    h.click(toggle);
     h.press(Key::Num1, Modifiers::ALT);
-    assert_eq!(
-        h.store.preferences().controls.modes,
-        [None, app_preferences::Controls::default_modes()[0]]
-    );
-    h.click(zen);
+    let controls = &h.store.preferences().controls;
+    assert_eq!(controls.toggle_mode, app_preferences::Controls::default_explorer()[0]);
+    assert_eq!(controls.explorer[0], None);
+    h.click(toggle);
     h.click(Language::English.text(Text::ClearSlot));
-    assert_eq!(h.store.preferences().controls.modes, [None; 2]);
+    assert_eq!(h.store.preferences().controls.toggle_mode, None);
     h.click(Language::English.text(Text::ResetKeys));
     assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
 }
@@ -517,6 +546,7 @@ fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
 fn shortcut_recording_transfers_keys_and_restores_defaults() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
+    h.click("Global");
     let left = Language::English.text(Text::ToggleLeft);
     assert!(h.dialog.allows_start_menu(h.window.context()));
     h.click(left);
@@ -531,9 +561,9 @@ fn shortcut_recording_transfers_keys_and_restores_defaults() {
     assert_eq!(h.store.preferences().controls.panels[0], None);
     assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(left);
-    h.press(Key::R, Modifiers::ALT | Modifiers::SHIFT);
+    h.press(Key::T, Modifiers::ALT | Modifiers::SHIFT);
     let replacement = h.store.preferences().controls.panels[0].unwrap();
-    assert_eq!(replacement.key, 'R');
+    assert_eq!(replacement.key, 'T');
     assert!(replacement.shift);
     assert_eq!(h.store.preferences().controls.panels[1], Some(combo));
     h.click(Language::English.text(Text::ResetKeys));
@@ -691,8 +721,8 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     h.draw(vec![]);
     assert_eq!(h.dialog.nav.group, Text::AccentColor);
-    h.click("Orange");
-    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Orange);
+    h.click("Blue");
+    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Blue);
 }
 
 #[test]
@@ -708,8 +738,7 @@ fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
     let mut bottom = 0.;
     for label in [
         "Modes",
-        "Switch to CODE",
-        "Switch to ZEN",
+        "Toggle CODE / ZEN",
         "Panels",
         "Toggle left panel",
         "Toggle bottom panel",
@@ -717,6 +746,10 @@ fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
         "Action wheels",
         "Default",
         "Desktop",
+        "Explorer",
+        "Files",
+        "Source Control",
+        "Search",
     ] {
         let rect = find(&widgets, label).rect;
         assert!(rect.top() >= bottom, "{label}");
@@ -946,7 +979,7 @@ fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
     let mut h = Harness::new();
     h.click("Appearance");
     for (theme, label, choice, offset) in [
-        (Theme::Light, "Orange", AccentChoice::Orange, 19.),
+        (Theme::Light, "Blue", AccentChoice::Blue, 19.),
         (Theme::Dark, "Green", AccentChoice::Green, 5.),
     ] {
         h.window.set_theme(theme);
@@ -1625,7 +1658,7 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
         .unwrap()
         .rect;
     let bar_y = default_tab.bottom() - 4.;
-    let accent = Accent::Blue.color(Theme::Dark);
+    let accent = Accent::default().color(Theme::Dark);
     let mut on_default = false;
     for _ in 0..32 {
         h.press(Key::Tab, Modifiers::NONE);
@@ -1721,6 +1754,7 @@ fn clearing_down_from_a_full_wheel_keeps_balanced_add_buttons_and_inserts_into_a
 fn restoring_one_shortcut_preserves_other_changes_and_handles_a_transfer() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
+    h.click("Global");
     let left = Language::English.text(Text::ToggleLeft);
     let bottom = Language::English.text(Text::ToggleBottom);
     h.click(left);
@@ -1781,7 +1815,7 @@ fn wheel_action_focus_marks_the_row_without_covering_the_assigned_color() {
         h.click("Action wheel");
         h.press(Key::ArrowRight, Modifiers::NONE);
         let palette = Palette::for_theme(theme);
-        let accent = Accent::Blue.color(theme);
+        let accent = Accent::default().color(theme);
         for (key, label, fill) in [
             (Key::ArrowDown, "Left panel", palette.control_pressed),
             (Key::ArrowUp, "Settings", palette.background.lerp_to_gamma(accent, 0.16)),
@@ -2230,7 +2264,8 @@ fn settings_navigation_respects_text_fields_popups_theme_cards_and_disabled_grou
     let search_pos = h
         .draw(vec![])
         .into_iter()
-        .find(|w| w.role == egui::accesskit::Role::TextInput)
+        .filter(|w| w.role == egui::accesskit::Role::TextInput)
+        .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
         .unwrap()
         .rect
         .center();

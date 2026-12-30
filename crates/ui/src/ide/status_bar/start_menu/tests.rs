@@ -434,8 +434,9 @@ fn ctrl_delete_reaches_notes_instead_of_closing_the_project() {
     if let Event::Key { modifiers, .. } = &mut delete[0] {
         *modifiers = Modifiers::CTRL;
     }
+    let (_dir, project) = crate::ide::tests::active_project();
     window.frame(delete, |ui| {
-        assert!(!h.ide.close_project_pressed(ui.ctx()));
+        assert!(h.ide.workspace_shortcut(ui.ctx(), &project).is_none());
         assert!(ui.input(|i| i.key_pressed(Key::Delete)));
         h.ide
             .show_mini_apps(ui, lang, None, app_design::motion::MotionPreference::Reduced);

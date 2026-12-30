@@ -25,7 +25,7 @@ fn keyboard_expansion_and_retry_after_a_missing_folder() {
             let tree = session.tree().unwrap();
             let widgets = window.frame(events, |ui| {
                 view.set_root(Some(tree.root().id()));
-                load = load.or(view.show(ui, language, tree));
+                load = load.or(view.show(ui, language, tree, &mut Default::default()));
             });
             (widgets, load)
         };
@@ -71,6 +71,41 @@ fn finish(session: &mut Session, branch: Option<NodeId>) {
     }
     ready.recv_timeout(Duration::from_secs(10)).unwrap();
     session.poll();
+}
+
+#[test]
+fn refresh_preserves_the_rename_draft_and_cursor_on_the_same_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("file.rs");
+    std::fs::write(&original, []).unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let tree = session.tree().unwrap();
+    view.set_root(Some(tree.root().id()));
+    view.sync(tree);
+    view.start_edit(tree, 1, app_project::EditKind::Rename);
+    let window = Window::new(vec2(300., 400.), 1., 1.);
+    let mut draw = |session: &Session, events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            view.set_root(Some(session.tree().unwrap().root().id()));
+            let submitted = view.panel(ui, Language::English, session.tree(), &mut Default::default());
+            action = action.take().or(submitted);
+        });
+        (widgets, action)
+    };
+    draw(&session, vec![]);
+    draw(&session, vec![egui::Event::Text("draft".into())]);
+    std::fs::write(dir.path().join("another.rs"), []).unwrap();
+    finish(&mut session, None);
+    find(&draw(&session, vec![]).0, "another.rs");
+    draw(&session, vec![egui::Event::Text("2".into())]);
+    let (_, action) = draw(&session, press(egui::Key::Enter));
+    let Some(ProjectAction::Edit { target, name, .. }) = action else {
+        panic!("expected a rename")
+    };
+    assert_eq!(session.tree().unwrap().path(target).unwrap(), original);
+    assert_eq!(name, "draft2.rs");
 }
 
 #[test]
@@ -179,7 +214,9 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
         let mut action = None;
         let output = window.run(events, |ui| {
             view.set_root(Some(tree.root().id()));
-            action = view.show(ui, Language::English, tree).or(action);
+            action = view
+                .show(ui, Language::English, tree, &mut Default::default())
+                .or(action);
         });
         (output, action)
     };
@@ -221,7 +258,9 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let draw = |panels: &mut Panels, window: &Window, session: &Session, events| {
         let mut load = None;
         let out = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) = panels.show(ui, Language::English, session.tree()) {
+            if let Some(ProjectAction::LoadChildren(id)) =
+                panels.show(ui, Language::English, session.tree(), &mut Default::default())
+            {
                 load = Some(id);
             }
         });
@@ -244,6 +283,14 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let offset = view.offset;
     assert!(offset > 0.);
     assert_eq!(selection, Some(301));
+    for tab in ["Search", "Source Control", "Files"] {
+        let pos = find(&end, tab).rect.center();
+        draw(&mut panels, &window, &session, pointer(pos, Some(true)));
+        let widgets = draw(&mut panels, &window, &session, pointer(pos, Some(false))).0;
+        assert_eq!(widgets.iter().any(|w| w.text == "file299"), tab == "Files");
+        assert_eq!(panels.explorer.project.selected, selection);
+        assert_eq!(panels.explorer.project.offset, offset);
+    }
     panels.visibility.right = false;
     assert!(
         !draw(&mut panels, &window, &session, vec![])
@@ -301,10 +348,11 @@ fn measure_explorer_scroll() {
     view.select(tree, 9990);
     let window = Window::new(vec2(293., 700.), 1., 1.);
     let mut bar = super::super::activity_bar::ActivityBar::default();
+    let mut icons = Default::default();
     let mut frame = |view: &mut ProjectView, time: f64| {
         let out = window.run_at(time, vec![], |ui| {
-            bar.show(ui, Language::English);
-            view.panel(ui, Language::English, Some(tree));
+            bar.show(ui, Language::English, [None; 3]);
+            view.panel(ui, Language::English, Some(tree), &mut icons);
         });
         assert!(out.widgets.len() < 60);
         std::hint::black_box(window.context().tessellate(out.shapes, 1.));
@@ -347,7 +395,7 @@ fn truncated_names_offer_the_full_name_and_native_path() {
     let window = Window::new(vec2(160., 320.), 1., 1.);
     let mut draw = |time, events| {
         window.run_at(time, events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     let initial = draw(0., vec![]);
@@ -391,7 +439,7 @@ fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
             for width in [160., 480.] {
                 window.resize(vec2(width, 320.) * scale, scale, 1.);
                 let out = window.run(press(egui::Key::Enter), |ui| {
-                    assert!(view.panel(ui, language, Some(tree)).is_none());
+                    assert!(view.panel(ui, language, Some(tree), &mut Default::default()).is_none());
                 });
                 let label = find(&out.widgets, name).rect;
                 let state = find(&out.widgets, status).rect;
@@ -425,14 +473,14 @@ fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
     finish(&mut session, None);
     let window = Window::new(vec2(320., 320.), 1., 1.);
     let widgets = window.frame(vec![], |ui| {
-        view.panel(ui, Language::Spanish, session.tree());
+        view.panel(ui, Language::Spanish, session.tree(), &mut Default::default());
     });
     find(&widgets, "new.txt");
     assert!(!widgets.iter().any(|w| w.text == "No disponible"));
 }
 
 #[test]
-fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
+fn project_name_follows_the_accent_without_an_icon_when_collapsed_and_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let session = open(dir.path());
     let tree = session.tree().unwrap();
@@ -440,20 +488,23 @@ fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let window = Window::new(vec2(240., 320.), 1., 1.);
         window.context().set_theme(theme);
-        Accent::Orange.apply(window.context());
         let mut view = ProjectView::default();
         view.set_root(Some(tree.root().id()));
         for expanded in [true, false, true] {
-            let out = window.run(vec![], |ui| {
-                view.show(ui, Language::English, tree);
-            });
-            assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
-            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
-                egui::Shape::Text(t) if t.galley.text() == name && t.galley.job.sections[0].format.color == Accent::Blue.color(theme)
-            )));
-            assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
-                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
-            )));
+            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+                accent.apply(window.context());
+                let out = window.run(vec![], |ui| {
+                    view.show(ui, Language::English, tree, &mut Default::default());
+                });
+                assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
+                assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Text(t) if t.galley.text() == name
+                        && t.galley.job.sections[0].format.color == accent.color(theme)
+                )));
+                assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+                )));
+            }
             view.activate(tree, 0);
         }
     }
@@ -471,9 +522,10 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
     let window = Window::new(vec2(240., 320.), 1., 1.);
     let mut view = ProjectView::default();
     view.set_root(Some(tree.root().id()));
-    let draw = |view: &mut ProjectView| {
+    let mut icons = Default::default();
+    let mut draw = |view: &mut ProjectView| {
         let out = window.run(vec![], |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut icons);
         });
         out.shapes
             .iter()
@@ -493,6 +545,7 @@ fn visible_rows_share_file_textures_and_update_the_folder_on_expansion() {
     assert_ne!(closed[0], expanded[0]);
     assert_eq!(closed[1..], expanded[1..]);
     view.set_root(None);
+    drop(icons);
     assert!(
         closed
             .iter()
@@ -523,7 +576,7 @@ fn context_menu_targets_the_clicked_node_and_protects_the_root() {
     let mut draw = |events| {
         let mut copied = None;
         let widgets = window.frame(events, |ui| {
-            view.panel(ui, Language::English, Some(tree));
+            view.panel(ui, Language::English, Some(tree), &mut Default::default());
             ui.ctx().output(|o| {
                 for cmd in &o.commands {
                     if let egui::OutputCommand::CopyText(value) = cmd {
@@ -546,7 +599,11 @@ fn context_menu_targets_the_clicked_node_and_protects_the_root() {
         draw(right_click(pos, false));
         let menu = draw(vec![]).0;
         find(&menu, "Open Containing Folder");
-        assert_eq!(menu.iter().any(|w| w.text == "New Folder"), name != "other.rs");
+        assert_eq!(
+            menu.iter()
+                .any(|w| w.text == format!("New Folder {}", header::NEW_FOLDER)),
+            name != "other.rs"
+        );
         assert_eq!(menu.iter().any(|w| w.text.starts_with("Rename")), expected != ".");
         assert_eq!(menu.iter().any(|w| w.text.starts_with("Delete")), expected != ".");
         let button = find(&menu, action).rect.center();
@@ -566,7 +623,9 @@ fn edit_frame(
 ) -> crate::test_support::Output {
     let mut action = None;
     let output = window.run(events, |ui| {
-        action = view.panel(ui, Language::English, session.tree()).or(action.take());
+        action = view
+            .panel(ui, Language::English, session.tree(), &mut Default::default())
+            .or(action.take());
     });
     if let Some(ProjectAction::Edit { target, kind, name }) = action {
         let (wake, ready) = mpsc::channel();
@@ -588,13 +647,13 @@ fn menu_creates_folder_then_file_and_f2_preserves_last_extension() {
     let mut view = ProjectView::default();
     let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
     for (parent, command, name) in [
-        (root.as_str(), "New Folder", "branch"),
-        ("branch", "New File", "例.test.rs"),
+        (root.as_str(), format!("New Folder {}", header::NEW_FOLDER), "branch"),
+        ("branch", format!("New File {}", header::NEW_FILE), "例.test.rs"),
     ] {
         let pos = find(&draw(vec![]).widgets, parent).rect.left_center() + vec2(32., 0.);
         draw(right_click(pos, true));
         draw(right_click(pos, false));
-        let button = find(&draw(vec![]).widgets, command).rect.center();
+        let button = find(&draw(vec![]).widgets, &command).rect.center();
         draw(pointer(button, Some(true)));
         draw(pointer(button, Some(false)));
         draw(vec![]);
@@ -630,10 +689,15 @@ fn duplicate_keeps_draft_in_a_separate_row_and_retries_with_live_icon() {
     view.sync(tree);
     view.start_edit(tree, 0, app_project::EditKind::NewFile);
     let icon = |out: crate::test_support::Output| {
+        let header_bottom = find(&out.widgets, "Explorer actions").rect.bottom();
         out.shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => Some(mesh.texture_id),
+                egui::Shape::Mesh(mesh)
+                    if mesh.texture_id != egui::TextureId::default() && mesh.calc_bounds().top() > header_bottom =>
+                {
+                    Some(mesh.texture_id)
+                }
                 _ => None,
             })
             .unwrap()
@@ -683,7 +747,7 @@ fn keyboard_menu_restores_tree_focus_and_root_cannot_be_renamed() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let draw = |view: &mut ProjectView, events| {
         window.frame(events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     draw(&mut view, vec![]);
@@ -723,7 +787,7 @@ fn keyboard_transfers_keep_the_destination_open_and_select_the_copy() {
         let mut view = ProjectView::default();
         let draw = |view: &mut ProjectView, session: &Session, events| {
             window.frame(events, |ui| {
-                view.show(ui, Language::English, session.tree().unwrap());
+                view.show(ui, Language::English, session.tree().unwrap(), &mut Default::default());
             })
         };
         draw(&mut view, &session, vec![]);
@@ -764,7 +828,7 @@ fn delete_requires_confirmation_and_restores_only_keyboard_focus() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let draw = |view: &mut ProjectView, events| {
         window.frame(events, |ui| {
-            view.show(ui, Language::English, tree);
+            view.show(ui, Language::English, tree, &mut Default::default());
         })
     };
     let focused = || window.context().memory(|m| m.focused());
@@ -868,7 +932,7 @@ fn trash_dialog_keeps_actions_aligned_below_long_names_after_resize() {
         let mut view = ProjectView::default();
         let mut draw = |window: &Window, events| {
             window.frame(events, |ui| {
-                view.show(ui, language, tree);
+                view.show(ui, language, tree, &mut Default::default());
             })
         };
         draw(&window, vec![]);
@@ -921,7 +985,9 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
     let draw = |panels: &mut Panels, session: &mut Session, window: &Window, events| {
         let mut load = None;
         let widgets = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) = panels.show(ui, Language::English, session.tree()) {
+            if let Some(ProjectAction::LoadChildren(id)) =
+                panels.show(ui, Language::English, session.tree(), &mut Default::default())
+            {
                 load = Some(id);
             }
         });
@@ -970,5 +1036,306 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
         assert!((view.offset / view.stride - 43.25).abs() < 0.01);
         assert_eq!(session.tree().unwrap().explorer_state(), &saved);
         assert_eq!(session.save_status(), app_project::SessionSave::Saved);
+    }
+}
+
+#[test]
+fn selecting_and_restoring_are_silent_but_click_and_enter_activate_native_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("字符.rs");
+    std::fs::write(&path, "x").unwrap();
+    let mut session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let mut view = ProjectView::default();
+    view.set_root(Some(tree.root().id()));
+    let window = Window::new(vec2(300., 400.), 1., 1.);
+    let draw = |view: &mut ProjectView, session: &Session, events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            let submitted = view.panel(ui, Language::English, session.tree(), &mut Default::default());
+            if let Some(ProjectAction::OpenFile(file, mode)) = submitted {
+                assert!(action.is_none());
+                action = Some((file.path().to_owned(), mode));
+            }
+        });
+        (widgets, action)
+    };
+    let (widgets, action) = draw(&mut view, &session, vec![]);
+    assert!(action.is_none());
+    let pos = find(&widgets, "字符.rs").rect.center();
+    draw(&mut view, &session, pointer(pos, Some(true)));
+    assert_eq!(
+        draw(&mut view, &session, pointer(pos, Some(false))).1.as_ref(),
+        Some(&(path.clone(), crate::ide::OpenMode::Preview))
+    );
+    for key in [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowRight] {
+        assert!(draw(&mut view, &session, press(key)).1.is_none());
+    }
+    assert_eq!(
+        draw(&mut view, &session, press(egui::Key::Enter)).1.as_ref(),
+        Some(&(path.clone(), crate::ide::OpenMode::Pin))
+    );
+    let root = tree.root().id();
+    let saved = view.take_state(tree).unwrap();
+    session.save_explorer(root, saved);
+    let mut restored = ProjectView::default();
+    restored.set_root(Some(root));
+    assert!(draw(&mut restored, &session, vec![]).1.is_none());
+    assert_eq!(restored.selection_path.as_ref(), Some(&path));
+}
+
+#[test]
+fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() {
+    use crate::ide::panels::Panels;
+    use app_preferences::ExplorerSide;
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("src").join("项目");
+    std::fs::create_dir_all(&parent).unwrap();
+    let file = parent.join("mod.rs");
+    std::fs::write(&file, "").unwrap();
+    for side in [ExplorerSide::Left, ExplorerSide::Right] {
+        let mut project = open(dir.path());
+        let mut panels = Panels::default();
+        panels.set_explorer_side(side);
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut icons = Default::default();
+        let mut draw = |panels: &mut Panels, project: &Session| {
+            let mut load = None;
+            let widgets = window.frame(vec![], |ui| {
+                match panels.show(ui, Language::English, project.tree(), &mut icons) {
+                    Some(ProjectAction::LoadChildren(id)) => load = Some(id),
+                    None => {}
+                    _ => panic!("revealing a path must only load directories"),
+                }
+            });
+            (widgets, load)
+        };
+        draw(&mut panels, &project);
+        panels.visibility.left = false;
+        panels.visibility.right = false;
+        panels.explorer.project.collapse_all(project.tree().unwrap());
+        panels.explorer.activity_bar.active = super::super::View::SourceControl;
+        panels.reveal(file.clone());
+        for path in [dir.path().join("src"), parent.clone()] {
+            let request = draw(&mut panels, &project).1.unwrap();
+            assert_eq!(project.tree().unwrap().path(request).unwrap(), path);
+            finish(&mut project, Some(request));
+        }
+        let (widgets, load) = draw(&mut panels, &project);
+        assert!(load.is_none());
+        assert_eq!(panels.explorer.project.selection_path.as_ref(), Some(&file));
+        assert_eq!(
+            find(&widgets, "mod.rs").rect.center().x < window.screen().center().x,
+            side == ExplorerSide::Left
+        );
+        panels.reveal(parent.clone());
+        assert!(draw(&mut panels, &project).1.is_none());
+        assert_eq!(panels.explorer.project.selection_path.as_ref(), Some(&parent));
+    }
+}
+
+#[test]
+fn header_creates_in_selected_folder_and_beside_selected_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let mut window = Window::new(vec2(160., 380.), 1., 1.);
+    for (theme, width, label, shortcut, name) in [
+        (egui::Theme::Light, 160., "New Folder", header::NEW_FOLDER, "src"),
+        (egui::Theme::Dark, 293., "New File", header::NEW_FILE, "one.rs"),
+        (egui::Theme::Light, 460., "New Folder", header::NEW_FOLDER, "子目录"),
+    ] {
+        window.set_theme(theme);
+        window.resize(vec2(width, 380.), 1., 1.);
+        let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+        let out = draw(vec![]);
+        let button = find(&out.widgets, &format!("{label} ({shortcut})")).rect;
+        assert!(window.screen().contains_rect(button));
+        let actions = find(&out.widgets, "Explorer actions").rect;
+        assert!(button.right() <= actions.left());
+        let hover = draw(pointer(actions.center(), None));
+        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+        let background =
+            |out: &crate::test_support::Output| {
+                out.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Rect(r) if r.rect.center() == actions.center() && r.fill != egui::Color32::TRANSPARENT
+            ))
+            };
+        assert!(!background(&out) && background(&hover));
+        draw(pointer(button.center(), Some(true)));
+        draw(pointer(button.center(), Some(false)));
+        let opened = draw(vec![]);
+        assert!(
+            window.context().text_edit_focused(),
+            "{label} {name}: {:?}",
+            opened.widgets
+        );
+        let typed = draw(vec![egui::Event::Text(name.into())]);
+        let text = typed
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(t) if t.galley.text() == name => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        let field = typed
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.stroke.width == 1. && r.rect.contains(text.pos) => Some(r.rect),
+                _ => None,
+            })
+            .unwrap();
+        let start = text.pos.x;
+        let middle = text.pos.y + text.galley.size().y / 2.;
+        assert!((start - field.left() - 6.).abs() <= 1., "{start} {field:?}");
+        assert!((middle - field.center().y).abs() <= 1., "{middle} {field:?}");
+        assert!(opened.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::LineSegment { points, .. }
+            if (points[0].x - start).abs() <= 1. && (points[0].y.midpoint(points[1].y) - middle).abs() <= 1.
+        )));
+        draw(press(egui::Key::Enter));
+        find(&draw(vec![]).widgets, name);
+        assert!(view.edit.is_none());
+    }
+    assert!(dir.path().join("src/one.rs").is_file());
+    assert!(dir.path().join("src/子目录").is_dir());
+}
+
+#[test]
+fn header_keyboard_activation_opens_a_draft_without_submitting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let window = Window::new(vec2(293., 400.), 1., 1.);
+    let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+    draw(vec![]);
+    draw(press(egui::Key::Tab));
+    draw(press(egui::Key::Enter));
+    draw(vec![]);
+    assert!(window.context().text_edit_focused());
+    draw(vec![egui::Event::Text("draft".into())]);
+    draw(press(egui::Key::Escape));
+    assert!(view.edit.is_none());
+    assert!(session.tree().unwrap().edit_result().is_none());
+    assert!(!dir.path().join("draft").exists());
+}
+
+#[test]
+fn background_menu_only_creates_at_the_root_even_with_a_folder_selected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let mut window = Window::new(vec2(293., 400.), 1., 1.);
+    for (theme, width, command, name) in [
+        (
+            egui::Theme::Light,
+            293.,
+            format!("New Folder {}", header::NEW_FOLDER),
+            "src",
+        ),
+        (
+            egui::Theme::Dark,
+            240.,
+            format!("New File {}", header::NEW_FILE),
+            "example.rs",
+        ),
+    ] {
+        window.set_theme(theme);
+        window.resize(vec2(width, 400.), 1., 1.);
+        let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+        draw(vec![]);
+        let blank = window.screen().right_bottom() - vec2(24., 32.);
+        draw(right_click(blank, true));
+        draw(right_click(blank, false));
+        let menu = draw(vec![]).widgets;
+        for key in [
+            Text::OpenContainingFolder,
+            Text::ExplorerPaste,
+            Text::CopyPath,
+            Text::CopyRelativePath,
+            Text::ExplorerDelete,
+        ] {
+            assert!(!menu.iter().any(|w| w.text.starts_with(Language::English.text(key))));
+        }
+        let item = find(&menu, &command).rect;
+        assert!(window.screen().contains_rect(item));
+        draw(pointer(item.center(), Some(true)));
+        draw(pointer(item.center(), Some(false)));
+        draw(vec![]);
+        assert!(window.context().text_edit_focused());
+        draw(vec![egui::Event::Text(name.into())]);
+        draw(press(egui::Key::Enter));
+        find(&draw(vec![]).widgets, name);
+        assert_eq!(view.selection_path, Some(dir.path().join(name)));
+    }
+    assert!(dir.path().join("src").is_dir());
+    assert!(dir.path().join("example.rs").is_file());
+}
+
+#[test]
+fn dismissing_the_background_menu_preserves_selection_without_focusing_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("selected")).unwrap();
+    let project = open(dir.path());
+    let tree = project.tree().unwrap();
+    let mut view = ProjectView::default();
+    view.sync(tree);
+    view.select(tree, 1);
+    for lang in Language::ALL {
+        let window = Window::new(vec2(320., 420.), 1., 1.);
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                assert!(view.panel(ui, lang, Some(tree), &mut Default::default()).is_none());
+            })
+        };
+        let blank = window.screen().center();
+        let outside = window.screen().left_bottom() + vec2(15., -15.);
+        draw(vec![]);
+        for keyboard in [true, false] {
+            draw(right_click(blank, true));
+            draw(right_click(blank, false));
+            let widgets = draw(vec![]);
+            for (key, shortcut) in [(Text::NewFile, header::NEW_FILE), (Text::NewFolder, header::NEW_FOLDER)] {
+                find(&widgets, &format!("{} {shortcut}", lang.text(key)));
+            }
+            if keyboard {
+                draw(press(egui::Key::Escape));
+            } else {
+                draw(pointer(outside, Some(true)));
+                draw(pointer(outside, Some(false)));
+            }
+            draw(vec![]);
+            assert!(!egui::Popup::is_any_open(window.context()));
+            assert!(window.context().memory(|m| m.focused().is_none()));
+        }
+        assert!(view.edit.is_none());
+        assert_eq!(view.selected, Some(1));
+    }
+}
+
+#[test]
+fn ignored_names_use_muted_text_in_both_themes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("node_modules")).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "node_modules/\n").unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(vec2(300., 380.), 1., 1.);
+        window.set_theme(theme);
+        let mut view = ProjectView::default();
+        view.set_root(Some(tree.root().id()));
+        let output = window.run(vec![], |ui| {
+            view.show(ui, Language::English, tree, &mut Default::default());
+        });
+        let palette = Palette::of(window.context());
+        for (name, color) in [("node_modules", palette.muted), (".gitignore", palette.foreground)] {
+            find(&output.widgets, name);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(text) if text.galley.text() == name && text.galley.job.sections[0].format.color == color
+            )));
+        }
     }
 }

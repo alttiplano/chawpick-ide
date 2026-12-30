@@ -169,6 +169,23 @@ impl Notes {
         self.editor.close(ctx);
     }
 
+    pub fn restart_problem(&self) -> Option<Text> {
+        if self.transfer.is_some()
+            || self.deleting
+            || matches!(self.download, DownloadState::Adding | DownloadState::Replacing)
+            || self
+                .notes
+                .iter()
+                .any(|n| n.save == LocalSave::Writing || n.cloud.uploading)
+        {
+            return Some(Text::UpdateBusy);
+        }
+        self.notes
+            .iter()
+            .any(|n| !n.placeholder && n.save != LocalSave::Saved)
+            .then_some(Text::RestartUnsaved)
+    }
+
     pub fn handles_escape(&self) -> bool {
         self.trash_open || self.editor.confirm || self.editor.find.is_some()
     }

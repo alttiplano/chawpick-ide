@@ -38,8 +38,10 @@ Group layout icons by the component that displays them under `assets/icons/layou
 Use kebab-case for folders and SVG files. The title bar's panel toggles belong in
 `title-bar/right/` with paired `-visible.svg` and `-hidden.svg` variants.
 Use `status-bar/` for status bar icons and group panel controls by their owner under
-`panels/agents/`, `panels/explorer/` or `panels/bottom/`. File and folder artwork and
-its association manifest live in `assets/icons/explorer/`.
+`panels/agents/`, `panels/explorer/` or `panels/bottom/`.
+
+Use the same file and folder artwork across views. Keep the SVGs and their
+association manifest together in [`assets/icons/filesystem/`](../../assets/icons/filesystem/).
 
 Keep the Chawpick mark and wordmark in `assets/logos/chawpick/`, agent logos in
 `assets/logos/ai/` and Mini App logos in `assets/logos/mini-apps/`. The PNGs in

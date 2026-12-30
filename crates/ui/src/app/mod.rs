@@ -1,8 +1,10 @@
 mod account;
 mod cloud_sync;
 pub(super) mod connectivity;
+mod editor;
 pub(super) mod profile;
 mod project;
+mod restart;
 pub(super) mod voice;
 
 use app_design::motion::MotionPreference;
@@ -17,11 +19,16 @@ use crate::ide::{self, Clicked, Ide, Updates};
 use crate::onboarding::{self, Stage};
 use account::Account;
 pub(super) use cloud_sync::{ControlAlert, SyncProgress};
+use editor::Exit;
 
 pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    editor: editor::Editor,
+    expired: bool,
+    update_restart_allowed: bool,
+    restart: restart::Restart,
     radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
@@ -46,6 +53,8 @@ impl App {
         startup_size: Option<egui::Vec2>,
         format: Option<app_update::Format>,
         launch: app_update::Launcher,
+        relaunch: fn() -> bool,
+        confirm: Option<fn() -> bool>,
     ) -> Self {
         let ctx = &cc.egui_ctx;
         install_system_fonts(ctx);
@@ -58,6 +67,7 @@ impl App {
                 ctx.request_repaint();
             }
         };
+        let executor = app_tasks::Executor::default();
         let account = Account::new(web, ctx);
         let preference_store = PreferenceStore::load(app_brand::MACHINE_NAME);
         // Start restoration first so it can overlap the desktop appearance query.
@@ -69,7 +79,11 @@ impl App {
         Self {
             launch,
             ide: Ide::default(),
-            project: app_project::Session::with_notifications(wake()),
+            project: app_project::Session::with_executor(&executor, wake()),
+            expired: false,
+            update_restart_allowed: false,
+            restart: restart::Restart::new(relaunch, confirm),
+            editor: editor::Editor::new(&executor, wake()),
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
@@ -122,6 +136,77 @@ impl App {
         self.language = self.preference_store.preferences().language.unwrap_or(self.language);
     }
 
+    fn update_session(&mut self, ui: &mut egui::Ui) -> bool {
+        let had_session = self.account.session().is_some();
+        self.account.update(ui.ctx());
+        if self.restart.incoming() && self.account.can_confirm_startup() && self.account.session().is_none() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            return false;
+        }
+        if had_session && self.account.session().is_none() {
+            self.restart.cancel_wait();
+            if self.editor.protected() {
+                self.expired = true;
+                self.editor.request_exit(Exit::Expired);
+            } else {
+                self.leave_profile(ui.ctx());
+            }
+        }
+        if self.expired {
+            project::poll(&mut self.project, &mut self.editor, &self.repaint);
+            self.editor.checkpoint(ui.ctx(), true);
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.label(self.language.text(app_i18n::Text::EditorExpired));
+                if ui.button(self.language.text(app_i18n::Text::EditorSave)).clicked() {
+                    self.editor.request_exit(Exit::Expired);
+                }
+            });
+            self.resolve_exit(ui.ctx());
+            return false;
+        }
+        if self.account.session().is_some() && !self.prepare_profile(ui) {
+            if self.restart.incoming() && self.preference_store.profile_state() == app_preferences::ProfileState::Failed
+            {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return false;
+        }
+        if self.restart.incoming() && self.account.session().is_some() {
+            restart::status(ui, self.language);
+            self.restart.confirm(ui.ctx());
+            return false;
+        }
+        true
+    }
+
+    fn resolve_exit(&mut self, ctx: &egui::Context) {
+        let Some(exit) = self.editor.dialogs(ctx, self.language) else {
+            return;
+        };
+        match exit {
+            Exit::Project(action) => project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint),
+            Exit::SignOut | Exit::Expired => {
+                if !self.expired {
+                    self.account.sign_out();
+                }
+                self.expired = false;
+                self.leave_profile(ctx);
+            }
+            Exit::Window => {
+                self.editor.clear();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Exit::ManualRestart => self.restart.wait(),
+            Exit::Restart => self.update_restart_allowed = true,
+            Exit::CancelRestart => {
+                if let Some(updates) = &mut self.updates {
+                    updates.cancel_restart();
+                }
+            }
+        }
+        ctx.request_repaint();
+    }
+
     fn show_main(
         &mut self,
         ui: &mut egui::Ui,
@@ -146,14 +231,15 @@ impl App {
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
         if let Some(action) = self.ide.picked_folder() {
-            project::handle(&mut self.project, action, &self.repaint);
+            project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
         }
-        self.project.poll();
+        project::poll(&mut self.project, &mut self.editor, &self.repaint);
         let clicked = self.ide.show(
             ui,
             self.account.session(),
             ide::Services {
                 project: &self.project,
+                editor: self.editor.view(typography.code.size),
                 frame,
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
@@ -163,13 +249,18 @@ impl App {
             motion,
             &mut self.preference_store,
         );
+
+        self.editor.analyze_visible();
         self.ide.save_project(&mut self.project);
         if !matches!(clicked, Some(Clicked::SignOut)) {
             self.update_notes(ui.ctx(), false);
             self.ide.refresh_note_notices(ui.ctx());
         }
         match clicked {
-            Some(Clicked::Project(action)) => project::handle(&mut self.project, action, &self.repaint),
+            Some(Clicked::Restart) => self.request_restart(ui.ctx()),
+            Some(Clicked::Project(action)) => {
+                project::handle(&mut self.project, &mut self.editor, action, &self.repaint)
+            }
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {
@@ -211,6 +302,7 @@ impl App {
                 self.preference_store.set_explorer_side(side);
                 ui.ctx().request_repaint();
             }
+            Some(Clicked::SignOut) if self.editor.protected() => self.editor.request_exit(Exit::SignOut),
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
                 self.leave_profile(ui.ctx());
@@ -253,6 +345,50 @@ impl App {
 }
 
 impl eframe::App for &mut App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.restart.closing() || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if self.restart.starting() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
+        self.restart.cancel_wait();
+        if self.editor.intercept_close(self.next_window.is_some()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.editor
+                .request_exit(if self.expired { Exit::Expired } else { Exit::Window });
+        }
+    }
+
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        if self.restart.starting() || self.restart.closing() {
+            return;
+        }
+        if !self
+            .editor
+            .intercept_close(self.next_window.is_some() || self.updates.as_ref().is_some_and(Updates::reopened))
+        {
+            return;
+        }
+        if let Some(root) = output.viewport_output.get_mut(&egui::ViewportId::ROOT) {
+            let mut close = ctx.input(|i| i.viewport().close_requested());
+            root.commands.retain(|cmd| {
+                if *cmd == egui::ViewportCommand::Close {
+                    close = true;
+                    false
+                } else {
+                    true
+                }
+            });
+            if close {
+                root.commands.push(egui::ViewportCommand::CancelClose);
+                self.editor
+                    .request_exit(if self.expired { Exit::Expired } else { Exit::Window });
+            }
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.window.save(storage);
     }
@@ -265,14 +401,13 @@ impl eframe::App for &mut App {
         if self.next_window.is_some() {
             return;
         }
+        if self.restart.poll(ui.ctx()) {
+            restart::status(ui, self.language);
+            return;
+        }
         self.system.update(ui.ctx());
         let os_connectivity = self.connectivity.update();
-        let had_session = self.account.session().is_some();
-        self.account.update(ui.ctx());
-        if had_session && self.account.session().is_none() {
-            self.leave_profile(ui.ctx());
-        }
-        if self.account.session().is_some() && !self.prepare_profile(ui) {
+        if !self.update_session(ui) || self.prepare_restart(ui) {
             return;
         }
         if let Some(updates) = &mut self.updates {
@@ -282,17 +417,23 @@ impl eframe::App for &mut App {
                 ui.ctx(),
                 self.account.session(),
                 ready,
-                project::restart_state(&self.project, self.preference_store.restart_save_state()),
+                if self.editor.storage_failed() {
+                    app_preferences::SaveState::Failed
+                } else {
+                    project::restart_state(&self.project, self.preference_store.restart_save_state())
+                },
                 self.launch,
+                std::mem::take(&mut self.update_restart_allowed) || !self.editor.protected(),
             ) {
                 self.radar.stop();
-                egui::CentralPanel::default().show(ui, |ui| {
-                    ui.centered_and_justified(|ui| ui.label(self.language.text(app_i18n::Text::UpdateRestarting)));
-                });
+                restart::status(ui, self.language);
                 return;
             }
         }
 
+        if self.updates.as_ref().is_some_and(Updates::waiting_for_editor) && self.editor.protected() {
+            self.editor.request_exit(Exit::Restart);
+        }
         let signed_in = self.account.session().is_some();
         if !signed_in && self.installed_fonts.take().is_some() {
             ui.ctx().set_fonts(egui::FontDefinitions::default());
@@ -385,6 +526,9 @@ impl eframe::App for &mut App {
             egui::CentralPanel::default().show(ui, |ui| self.account.show_pending(ui, self.language));
             frame::resize_edges(ui);
         }
+        self.restart.notice(ui.ctx(), self.language);
+        self.editor.checkpoint(ui.ctx(), false);
+        self.resolve_exit(ui.ctx());
         if self.account.can_confirm_startup()
             && let Some(updates) = &mut self.updates
         {

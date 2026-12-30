@@ -72,6 +72,7 @@ struct ActiveProject {
 /// One local project per window and profile.
 #[derive(Default)]
 pub struct Session {
+    moved: Option<(PathBuf, PathBuf)>,
     active: Option<ActiveProject>,
     history: crate::history::History,
     persistence: Persistence,
@@ -110,7 +111,12 @@ impl ActiveProject {
 impl Session {
     /// Start native observation only after a project opens. The callback wakes the event loop.
     pub fn with_notifications(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_executor(&app_tasks::Executor::default(), wake)
+    }
+
+    pub fn with_executor(executor: &app_tasks::Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            tasks: FolderTasks::new(executor),
             wake: Some(Arc::new(wake)),
             ..Self::default()
         }
@@ -320,14 +326,15 @@ impl Session {
         &mut self,
         id: NodeId,
         wake: impl FnOnce() + Send + 'static,
-        read: impl FnOnce(PathBuf, &Weak<()>) -> Result<Listing, OpenError> + Send + 'static,
+        read: impl FnOnce(&Path, PathBuf, &Weak<()>) -> Result<Listing, OpenError> + Send + 'static,
     ) {
         let Some(active) = &mut self.active else { return };
         let Some(path) = active.tree.begin(id) else { return };
         let token = Arc::downgrade(&active.owner);
         let (send, result) = mpsc::sync_channel(1);
+        let root = active.tree.root_path().to_owned();
         let started = self.tasks.read(move || {
-            if send.send(read(path, &token)).is_ok() {
+            if send.send(read(&root, path, &token)).is_ok() {
                 wake();
             }
         });
@@ -447,7 +454,18 @@ impl Session {
         }
     }
 
+    pub fn mutating(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| active.edit.is_some() || active.transfer.is_some())
+    }
+
+    pub fn take_move(&mut self) -> Option<(PathBuf, PathBuf)> {
+        self.moved.take()
+    }
+
     pub fn poll(&mut self) {
+        self.moved = None;
         self.history.poll();
         if let Some(path) = self.persistence.poll() {
             let wake = self.wake.clone();
@@ -474,6 +492,11 @@ impl Session {
                         active.tree = tree;
                     }
                     active.tree.progress = None;
+                    if let Ok(change) = &outcome
+                        && matches!(change.operation, Transfer::MoveTo(_))
+                    {
+                        self.moved = Some((change.source.clone(), change.selection.clone()));
+                    }
                     active.tree.transfer = Some(outcome);
                 }
             }
@@ -485,6 +508,12 @@ impl Session {
                 };
                 if let Some(outcome) = outcome {
                     active.edit = None;
+                    if let Ok(change) = &outcome
+                        && change.source.is_some()
+                        && let Some(old) = active.tree.path(change.target)
+                    {
+                        self.moved = Some((old.clone(), old.with_file_name(&change.name)));
+                    }
                     active.tree.complete_edit(outcome);
                 }
             }

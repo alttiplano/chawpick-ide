@@ -7,6 +7,8 @@ impl ProjectView {
         if self.root != root {
             *self = Self {
                 root,
+                // Shortcut dispatch precedes project tracking in the same frame.
+                focus_requested: self.focus_requested && root.is_some(),
                 ..Default::default()
             };
         }
@@ -42,7 +44,10 @@ impl ProjectView {
             self.rows_dirty = false;
             self.external = tree.external_revision();
             if replaced {
-                self.edit = None;
+                // An unsubmitted draft follows the selected path across a refresh.
+                if self.edit.as_ref().is_some_and(|edit| !edit.can_cancel()) {
+                    self.edit = None;
+                }
                 self.confirmation = None;
             }
             self.submission = None;
@@ -112,6 +117,41 @@ impl ProjectView {
             self.place_edit(tree);
         }
         self.revision = tree.revision();
+    }
+
+    // Resume on listing notifications. Selection never goes through file activation.
+    pub(super) fn follow_path(&mut self, tree: &Tree) -> Option<NodeId> {
+        if self.edit.is_some() || self.confirmation.is_some() || tree.transfer_progress().is_some() {
+            return None;
+        }
+        let path = self.reveal_path.take()?;
+        let mut parts = path.strip_prefix(tree.root_path()).ok()?.components();
+        let mut index = 0;
+        loop {
+            let Some(part) = parts.next() else {
+                self.select(tree, index);
+                self.reveal_selection = true;
+                return None;
+            };
+            let id = self.rows[index].id;
+            let children = tree.children(id)?;
+            if !self.expanded.contains_key(&id) {
+                self.toggle(tree, index);
+            }
+            match children {
+                Children::Unloaded | Children::Loading => {
+                    self.reveal_path = Some(path);
+                    return matches!(children, Children::Unloaded).then_some(id);
+                }
+                Children::Ready(nodes) => {
+                    let child = nodes.iter().find(|n| n.name() == part.as_os_str())?.id();
+                    index += 1 + self.rows[index + 1..]
+                        .iter()
+                        .position(|row| !row.status && row.id == child)?;
+                }
+                Children::Empty | Children::Failed(_) => return None,
+            }
+        }
     }
 
     pub(super) fn restore_scroll(&mut self, tree: &Tree, stride: f32) {
@@ -277,7 +317,20 @@ impl ProjectView {
     }
 
     pub(super) fn activate(&mut self, tree: &Tree, index: usize) -> Option<NodeId> {
+        self.activate_with_mode(tree, index, crate::ide::OpenMode::Preview)
+    }
+
+    pub(super) fn activate_with_mode(
+        &mut self,
+        tree: &Tree,
+        index: usize,
+        mode: crate::ide::OpenMode,
+    ) -> Option<NodeId> {
         self.select(tree, index);
+        if let Some(file) = tree.file_request(self.rows[index].id) {
+            self.submission = Some(super::ProjectAction::OpenFile(file, mode));
+            return None;
+        }
         self.toggle(tree, index)
     }
 }

@@ -1,5 +1,6 @@
 type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
+mod files;
 mod history;
 mod operations;
 mod persistence;
@@ -9,7 +10,9 @@ mod tasks;
 mod tree;
 mod watch;
 
+pub use files::{FileContents, FileRequest, FileVersion, ReadError, SaveError, inspect, save};
 pub use operations::{EditError, EditKind, Transfer, TransferError, TransferResult};
 pub use persistence::{ExplorerState, SessionSave};
 pub use session::{OpenError, OpenStatus, Session};
 pub use tree::{Children, Node, NodeId, NodeKind, Tree};
+pub use watch::FileWatch;

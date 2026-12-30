@@ -43,6 +43,7 @@ impl ProjectView {
             .find(|&k| i.consume_key(Modifiers::NONE, k))
         })?;
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        self.reveal_path = None;
         let index = self.selected?;
         let id = self.rows[index].id;
         let open = self.expanded.contains_key(&id);
@@ -50,6 +51,10 @@ impl ProjectView {
         let next = match key {
             Key::F2 => {
                 self.start_edit(tree, index, app_project::EditKind::Rename);
+                None
+            }
+            Key::Enter => {
+                load = self.activate_with_mode(tree, index, crate::ide::OpenMode::Pin);
                 None
             }
             Key::ArrowDown => (index + 1..self.rows.len()).find(|&n| !self.rows[n].status),

@@ -76,6 +76,29 @@ impl Updates {
         }
     }
 
+    pub(crate) fn manual_restart_problem(&self) -> Option<Text> {
+        match self.client.as_ref()?.status() {
+            Status::Verified | Status::Installed => Some(Text::RestartFromUpdate),
+            Status::Downloading(_) | Status::Verifying | Status::Installing | Status::Restarting | Status::Reopened => {
+                Some(Text::UpdateBusy)
+            }
+            Status::Failed(Error::Recovery | Error::Repair | Error::Unconfirmed) => {
+                Some(self.failure_text(Text::UpdateRecovery))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn reopened(&self) -> bool {
+        self.client.as_ref().is_some_and(|c| c.status() == Status::Reopened)
+    }
+    pub(crate) fn waiting_for_editor(&self) -> bool {
+        self.restart.requested && self.client.as_ref().is_some_and(|c| c.status() == Status::Installed)
+    }
+    pub(crate) fn cancel_restart(&mut self) {
+        self.restart.requested = false;
+    }
+
     pub(crate) fn coordinate(
         &mut self,
         ctx: &Context,
@@ -83,6 +106,7 @@ impl Updates {
         ready: bool,
         saves: app_preferences::SaveState,
         launch: app_update::Launcher,
+        editor_ready: bool,
     ) -> bool {
         let Some(client) = &mut self.client else { return false };
         self.restart.unsaved = saves == app_preferences::SaveState::Failed;
@@ -95,6 +119,7 @@ impl Updates {
         if self.restart.advance(client.status()) {
             match client.status() {
                 Status::Verified => client.authorize(),
+                Status::Installed if !editor_ready => {}
                 Status::Installed => {
                     self.restart.requested = false;
                     if let Some(guard) = session.and_then(|s| s.pause_renewal()) {

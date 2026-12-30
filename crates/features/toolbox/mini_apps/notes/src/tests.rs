@@ -1222,3 +1222,20 @@ fn undo_while_uploading_compares_with_the_version_that_actually_succeeds() {
     assert!(app.take_notices().unwrap().is_empty());
     assert!(app.take_upload().is_none());
 }
+
+#[test]
+fn restart_requires_local_saves_but_not_a_cloud_connection() {
+    let root = tempfile::tempdir().unwrap();
+    let window = Window::new(vec2(920., 480.), 1., 1.);
+    let mut notes = open(&window, root.path());
+    notes.set_offline(true);
+    assert_eq!(notes.restart_problem(), None);
+    notes.add("draft".into(), None);
+    assert_eq!(notes.restart_problem(), Some(Text::UpdateBusy));
+    wait_until(|| {
+        notes.poll();
+        notes.restart_problem().is_none()
+    });
+    notes.notes[0].save = LocalSave::Dirty;
+    assert_eq!(notes.restart_problem(), Some(Text::RestartUnsaved));
+}

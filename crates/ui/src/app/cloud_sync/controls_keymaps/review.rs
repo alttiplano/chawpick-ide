@@ -1,5 +1,5 @@
 use app_i18n::{Language, Text};
-use app_preferences::{Controls, ControlsReview, Mode, Panel};
+use app_preferences::{Controls, ControlsReview, Panel};
 use eframe::egui::{self, Context, Ui};
 
 #[derive(Debug, PartialEq)]
@@ -67,8 +67,8 @@ fn summary(ui: &mut Ui, lang: Language, data: &Controls, other: &Controls) {
             }
         };
         let name = match binding {
-            Binding::Mode(Mode::Code) => lang.text(Text::SwitchCode),
-            Binding::Mode(Mode::Zen) => lang.text(Text::SwitchZen),
+            Binding::ToggleMode => lang.text(Text::ToggleMode),
+            Binding::Explorer(tab) => lang.text(tab.title()),
             Binding::Panel(Panel::Left) => lang.text(Text::ToggleLeft),
             Binding::Panel(Panel::Bottom) => lang.text(Text::ToggleBottom),
             Binding::Panel(Panel::Right) => lang.text(Text::ToggleRight),

@@ -5,9 +5,15 @@ use eframe::egui::{self, Key, Modifiers, PointerButton, Popup, Pos2, Response, S
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    Row(NodeId),
+    Background,
+}
+
 #[derive(Default)]
 pub(super) struct Menu {
-    target: Option<(NodeId, Pos2)>,
+    target: Option<(Target, Pos2)>,
     opening: bool,
     keyboard: bool,
     reveal: Option<mpsc::Receiver<bool>>,
@@ -15,19 +21,19 @@ pub(super) struct Menu {
 }
 
 impl Menu {
-    pub(super) fn trigger(&mut self, row: &Response, id: NodeId, selected: bool) {
-        let keyboard = selected && row.ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10));
-        if keyboard || row.secondary_clicked() {
+    pub(super) fn trigger(&mut self, response: &Response, target: Target, selected: bool) {
+        let keyboard = selected && response.ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10));
+        if keyboard || response.secondary_clicked() {
             let anchor = if keyboard {
-                row.rect.left_bottom()
+                response.rect.left_bottom()
             } else {
-                row.interact_pointer_pos().unwrap_or(row.rect.center())
+                response.interact_pointer_pos().unwrap_or(response.rect.center())
             };
-            self.target = Some((id, anchor));
+            self.target = Some((target, anchor));
             self.opening = true;
             self.keyboard = keyboard;
             self.error = None;
-            row.surrender_focus();
+            response.surrender_focus();
         }
     }
 
@@ -55,7 +61,11 @@ impl Menu {
         language: Language,
         can_paste: bool,
     ) -> Option<(NodeId, Text, bool)> {
-        let (id, pos) = self.target?;
+        let (target, pos) = self.target?;
+        let id = match target {
+            Target::Row(id) => id,
+            Target::Background => tree.root().id(),
+        };
         let popup = focus.id.with("actions");
         let Some(node) = tree.node(id) else {
             Popup::close_id(&focus.ctx, popup);
@@ -98,8 +108,11 @@ impl Menu {
                     }
                 };
                 if folder {
-                    item(ui, Text::NewFile, true, "");
-                    item(ui, Text::NewFolder, true, "");
+                    item(ui, Text::NewFile, true, super::header::NEW_FILE);
+                    item(ui, Text::NewFolder, true, super::header::NEW_FOLDER);
+                    if matches!(target, Target::Background) {
+                        return;
+                    }
                     ui.separator();
                 }
                 item(ui, Text::OpenContainingFolder, self.reveal.is_none(), "");

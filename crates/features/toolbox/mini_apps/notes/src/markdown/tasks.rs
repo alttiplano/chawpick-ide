@@ -25,8 +25,10 @@ pub(crate) fn apply(body: &mut String, selection: Range<usize>, edit: Edit) -> O
     );
     let (range, value, select) = match edit {
         Edit::LineBelow => {
-            let pos = selection.end + body[b..end].chars().count() + 1;
-            body.insert(end, '\n');
+            let (at, newline) = app_lines::below(selection.end, body[..b].chars().rev(), body[b..].chars());
+            let index = byte(at);
+            body.insert_str(index, newline);
+            let pos = at + newline.len();
             return Some(pos..pos);
         }
         Edit::Bold => {
@@ -129,4 +131,11 @@ fn numbered_list_increments_and_exits() {
     assert_eq!(body, "9. Guardar\n10. ");
     apply(&mut body, cursor, Edit::Continue).unwrap();
     assert_eq!(body, "9. Guardar\n");
+}
+
+#[test]
+fn below_keeps_crlf_in_notes() {
+    let mut body = String::from("中\r\nx");
+    assert_eq!(apply(&mut body, 0..0, Edit::LineBelow), Some(3..3));
+    assert_eq!(body, "中\r\n\r\nx");
 }

@@ -3,6 +3,7 @@
 #[cfg(target_os = "linux")]
 mod appimage;
 mod package;
+mod restart;
 
 use eframe::egui;
 
@@ -78,6 +79,8 @@ fn main() -> eframe::Result {
                         startup_size.get(),
                         package::for_updates(format, std::env::consts::ARCH),
                         relaunch,
+                        restart::launch,
+                        restart::confirmation(),
                     )),
                 };
                 Ok(Box::new(current))
@@ -92,9 +95,13 @@ fn main() -> eframe::Result {
 
 // A fresh launcher must resolve its own AppImage mount. Never re-enter pkexec.
 fn relaunch(path: &std::path::Path) -> std::io::Result<std::process::Child> {
+    launcher(path).spawn()
+}
+
+fn launcher(path: &std::path::Path) -> std::process::Command {
     let mut command = std::process::Command::new(path);
     for name in ["APPIMAGE", "APPDIR", "ARGV0", "OWD", "APPIMAGE_EXTRACT_AND_RUN"] {
         command.env_remove(name);
     }
-    command.spawn()
+    command
 }
