@@ -724,3 +724,88 @@ fn edit_undo_and_publish_round_trip_the_original_bytes() {
         assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());
     }
 }
+
+#[test]
+fn returning_from_a_shorter_tab_preserves_scroll_with_the_caret_offscreen() {
+    use crate::{
+        ide::Ide,
+        test_support::{Window, find},
+    };
+    use app_i18n::Language;
+    use app_window::test_support::pointer;
+    use eframe::egui::{self, Event, vec2};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = app_project::Session::default();
+    let mut editor = Editor::new(&Executor::default(), || {});
+    for (name, lines) in [("example.md", 500), ("example.js", 55)] {
+        let path = dir.path().join(name);
+        let body = "body\n".repeat(lines);
+        std::fs::write(&path, &body).unwrap();
+        let version = app_project::inspect(&path).unwrap().unwrap();
+        editor
+            .documents
+            .insert(path, Buffer::build([body], false, || false).unwrap(), version);
+    }
+    load_project(&mut project, dir.path());
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let ctx = Arc::new(std::sync::Mutex::new(window.context().clone()));
+    let mut draw = |events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            action = action
+                .take()
+                .or(ide.show_workspace(ui, Language::English, &project, editor.view(14)).1);
+        });
+        if let Some(a) = action {
+            super::super::project::handle(&mut project, &mut editor, a, &ctx);
+        }
+        let doc = editor.documents.active().unwrap();
+        (widgets, doc.view(), doc.char_to_line(doc.view().caret).unwrap())
+    };
+    draw(vec![]);
+    let widgets = draw(vec![]).0;
+    let code = find(&widgets, "Code editor").rect;
+    let font = egui::FontId::monospace(14.);
+    let height = window.context().fonts_mut(|fonts| fonts.row_height(&font));
+    let line_four = code.left_top() + vec2(5., 3.5 * (height + 4.).ceil());
+    draw(pointer(line_four, Some(true)));
+    assert_eq!(draw(pointer(line_four, Some(false))).2, 3);
+    draw(vec![
+        Event::PointerMoved(code.center()),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -3000.),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    for _ in 0..60 {
+        draw(vec![]);
+    }
+    let (_, saved, line) = draw(vec![]);
+    assert_eq!(line, 3);
+    assert!(saved.offset[1] > 2000.);
+    for name in ["example.js", "example.md"].repeat(2) {
+        let tab = widgets
+            .iter()
+            .find(|w| w.role == egui::Role::Tab && w.text == name)
+            .unwrap()
+            .rect
+            .center();
+        draw(pointer(tab, Some(true)));
+        draw(pointer(tab, Some(false)));
+        for _ in 0..30 {
+            draw(vec![]);
+        }
+        let (_, current, line) = draw(vec![]);
+        if name == "example.js" {
+            assert_eq!(current.offset, [0., 0.]);
+        } else {
+            assert_eq!(line, 3);
+            assert_eq!(current.offset, saved.offset);
+        }
+    }
+}

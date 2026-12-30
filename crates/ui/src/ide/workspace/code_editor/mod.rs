@@ -183,8 +183,9 @@ impl Reader {
         if std::mem::take(&mut self.focus) || response.clicked_by(egui::PointerButton::Primary) {
             response.request_focus();
         }
+        // egui uses the previous frame's bounds for scroll physics. Keep them local to each document.
         let mut scroll = egui::ScrollArea::both()
-            .id_salt("code_text")
+            .id_salt(("code_text", document.id()))
             .content_margin(0)
             .min_scrolled_width(0.)
             .min_scrolled_height(0.)
