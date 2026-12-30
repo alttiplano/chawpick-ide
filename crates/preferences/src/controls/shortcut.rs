@@ -65,7 +65,9 @@ impl Shortcut {
             } else {
                 ShortcutIssue::Ide
             }),
-            (false, 'C' | 'V' | 'X' | 'Z' | 'A' | 'S' | 'F' | '0') | (true, 'Z') => Some(ShortcutIssue::Ide),
+            (false, 'C' | 'V' | 'X' | 'Z' | 'A' | 'S' | 'F' | 'G' | '0') | (true, 'Z' | 'S') => {
+                Some(ShortcutIssue::Ide)
+            }
             _ => None,
         }
     }
@@ -88,11 +90,11 @@ fn reservations_apply_to_whole_chords_only() {
         alt: false,
         shift: false,
     };
-    for key in "QHMWCVXZASF0".chars() {
+    for key in "QHMWCVXZASFG0".chars() {
         assert!(Shortcut { key, ..primary }.issue().is_some());
         assert_eq!(Shortcut::alt(key).issue(), None);
     }
-    for key in "QZ".chars() {
+    for key in "QZS".chars() {
         assert!(
             Shortcut {
                 key,
@@ -106,15 +108,17 @@ fn reservations_apply_to_whole_chords_only() {
     for key in "JT".chars() {
         assert_eq!(Shortcut { key, ..primary }.issue(), None);
     }
-    assert_eq!(
-        Shortcut {
-            key: 'S',
-            shift: true,
-            ..primary
-        }
-        .issue(),
-        None
-    );
+    for (key, shift) in [('G', false), ('S', true)] {
+        let old = Shortcut { key, shift, ..primary };
+        assert!(old.valid());
+        let saved = serde_json::to_string(&old).unwrap();
+        let restored = super::Controls {
+            start_menu: Some(serde_json::from_str(&saved).unwrap()),
+            ..Default::default()
+        };
+        assert_eq!(restored.start_menu, Some(old));
+        assert_eq!(restored.lookup(old), None);
+    }
     assert_eq!(
         Shortcut { alt: true, ..primary }.issue(),
         Some(ShortcutIssue::Unsupported)

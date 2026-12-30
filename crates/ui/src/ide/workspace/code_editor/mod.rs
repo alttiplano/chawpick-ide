@@ -1,5 +1,7 @@
 mod breadcrumbs;
+mod find;
 mod layout;
+mod menu;
 mod selection;
 mod tabs;
 use super::{EditorView, ProjectAction};
@@ -54,6 +56,9 @@ pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
     pub(super) id: Option<egui::Id>,
     input: Input,
+    find: Option<find::Find>,
+    context_at: Option<egui::Pos2>,
+    executor: app_tasks::Executor,
     jump: Option<usize>,
     tabs: tabs::Tabs,
     positions: std::collections::HashMap<DocumentId, (Vec2, Selection)>,
@@ -71,18 +76,30 @@ struct Input {
 }
 
 impl Reader {
+    pub(in crate::ide) fn composing(&self, ctx: &egui::Context) -> bool {
+        !self.input.preedit.is_empty() || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Ime(_))))
+    }
+
     pub(super) fn panel(
         &mut self,
         ui: &mut Ui,
         language: Language,
-        view: EditorView<'_>,
+        mut view: EditorView<'_>,
         root: &std::path::Path,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
+        let composing = self.composing(ui.ctx());
+        if let Some(executor) = view.executor {
+            self.executor = executor.clone();
+        }
+        let blocked = view.blocked;
+        view.blocked |= composing || self.field_focused(ui.ctx());
         let action = self.tabs.show(ui, language, &view, root, icons);
+        view.blocked = blocked;
         let document = view.documents?.active_mut()?;
         let caret = document.view().caret;
-        (self.reveal, self.jump) = breadcrumbs::show(
+        let trigger;
+        (self.reveal, self.jump, trigger) = breadcrumbs::show(
             ui,
             language,
             root,
@@ -92,12 +109,12 @@ impl Reader {
         );
         self.blocked = view.blocked;
         self.focus = (view.focus || self.jump.is_some()) && !view.blocked;
-        self.show(ui, language, document, view.code_size);
+        self.draw(ui, language, document, view.code_size, Some(trigger));
         if caret != document.view().caret && !document.highlights().is_empty() {
             ui.ctx().request_repaint();
         }
         self.positions.retain(|id, _| self.tabs.contains(*id));
-        if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
+        if !composing && !self.field_focused(ui.ctx()) && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
                     if let egui::Event::Key {
@@ -121,7 +138,23 @@ impl Reader {
         self.input.save.take().or(action)
     }
 
+    #[cfg(test)]
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, document: &mut Document, size: u8) {
+        self.draw(ui, language, document, size, None);
+    }
+
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        document: &mut Document,
+        size: u8,
+        trigger: Option<egui::Response>,
+    ) {
+        if self.document != Some(document.id()) {
+            self.find = None;
+        }
+        let reveal = self.find_bar(ui, language, document);
         let area = ui.available_rect_before_wrap();
         if !area.is_positive() {
             return;
@@ -161,6 +194,9 @@ impl Reader {
             }
             scroll = scroll.scroll_offset(self.offset);
         }
+        if reveal && let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
+            scroll = scroll.scroll_offset(offset);
+        }
         if let Some(at) = self.jump.take() {
             self.selection = Selection::at(at);
             if let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
@@ -169,11 +205,12 @@ impl Reader {
         }
         self.selection.caret = self.selection.caret.min(document.char_count());
         self.selection.anchor = self.selection.anchor.min(document.char_count());
-        if !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
+        let revision = document.revision();
+        let menu_moved = trigger.is_some_and(|trigger| self.actions(ui, language, document, &trigger, &response));
+        if !menu_moved && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
             if let Some(offset) = self.selection.pointer(ui, &response, document, &layout, self.offset) {
                 scroll = scroll.scroll_offset(offset);
             }
-            let revision = document.revision();
             if response.has_focus()
                 && let Some(offset) =
                     self.selection
@@ -181,15 +218,15 @@ impl Reader {
             {
                 scroll = scroll.scroll_offset(offset);
             }
-            if document.revision() != revision {
-                layout = Layout::new(ui, document, size);
-                scroll = scroll.scroll_offset(
-                    self.selection
-                        .reveal(ui, &response, document, &layout, self.offset)
-                        .unwrap_or_default(),
-                );
-                ui.ctx().request_repaint();
-            }
+        }
+        if menu_moved || document.revision() != revision {
+            layout = Layout::new(ui, document, size);
+            scroll = scroll.scroll_offset(
+                self.selection
+                    .reveal(ui, &response, document, &layout, self.offset)
+                    .unwrap_or_default(),
+            );
+            ui.ctx().request_repaint();
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
             let first = (viewport.top() / layout.stride) as usize;

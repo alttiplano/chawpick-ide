@@ -539,3 +539,186 @@ fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
     draw(&mut docs, pointer(parent, Some(false)));
     assert_eq!(docs.active().unwrap().view().caret, start);
 }
+
+#[test]
+fn focused_line_edits_are_atomic_and_keep_tab_focus() {
+    let mut docs = session("中\r\nβ");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![]);
+    draw(modified(Key::A, PRIMARY_MODIFIER));
+    assert_eq!(draw(press(Key::Tab)), "    中\r\n    β");
+    assert_eq!(draw(modified(Key::Tab, egui::Modifiers::SHIFT)), "中\r\nβ");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "    中\r\n    β");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "中\r\nβ");
+    assert_eq!(draw(modified(Key::Enter, PRIMARY_MODIFIER)), "中\r\nβ\r\n");
+    assert_eq!(draw(modified(Key::Delete, PRIMARY_MODIFIER)), "中\r\nβ");
+    assert_eq!(draw(modified(Key::Backspace, PRIMARY_MODIFIER)), "中");
+}
+
+#[test]
+fn pairing_only_applies_to_typed_text_and_comments_use_active_language() {
+    let mut docs = session("");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("demo.rs".into());
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![]);
+    assert_eq!(draw(vec![egui::Event::Text("(".into())]), "()");
+    assert_eq!(draw(vec![egui::Event::Ime(egui::ImeEvent::Commit("[".into()))]), "([)");
+    assert_eq!(draw(vec![egui::Event::Paste("]".into())]), "([])");
+    assert_eq!(draw(modified(Key::Slash, PRIMARY_MODIFIER)), "// ([])");
+    assert_eq!(draw(modified(Key::Slash, PRIMARY_MODIFIER)), "([])");
+}
+
+#[test]
+fn local_find_wraps_and_jump_checks_lines_and_escapes() {
+    let mut docs = session("中x\r\n中y");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        let labels = ink(&out).map(|(s, _)| s.to_owned()).collect::<Vec<_>>();
+        (
+            reader.selection.range(),
+            reader.find.is_some(),
+            labels,
+            doc.char_count(),
+        )
+    };
+    draw(vec![]);
+    draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT));
+    assert!(draw(modified(Key::F, PRIMARY_MODIFIER)).1);
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let r = draw(vec![]);
+        if r.2.iter().any(|s| s == "1 of 2") {
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "{r:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(draw(press(Key::Enter)).0, 4..5);
+    assert_eq!(draw(modified(Key::Enter, egui::Modifiers::SHIFT)).0, 0..1);
+    draw(vec![egui::Event::Text("zzz".into())]);
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let r = draw(vec![]);
+        if r.2.iter().any(|s| s == "No matches") {
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "{r:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!draw(press(Key::Escape)).1);
+    assert!(draw(modified(Key::G, PRIMARY_MODIFIER)).1);
+    draw(vec![egui::Event::Text("0".into())]);
+    let invalid = draw(press(Key::Enter));
+    assert!(
+        invalid.1 && invalid.2.iter().any(|s| s.contains("1 to 2")),
+        "{invalid:?}"
+    );
+    draw(press(Key::Backspace));
+    draw(vec![egui::Event::Text("2".into())]);
+    let end = draw(press(Key::Enter));
+    assert_eq!((end.0, end.1, end.3), (4..4, false, 6));
+}
+
+#[test]
+fn editor_menus_share_commands_and_restore_keyboard_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.rs");
+    std::fs::write(&path, "中").unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build(["中"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let mut icons = crate::ide::file_icons::Icons::default();
+    let mut draw = |events| {
+        let widgets = window.frame(events, |ui| {
+            reader.panel(
+                ui,
+                Language::English,
+                EditorView {
+                    documents: Some(&mut docs),
+                    code_size: 14,
+                    blocked: egui::Popup::is_any_open(ui.ctx()),
+                    ..Default::default()
+                },
+                dir.path(),
+                &mut icons,
+            );
+        });
+        let doc = docs.active().unwrap();
+        (
+            widgets,
+            doc.text_range(0..doc.char_count()).unwrap(),
+            window.context().memory(|m| m.has_focus(reader.id.unwrap())),
+        )
+    };
+    draw(vec![]);
+    let widgets = draw(vec![]).0;
+    let trigger = find(&widgets, "Editor actions").rect.center();
+    let code = find(&widgets, "Code editor").rect.center();
+    let open = || egui::Popup::is_any_open(window.context());
+    for _ in 0..2 {
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        assert!(open());
+        draw(pointer(code, Some(true)));
+        draw(pointer(code, Some(false)));
+        assert!(!open());
+        assert!(draw(vec![]).2);
+    }
+    draw(modified(Key::F10, egui::Modifiers::SHIFT));
+    assert!(open());
+    assert!(draw(press(Key::Escape)).2);
+    assert!(!open());
+    draw(modified(Key::A, PRIMARY_MODIFIER));
+    draw(pointer(trigger, Some(true)));
+    draw(pointer(trigger, Some(false)));
+    let indent = find(&draw(vec![]).0, "Indent").rect.center();
+    draw(pointer(indent, Some(true)));
+    assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
+    assert!(!open());
+    draw(modified(Key::F10, egui::Modifiers::SHIFT));
+    draw(vec![]);
+    assert_eq!(draw(press(Key::Enter)).1, "中");
+    assert!(!open());
+    for pressed in [true, false] {
+        let mut events = pointer(code, Some(pressed));
+        if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+            *button = egui::PointerButton::Secondary;
+        }
+        draw(events);
+    }
+    assert!(open());
+    let redo = find(&draw(vec![]).0, "Redo").rect.center();
+    draw(pointer(redo, Some(true)));
+    assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
+    assert!(!open());
+}

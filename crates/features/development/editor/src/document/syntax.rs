@@ -1,6 +1,7 @@
 mod captures;
 mod languages;
 mod symbols;
+mod typing;
 use super::{Document, DocumentId};
 pub use captures::Span;
 use languages::Language;

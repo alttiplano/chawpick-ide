@@ -1,3 +1,4 @@
+mod find;
 use super::{Document, DocumentId, Rope};
 use std::{collections::VecDeque, ops::Range, path::PathBuf};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
@@ -149,6 +150,14 @@ impl Document {
         }
         let other = self.boundary(at, forward);
         self.replace(at.min(other)..at.max(other), "")
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty()
     }
 
     pub fn undo(&mut self) -> Option<usize> {

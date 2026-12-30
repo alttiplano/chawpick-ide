@@ -166,6 +166,11 @@ impl Layout {
         let code = ui.painter_at(clip);
         let active = document.char_to_line(selection.caret);
         let selected = selection.range();
+        let pair = if focus && selected.is_empty() {
+            document.matching_pair(selection.caret)
+        } else {
+            None
+        };
         let bytes = if selected.is_empty() {
             0..0
         } else {
@@ -221,6 +226,15 @@ impl Layout {
                         self.syntax.inactive_selection
                     },
                 );
+            }
+            if let Some(pair) = pair {
+                for at in pair {
+                    if (line_start..next).contains(&at) && at >= run.start {
+                        let a = x + run.x_at(at);
+                        let b = x + run.x_at(at + 1);
+                        code.hline(a..=b, row.bottom() - 2., (2., accent));
+                    }
+                }
             }
             if run.start == line_start {
                 let mut spaces = 0;

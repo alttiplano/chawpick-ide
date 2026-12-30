@@ -18,6 +18,7 @@ pub(super) use title_bar::Updates;
 
 #[derive(Default)]
 pub(super) struct EditorView<'a> {
+    pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
     pub focus: bool,
@@ -166,16 +167,7 @@ impl Ide {
                 if project.root().is_some() && self.close_project_pressed(ui.ctx()) {
                     project_action = Some(ProjectAction::Close);
                 } else {
-                    let reserved = self.workspace.editor_focused(ui.ctx())
-                        && ui.input(|input| {
-                            input.events.iter().any(|event| {
-                                matches!(event, egui::Event::Key { key: egui::Key::S, pressed:true, modifiers, .. }
-                                if !modifiers.alt && (modifiers.command || modifiers.ctrl || modifiers.mac_cmd))
-                            })
-                        });
-                    if !reserved {
-                        self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
-                    }
+                    self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
                 }
             }
         }
@@ -310,12 +302,15 @@ impl Ide {
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {
+        self.workspace_blocked(ctx) || ctx.text_edit_focused()
+    }
+
+    fn workspace_blocked(&self, ctx: &egui::Context) -> bool {
         self.shortcuts_blocked()
             || self.settings.is_some()
             || self.title_bar.tools_open()
             || self.status_bar.start_menu_open()
             || egui::Popup::is_any_open(ctx)
-            || ctx.text_edit_focused()
             || ctx.memory(|m| m.top_modal_layer().is_some())
     }
 
@@ -328,7 +323,7 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
-        if self.shortcuts_blocked() {
+        if self.shortcuts_blocked() || self.workspace.editor_composing(ctx) {
             return;
         }
         if let Some(settings) = &self.settings {
@@ -490,7 +485,9 @@ impl Ide {
             .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(..)));
         let editor = if self.title_bar.in_code() {
             EditorView {
-                blocked: editor.blocked || self.project_input_blocked(ui.ctx()),
+                blocked: editor.blocked
+                    || self.workspace_blocked(ui.ctx())
+                    || (ui.ctx().text_edit_focused() && !self.workspace.find_focused(ui.ctx())),
                 ..editor
             }
         } else {

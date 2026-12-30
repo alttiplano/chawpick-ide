@@ -291,6 +291,7 @@ dependencies = [
 name = "app-editor"
 version = "0.0.4"
 dependencies = [
+ "app-lines",
  "ropey",
  "serde",
  "serde_json",
@@ -319,11 +320,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-lines"
+version = "0.0.4"
+
+[[package]]
 name = "app-notes"
 version = "0.0.4"
 dependencies = [
  "app-design",
  "app-i18n",
+ "app-lines",
  "app-window",
  "egui",
  "getrandom 0.4.3",

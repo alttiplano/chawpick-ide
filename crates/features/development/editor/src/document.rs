@@ -1,5 +1,6 @@
 mod columns;
 mod editing;
+mod lines;
 pub mod syntax;
 pub use editing::Snapshot;
 

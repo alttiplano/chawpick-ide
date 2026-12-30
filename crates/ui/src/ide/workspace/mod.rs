@@ -16,6 +16,14 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    pub(super) fn find_focused(&self, ctx: &egui::Context) -> bool {
+        self.reader.field_focused(ctx)
+    }
+
+    pub(super) fn editor_composing(&self, ctx: &egui::Context) -> bool {
+        self.editor_focused(ctx) && self.reader.composing(ctx)
+    }
+
     pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
         self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
     }
