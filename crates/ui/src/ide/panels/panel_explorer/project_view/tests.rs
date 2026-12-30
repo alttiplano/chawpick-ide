@@ -472,7 +472,7 @@ fn missing_root_reserves_the_status_and_elides_only_the_struck_name() {
 }
 
 #[test]
-fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
+fn project_name_follows_the_accent_without_an_icon_when_collapsed_and_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let session = open(dir.path());
     let tree = session.tree().unwrap();
@@ -480,20 +480,23 @@ fn project_name_stays_blue_without_an_icon_when_collapsed_and_reopened() {
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let window = Window::new(vec2(240., 320.), 1., 1.);
         window.context().set_theme(theme);
-        Accent::Orange.apply(window.context());
         let mut view = ProjectView::default();
         view.set_root(Some(tree.root().id()));
         for expanded in [true, false, true] {
-            let out = window.run(vec![], |ui| {
-                view.show(ui, Language::English, tree, &mut Default::default());
-            });
-            assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
-            assert!(out.shapes.iter().any(|item| matches!(&item.shape,
-                egui::Shape::Text(t) if t.galley.text() == name && t.galley.job.sections[0].format.color == Accent::Blue.color(theme)
-            )));
-            assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
-                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
-            )));
+            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+                accent.apply(window.context());
+                let out = window.run(vec![], |ui| {
+                    view.show(ui, Language::English, tree, &mut Default::default());
+                });
+                assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
+                assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Text(t) if t.galley.text() == name
+                        && t.galley.job.sections[0].format.color == accent.color(theme)
+                )));
+                assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+                )));
+            }
             view.activate(tree, 0);
         }
     }
