@@ -54,8 +54,7 @@ pub(super) fn show(
             ui.painter().rect_filled(face, 5., palette.control_hover);
         }
         let popup = Popup::default_response_id(&trigger);
-        let active = trigger.has_focus() || trigger.hovered() || Popup::is_id_open(ui.ctx(), popup);
-        let color = if active {
+        let color = if trigger.has_focus() {
             Accent::of(ui.ctx())
         } else if enabled {
             palette.foreground
