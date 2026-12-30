@@ -326,14 +326,15 @@ impl Session {
         &mut self,
         id: NodeId,
         wake: impl FnOnce() + Send + 'static,
-        read: impl FnOnce(PathBuf, &Weak<()>) -> Result<Listing, OpenError> + Send + 'static,
+        read: impl FnOnce(&Path, PathBuf, &Weak<()>) -> Result<Listing, OpenError> + Send + 'static,
     ) {
         let Some(active) = &mut self.active else { return };
         let Some(path) = active.tree.begin(id) else { return };
         let token = Arc::downgrade(&active.owner);
         let (send, result) = mpsc::sync_channel(1);
+        let root = active.tree.root_path().to_owned();
         let started = self.tasks.read(move || {
-            if send.send(read(path, &token)).is_ok() {
+            if send.send(read(&root, path, &token)).is_ok() {
                 wake();
             }
         });

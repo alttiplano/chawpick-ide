@@ -114,6 +114,7 @@ windows-registry = "0.6.1" # Read the per-user Inno Setup installation record wi
 zstd = { version = "0.13", default-features = false } # streaming voice package decompression
 tempfile = "3.27" # same-volume staging and cleanup
 notify = "=9.0.1" # Native project directory events
+ignore = { version = "0.4.25", default-features = false } # Git-compatible .gitignore patterns in project listings
 trash2 = "=5.8.0" # Recoverable removal, including the source of a completed cross-volume move
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
 winapi-util = "0.1.11" # File identity from an open Windows handle

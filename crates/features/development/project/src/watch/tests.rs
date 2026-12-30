@@ -60,3 +60,50 @@ fn temporary_root_errors_keep_the_previous_listing() {
         assert_eq!(tree.find_path(&path), Some(id));
     }
 }
+
+#[test]
+fn changed_ignore_rules_recolor_loaded_descendants_without_hiding_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let src = root.join("src");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(root.join("node_modules")).unwrap();
+    let rules = root.join(".gitignore");
+    fs::write(&rules, "/node_modules/\n*.log\n").unwrap();
+    fs::write(src.join(".gitignore"), "!keep.log\n").unwrap();
+    for name in ["keep.log", "other.log", "node_modules"] {
+        fs::write(src.join(name), []).unwrap();
+    }
+    let owner = Arc::new(());
+    let token = Arc::downgrade(&owner);
+    let mut tree = Tree::open(root, &token).unwrap();
+    let id = tree.find_path(&src).unwrap();
+    let path = tree.begin(id).unwrap();
+    tree.finish(id, Listing::branch(root, path, &token));
+    let ignored = |tree: &Tree, path: &str| {
+        tree.node(tree.find_path(&root.join(path)).unwrap())
+            .unwrap()
+            .is_ignored()
+    };
+    assert!(ignored(&tree, "node_modules"));
+    assert!(!ignored(&tree, "src/node_modules"));
+    assert!(ignored(&tree, "src/other.log"));
+    assert!(!ignored(&tree, "src/keep.log"));
+    let mut worker = Worker {
+        root: root.into(),
+        owner: token,
+        watcher: None,
+        subscribed: Folders::new(),
+        wanted: Folders::from([root.to_owned(), src]),
+        epoch: 1,
+    };
+    for (pattern, excluded) in [("src/\n", true), ("", false)] {
+        fs::write(&rules, pattern).unwrap();
+        let mut pending = Inbox::default();
+        pending.changes.paths.insert(rules.clone());
+        tree.reconcile(worker.read(pending));
+        assert!(!ignored(&tree, "node_modules"));
+        assert_eq!(ignored(&tree, "src/other.log"), excluded);
+        assert_eq!(ignored(&tree, "src/keep.log"), excluded);
+    }
+}

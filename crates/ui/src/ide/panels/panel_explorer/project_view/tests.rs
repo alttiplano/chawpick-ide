@@ -1304,3 +1304,28 @@ fn dismissing_the_background_menu_preserves_selection_without_focusing_the_tree(
         assert_eq!(view.selected, Some(1));
     }
 }
+
+#[test]
+fn ignored_names_use_muted_text_in_both_themes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("node_modules")).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "node_modules/\n").unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(vec2(300., 380.), 1., 1.);
+        window.set_theme(theme);
+        let mut view = ProjectView::default();
+        view.set_root(Some(tree.root().id()));
+        let output = window.run(vec![], |ui| {
+            view.show(ui, Language::English, tree, &mut Default::default());
+        });
+        let palette = Palette::of(window.context());
+        for (name, color) in [("node_modules", palette.muted), (".gitignore", palette.foreground)] {
+            find(&output.widgets, name);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                egui::Shape::Text(text) if text.galley.text() == name && text.galley.job.sections[0].format.color == color
+            )));
+        }
+    }
+}

@@ -342,7 +342,9 @@ impl ProjectView {
                 egui::Stroke::new(1.3, palette.foreground),
             ));
         }
-        let color = if is_root || self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
+        let color = if node.is_ignored() {
+            palette.muted
+        } else if is_root || self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
             accent
         } else {
             palette.foreground

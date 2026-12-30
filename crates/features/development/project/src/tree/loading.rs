@@ -1,6 +1,6 @@
 use super::{Node, NodeId, NodeKind, OpenError};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,9 +14,11 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
-    pub(crate) fn read(directory: PathBuf, owner: &Weak<()>) -> Result<Self, OpenError> {
+    pub(crate) fn read(root: &Path, directory: PathBuf, owner: &Weak<()>) -> Result<Self, OpenError> {
         let id = NEXT_LISTING.fetch_add(1, Ordering::Relaxed);
         let mut nodes = Vec::new();
+        let rules = super::Rules::load(root, &directory);
+        let mut path = directory.clone();
         for entry in fs::read_dir(&directory)? {
             if owner.strong_count() == 0 {
                 return Err(OpenError::Unavailable);
@@ -30,12 +32,17 @@ impl Listing {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e.into()),
             };
+            let name = entry.file_name();
+            path.push(&name);
+            let ignored = rules.ignored(&path, kind == NodeKind::Folder);
+            path.pop();
             nodes.push(Node {
                 id: NodeId {
                     listing: id,
                     index: nodes.len(),
                 },
-                name: entry.file_name(),
+                name,
+                ignored,
                 kind,
             });
         }
@@ -54,11 +61,11 @@ impl Listing {
         })
     }
 
-    pub(crate) fn branch(directory: PathBuf, owner: &Weak<()>) -> Result<Self, OpenError> {
+    pub(crate) fn branch(root: &Path, directory: PathBuf, owner: &Weak<()>) -> Result<Self, OpenError> {
         // A directory may have been replaced with a link since its parent was read.
         if !directory.symlink_metadata()?.is_dir() {
             return Err(OpenError::Unavailable);
         }
-        Self::read(directory, owner)
+        Self::read(root, directory, owner)
     }
 }

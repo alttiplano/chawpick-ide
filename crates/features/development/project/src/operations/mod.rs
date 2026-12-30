@@ -43,6 +43,7 @@ impl From<io::Error> for EditError {
 pub(crate) struct Change {
     pub target: NodeId,
     pub kind: NodeKind,
+    pub ignored: bool,
     pub name: OsString,
     pub source: Option<OsString>,
     pub listing: Option<Listing>,
@@ -102,6 +103,7 @@ impl Operation {
                 kind,
                 name: name.into(),
                 source,
+                ignored: false,
                 listing: None,
             },
         })
@@ -118,7 +120,7 @@ impl Operation {
         windows::directory(&self.root, relative)?;
         if self.load {
             self.change.listing = Some(
-                Listing::branch(self.parent.clone(), owner).map_err(|error| match error {
+                Listing::branch(&self.root, self.parent.clone(), owner).map_err(|error| match error {
                     OpenError::PermissionDenied => EditError::PermissionDenied,
                     _ => EditError::Unavailable,
                 })?,
@@ -133,6 +135,10 @@ impl Operation {
         windows::apply(&windows::directory(&self.root, relative)?, &self.change)?;
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         return Err(EditError::Unavailable);
+        self.change.ignored = crate::tree::Rules::load(&self.root, &self.parent).ignored(
+            &self.parent.join(&self.change.name),
+            self.change.kind == NodeKind::Folder,
+        );
         Ok(self.change)
     }
 }
