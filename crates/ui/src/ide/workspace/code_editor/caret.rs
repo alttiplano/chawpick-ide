@@ -38,11 +38,13 @@ impl Reader {
 // Hold while typing, then contract and expand symmetrically around the row center.
 fn pulse(elapsed: f64) -> (f32, Duration) {
     const HOLD: f64 = 0.6;
-    const TRANSITION: f64 = 0.2;
+    const TRANSITION: f64 = 0.3;
+    const MIN_HEIGHT: f32 = 0.33;
     let phase = elapsed.rem_euclid(HOLD + 2. * TRANSITION);
     if phase < HOLD {
         return (1., Duration::from_secs_f64(HOLD - phase));
     }
     let t = ((phase - HOLD) / TRANSITION - 1.).abs() as f32;
-    (t * t * (3. - 2. * t), Duration::from_millis(16))
+    let smooth = t * t * (3. - 2. * t);
+    (MIN_HEIGHT + (1. - MIN_HEIGHT) * smooth, Duration::from_millis(16))
 }

@@ -393,13 +393,16 @@ fn caret_pulses_from_the_center_and_resets_on_input() {
     };
     let full = draw(0., vec![], true).0.unwrap();
     assert_eq!(full.width(), 2.);
-    let small = draw(0.72, vec![], true).0.unwrap();
+    let shrinking = draw(0.75, vec![], true).0.unwrap();
+    let small = draw(0.9, vec![], true).0.unwrap();
     assert_eq!(small.center(), full.center());
     assert_eq!(small.width(), full.width());
-    assert!(small.height() > 0. && small.height() < full.height());
-    assert!(draw(0.95, vec![], true).0.unwrap().height() > small.height());
+    assert!((small.height() / full.height() - 0.33).abs() < 0.001);
+    assert!(small.height() < shrinking.height() && shrinking.height() < full.height());
+    assert_eq!(draw(1.05, vec![], true).0.unwrap(), shrinking);
+    assert_eq!(draw(1.2, vec![], true).0.unwrap(), full);
     for (time, events) in [
-        (1.72, press(Key::ArrowRight)),
+        (2.1, press(Key::ArrowRight)),
         (2.44, vec![egui::Event::Text("x".into())]),
     ] {
         let moved = draw(time, events, true).0.unwrap();
