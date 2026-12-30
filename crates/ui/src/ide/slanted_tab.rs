@@ -47,7 +47,7 @@ fn tab_glow(left: Pos2, corner: Pos2, bottom: Pos2, accent: Color32) -> egui::Me
 #[test]
 fn active_accent_fades_at_both_tips_and_stays_inside_the_tab() {
     use app_design::theme::Accent;
-    for (width, height) in [(36., 33.), (102., 32.), (254., 32.)] {
+    for (width, height) in [(36., 30.), (102., 32.), (254., 32.)] {
         let [_, left, corner, bottom] = points(Rect::from_min_size(Pos2::ZERO, vec2(width, height)));
         assert_eq!(intensity(left, corner, bottom, left), 0.);
         assert_eq!(intensity(left, corner, bottom, bottom), 0.);

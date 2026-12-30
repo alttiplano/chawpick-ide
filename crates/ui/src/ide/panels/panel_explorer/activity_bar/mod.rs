@@ -20,8 +20,8 @@ pub(super) struct ActivityBar {
 impl ActivityBar {
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, shortcuts: [Option<Shortcut>; 3]) -> View {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        let size = vec2(36., 33.);
-        let mut rect = Rect::from_min_size(bar.center_top() + vec2(-1.5 * size.x, 1.), size);
+        let size = vec2(36., 30.);
+        let mut rect = Rect::from_min_size(bar.center_bottom() - vec2(1.5 * size.x, size.y), size);
         let tabs = [
             (View::Files, FILES, &mut self.files),
             (View::SourceControl, SOURCE_CONTROL, &mut self.source_control),
@@ -88,6 +88,21 @@ fn paint_outline(ui: &Ui, bar: Rect, tab: Rect, accent: egui::Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_leave_space_above_and_keep_the_original_baseline() {
+        let window = crate::test_support::Window::new(vec2(294., 380.), 1., 1.);
+        let mut bar = ActivityBar::default();
+        window.run(vec![], |ui| {
+            let top = ui.next_widget_position().y;
+            bar.show(ui, Language::English, [None; 3]);
+            for view in [View::Files, View::SourceControl, View::Search] {
+                let tab = ui.ctx().read_response(ui.scope_id().with(view)).unwrap().rect;
+                assert_eq!(tab.top(), top + 4.);
+                assert_eq!(tab.bottom(), top + 34.);
+            }
+        });
+    }
 
     #[test]
     fn glyphs_render_at_supported_scales() {
