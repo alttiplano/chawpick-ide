@@ -170,7 +170,9 @@ impl Document {
 
     pub fn undo(&mut self) -> Option<usize> {
         let c = self.history.undo.pop_back()?;
+        let erased = self.syntax.take_erased();
         let caret = self.apply(c.start..c.start + c.inserted.chars().count(), &c.removed);
+        self.syntax.restore_erased(erased);
         self.history.redo.push(c);
         Some(caret)
     }

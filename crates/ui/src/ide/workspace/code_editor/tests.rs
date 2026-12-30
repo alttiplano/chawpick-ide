@@ -1317,3 +1317,44 @@ fn active_pair_guide_bridges_empty_rows_and_follows_the_caret() {
     assert_eq!(outer.len(), 2);
     assert!(outer[1][0].x < inner[1][0].x);
 }
+
+#[test]
+fn typing_deleting_undo_and_selection_keep_the_original_token_colors() {
+    let mut docs = session("fn main() {\n    let count = 320;\n}");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("sample.rs".into());
+    doc.set_visible_lines(0..3);
+    let analysis = app_editor::syntax::Analyzer::default()
+        .analyze(doc.syntax_request().unwrap(), || false)
+        .unwrap();
+    assert!(doc.accept_analysis(analysis));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    let colors = |out: &Output| {
+        out.shapes
+            .iter()
+            .filter_map(|item| {
+                let egui::Shape::Text(t) = &item.shape else { return None };
+                (t.galley.text() == "    let count = 320;")
+                    .then(|| t.galley.job.sections.iter().map(|s| s.format.color).collect::<Vec<_>>())
+            })
+            .next()
+            .unwrap()
+    };
+    let expected = colors(&draw(vec![]));
+    assert!(expected.windows(2).any(|pair| pair[0] != pair[1]));
+    for events in [
+        vec![egui::Event::Text("中".into())],
+        press(Key::Backspace),
+        modified(Key::Z, PRIMARY_MODIFIER),
+        modified(Key::Z, PRIMARY_MODIFIER),
+        modified(Key::A, PRIMARY_MODIFIER),
+    ] {
+        assert_eq!(colors(&draw(events)), expected);
+    }
+    assert_eq!(reader.selection.range(), 0..doc.char_count());
+}

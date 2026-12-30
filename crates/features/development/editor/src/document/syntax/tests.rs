@@ -475,3 +475,67 @@ fn scope_headers_follow_the_viewport_and_keep_distant_highlights() {
         assert!(d.scope_lines(80, 2).is_empty());
     }
 }
+
+#[test]
+fn display_spans_track_unicode_edits_without_authorizing_stale_analysis() {
+    let mut d = doc("fn left() { let value = \"中\"; }\nfn right() {}");
+    let mut analyzer = Analyzer::default();
+    let result = analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    assert!(d.accept_analysis(result));
+    let check = |d: &Document| {
+        let text = d.text_range(0..d.char_count()).unwrap();
+        let spans = d.display_highlights();
+        assert!(
+            spans
+                .iter()
+                .all(|s| !s.bytes.is_empty() && text.get(s.bytes.clone()).is_some())
+        );
+        assert!(spans.windows(2).all(|p| p[0].bytes.end <= p[1].bytes.start));
+        assert!(
+            spans
+                .iter()
+                .any(|s| &text[s.bytes.clone()] == "right" && s.category.as_ref() == "function")
+        );
+        assert!(d.highlights().is_empty());
+        assert!(d.syntax_target().is_some());
+    };
+    d.replace(5..5, "ñ");
+    check(&d);
+    let late = analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    d.replace(4..17, "中\n");
+    check(&d);
+    assert!(!d.accept_analysis(late));
+    d.undo();
+    check(&d);
+    d.redo();
+    check(&d);
+    for _ in 0..70 {
+        d.replace(0..0, "😀");
+        check(&d);
+    }
+    let request = d.syntax_request().unwrap();
+    assert!(request.previous.is_none());
+    assert!(d.accept_analysis(analyzer.analyze(request, || false).unwrap()));
+    assert_eq!(d.display_highlights(), d.highlights());
+    d.relocate("readme.txt".into());
+    assert!(d.display_highlights().is_empty());
+}
+
+#[test]
+fn undo_restores_erased_colors_even_after_an_empty_parse() {
+    let mut d = doc("fn example() {}");
+    let mut analyzer = Analyzer::default();
+    let result = analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    assert!(d.accept_analysis(result));
+    let original = d.highlights().to_vec();
+    d.replace(0..d.char_count(), "");
+    assert!(d.display_highlights().is_empty());
+    let result = analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap();
+    assert!(d.accept_analysis(result));
+    d.undo();
+    assert_eq!(d.display_highlights(), original);
+    d.redo();
+    assert!(d.display_highlights().is_empty());
+    d.undo();
+    assert_eq!(d.display_highlights(), original);
+}

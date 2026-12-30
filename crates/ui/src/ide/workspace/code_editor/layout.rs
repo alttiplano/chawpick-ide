@@ -77,7 +77,7 @@ impl Layout {
 
     fn run(&self, ui: &Ui, doc: &Document, line: usize, columns: Range<usize>, selected: Range<usize>) -> Run {
         let run = doc.line_run(line, columns).expect("existing line");
-        let spans = doc.highlights();
+        let spans = doc.display_highlights();
         let galley = if spans.is_empty() && selected.is_empty() {
             ui.painter()
                 .layout_no_wrap(run.text, self.font.clone(), self.syntax.text)
@@ -107,7 +107,7 @@ impl Layout {
                             egui::Color32::from_rgb(106, 52, 0)
                         }
                     } else {
-                        self.syntax.foreground(ink, inside, false)
+                        ink.color
                     };
                     let mut format = egui::TextFormat::simple(font.clone(), color);
                     format.italics = ink.italic;
@@ -293,7 +293,7 @@ impl Layout {
         } else {
             None
         };
-        let bytes = if selected.is_empty() {
+        let bytes = if !self.active_match || selected.is_empty() {
             0..0
         } else {
             document.char_to_byte(selected.start).unwrap()..document.char_to_byte(selected.end).unwrap()

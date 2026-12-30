@@ -90,6 +90,8 @@ impl Grammar {
 #[derive(Default)]
 pub(super) struct State {
     result: Option<Analysis>,
+    // One viewport only, for undo after replacing all the highlighted text.
+    erased: Vec<Span>,
     edits: Vec<InputEdit>,
     visible: Range<usize>,
 }
@@ -104,6 +106,7 @@ impl State {
     pub(super) fn moved(&mut self, from: &Path, to: &Path) {
         if Language::detect(from) != Language::detect(to) {
             self.result = None;
+            self.erased = Vec::new();
             self.edits.clear();
         }
     }
@@ -114,14 +117,21 @@ impl State {
         }
     }
 
-    pub(super) fn begin(&mut self, text: &Rope, range: &Range<usize>) -> Option<InputEdit> {
-        self.result.as_ref()?;
-        // Bound the backlog even when edits arrive faster than analysis.
-        if self.edits.len() >= 64 {
-            self.result = None;
-            self.edits.clear();
-            return None;
+    pub(super) fn take_erased(&mut self) -> Vec<Span> {
+        std::mem::take(&mut self.erased)
+    }
+
+    pub(super) fn restore_erased(&mut self, spans: Vec<Span>) {
+        self.erased = Vec::new();
+        if !spans.is_empty()
+            && let Some(result) = &mut self.result
+        {
+            result.spans = spans;
         }
+    }
+
+    pub(super) fn begin(&self, text: &Rope, range: &Range<usize>) -> Option<InputEdit> {
+        self.result.as_ref()?;
         let (start_byte, start_position) = position(text, range.start);
         let (old_end_byte, old_end_position) = position(text, range.end);
         Some(InputEdit {
@@ -137,14 +147,61 @@ impl State {
     pub(super) fn finish(&mut self, text: &Rope, edit: Option<InputEdit>, caret: usize) {
         if lightweight(text) {
             self.result = None;
+            self.erased = Vec::new();
             self.edits.clear();
             return;
         }
         if let Some(mut edit) = edit {
             (edit.new_end_byte, edit.new_end_position) = position(text, caret);
+            if let Some(result) = &mut self.result {
+                self.erased = adjust_highlights(&mut result.spans, &edit);
+            }
+            // A revision gap forces a fresh parse, but the display can keep its colors.
+            if self.edits.len() == 64 {
+                self.edits.clear();
+            }
             self.edits.push(edit);
         }
     }
+}
+
+// Rebase only the painted ranges. The tree and its revision stay paired until analysis completes.
+fn adjust_highlights(spans: &mut Vec<Span>, edit: &InputEdit) -> Vec<Span> {
+    let start = edit.start_byte;
+    let old_end = edit.old_end_byte;
+    let new_end = edit.new_end_byte;
+    let first = spans.partition_point(|s| s.bytes.end <= start);
+    let after = spans.partition_point(|s| s.bytes.start < old_end);
+
+    // A token straddling an edit keeps its remaining prefix and/or suffix.
+    let mut removed = first..after;
+    if first < after {
+        if spans[first].bytes.start < start {
+            let end = &mut spans[first].bytes.end;
+            *end = if *end > old_end {
+                new_end + (*end - old_end)
+            } else {
+                start
+            };
+            removed.start += 1;
+        }
+        if !removed.is_empty() && spans[after - 1].bytes.end > old_end {
+            let range = &mut spans[after - 1].bytes;
+            *range = new_end..new_end + (range.end - old_end);
+            removed.end -= 1;
+        }
+    }
+    if removed == (0..spans.len()) {
+        return std::mem::take(spans);
+    }
+    if old_end != new_end {
+        for span in &mut spans[after..] {
+            span.bytes.start = new_end + (span.bytes.start - old_end);
+            span.bytes.end = new_end + (span.bytes.end - old_end);
+        }
+    }
+    spans.drain(removed);
+    Vec::new()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +255,11 @@ impl Document {
 
     pub fn highlights(&self) -> &[Span] {
         self.analysis().map_or(&[], |a| &a.spans)
+    }
+
+    /// Paint-only ranges adjusted for pending edits. Never use these for editing decisions.
+    pub fn display_highlights(&self) -> &[Span] {
+        self.syntax.result.as_ref().map_or(&[], |r| &r.spans)
     }
 
     pub fn set_visible_lines(&mut self, lines: Range<usize>) {

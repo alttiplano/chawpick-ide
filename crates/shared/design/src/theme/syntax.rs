@@ -41,8 +41,6 @@ pub struct Syntax {
     pub trail: Color32,
     pub trail_text: Color32,
     pub dirty: Color32,
-    pub selection_text: Color32,
-    pub match_text: Color32,
 }
 
 impl Syntax {
@@ -90,16 +88,6 @@ impl Syntax {
                 };
             };
             key = prefix;
-        }
-    }
-
-    pub fn foreground(&self, ink: Ink, selected: bool, matched: bool) -> Color32 {
-        if selected {
-            self.selection_text
-        } else if matched {
-            self.match_text
-        } else {
-            ink.color
         }
     }
 }
@@ -206,8 +194,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0x141413),
         trail_text: rgb(0xA1A1A1),
         dirty: rgb(0xFFFFFF),
-        selection_text: rgb(0xFFFFFF),
-        match_text: rgb(0xFFFFFF),
     },
     Syntax {
         // dark-orange
@@ -231,8 +217,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0x141413),
         trail_text: rgb(0xA1A1A1),
         dirty: rgb(0xFFFFFF),
-        selection_text: rgb(0xFFFFFF),
-        match_text: rgb(0xFFFFFF),
     },
     Syntax {
         // dark-green
@@ -256,8 +240,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0x141413),
         trail_text: rgb(0xA1A1A1),
         dirty: rgb(0xFFFFFF),
-        selection_text: rgb(0xFFFFFF),
-        match_text: rgb(0xFFFFFF),
     },
     Syntax {
         // light-blue
@@ -281,8 +263,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0xFFFEFA),
         trail_text: rgb(0x656A65),
         dirty: rgb(0x2D2D2D),
-        selection_text: rgb(0x2D2D2D),
-        match_text: rgb(0x2D2D2D),
     },
     Syntax {
         // light-orange
@@ -306,8 +286,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0xFFFEFA),
         trail_text: rgb(0x656A65),
         dirty: rgb(0x2D2D2D),
-        selection_text: rgb(0x2D2D2D),
-        match_text: rgb(0x2D2D2D),
     },
     Syntax {
         // light-green
@@ -331,8 +309,6 @@ const PALETTES: [Syntax; 6] = [
         trail: rgb(0xFFFEFA),
         trail_text: rgb(0x656A65),
         dirty: rgb(0x2D2D2D),
-        selection_text: rgb(0x2D2D2D),
-        match_text: rgb(0x2D2D2D),
     },
 ];
 
@@ -341,13 +317,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exact_language_then_prefix_then_text_and_selection_first() {
+    fn exact_language_then_prefix_then_text() {
         for palette in &PALETTES {
             assert_eq!(palette.ink("rust", "@function.call"), palette.ink("rust", "function"));
             assert_eq!(palette.ink("rust", "unknown.role").color, palette.text);
-            let ink = palette.ink("rust", "function.macro");
-            assert_eq!(palette.foreground(ink, true, true), palette.selection_text);
-            assert_eq!(palette.foreground(ink, false, true), palette.match_text);
         }
         let green = Syntax::get(Theme::Light, Accent::Green);
         assert_eq!(green.ink("rust", "type.builtin").color, rgb(0x135AE7));
@@ -384,8 +357,8 @@ fn lynx_contrast_on_canvas_active_line_and_both_selections() {
             for surface in [p.canvas, p.canvas.blend(p.line_fill)] {
                 check(p.caret, surface, 3.);
                 check(accent.color(theme), surface, 3.);
-                check(p.selection_text, surface.blend(p.selection), 4.5);
-                check(p.selection_text, surface.blend(p.inactive_selection), 4.5);
+                check(p.text, surface.blend(p.selection), 4.5);
+                check(p.text, surface.blend(p.inactive_selection), 4.5);
                 for key in [
                     "",
                     "keyword",
