@@ -1,4 +1,5 @@
 mod breadcrumbs;
+mod caret;
 mod find;
 mod layout;
 mod menu;
@@ -57,6 +58,7 @@ pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
     pub(super) id: Option<egui::Id>,
     input: Input,
+    blink: Option<caret::Blink>,
     find: Option<find::Find>,
     context_at: Option<egui::Pos2>,
     executor: app_tasks::Executor,
@@ -276,7 +278,8 @@ impl Reader {
                 .find
                 .as_ref()
                 .is_some_and(|find| find.is_current_match(self.selection, document));
-            layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
+            let caret = layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
+            self.paint_caret(ui, document, caret, layout.syntax.caret);
             if response.has_focus() && !self.blocked {
                 layout.ime(ui, document, area, viewport, self.selection.caret, &self.input.preedit);
             }

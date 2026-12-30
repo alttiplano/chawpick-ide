@@ -30,7 +30,6 @@ pub struct Syntax {
     pub caret: Color32,
     pub selection: Color32,
     pub inactive_selection: Color32,
-    pub guide: Color32,
     pub tab: Color32,
     pub tab_text: Color32,
     pub other_tab: Color32,
@@ -59,7 +58,7 @@ impl Syntax {
     }
 
     pub fn indent_fill(&self, level: usize) -> Color32 {
-        const BANDS: [Color32; 4] = [rgba(0x6366F10A), rgba(0x10B9810A), rgba(0xF59E0B0A), rgba(0xF43F5E0A)];
+        const BANDS: [Color32; 3] = [rgba(0x6366F10A), rgba(0x10B9810A), rgba(0xF59E0B0A)];
         BANDS[level % BANDS.len()]
     }
 
@@ -183,7 +182,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0x0096FF),
         selection: rgba(0x0096FF46),
         inactive_selection: rgba(0x0096FF2C),
-        guide: rgba(0xFFFFFF16),
         tab: rgb(0x141413),
         tab_text: rgb(0xFFFFFF),
         other_tab: rgb(0x10100F),
@@ -206,7 +204,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0xFF9354),
         selection: rgba(0xFF935432),
         inactive_selection: rgba(0xFF935424),
-        guide: rgba(0xFFFFFF16),
         tab: rgb(0x141413),
         tab_text: rgb(0xFFFFFF),
         other_tab: rgb(0x10100F),
@@ -229,7 +226,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0x35D68A),
         selection: rgba(0x35D68A46),
         inactive_selection: rgba(0x35D68A2C),
-        guide: rgba(0xFFFFFF16),
         tab: rgb(0x141413),
         tab_text: rgb(0xFFFFFF),
         other_tab: rgb(0x10100F),
@@ -252,7 +248,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0x0070CC),
         selection: rgba(0x0070CC46),
         inactive_selection: rgba(0x0070CC2C),
-        guide: rgba(0xCECECE40),
         tab: rgb(0xFFFEFA),
         tab_text: rgb(0x2D2D2D),
         other_tab: rgb(0xF7F5EF),
@@ -275,7 +270,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0xAC4208),
         selection: rgba(0xAC420846),
         inactive_selection: rgba(0xAC42082C),
-        guide: rgba(0xCECECE40),
         tab: rgb(0xFFFEFA),
         tab_text: rgb(0x2D2D2D),
         other_tab: rgb(0xF7F5EF),
@@ -298,7 +292,6 @@ const PALETTES: [Syntax; 6] = [
         caret: rgb(0x656565),
         selection: rgba(0x47967160),
         inactive_selection: rgba(0x4796713E),
-        guide: rgba(0xCECECE40),
         tab: rgb(0xFFFEFA),
         tab_text: rgb(0x2D2D2D),
         other_tab: rgb(0xF7F5EF),

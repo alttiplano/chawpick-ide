@@ -29,7 +29,7 @@ impl Run {
 pub(super) struct Layout {
     font: FontId,
     bold: FontId,
-    syntax: &'static Syntax,
+    pub(super) syntax: &'static Syntax,
     gutter_line: egui::Color32,
     advance: f32,
     indent: usize,
@@ -279,7 +279,8 @@ impl Layout {
         viewport: Rect,
         selection: Selection,
         focus: bool,
-    ) {
+    ) -> Option<Rect> {
+        let mut caret = None;
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let painter = ui.painter();
@@ -313,14 +314,10 @@ impl Layout {
         };
         for index in visible {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
-            let row = Rect::from_min_size(
-                pos2(left - 5., y - self.stride / 2.),
-                vec2(clip.width() + 5., self.stride),
-            );
+            let row = Rect::from_min_size(pos2(left, y - self.stride / 2.), vec2(clip.width(), self.stride));
             let current = Some(index) == active;
             if current {
                 code.rect_filled(row, 0., self.syntax.line_fill);
-                painter.rect_filled(row.with_max_x(left - 3.), 0., accent);
             }
             painter.text(
                 pos2(left - CODE_INSET - NUMBER_PADDING, y),
@@ -375,11 +372,11 @@ impl Layout {
                 && selected.is_empty()
                 && (run.start..=run.start + run.galley.text().chars().count()).contains(&selection.caret)
             {
-                code.vline(
-                    x + run.x_at(selection.caret),
-                    row.shrink(2.).y_range(),
-                    (1.4, self.syntax.caret),
-                );
+                let at = x + run.x_at(selection.caret);
+                if clip.x_range().contains(at) && row.intersects(clip) {
+                    let center = pos2(at.max(clip.left() + 1.), y);
+                    caret = Some(Rect::from_center_size(center, vec2(2., self.stride - 2.)));
+                }
             }
             if !run.galley.is_empty() {
                 code.galley(
@@ -392,5 +389,6 @@ impl Layout {
         if let Some(guide) = guide {
             guide.paint(&code, self, pos2(x, origin.y), top);
         }
+        caret
     }
 }

@@ -1,5 +1,8 @@
 use super::{Document, Layout, Range, Rect, Run, egui, pos2};
 
+// One tab or two two-space indents share a tint, independent of the active guide.
+const BAND_COLUMNS: usize = 4;
+
 pub(super) struct Guide {
     lines: Range<usize>,
     column: usize,
@@ -55,19 +58,16 @@ impl Layout {
             .iter()
             .map(|g| if g.chr == '\t' { 4 } else { 1 })
             .sum();
-        let step = self.advance * self.indent as f32;
+        let step = self.advance * BAND_COLUMNS as f32;
         let end = x + columns as f32 * self.advance;
         let first = ((clip.left() - x) / step) as usize;
         let last = columns
-            .div_ceil(self.indent)
+            .div_ceil(BAND_COLUMNS)
             .min(((clip.right() - x) / step).ceil() as usize);
-        let bands = (first..last).flat_map(|level| {
+        let bands = (first..last).map(|level| {
             let start = x + level as f32 * step;
             let band = Rect::from_x_y_ranges(start..=(start + step).min(end), row.y_range());
-            [
-                egui::Shape::rect_filled(band, 0., self.syntax.indent_fill(level)),
-                egui::Shape::vline(start, row.y_range(), (1., self.syntax.guide)),
-            ]
+            egui::Shape::rect_filled(band, 0., self.syntax.indent_fill(level))
         });
         let dot = self.syntax.whitespace();
         let dots = glyphs

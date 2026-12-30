@@ -322,7 +322,7 @@ fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
 }
 
 #[test]
-fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
+fn active_row_has_no_side_marker_and_bands_align_for_tabs_and_spaces() {
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         let mut session = session("first\n\t\titem\n        item");
         let doc = session.active_mut().unwrap();
@@ -337,41 +337,90 @@ fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spa
         let mut previous: Option<f32> = None;
         for line in ["\t\titem", "        item"] {
             let frame = draw(press(Key::ArrowDown));
-            let accent = app_design::theme::Accent::of(window.context());
-            let rect = |color| {
-                frame
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
-                        _ => None,
-                    })
-                    .unwrap()
-            };
-            let marker = rect(accent);
-            let row = rect(app_design::theme::syntax::Syntax::of(window.context()).line_fill);
-            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
-            assert_eq!(row.y_range(), marker.y_range());
-            assert!(marker.right() < start.x && row.contains(start));
-            let guides: Vec<_> = frame
+            let colors = app_design::theme::syntax::Syntax::of(window.context());
+            let row = frame
                 .shapes
                 .iter()
-                .filter_map(|item| match &item.shape {
-                    egui::Shape::LineSegment { points, stroke }
-                        if stroke.color != accent && points[0].y == row.top() && points[1].y == row.bottom() =>
-                    {
-                        Some(points[0].x)
-                    }
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if r.fill == colors.line_fill => Some(r.rect),
                     _ => None,
                 })
-                .collect();
-            assert_eq!(guides.len(), 2);
-            if let Some(x) = previous {
-                assert!((guides[1] - x).abs() <= 1.);
+                .unwrap();
+            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
+            assert!(row.contains(start));
+            let mut bands = Vec::new();
+            for item in &frame.shapes {
+                match &item.shape {
+                    egui::Shape::Rect(r) if r.rect.y_range() == row.y_range() => {
+                        assert!(r.rect.left() >= row.left(), "unexpected side marker");
+                        if [colors.indent_fill(0), colors.indent_fill(1)].contains(&r.fill) {
+                            bands.push(r.rect);
+                        }
+                    }
+                    egui::Shape::LineSegment { points, .. } if points[0].x >= row.left() => {
+                        assert_ne!([points[0].y, points[1].y], [row.top(), row.bottom()]);
+                    }
+                    _ => {}
+                }
             }
-            previous = Some(guides[1]);
+            assert_eq!(bands.len(), 2);
+            if let Some(x) = previous {
+                assert!((bands[1].left() - x).abs() <= 1.);
+            }
+            previous = Some(bands[1].left());
         }
     }
+}
+
+#[test]
+fn caret_pulses_from_the_center_and_resets_on_input() {
+    let mut docs = session("abc");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |time, events, animate| {
+        reader.animate_overlays = animate;
+        let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
+        let color = app_design::theme::syntax::Syntax::of(window.context()).caret;
+        let rect = frame.shapes.iter().find_map(|item| match &item.shape {
+            egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
+            _ => None,
+        });
+        (rect, frame.repaint_delay)
+    };
+    let full = draw(0., vec![], true).0.unwrap();
+    assert_eq!(full.width(), 2.);
+    let small = draw(0.72, vec![], true).0.unwrap();
+    assert_eq!(small.center(), full.center());
+    assert_eq!(small.width(), full.width());
+    assert!(small.height() > 0. && small.height() < full.height());
+    assert!(draw(0.95, vec![], true).0.unwrap().height() > small.height());
+    for (time, events) in [
+        (1.72, press(Key::ArrowRight)),
+        (2.44, vec![egui::Event::Text("x".into())]),
+    ] {
+        let moved = draw(time, events, true).0.unwrap();
+        assert_eq!(moved.height(), full.height());
+        assert!(moved.left() > full.left());
+    }
+    assert!(
+        draw(2.5, modified(Key::ArrowRight, egui::Modifiers::SHIFT), true)
+            .0
+            .is_none()
+    );
+    draw(2.6, press(Key::ArrowLeft), true);
+    window.set_occluded(true);
+    for step in 1..=8 {
+        draw(2.6 + step as f64 * 0.1, vec![], true);
+    }
+    assert_eq!(draw(3.5, vec![], true).1, Duration::MAX);
+    window.set_occluded(false);
+    let (fixed, delay) = draw(4.32, vec![], false);
+    assert_eq!(fixed.unwrap().height(), full.height());
+    assert_eq!(delay, Duration::MAX);
 }
 
 #[test]
@@ -1236,7 +1285,7 @@ fn sticky_headers_stay_inside_code_and_jump_without_moving_the_minimap() {
 
 #[test]
 fn whitespace_marks_boundaries_and_tints_only_leading_columns() {
-    let mut docs = session("  a b  c \n    d\n\tq\n");
+    let mut docs = session("  a b  c \n      d\n\tq\n");
     let doc = docs.active_mut().unwrap();
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         let window = Window::new(crate::MIN_SIZE * 2., 2., 1.);
@@ -1255,14 +1304,16 @@ fn whitespace_marks_boundaries_and_tints_only_leading_columns() {
                 _ => {}
             }
         }
-        assert_eq!(bands.len(), 5);
-        assert_eq!(dots.len(), 10);
+        assert_eq!(bands.len(), 4);
+        assert_eq!(dots.len(), 12);
         assert!(bands[0].0.contains(dots[0]) && bands[0].0.contains(dots[1]));
         assert!(dots[2].x > bands[0].0.right() + bands[0].0.width());
         assert_eq!(bands[1].1, colors.indent_fill(0));
         assert_eq!(bands[2].1, colors.indent_fill(1));
         assert_eq!(bands[1].0.right(), bands[2].0.left());
-        assert_eq!(bands[2].0.x_range(), bands[4].0.x_range());
+        assert_eq!(bands[1].0.x_range(), bands[3].0.x_range());
+        assert!((bands[1].0.width() - 2. * bands[0].0.width()).abs() < 0.01);
+        assert!((bands[2].0.width() - bands[0].0.width()).abs() < 0.01);
     }
 }
 
