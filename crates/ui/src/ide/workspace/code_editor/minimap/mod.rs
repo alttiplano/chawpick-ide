@@ -169,7 +169,7 @@ impl Minimap {
         let column = rect.with_max_y(bottom);
         ui.painter().add(crate::ide::panels::right_shadow(ctx.theme(), column));
         let painter = ui.painter_at(column);
-        painter.rect_filled(column, 0., syntax.canvas);
+        painter.rect_filled(column, 0., syntax.canvas.lerp_to_gamma(syntax.text, 0.04));
         if let Some(tex) = &self.texture {
             painter.image(
                 tex.id(),

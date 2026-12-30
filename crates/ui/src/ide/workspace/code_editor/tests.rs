@@ -821,9 +821,10 @@ fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files
             let column = map.with_max_y(code.bottom());
             assert_eq!(map.height(), 3.);
             assert_eq!(code.right(), map.left());
-            let canvas = app_design::theme::syntax::Syntax::of(window.context()).canvas;
+            let syntax = app_design::theme::syntax::Syntax::of(window.context());
+            let graphite = syntax.canvas.lerp_to_gamma(syntax.text, 0.04);
             let background = out.shapes.iter().position(|s| {
-                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == column && r.fill == canvas && r.fill.a() == 255)
+                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == column && r.fill == graphite && r.fill.a() == 255)
             }).unwrap();
             assert!(out.shapes[..background].iter().any(|s| {
                 matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("long_line") && s.clip_rect.right() <= code.right())
