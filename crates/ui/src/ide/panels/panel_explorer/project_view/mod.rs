@@ -48,6 +48,21 @@ struct Row {
 }
 
 impl ProjectView {
+    pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
+        self.sync(tree);
+        if self.edit.is_some() || self.confirmation.is_some() {
+            return;
+        }
+        self.reveal_path = None;
+        let selected = self.selected.unwrap_or(0);
+        let folder = if tree.children(self.rows[selected].id).is_some() {
+            selected
+        } else {
+            self.parent.unwrap_or(0)
+        };
+        self.start_edit(tree, folder, kind);
+    }
+
     pub(super) fn panel(
         &mut self,
         ui: &mut Ui,
@@ -57,14 +72,15 @@ impl ProjectView {
     ) -> Option<ProjectAction> {
         if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
             self.track_paths(tree);
-            let action = header::show(ui, language, true);
+            let action = header::show(ui, language, true, false);
             ui.scope(|ui| missing_root(ui, language, tree));
             return matches!(action, Some(header::Action::Refresh)).then_some(ProjectAction::Refresh);
         }
         let action = header::show(
             ui,
             language,
-            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none(),
+            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none() && self.confirmation.is_none(),
+            tree.is_some(),
         );
         let tree = tree?;
         if tree.stale() {
@@ -82,10 +98,15 @@ impl ProjectView {
                 self.show(ui, language, tree, icons)
             })
             .inner;
-        if matches!(action, Some(header::Action::Refresh)) {
-            Some(ProjectAction::Refresh)
-        } else {
-            self.submission.take().or_else(|| load.map(ProjectAction::LoadChildren))
+        match action {
+            Some(header::Action::Refresh) => Some(ProjectAction::Refresh),
+            Some(header::Action::Create(kind)) => {
+                // Give the name field focus after the header click has finished.
+                self.create(tree, kind);
+                ui.ctx().request_repaint();
+                None
+            }
+            _ => self.submission.take().or_else(|| load.map(ProjectAction::LoadChildren)),
         }
     }
 

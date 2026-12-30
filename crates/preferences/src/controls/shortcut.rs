@@ -56,7 +56,7 @@ impl Shortcut {
         if !self.valid() {
             return Some(ShortcutIssue::Unsupported);
         }
-        if self.alt && self.shift && self.key == 'R' {
+        if self.alt && matches!((self.shift, self.key), (true, 'R') | (false, 'C' | 'X')) {
             return Some(ShortcutIssue::Ide);
         }
         if !self.ctrl || self.alt {
@@ -102,7 +102,10 @@ fn reservations_apply_to_whole_chords_only() {
     assert_eq!(Shortcut::alt('R').issue(), None);
     for key in "QHMWCVXZASFG0".chars() {
         assert!(Shortcut { key, ..primary }.issue().is_some());
-        assert_eq!(Shortcut::alt(key).issue(), None);
+        let alt = Shortcut::alt(key);
+        let reserved = matches!(key, 'C' | 'X').then_some(ShortcutIssue::Ide);
+        assert_eq!(alt.issue(), reserved);
+        assert_eq!(Shortcut { shift: true, ..alt }.issue(), None);
     }
     for key in "QZS".chars() {
         assert!(

@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::{Window, find};
 use egui::{Event, Key, Modifiers, PointerButton, Theme};
 
-fn active_project() -> (tempfile::TempDir, app_project::Session) {
+pub(super) fn active_project() -> (tempfile::TempDir, app_project::Session) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("example");
     std::fs::create_dir(&root).unwrap();
@@ -671,25 +671,27 @@ fn workspace_chord(key: Key) -> Vec<Event> {
 #[test]
 fn restart_works_without_a_project_and_ignores_key_repeat() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
-    let ide = Ide::default();
+    let mut ide = Ide::default();
+    let project = app_project::Session::default();
     for repeat in [false, true] {
         window.frame(workspace_chord(Key::R), |ui| {
-            let action = ide.workspace_shortcut(ui.ctx(), false);
+            let action = ide.workspace_shortcut(ui.ctx(), &project);
             assert_eq!(matches!(action, Some(Clicked::Restart)), !repeat);
             assert!(!ui.input(|i| i.key_pressed(Key::R) || i.events.iter().any(|e| matches!(e, Event::Text(_)))));
         });
     }
     window.frame(workspace_chord(CLOSE_KEY), |ui| {
-        assert!(ide.workspace_shortcut(ui.ctx(), false).is_none());
+        assert!(ide.workspace_shortcut(ui.ctx(), &project).is_none());
         assert!(ui.input(|i| i.key_pressed(CLOSE_KEY)));
     });
 }
 
 #[test]
 fn workspace_shortcuts_consume_repeats_and_protect_filename_drafts() {
+    let (_dir, project) = active_project();
     for key in [CLOSE_KEY, Key::R] {
         let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
-        let ide = Ide::default();
+        let mut ide = Ide::default();
         let mut text = "file".to_owned();
         window.frame(vec![], |ui| {
             ui.text_edit_singleline(&mut text).request_focus();
@@ -697,7 +699,7 @@ fn workspace_shortcuts_consume_repeats_and_protect_filename_drafts() {
         for repeat in [false, true] {
             window.frame(workspace_chord(key), |ui| {
                 assert!(ui.ctx().text_edit_focused());
-                let action = ide.workspace_shortcut(ui.ctx(), true);
+                let action = ide.workspace_shortcut(ui.ctx(), &project);
                 assert_eq!(action.is_none(), repeat || key == Key::R);
                 assert!(!ui.input(|i| i.key_pressed(key)));
                 ui.text_edit_singleline(&mut text);
@@ -787,7 +789,7 @@ fn focused_code_routes_workspace_shortcuts_and_stays_focused_during_explorer_ref
             if !focus {
                 assert!(ide.workspace.editor_focused(ui.ctx()));
             }
-            action = action.take().or_else(|| ide.workspace_shortcut(ui.ctx(), true));
+            action = action.take().or_else(|| ide.workspace_shortcut(ui.ctx(), project));
             ide.show_workspace(
                 ui,
                 Language::English,
@@ -855,5 +857,62 @@ fn minimap_stays_on_the_code_side_after_swapping_panels() {
         let map = find(&widgets, "Minimap").rect;
         assert!((code.right() - map.left()).abs() < 1.);
         assert!((72. ..=104.).contains(&map.width()));
+    }
+}
+
+#[test]
+fn creation_shortcuts_open_the_correct_panel_and_never_type_the_trigger() {
+    use app_preferences::ExplorerSide;
+    for side in [ExplorerSide::Left, ExplorerSide::Right] {
+        let (_dir, mut project) = active_project();
+        let root = project.root().unwrap().to_owned();
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut ide = Ide::default();
+        ide.panels.set_explorer_side(side);
+        ide.panels.visibility.left = false;
+        ide.panels.visibility.right = false;
+        let mut draw = |project: &mut app_project::Session, events| {
+            let mut action = None;
+            let widgets = window.frame(events, |ui| {
+                assert!(ide.workspace_shortcut(ui.ctx(), project).is_none());
+                let (_, submitted) = ide.show_workspace(ui, Language::English, project, EditorView::default());
+                action = action.take().or(submitted);
+            });
+            if let Some(ProjectAction::Edit { target, kind, name }) = action {
+                let (tx, rx) = std::sync::mpsc::channel();
+                project.edit(target, kind, name, move || tx.send(()).unwrap());
+                rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                project.poll();
+            } else {
+                assert!(action.is_none());
+            }
+            widgets
+        };
+        draw(&mut project, vec![]);
+        for (key, name) in [(Key::C, "src"), (Key::X, "main.rs")] {
+            let chord = || {
+                vec![
+                    Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Modifiers::ALT,
+                    },
+                    Event::Text(key.symbol_or_name().to_lowercase()),
+                ]
+            };
+            draw(&mut project, chord());
+            draw(&mut project, chord());
+            assert!(window.context().text_edit_focused());
+            draw(&mut project, vec![Event::Text(name.into())]);
+            draw(&mut project, app_window::test_support::press(Key::Enter));
+            let widgets = draw(&mut project, vec![]);
+            assert_eq!(
+                find(&widgets, name).rect.center().x < window.screen().center().x,
+                side == ExplorerSide::Left
+            );
+        }
+        assert!(root.join("src/main.rs").is_file());
     }
 }

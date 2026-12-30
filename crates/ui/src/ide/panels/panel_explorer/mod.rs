@@ -14,6 +14,11 @@ pub(in crate::ide) struct Explorer {
 }
 
 impl Explorer {
+    pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
+        self.project.set_root(Some(tree.root().id()));
+        self.project.create(tree, kind);
+    }
+
     pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
         self.project.reveal_path = Some(path);
     }

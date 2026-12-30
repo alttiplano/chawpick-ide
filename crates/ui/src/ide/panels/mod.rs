@@ -43,11 +43,20 @@ pub(super) struct Panels {
 }
 
 impl Panels {
-    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+    fn show_explorer(&mut self) {
         match self.explorer_side {
             ExplorerSide::Left => self.visibility.left = true,
             ExplorerSide::Right => self.visibility.right = true,
         }
+    }
+
+    pub(super) fn create(&mut self, tree: &app_project::Tree, kind: app_project::EditKind) {
+        self.show_explorer();
+        self.explorer.create(tree, kind);
+    }
+
+    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+        self.show_explorer();
         self.explorer.reveal(path);
     }
 

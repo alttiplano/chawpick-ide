@@ -588,7 +588,11 @@ fn context_menu_targets_the_clicked_node_and_protects_the_root() {
         draw(right_click(pos, false));
         let menu = draw(vec![]).0;
         find(&menu, "Open Containing Folder");
-        assert_eq!(menu.iter().any(|w| w.text == "New Folder"), name != "other.rs");
+        assert_eq!(
+            menu.iter()
+                .any(|w| w.text == format!("New Folder {}", header::NEW_FOLDER)),
+            name != "other.rs"
+        );
         assert_eq!(menu.iter().any(|w| w.text.starts_with("Rename")), expected != ".");
         assert_eq!(menu.iter().any(|w| w.text.starts_with("Delete")), expected != ".");
         let button = find(&menu, action).rect.center();
@@ -632,13 +636,13 @@ fn menu_creates_folder_then_file_and_f2_preserves_last_extension() {
     let mut view = ProjectView::default();
     let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
     for (parent, command, name) in [
-        (root.as_str(), "New Folder", "branch"),
-        ("branch", "New File", "例.test.rs"),
+        (root.as_str(), format!("New Folder {}", header::NEW_FOLDER), "branch"),
+        ("branch", format!("New File {}", header::NEW_FILE), "例.test.rs"),
     ] {
         let pos = find(&draw(vec![]).widgets, parent).rect.left_center() + vec2(32., 0.);
         draw(right_click(pos, true));
         draw(right_click(pos, false));
-        let button = find(&draw(vec![]).widgets, command).rect.center();
+        let button = find(&draw(vec![]).widgets, &command).rect.center();
         draw(pointer(button, Some(true)));
         draw(pointer(button, Some(false)));
         draw(vec![]);
@@ -1111,4 +1115,58 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
         assert!(draw(&mut panels, &project).1.is_none());
         assert_eq!(panels.explorer.project.selection_path.as_ref(), Some(&parent));
     }
+}
+
+#[test]
+fn header_creates_in_selected_folder_and_beside_selected_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let mut window = Window::new(vec2(160., 380.), 1., 1.);
+    for (theme, width, label, shortcut, name) in [
+        (egui::Theme::Light, 160., "New Folder", header::NEW_FOLDER, "src"),
+        (egui::Theme::Dark, 293., "New File", header::NEW_FILE, "one.rs"),
+        (egui::Theme::Light, 460., "New Folder", header::NEW_FOLDER, "子目录"),
+    ] {
+        window.set_theme(theme);
+        window.resize(vec2(width, 380.), 1., 1.);
+        let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+        let out = draw(vec![]);
+        let button = find(&out.widgets, &format!("{label} ({shortcut})")).rect;
+        assert!(window.screen().contains_rect(button));
+        assert!(button.right() <= find(&out.widgets, "Explorer actions").rect.left());
+        draw(pointer(button.center(), Some(true)));
+        draw(pointer(button.center(), Some(false)));
+        let opened = draw(vec![]);
+        assert!(
+            window.context().text_edit_focused(),
+            "{label} {name}: {:?}",
+            opened.widgets
+        );
+        draw(vec![egui::Event::Text(name.into())]);
+        draw(press(egui::Key::Enter));
+        find(&draw(vec![]).widgets, name);
+        assert!(view.edit.is_none());
+    }
+    assert!(dir.path().join("src/one.rs").is_file());
+    assert!(dir.path().join("src/子目录").is_dir());
+}
+
+#[test]
+fn header_keyboard_activation_opens_a_draft_without_submitting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open(dir.path());
+    let mut view = ProjectView::default();
+    let window = Window::new(vec2(293., 400.), 1., 1.);
+    let mut draw = |events| edit_frame(&window, &mut view, &mut session, events);
+    draw(vec![]);
+    draw(press(egui::Key::Tab));
+    draw(press(egui::Key::Enter));
+    draw(vec![]);
+    assert!(window.context().text_edit_focused());
+    draw(vec![egui::Event::Text("draft".into())]);
+    draw(press(egui::Key::Escape));
+    assert!(view.edit.is_none());
+    assert!(session.tree().unwrap().edit_result().is_none());
+    assert!(!dir.path().join("draft").exists());
 }

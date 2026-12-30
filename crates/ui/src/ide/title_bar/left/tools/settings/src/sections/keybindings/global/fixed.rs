@@ -89,6 +89,8 @@ const GROUPS: &[(Text, &[Row])] = &[
     (
         Text::Explorer,
         &[
+            (Text::NewFile, &[Shortcut::ALT], "X"),
+            (Text::NewFolder, &[Shortcut::ALT], "C"),
             (Text::ShortcutTreeMove, &[], "↑ / ↓"),
             (Text::ShortcutTreeEdges, &[], "Home / End"),
             (Text::ShortcutTreeLeft, &[], "←"),
@@ -295,6 +297,8 @@ mod tests {
                 ),
                 ("shift+alt+r".to_owned(), Text::ShortcutWorkspace, Text::RestartIde),
                 ("alt+shift+r".to_owned(), Text::ShortcutWorkspace, Text::RestartIde),
+                ("alt+x".to_owned(), Text::Explorer, Text::NewFile),
+                ("alt+c".to_owned(), Text::Explorer, Text::NewFolder),
                 ("⌘B".to_lowercase(), Text::Notes, Text::NoteBold),
                 ("ctrl++".to_owned(), Text::ShortcutWorkspace, Text::ShortcutZoomIn),
                 (

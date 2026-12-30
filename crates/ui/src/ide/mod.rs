@@ -167,7 +167,7 @@ impl Ide {
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
                 if !editor.blocked {
-                    shortcut = self.workspace_shortcut(ui.ctx(), project.root().is_some());
+                    shortcut = self.workspace_shortcut(ui.ctx(), project);
                 }
                 if shortcut.is_none() {
                     self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
@@ -306,17 +306,30 @@ impl Ide {
         clicked.or(status_action).or(shortcut)
     }
 
-    fn workspace_shortcut(&self, ctx: &egui::Context, project_open: bool) -> Option<Clicked> {
+    fn workspace_shortcut(&mut self, ctx: &egui::Context, project: &app_project::Session) -> Option<Clicked> {
         if self.workspace_blocked(ctx) {
             return None;
         }
-        let action = shortcuts::workspace(ctx, project_open)?;
-        if matches!(action, Clicked::Restart)
-            && (self.workspace.editor_composing(ctx) || (ctx.text_edit_focused() && !self.workspace.find_focused(ctx)))
-        {
-            return None;
+        use shortcuts::Workspace;
+        match shortcuts::workspace(ctx, project.root().is_some())? {
+            Workspace::Close => Some(Clicked::Project(ProjectAction::Close)),
+            _ if self.workspace.editor_composing(ctx) => None,
+            Workspace::Restart => {
+                (!ctx.text_edit_focused() || self.workspace.find_focused(ctx)).then_some(Clicked::Restart)
+            }
+            Workspace::Create(kind) => {
+                if !ctx.text_edit_focused()
+                    && project.status() == app_project::OpenStatus::Idle
+                    && let Some(tree) = project.tree()
+                    && !tree.root_missing()
+                    && tree.transfer_progress().is_none()
+                {
+                    self.panels.create(tree, kind);
+                    ctx.request_repaint();
+                }
+                None
+            }
         }
-        Some(action)
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {

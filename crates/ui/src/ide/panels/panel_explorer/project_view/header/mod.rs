@@ -1,19 +1,30 @@
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
+use app_project::EditKind;
 use eframe::egui::{self, Popup, Ui, vec2};
 
+pub(super) const NEW_FILE: &str = if cfg!(target_os = "macos") { "⌥X" } else { "Alt+X" };
+pub(super) const NEW_FOLDER: &str = if cfg!(target_os = "macos") { "⌥C" } else { "Alt+C" };
+
 pub(super) enum Action {
+    Create(EditKind),
     Refresh,
     Collapse,
 }
 
-pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Action> {
+pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool, has_root: bool) -> Option<Action> {
     let mut action = None;
     ui.horizontal(|ui| {
         let width = ui.available_width();
         let height = ui.text_style_height(&egui::TextStyle::Heading).max(27.);
         let palette = Palette::of(ui.ctx());
-        let size = vec2((width - 28. - ui.spacing().item_spacing.x).max(1.), height);
+        let controls = if has_root {
+            ui.spacing_mut().item_spacing.x = 2.;
+            28. + 2. * 24. + 3. * ui.spacing().item_spacing.x
+        } else {
+            28. + ui.spacing().item_spacing.x
+        };
+        let size = vec2((width - controls).max(1.), height);
         ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_size(size);
             let title = egui::RichText::new(language.text(Text::Explorer))
@@ -21,6 +32,9 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Act
                 .color(palette.muted);
             ui.add(egui::Label::new(title).truncate());
         });
+        if has_root {
+            action = create_buttons(ui, language, enabled, height);
+        }
         let trigger = ui.add_enabled(enabled, egui::Button::new("").frame(false).min_size(vec2(28., height)));
         let label = language.text(Text::ExplorerActions);
         trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
@@ -66,12 +80,68 @@ pub(super) fn show(ui: &mut Ui, language: Language, enabled: bool) -> Option<Act
         });
         if mouse_action || pointer {
             trigger.surrender_focus();
-        } else if action.is_some() || escape {
+        } else if matches!(action, Some(Action::Refresh | Action::Collapse)) || escape {
             trigger.request_focus();
         }
     });
     divider(ui);
     action
+}
+
+fn create_buttons(ui: &mut Ui, language: Language, enabled: bool, height: f32) -> Option<Action> {
+    let palette = Palette::of(ui.ctx());
+    let mut action = None;
+    for (kind, key, shortcut) in [
+        (EditKind::NewFile, Text::NewFile, NEW_FILE),
+        (EditKind::NewFolder, Text::NewFolder, NEW_FOLDER),
+    ] {
+        let title = language.text(key);
+        let label = language.text_with(Text::PanelTooltip, &[("action", title), ("shortcut", shortcut)]);
+        let button = ui.add_enabled(enabled, egui::Button::new("").frame(false).min_size(vec2(24., height)));
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+        let button = button
+            .on_hover_text(label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let color = if button.hovered() || button.has_focus() {
+            Accent::of(ui.ctx())
+        } else if enabled {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        create_icon(ui, button.rect.center(), kind == EditKind::NewFolder, color);
+        if button.clicked() {
+            if button.clicked_by(egui::PointerButton::Primary) {
+                button.surrender_focus();
+            }
+            action = Some(Action::Create(kind));
+        }
+    }
+    action
+}
+
+fn create_icon(ui: &Ui, center: egui::Pos2, folder: bool, color: egui::Color32) {
+    let origin = center.round() - vec2(8., 8.);
+    let p = |x, y| origin + vec2(x, y);
+    let stroke = egui::Stroke::new(1.25, color);
+    let outline = if folder {
+        vec![
+            p(8., 14.),
+            p(1., 14.),
+            p(1., 3.),
+            p(6., 3.),
+            p(8., 5.),
+            p(15., 5.),
+            p(15., 8.),
+        ]
+    } else {
+        ui.painter()
+            .add(egui::Shape::line(vec![p(9., 1.), p(9., 5.), p(13., 5.)], stroke));
+        vec![p(7., 15.), p(3., 15.), p(3., 1.), p(9., 1.), p(13., 5.), p(13., 8.)]
+    };
+    ui.painter().add(egui::Shape::line(outline, stroke));
+    ui.painter().line_segment([p(9., 12.), p(15., 12.)], stroke);
+    ui.painter().line_segment([p(12., 9.), p(12., 15.)], stroke);
 }
 
 fn divider(ui: &mut Ui) {
@@ -114,7 +184,7 @@ mod tests {
             let mut bar = super::super::super::activity_bar::ActivityBar::default();
             let output = window.run_at(0., vec![], |ui| {
                 bar.show(ui, Language::English);
-                show(ui, Language::English, true);
+                show(ui, Language::English, true, true);
             });
             let mut lines = 0;
             for item in output.shapes {
@@ -152,7 +222,7 @@ mod tests {
                 let mut action = None;
                 let widgets = window.frame(events, |ui| {
                     bar.show(ui, language);
-                    action = show(ui, language, true).or(action.take());
+                    action = show(ui, language, true, true).or(action.take());
                 });
                 (widgets, action)
             };
@@ -169,8 +239,9 @@ mod tests {
             assert!(matches!(draw(pointer(refresh, Some(false))).1, Some(Action::Refresh)));
             draw(vec![]);
             assert!(window.context().memory(|m| m.focused().is_none()));
-            draw(press(egui::Key::Tab));
-            draw(press(egui::Key::Tab));
+            for _ in 0..4 {
+                draw(press(egui::Key::Tab));
+            }
             let trigger_id = window.context().memory(|m| m.focused()).unwrap();
             draw(press(egui::Key::Enter));
             find(&draw(vec![]).0, language.text(Text::CollapseAll));

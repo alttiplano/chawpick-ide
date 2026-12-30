@@ -1,6 +1,6 @@
-use super::{Clicked, ProjectAction};
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
+use app_project::EditKind;
 use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Ui};
 
 // Delete is a fixed workspace command outside the character-based shortcut store.
@@ -21,12 +21,18 @@ fn close_chord(key: Key, modifiers: Modifiers, mac: bool) -> bool {
         }
 }
 
-pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Clicked> {
+pub(super) enum Workspace {
+    Close,
+    Restart,
+    Create(EditKind),
+}
+
+pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Workspace> {
     ctx.input_mut(|input| {
         let mut action = None;
         let mut skip_text = false;
         input.events.retain(|event| {
-            // winit can emit text immediately after an Alt+Shift key press.
+            // winit can emit text immediately after an Alt shortcut.
             if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
                 return false;
             }
@@ -41,10 +47,17 @@ pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Clicked> {
                 return true;
             };
             let command = if project_open && close_chord(*key, *modifiers, cfg!(target_os = "macos")) {
-                Clicked::Project(ProjectAction::Close)
+                Workspace::Close
+            } else if project_open && *modifiers == Modifiers::ALT && matches!(key, Key::C | Key::X) {
+                skip_text = true;
+                Workspace::Create(if *key == Key::C {
+                    EditKind::NewFolder
+                } else {
+                    EditKind::NewFile
+                })
             } else if *key == Key::R && *modifiers == Modifiers::ALT | Modifiers::SHIFT {
                 skip_text = true;
-                Clicked::Restart
+                Workspace::Restart
             } else {
                 return true;
             };

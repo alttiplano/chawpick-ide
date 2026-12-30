@@ -98,8 +98,8 @@ impl Menu {
                     }
                 };
                 if folder {
-                    item(ui, Text::NewFile, true, "");
-                    item(ui, Text::NewFolder, true, "");
+                    item(ui, Text::NewFile, true, super::header::NEW_FILE);
+                    item(ui, Text::NewFolder, true, super::header::NEW_FOLDER);
                     ui.separator();
                 }
                 item(ui, Text::OpenContainingFolder, self.reveal.is_none(), "");
