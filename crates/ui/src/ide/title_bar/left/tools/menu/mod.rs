@@ -101,6 +101,14 @@ impl Menu {
         let top = ui.available_rect_before_wrap().top();
         let pos = pos2(ctx.content_rect().left() + 8., top + style::GAP);
         let mut close_by_keyboard = false;
+        let mut on_close = |button: &Response| {
+            if button.clicked_by(egui::PointerButton::Primary) {
+                button.surrender_focus();
+                trigger.surrender_focus();
+            } else {
+                close_by_keyboard = true;
+            }
+        };
         let panel = egui::Area::new(trigger.id.with("dropdown"))
             .fixed_pos(pos)
             .default_width(style::WIDTH)
@@ -115,8 +123,14 @@ impl Menu {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
                         let mut buttons = Vec::with_capacity(10);
-                        let mut action =
-                            appearance(ui, language, selected.explorer_side, &mut self.icons, &mut buttons);
+                        let mut action = appearance(
+                            ui,
+                            language,
+                            selected.explorer_side,
+                            &mut self.icons,
+                            &mut buttons,
+                            &mut on_close,
+                        );
                         ui.separator();
                         style::heading(ui, language.text(Text::LanguageAndVoice));
                         let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
@@ -125,12 +139,7 @@ impl Menu {
                             let close = style::close_project(ui, language.text(Text::CloseProject));
                             if close.clicked() {
                                 action = Some(Clicked::Project(ProjectAction::Close));
-                                if close.clicked_by(egui::PointerButton::Primary) {
-                                    close.surrender_focus();
-                                    trigger.surrender_focus();
-                                } else {
-                                    close_by_keyboard = true;
-                                }
+                                on_close(&close);
                             }
                             buttons.push(close);
                         }
@@ -158,7 +167,10 @@ impl Menu {
         let (selection, inside) = self
             .picker
             .overlay(ui, language, selected.voice, &row, panel.response.rect);
-        if matches!(action, Some(Clicked::Project(ProjectAction::Close))) {
+        if matches!(
+            action,
+            Some(Clicked::Project(ProjectAction::Close) | Clicked::SetAccent(_))
+        ) {
             self.open = false;
             if close_by_keyboard {
                 surface::restore_menu_focus(&trigger);
@@ -191,6 +203,7 @@ fn appearance(
     explorer_side: ExplorerSide,
     icons: &mut AppearanceIcons,
     buttons: &mut Vec<Response>,
+    mut on_close: impl FnMut(&Response),
 ) -> Option<Clicked> {
     let theme = ui.ctx().theme();
     let (key, next, icon, source) = match theme {
@@ -239,6 +252,7 @@ fn appearance(
                 ui.painter().circle_stroke(rect.center(), 12.5, (1.5, color));
             }
             if response.clicked() {
+                on_close(&response);
                 action = Some(Clicked::SetAccent(choice));
             }
             buttons.push(response);

@@ -209,13 +209,27 @@ fn keyboard_switches_agents_side_and_continues_to_language() {
 }
 
 #[test]
-fn accent_keeps_menu_open_update_closes_it_and_escape_restores_focus() {
+fn each_accent_closes_the_menu_without_focusing_the_trigger() {
+    let mut h = Harness::new(Language::English);
+    for (label, expected) in [
+        (Text::AccentBlue, AccentChoice::Blue),
+        (Text::AccentOrange, AccentChoice::Orange),
+        (Text::AccentGreen, AccentChoice::Green),
+    ] {
+        let out = h.open();
+        let trigger = find(&out.widgets, h.language.text(Text::QuickMenu)).rect;
+        h.click(find(&out.widgets, h.language.text(label)).rect.center());
+        assert!(matches!(h.action.take(), Some(Clicked::SetAccent(choice)) if choice == expected));
+        assert!(!h.menu.open);
+        assert!(!outlined(&h.draw(vec![]), trigger));
+    }
+}
+
+#[test]
+fn update_closes_the_menu_and_escape_restores_focus() {
     let mut h = Harness::new(Language::English);
     let out = h.open();
     let trigger = find(&out.widgets, h.language.text(Text::QuickMenu)).rect;
-    h.click(find(&out.widgets, "Green").rect.center());
-    assert!(matches!(h.action.take(), Some(Clicked::SetAccent(AccentChoice::Green))));
-    assert!(h.menu.open);
     h.click(find(&out.widgets, "Check for updates").rect.center());
     assert!(matches!(h.action.take(), Some(Clicked::CheckForUpdates)));
     assert!(!h.menu.open);
@@ -385,6 +399,9 @@ fn keyboard_switches_accent_and_trigger_toggles_the_menu() {
     h.draw(press(Key::ArrowRight));
     h.draw(press(Key::Enter));
     assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Orange))));
+    assert!(!h.menu.is_open());
+    h.draw(press(Key::Enter));
+    assert!(h.menu.is_open());
     h.click(pos2(92., 16.));
     assert!(!h.menu.is_open());
 }
