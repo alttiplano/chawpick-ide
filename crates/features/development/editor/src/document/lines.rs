@@ -57,6 +57,11 @@ impl Document {
         "    "
     }
 
+    /// Use one stable spacing for guides as the viewport scrolls through nested blocks.
+    pub fn indent_columns(&self) -> usize {
+        if self.indent_unit(0) == "  " { 2 } else { 4 }
+    }
+
     pub fn newline(&mut self, range: Range<usize>) -> Option<usize> {
         let line = self.char_to_line(range.start)?;
         let start = self.line_to_char(line)?;

@@ -1233,3 +1233,87 @@ fn sticky_headers_stay_inside_code_and_jump_without_moving_the_minimap() {
         assert!(window.context().memory(|m| m.has_focus(reader.id.unwrap())));
     }
 }
+
+#[test]
+fn whitespace_marks_boundaries_and_tints_only_leading_columns() {
+    let mut docs = session("  a b  c \n    d\n\tq\n");
+    let doc = docs.active_mut().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::MIN_SIZE * 2., 2., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader::default();
+        let frame = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+        let colors = app_design::theme::syntax::Syntax::of(window.context());
+        let mut bands = Vec::new();
+        let mut dots = Vec::new();
+        for item in &frame.shapes {
+            match &item.shape {
+                egui::Shape::Rect(r) if [colors.indent_fill(0), colors.indent_fill(1)].contains(&r.fill) => {
+                    bands.push((r.rect, r.fill));
+                }
+                egui::Shape::Circle(c) if c.fill == colors.whitespace() => dots.push(c.center),
+                _ => {}
+            }
+        }
+        assert_eq!(bands.len(), 5);
+        assert_eq!(dots.len(), 10);
+        assert!(bands[0].0.contains(dots[0]) && bands[0].0.contains(dots[1]));
+        assert!(dots[2].x > bands[0].0.right() + bands[0].0.width());
+        assert_eq!(bands[1].1, colors.indent_fill(0));
+        assert_eq!(bands[2].1, colors.indent_fill(1));
+        assert_eq!(bands[1].0.right(), bands[2].0.left());
+        assert_eq!(bands[2].0.x_range(), bands[4].0.x_range());
+    }
+}
+
+#[test]
+fn active_pair_guide_bridges_empty_rows_and_follows_the_caret() {
+    let source = "function view() {\n  return (\n    <div>\n\n    </div>\n  );\n}";
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        "view.tsx".into(),
+        app_editor::Buffer::build([source], false, || false).unwrap(),
+        (),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(0..7);
+    let result = app_editor::syntax::Analyzer::default()
+        .analyze(doc.syntax_request().unwrap(), || false)
+        .unwrap();
+    assert!(doc.accept_analysis(result));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let colors = app_design::theme::syntax::Syntax::of(window.context());
+    let draw = |line, focus| {
+        window.run(vec![], |ui| {
+            let layout = Layout::new(ui, doc, 14, false);
+            layout.paint(
+                ui,
+                doc,
+                egui::Pos2::ZERO,
+                window.screen(),
+                Selection::at(doc.line_to_char(line).unwrap()),
+                focus,
+            );
+        })
+    };
+    let guides = |out: &Output, level| {
+        out.shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == colors.active_guide(level) => {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let inner = guides(&draw(3, true), 1);
+    assert_eq!(inner.len(), 2);
+    assert_eq!(inner[0][0], inner[1][0]);
+    assert!(inner[0][1].x > inner[0][0].x);
+    assert!(inner[1][1].y > inner[1][0].y);
+    assert!(guides(&draw(3, false), 1).is_empty());
+    let outer = guides(&draw(1, true), 0);
+    assert_eq!(outer.len(), 2);
+    assert!(outer[1][0].x < inner[1][0].x);
+}

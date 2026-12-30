@@ -10,6 +10,15 @@ fn closing(ch: char) -> Option<char> {
     })
 }
 
+fn delimiters(node: tree_sitter::Node<'_>) -> Option<[tree_sitter::Node<'_>; 2]> {
+    let first = node.child(0)?;
+    let last = node.child(node.child_count() - 1)?;
+    if first.is_missing() || last.is_missing() || first.is_named() || last.is_named() {
+        return None;
+    }
+    matches!((first.kind(), last.kind()), ("(", ")") | ("[", "]") | ("{", "}")).then_some([first, last])
+}
+
 impl Document {
     fn literal_at(&self, at: usize) -> bool {
         let Some(byte) = self.char_to_byte(at) else {
@@ -41,23 +50,39 @@ impl Document {
             if node.byte_range() != (byte..byte + 1) || node.is_named() {
                 continue;
             }
-            let parent = node.parent()?;
-            let first = parent.child(0)?;
-            let last = parent.child(parent.child_count() - 1)?;
-            if (first != node && last != node)
-                || first.is_missing()
-                || last.is_missing()
-                || first.is_named()
-                || last.is_named()
+            if let Some([first, last]) = delimiters(node.parent()?)
+                && (first == node || last == node)
             {
-                continue;
-            }
-            if matches!((first.kind(), last.kind()), ("(", ")") | ("[", "]") | ("{", "}")) {
                 return Some([
                     self.byte_to_char(first.start_byte())?,
                     self.byte_to_char(last.start_byte())?,
                 ]);
             }
+        }
+        None
+    }
+
+    /// Character offsets of the innermost multiline pair containing the caret.
+    pub fn enclosing_pair(&self, caret: usize) -> Option<[usize; 2]> {
+        let tree = &self.analysis()?.tree;
+        let byte = self.char_to_byte(caret)?;
+        // At the right edge of a closing token, stay with the block just closed.
+        let start = if caret > 0 && matches!(self.buffer.text.get_char(caret - 1), Some(')' | ']' | '}')) {
+            byte - 1
+        } else {
+            byte
+        };
+        let mut node = tree.root_node().descendant_for_byte_range(start, byte)?;
+        for _ in 0..128 {
+            if node.start_position().row != node.end_position().row
+                && let Some([first, last]) = delimiters(node)
+            {
+                return Some([
+                    self.byte_to_char(first.start_byte())?,
+                    self.byte_to_char(last.start_byte())?,
+                ]);
+            }
+            node = node.parent()?;
         }
         None
     }
@@ -222,6 +247,28 @@ mod tests {
         assert_eq!(d.matching_pair(6), None);
         assert!(d.text_range(0..d.char_count()).unwrap().contains("([)"));
     }
+    #[test]
+    fn enclosing_pair_follows_multiline_syntax_and_expires_with_edits() {
+        let source = "function view() {\n  return (\n    <div>{call(')')}</div>\n  );\n}";
+        let mut d = doc("view.tsx", source);
+        d.set_visible_lines(0..5);
+        let result = Analyzer::default()
+            .analyze(d.syntax_request().unwrap(), || false)
+            .unwrap();
+        assert!(d.accept_analysis(result));
+        let open = source.find("return (").unwrap() + 7;
+        let close = source.find(");").unwrap();
+        for at in [open, open + 1, source.find("call").unwrap(), close, close + 1] {
+            assert_eq!(d.enclosing_pair(at), Some([open, close]));
+        }
+        assert_eq!(
+            d.enclosing_pair(source.len()),
+            Some([source.find('{').unwrap(), source.len() - 1])
+        );
+        d.replace(0..0, " ");
+        assert_eq!(d.enclosing_pair(open), None);
+    }
+
     #[test]
     fn line_comment_includes_the_insertion_point_at_its_end() {
         let mut d = doc("a.rs", "// note");

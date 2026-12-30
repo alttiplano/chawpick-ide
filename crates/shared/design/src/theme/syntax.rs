@@ -60,6 +60,22 @@ impl Syntax {
             }]
     }
 
+    pub fn indent_fill(&self, level: usize) -> Color32 {
+        const BANDS: [Color32; 4] = [rgba(0x6366F10A), rgba(0x10B9810A), rgba(0xF59E0B0A), rgba(0xF43F5E0A)];
+        BANDS[level % BANDS.len()]
+    }
+
+    pub fn active_guide(&self, level: usize) -> Color32 {
+        const DARK: [Color32; 4] = [rgba(0x88A6F59C), rgba(0xCE96E89C), rgba(0x74C9A89C), rgba(0xE8AF749C)];
+        const LIGHT: [Color32; 4] = [rgba(0x345AB6A0), rgba(0x853A9DA0), rgba(0x057354A0), rgba(0xAC5914A0)];
+        let colors = if self.index < 3 { DARK } else { LIGHT };
+        colors[level % colors.len()]
+    }
+
+    pub fn whitespace(&self) -> Color32 {
+        self.line_number.gamma_multiply(0.32)
+    }
+
     pub fn ink(&self, language: &str, capture: &str) -> Ink {
         let mut key = capture.trim_start_matches('@');
         loop {

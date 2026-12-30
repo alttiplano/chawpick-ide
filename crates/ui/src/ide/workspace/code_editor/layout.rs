@@ -1,3 +1,5 @@
+mod whitespace;
+
 use super::{Document, FontId, Palette, Rect, Selection, Ui, Vec2, egui, pos2, vec2};
 use app_design::theme::{Accent, fonts, syntax::Syntax};
 use std::ops::Range;
@@ -30,6 +32,7 @@ pub(super) struct Layout {
     syntax: &'static Syntax,
     gutter_line: egui::Color32,
     advance: f32,
+    indent: usize,
     sticky: bool,
     pub(super) active_match: bool,
     pub(super) stride: f32,
@@ -63,6 +66,7 @@ impl Layout {
             syntax: Syntax::of(ui.ctx()),
             font,
             advance,
+            indent: document.indent_columns(),
             sticky,
             active_match: false,
             stride,
@@ -206,7 +210,9 @@ impl Layout {
                 self.syntax.line_number,
             );
             painter.vline(left - CODE_INSET, row.y_range(), (1., self.gutter_line));
-            ui.painter_at(row).galley(
+            let header = ui.painter_at(row.with_min_x(left));
+            self.whitespace(&header, &run, left, row);
+            header.galley(
                 pos2(left, row.center().y - run.galley.size().y / 2.),
                 run.galley,
                 self.syntax.text,
@@ -298,7 +304,14 @@ impl Layout {
         let start_col = (viewport.left() / self.advance) as usize;
         let columns = start_col..start_col + (viewport.width() / self.advance).ceil() as usize + 2;
         painter.vline(left - CODE_INSET, clip.y_range(), (1., self.gutter_line));
-        for index in first..end.min(document.line_count()) {
+        let visible = first..end.min(document.line_count());
+        let x = left - viewport.left();
+        let mut guide = if focus && selected.is_empty() {
+            self.active_guide(document, selection.caret, visible.clone())
+        } else {
+            None
+        };
+        for index in visible {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
             let row = Rect::from_min_size(
                 pos2(left - 5., y - self.stride / 2.),
@@ -321,7 +334,10 @@ impl Layout {
                 },
             );
             let run = self.run(ui, document, index, columns.clone(), bytes.clone());
-            let x = left - viewport.left();
+            let indent = self.whitespace(&code, &run, x, row);
+            if let Some(active) = &mut guide {
+                active.observe(index, indent);
+            }
             let line_start = document.line_to_char(index).unwrap_or(0);
             let next = document.line_to_char(index + 1).unwrap_or(document.char_count());
             if !selected.is_empty() && selected.start < next && selected.end > line_start {
@@ -354,21 +370,6 @@ impl Layout {
                     }
                 }
             }
-            if run.start == line_start {
-                let mut spaces = 0;
-                for (i, ch) in run.galley.text().chars().enumerate() {
-                    match ch {
-                        ' ' => spaces += 1,
-                        '\t' => spaces += 4,
-                        _ => break,
-                    }
-                    if spaces >= 4 {
-                        let guide = x + run.x_at(line_start + i + 1) - self.advance * 4.;
-                        code.vline(guide, row.y_range(), (1., self.syntax.guide));
-                        spaces %= 4;
-                    }
-                }
-            }
             if current
                 && focus
                 && selected.is_empty()
@@ -387,6 +388,9 @@ impl Layout {
                     palette.foreground,
                 );
             }
+        }
+        if let Some(guide) = guide {
+            guide.paint(&code, self, pos2(x, origin.y), top);
         }
     }
 }
