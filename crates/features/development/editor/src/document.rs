@@ -2,7 +2,7 @@ mod columns;
 mod editing;
 mod lines;
 pub mod syntax;
-pub use editing::Snapshot;
+pub use editing::{Matches, Snapshot};
 
 use columns::Columns;
 use ropey::{Rope, RopeBuilder};

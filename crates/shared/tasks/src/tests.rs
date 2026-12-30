@@ -7,6 +7,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 #[test]
 fn one_worker_preserves_priority_fifo_and_independent_cancellation() {
     let executor = Executor::new(1);
+    let background = executor.group(Priority::Background, 1);
     let low = executor.group(Priority::Normal, 2);
     let high = executor.group(Priority::Interactive, 1);
     let urgent = executor.group(Priority::Urgent, 1);
@@ -25,6 +26,7 @@ fn one_worker_preserves_priority_fifo_and_independent_cancellation() {
         let send = send.clone();
         group.submit(move |_| send.send(value).unwrap())
     };
+    submit(&background, "map").unwrap();
     submit(&low, "a").unwrap();
     submit(&low, "b").unwrap();
     assert_eq!(submit(&low, "extra").unwrap_err().kind(), io::ErrorKind::WouldBlock);
@@ -33,7 +35,7 @@ fn one_worker_preserves_priority_fifo_and_independent_cancellation() {
     submit(&high, "new").unwrap();
     submit(&urgent, "urgent").unwrap();
     release.send(()).unwrap();
-    for expected in ["cancel", "urgent", "new", "a", "b"] {
+    for expected in ["cancel", "urgent", "new", "a", "b", "map"] {
         assert_eq!(output.recv_timeout(TIMEOUT).unwrap(), expected);
     }
     let start = Instant::now();

@@ -124,7 +124,7 @@ impl Layout {
 
     pub(super) fn ime(&self, ui: &Ui, doc: &Document, area: Rect, viewport: Rect, caret: usize, text: &str) {
         let line = doc.char_to_line(caret).unwrap_or_default();
-        let y = line as f32 * self.stride - viewport.top();
+        let y = (line as f64 * self.stride as f64 - viewport.top() as f64) as f32;
         if y + self.stride < 0. || y > area.height() {
             return;
         }

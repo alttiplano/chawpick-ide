@@ -10,7 +10,7 @@ pub(super) enum Mode {
 
 struct Pending {
     _group: Group,
-    rx: mpsc::Receiver<Vec<usize>>,
+    rx: mpsc::Receiver<app_editor::Matches>,
 }
 
 pub(super) struct Find {
@@ -19,7 +19,7 @@ pub(super) struct Find {
     revision: u64,
     initial: Selection,
     pending: Option<Pending>,
-    hits: Vec<usize>,
+    hits: app_editor::Matches,
     index: usize,
     error: bool,
     fresh: bool,
@@ -49,7 +49,7 @@ impl Reader {
             revision: doc.revision(),
             initial: self.selection,
             pending: None,
-            hits: vec![],
+            hits: Default::default(),
             index: 0,
             error: false,
             fresh: true,
@@ -166,7 +166,7 @@ impl Reader {
                             Ok(hits) => {
                                 find.pending = None;
                                 find.hits = hits;
-                                find.index = find.hits.partition_point(|&p| p < find.initial.range().start);
+                                find.index = find.hits.count_before(find.initial.range().start);
                                 if find.index == find.hits.len() {
                                     find.index = 0;
                                 }
@@ -197,7 +197,7 @@ impl Reader {
                             reveal = true;
                         }
                         if reveal {
-                            let at = find.hits[find.index];
+                            let at = find.hits.position(find.index).unwrap();
                             self.selection = Selection::at(at + find.query.chars().count());
                             self.selection.anchor = at;
                         }
@@ -234,7 +234,7 @@ impl Reader {
 impl Find {
     fn restart(&mut self, doc: &Document, executor: &Executor, ctx: &egui::Context) {
         self.pending = None;
-        self.hits.clear();
+        self.hits = Default::default();
         self.error = false;
         if self.mode == Mode::Line || self.query.is_empty() {
             return;

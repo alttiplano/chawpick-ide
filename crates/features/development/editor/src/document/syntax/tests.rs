@@ -396,3 +396,42 @@ fn markdown_coordinates_inline_and_fenced_content() {
         &[("**literal**\n", "text.literal")],
     );
 }
+
+#[test]
+fn lightweight_releases_tree_and_restores_analysis_without_losing_the_tail() {
+    let mut d = doc("fn tail() {}");
+    let mut analyzer = Analyzer::default();
+    for data in ["x".repeat(1024 * 1024), "\n".repeat(49_999)] {
+        d.set_visible_lines(0..1);
+        let analysis = analyzer.analyze(d.syntax_request().unwrap(), || false).unwrap();
+        assert!(d.accept_analysis(analysis));
+        d.replace(0..0, &data);
+        assert!(d.lightweight() && d.syntax.result.is_none() && d.syntax_request().is_none());
+        assert_eq!(
+            d.snapshot().blocks().collect::<String>(),
+            format!("\u{feff}{data}fn tail() {{}}")
+        );
+        d.undo();
+        assert!(d.is_saved() && !d.lightweight() && d.syntax_request().is_some());
+    }
+}
+
+#[test]
+fn grammar_cache_evicts_the_least_recently_used() {
+    let mut a = Analyzer::default();
+    for language in [
+        Language::Rust,
+        Language::Python,
+        Language::Json,
+        Language::Css,
+        Language::Yaml,
+        Language::Html,
+        Language::Rust,
+        Language::Toml,
+    ] {
+        assert!(a.grammar(language).is_some());
+    }
+    assert_eq!(a.grammars.len(), 6);
+    assert!(!a.grammars.contains_key(&Language::Python));
+    assert!(a.grammars.contains_key(&Language::Rust));
+}

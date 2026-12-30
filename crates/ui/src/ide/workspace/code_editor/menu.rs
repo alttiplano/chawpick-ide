@@ -160,6 +160,16 @@ impl Reader {
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 30.).max(60.))
                 .show(ui, |ui| {
+                    let mut visible = !self.minimap_hidden;
+                    let toggle = ui.checkbox(&mut visible, lang.text(Text::EditorMinimap));
+                    if toggle.changed() {
+                        toggle.surrender_focus();
+                        self.minimap_hidden = !visible;
+                        self.minimap_change = Some(!visible);
+                        ui.close();
+                        code.request_focus();
+                        ctx.request_repaint();
+                    }
                     for &(command, label) in ITEMS {
                         let enabled = command.enabled(doc, self.selection);
                         let button = ui.add_enabled(enabled, egui::Button::new(lang.text(label)));

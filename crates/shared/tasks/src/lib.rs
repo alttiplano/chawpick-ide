@@ -8,6 +8,7 @@ type Job = Box<dyn FnOnce() + Send>;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
+    Background,
     Normal,
     Interactive,
     Urgent,

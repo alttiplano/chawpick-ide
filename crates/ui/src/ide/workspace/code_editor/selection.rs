@@ -49,7 +49,7 @@ impl Selection {
         let pos = focus.interact_pointer_pos()?;
         focus.request_focus();
         let local = pos - focus.rect.min;
-        let line = (((local.y + offset.y) / layout.stride) as usize).min(doc.line_count() - 1);
+        let line = (((local.y as f64 + offset.y as f64) / layout.stride as f64) as usize).min(doc.line_count() - 1);
         self.caret = if local.x < layout.gutter {
             doc.line_to_char(line)?
         } else {
@@ -228,7 +228,7 @@ impl Selection {
         offset: Vec2,
     ) -> Option<Vec2> {
         let x = layout.x(ui, doc, self.caret);
-        let y = doc.char_to_line(self.caret)? as f32 * layout.stride;
+        let y = (doc.char_to_line(self.caret)? as f64 * layout.stride as f64) as f32;
         let size = focus.rect.size();
         let visible = vec2(
             (size.x - layout.gutter - 12.).max(0.),

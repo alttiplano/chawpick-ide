@@ -39,6 +39,7 @@ pub(super) fn text(text: Text) -> &'static str {
             "No se pudieron leer los borradores. Reintenta o cierra el proyecto para conservar los datos originales."
         }
         Text::EditorSave => "Guardar",
+        Text::EditorMinimap => "Minimapa",
         Text::EditorActions => "Acciones del editor",
         Text::EditorRedo => "Rehacer",
         Text::EditorSelectAll => "Seleccionar todo",

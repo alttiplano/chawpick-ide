@@ -324,6 +324,23 @@ mod tests {
     }
 
     #[test]
+    fn minimap_preference_survives_restart_per_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || PreferenceStore::device(Some(dir.path().join(profile::DEVICE)));
+        let mut store = open();
+        enter(&mut store, WEB, A);
+        assert!(!store.preferences().minimap_hidden);
+        store.set_minimap_hidden(true);
+        drop(store);
+        let mut restored = open();
+        enter(&mut restored, WEB, A);
+        assert!(restored.preferences().minimap_hidden);
+        restored.close_profile();
+        enter(&mut restored, WEB, B);
+        assert!(!restored.preferences().minimap_hidden);
+    }
+
+    #[test]
     fn panel_sizes_merge_per_dimension_and_stay_in_the_local_profile() {
         use crate::PanelSizes;
         let dir = tempfile::tempdir().unwrap();

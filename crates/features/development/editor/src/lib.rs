@@ -1,7 +1,7 @@
 pub use document::syntax;
 mod document;
 pub mod persistence;
-pub use document::Snapshot;
+pub use document::{Matches, Snapshot};
 
 pub use document::{Buffer, Document, DocumentId, LineRun};
 use std::path::PathBuf;

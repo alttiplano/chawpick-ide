@@ -779,3 +779,39 @@ fn focused_code_keeps_the_project_close_chord_local() {
         assert!(ui.input(|input| input.key_pressed(key)));
     });
 }
+
+#[test]
+fn minimap_stays_on_the_code_side_after_swapping_panels() {
+    use app_preferences::ExplorerSide::{Left, Right};
+    let (_dir, project) = active_project();
+    let path = project.root().unwrap().join("large.rs");
+    let body = "x".repeat(1024 * 1024) + "尾";
+    std::fs::write(&path, &body).unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build([&body], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    for side in [Left, Right, Left] {
+        ide.panels.set_explorer_side(side);
+        let widgets = window.frame(vec![], |ui| {
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                EditorView {
+                    documents: Some(&mut docs),
+                    code_size: 14,
+                    ..Default::default()
+                },
+            );
+        });
+        let code = find(&widgets, "Code editor").rect;
+        let map = find(&widgets, "Minimap").rect;
+        assert!((code.right() - map.left()).abs() < 1.);
+        assert!((72. ..=104.).contains(&map.width()));
+    }
+}

@@ -2,6 +2,7 @@ mod breadcrumbs;
 mod find;
 mod layout;
 mod menu;
+mod minimap;
 mod selection;
 mod tabs;
 use super::{EditorView, ProjectAction};
@@ -59,6 +60,9 @@ pub(super) struct Reader {
     find: Option<find::Find>,
     context_at: Option<egui::Pos2>,
     executor: app_tasks::Executor,
+    minimap: minimap::Minimap,
+    pub(super) minimap_hidden: bool,
+    pub(super) minimap_change: Option<bool>,
     jump: Option<usize>,
     tabs: tabs::Tabs,
     positions: std::collections::HashMap<DocumentId, (Vec2, Selection)>,
@@ -76,6 +80,10 @@ struct Input {
 }
 
 impl Reader {
+    pub(super) fn hide_minimap(&mut self) {
+        self.minimap = Default::default();
+    }
+
     pub(in crate::ide) fn composing(&self, ctx: &egui::Context) -> bool {
         !self.input.preedit.is_empty() || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Ime(_))))
     }
@@ -155,7 +163,21 @@ impl Reader {
             self.find = None;
         }
         let reveal = self.find_bar(ui, language, document);
-        let area = ui.available_rect_before_wrap();
+        let mut area = ui.available_rect_before_wrap();
+        let map = if !self.minimap_hidden && area.width() >= 440. && area.height() > 1. {
+            let width = (area.width() * 0.14).clamp(72., 104.);
+            area.max.x -= width;
+            let rect = Rect::from_min_size(
+                area.right_top(),
+                vec2(width, area.height().min(document.line_count() as f32 * 3.)),
+            );
+            self.minimap.paint(ui, rect, document, &self.executor);
+            ui.set_max_width(area.width());
+            Some(rect)
+        } else {
+            self.hide_minimap();
+            None
+        };
         if !area.is_positive() {
             return;
         }
@@ -228,6 +250,16 @@ impl Reader {
             );
             ui.ctx().request_repaint();
         }
+        let track = map.map(|rect| minimap::Track::new(rect, area.height(), layout.extent.y));
+        if !self.blocked
+            && let Some(track) = track
+            && let Some(y) = self
+                .minimap
+                .navigate(ui, track, self.offset.y, language.text(Text::EditorMinimap))
+        {
+            response.request_focus();
+            scroll = scroll.vertical_scroll_offset(y);
+        }
         let output = scroll.show_viewport(ui, |ui, viewport| {
             let first = (viewport.top() / layout.stride) as usize;
             let end = (viewport.bottom() / layout.stride).ceil() as usize + 1;
@@ -239,6 +271,9 @@ impl Reader {
             }
         });
         self.offset = output.state.clamped_offset();
+        if let Some(track) = track {
+            track.overlay(ui, self.offset.y);
+        }
         document.set_view(app_editor::persistence::View {
             anchor: self.selection.anchor,
             caret: self.selection.caret,

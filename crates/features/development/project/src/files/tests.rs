@@ -97,3 +97,11 @@ fn denies_links_including_replaced_parent_and_permission_failures() {
     file.path = dir.path().join("../other");
     assert_eq!(file.read(|| false).err(), Some(ReadError::UnsafeTarget));
 }
+
+#[test]
+fn insufficient_budget_never_exposes_a_partial_document() {
+    let text = "a".repeat(65536) + "尾";
+    let (_dir, _session, file) = fixture(text.as_bytes());
+    assert_eq!(file.read_with_budget(65536, || false).err(), Some(ReadError::TooLarge));
+    assert_eq!(file.read(|| false).unwrap().blocks.concat(), text);
+}

@@ -79,7 +79,7 @@ fn horizontal_navigation_moves_only_the_bounded_text_run() {
     let mut reader = Reader::default();
     let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
     let first = draw(vec![]);
-    let pos = window.screen().right_center() - vec2(10., 0.);
+    let pos = find(&first.widgets, "Code editor").rect.right_center() - vec2(10., 0.);
     draw(pointer(pos, Some(true)));
     draw(pointer(pos, Some(false)));
     let shifted = draw(press(Key::ArrowRight));
@@ -721,4 +721,45 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
     assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
     assert!(!open());
+    for visible in [false, true, false, true] {
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        let checkbox = find(&draw(vec![]).0, "Minimap").rect.center();
+        draw(pointer(checkbox, Some(true)));
+        draw(pointer(checkbox, Some(false)));
+        assert!(!open());
+        let next = draw(vec![]).0;
+        assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
+    }
+    assert_eq!(reader.minimap_change, Some(false));
+}
+
+#[test]
+fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
+    let mut docs = session(&("a\n".repeat(999_999) + "last"));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut draw = |window: &Window, events| {
+        let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        (out, reader.selection.range(), reader.offset.y)
+    };
+    let first = draw(&window, vec![]).0;
+    draw(&window, modified(Key::ArrowRight, egui::Modifiers::SHIFT));
+    let code = find(&first.widgets, "Code editor").rect;
+    let end = code.right_bottom() + vec2(30., -1.);
+    draw(&window, pointer(end, Some(true)));
+    let last = draw(&window, pointer(end, Some(false)));
+    assert!(last.2 > 10_000_000.);
+    assert_eq!(last.1, 0..1);
+    assert!(ink(&last.0).any(|(text, _)| text == "last"));
+    draw(&window, pointer(end, Some(true)));
+    window.resize(crate::MIN_SIZE, 1., 1.);
+    let top = egui::pos2(window.screen().right() - 25., 1.);
+    draw(&window, pointer(top, None));
+    let back = draw(&window, pointer(top, Some(false)));
+    assert_eq!((back.1, back.2), (0..1, 0.));
 }

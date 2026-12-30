@@ -39,6 +39,7 @@ pub(super) enum Change {
     Theme(ThemeChoice),
     Accent(AccentChoice),
     ExplorerSide(ExplorerSide),
+    MinimapHidden(bool),
     PanelSizes(PanelSizes),
     OnboardingStep(OnboardingStep),
     AnimationPaused(bool),
@@ -69,6 +70,7 @@ impl Change {
             Self::Voice(id) => replace(&mut preferences.voice, Some(id.clone())),
             Self::Accent(accent) => replace(&mut preferences.accent, *accent),
             Self::ExplorerSide(side) => replace(&mut preferences.explorer_side, *side),
+            Self::MinimapHidden(hidden) => replace(&mut preferences.minimap_hidden, *hidden),
             Self::PanelSizes(sizes) => replace(&mut preferences.panel_sizes, *sizes),
             Self::Theme(theme) => replace(&mut preferences.theme, *theme),
             Self::OnboardingStep(step) => replace(&mut preferences.onboarding_step, *step),
@@ -93,6 +95,7 @@ impl Change {
             Self::Voice(id) => ("voice", id.as_str().into()),
             Self::Accent(accent) => ("accent", serde_json::json!(accent)),
             Self::ExplorerSide(side) => ("explorer_side", serde_json::json!(side)),
+            Self::MinimapHidden(hidden) => ("minimap_hidden", (*hidden).into()),
             Self::PanelSizes(sizes) => ("panel_sizes", serde_json::json!(sizes)),
             Self::Theme(theme) => ("theme", serde_json::json!(theme)),
             Self::OnboardingStep(step) => ("onboarding_step", serde_json::json!(step)),
@@ -203,6 +206,7 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
         typography: fields.get("typography").map(Typography::read).unwrap_or_default(),
         reduce_motion: flag("reduce_motion"),
         effects_muted: flag("effects_muted"),
+        minimap_hidden: flag("minimap_hidden"),
         start_bottom: flag("start_bottom"),
         music_paused: flag("music_paused"),
     }
@@ -479,6 +483,7 @@ mod tests {
 
     #[test]
     fn missing_or_invalid_panel_sizes_only_reset_the_affected_dimensions() {
+        assert!(!parse(r#"{"format":1}"#).minimap_hidden);
         assert_eq!(parse(r#"{"format":1}"#).panel_sizes, PanelSizes::default());
         let saved =
             parse(r#"{"format":1,"panel_sizes":{"agents_width":-10,"explorer_width":381,"bottom_height":90000}}"#);

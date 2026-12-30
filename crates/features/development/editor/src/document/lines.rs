@@ -2,14 +2,24 @@ use super::Document;
 use std::ops::Range;
 
 impl Document {
-    fn below(&self, at: usize) -> (usize, &'static str) {
+    fn below(&self, line: usize) -> Option<(usize, &'static str)> {
+        // Jump straight to the terminator, even on a multi-megabyte line.
         let text = &self.buffer.text;
-        app_lines::below(at, text.chars_at(at).reversed(), text.chars_at(at))
+        let range = self.line_range(line)?;
+        let before = if line + 1 == self.line_count() {
+            range.start
+        } else {
+            range.end
+        };
+        Some(app_lines::below(
+            range.end,
+            text.chars_at(before).reversed(),
+            text.chars_at(range.end),
+        ))
     }
 
     pub fn line_below(&mut self, caret: usize) -> Option<usize> {
-        self.char_to_line(caret)?;
-        let (end, newline) = self.below(caret);
+        let (end, newline) = self.below(self.char_to_line(caret)?)?;
         self.replace(end..end, newline)
     }
 
@@ -50,7 +60,7 @@ impl Document {
     pub fn newline(&mut self, range: Range<usize>) -> Option<usize> {
         let line = self.char_to_line(range.start)?;
         let start = self.line_to_char(line)?;
-        let (_, newline) = self.below(range.start);
+        let (_, newline) = self.below(line)?;
         let left = self.buffer.text.slice(start..range.start);
         let mut value = newline.to_owned();
         value.extend(left.chars().take_while(|c| matches!(c, ' ' | '\t')));

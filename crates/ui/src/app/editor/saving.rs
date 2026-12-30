@@ -240,6 +240,25 @@ mod tests {
     use super::*;
     use std::{fs, time::Duration};
     #[test]
+    fn lightweight_save_includes_the_unrendered_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.json");
+        let body = "x".repeat(1024 * 1024) + "尾";
+        fs::write(&path, &body).unwrap();
+        let mut editor = Editor::new(&Executor::new(1), || {});
+        let version = app_project::inspect(&path).unwrap().unwrap();
+        editor
+            .documents
+            .open(path.clone(), Buffer::build([&body], false, || false).unwrap(), version);
+        let doc = editor.documents.active_mut().unwrap();
+        assert!(doc.lightweight());
+        doc.replace(0..0, "中");
+        assert!(doc.line_window(0, 0..80).unwrap().1.len() < 512);
+        app_project::save(&path, Some(version), doc.snapshot().blocks(), || false).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), format!("中{body}"));
+    }
+
+    #[test]
     fn snapshots_serialize_and_confirm_only_the_published_revision() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x");

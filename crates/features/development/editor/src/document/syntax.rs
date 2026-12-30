@@ -17,11 +17,20 @@ use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Query, Tree};
 
 #[derive(Default)]
 pub struct Analyzer {
+    recent: std::collections::VecDeque<Language>,
     grammars: std::collections::HashMap<Language, Option<Grammar>>,
 }
 
 impl Analyzer {
     fn grammar(&mut self, language: Language) -> Option<&mut Grammar> {
+        // Retain enough parsers for mixed-language documents without pinning every grammar.
+        self.recent.retain(|item| *item != language);
+        self.recent.push_back(language);
+        if self.recent.len() > 6
+            && let Some(old) = self.recent.pop_front()
+        {
+            self.grammars.remove(&old);
+        }
         self.grammars
             .entry(language)
             .or_insert_with(|| language.load())
@@ -125,6 +134,11 @@ impl State {
     }
 
     pub(super) fn finish(&mut self, text: &Rope, edit: Option<InputEdit>, caret: usize) {
+        if lightweight(text) {
+            self.result = None;
+            self.edits.clear();
+            return;
+        }
         if let Some(mut edit) = edit {
             (edit.new_end_byte, edit.new_end_position) = position(text, caret);
             self.edits.push(edit);
@@ -164,7 +178,16 @@ pub struct Analysis {
     symbols: OnceCell<Vec<Symbol>>,
 }
 
+fn lightweight(text: &Rope) -> bool {
+    text.len_bytes() >= 1024 * 1024 || text.len_lines() >= 50_000
+}
+
 impl Document {
+    /// Large buffers remain fully editable without retaining a syntax tree.
+    pub fn lightweight(&self) -> bool {
+        lightweight(&self.buffer.text)
+    }
+
     fn analysis(&self) -> Option<&Analysis> {
         self.syntax
             .result
@@ -183,7 +206,7 @@ impl Document {
     pub fn syntax_target(&self) -> Option<Target> {
         // A queued viewport can still refer to lines removed by the latest edit.
         let lines = self.syntax.visible.start..self.syntax.visible.end.min(self.line_count());
-        if lines.is_empty() {
+        if self.lightweight() || lines.is_empty() {
             return None;
         }
         let target = Target {
@@ -217,7 +240,8 @@ impl Document {
     }
 
     pub fn accept_analysis(&mut self, result: Analysis) -> bool {
-        if result.target.id != self.id
+        if self.lightweight()
+            || result.target.id != self.id
             || result.target.revision != self.revision
             || Language::detect(self.path()) != Some(result.target.language)
         {

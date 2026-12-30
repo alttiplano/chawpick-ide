@@ -1,5 +1,6 @@
 mod find;
 use super::{Document, DocumentId, Rope};
+pub use find::Matches;
 use std::{collections::VecDeque, ops::Range, path::PathBuf};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
@@ -24,6 +25,13 @@ impl Snapshot {
     pub(crate) fn bytes(&self) -> usize {
         self.text.len_bytes() + if self.bom { 3 } else { 0 }
     }
+    /// Stream a logical line without copying it, even for a very long line.
+    pub fn line_chars(&self, line: usize) -> impl Iterator<Item = char> + '_ {
+        self.text
+            .chars_at(self.text.try_line_to_char(line).unwrap_or(self.text.len_chars()))
+            .take_while(|ch| !matches!(ch, '\r' | '\n'))
+    }
+
     pub fn blocks(&self) -> impl Iterator<Item = &str> {
         self.bom.then_some("\u{feff}").into_iter().chain(self.text.chunks())
     }

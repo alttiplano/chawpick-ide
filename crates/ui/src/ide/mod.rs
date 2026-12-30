@@ -262,11 +262,16 @@ impl Ide {
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };
+            self.workspace.set_minimap_hidden(preferences.minimap_hidden);
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
             project_action = project_action.or(action);
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
-            if self.panels.sizes != preferences.panel_sizes {
+            let sizes_changed = self.panels.sizes != preferences.panel_sizes;
+            if let Some(hidden) = self.workspace.take_minimap_change() {
+                store.set_minimap_hidden(hidden);
+            }
+            if sizes_changed {
                 store.set_panel_sizes(self.panels.sizes);
             }
             self.show_mini_apps(ui, language, Some(store), motion);

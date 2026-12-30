@@ -16,6 +16,14 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    pub(super) fn set_minimap_hidden(&mut self, hidden: bool) {
+        self.reader.minimap_hidden = hidden;
+    }
+
+    pub(super) fn take_minimap_change(&mut self) -> Option<bool> {
+        self.reader.minimap_change.take()
+    }
+
     pub(super) fn find_focused(&self, ctx: &egui::Context) -> bool {
         self.reader.field_focused(ctx)
     }
@@ -60,6 +68,9 @@ impl Workspace {
     ) -> (egui::Rect, Option<ProjectAction>) {
         if project.root().is_none() || editor.documents.as_deref().is_some_and(|s| s.active().is_none()) {
             self.reader = Default::default();
+        }
+        if editor.documents.as_deref().and_then(|s| s.active()).is_none() || project.status() != OpenStatus::Idle {
+            self.reader.hide_minimap();
         }
         let panel = egui::CentralPanel::default().show(ui, |ui| {
             if let Some(action) = session_notice(ui, language, project.save_status()) {

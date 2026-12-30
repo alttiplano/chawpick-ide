@@ -48,6 +48,7 @@ texts! {
     EditorRecoveryFailed,
     EditorSave,
     EditorSaveAs,
+    EditorMinimap,
     EditorActions,
     EditorRedo,
     EditorSelectAll,
