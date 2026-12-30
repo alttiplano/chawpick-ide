@@ -1,8 +1,9 @@
 use super::{Find, Language, Mode, Text, Ui, egui, field};
-use app_design::theme::Palette;
+use app_design::theme::{Accent, Palette};
 use egui::{Rect, vec2};
 
 const BUTTON: f32 = 28.;
+const RADIUS: u8 = 8;
 
 #[derive(Clone, Copy, Debug, Hash)]
 pub(super) enum Action {
@@ -52,7 +53,16 @@ pub(super) fn frame(ui: &Ui) -> egui::Frame {
         .fill(palette.background.lerp_to_gamma(palette.foreground, 0.035))
         .stroke((1., palette.control_pressed))
         .inner_margin(5)
-        .corner_radius(8)
+        .corner_radius(RADIUS)
+}
+
+pub(super) fn paint_accent(ui: &Ui, rect: Rect) {
+    // Clip the frame outline so the bend follows its lower-left corner exactly.
+    let clip = rect
+        .with_min_y(rect.top() + f32::from(RADIUS))
+        .with_max_x(rect.left() + 22.);
+    ui.painter_at(clip)
+        .rect_stroke(rect, RADIUS, (1.3, Accent::of(ui.ctx())), egui::StrokeKind::Inside);
 }
 
 pub(super) fn input(ui: &mut Ui, lang: Language, find: &mut Find) -> (egui::text_edit::TextEditOutput, Rect) {

@@ -129,7 +129,7 @@ impl Reader {
             } else if fresh {
                 ui.memory_mut(|m| m.request_focus(field()));
             }
-            bar::frame(ui).show(ui, |ui| {
+            let frame = bar::frame(ui).show(ui, |ui| {
                 let mut message = None;
                 ui.horizontal(|ui| {
                     let (mut out, counter) = bar::input(ui, lang, find);
@@ -228,6 +228,7 @@ impl Reader {
                     ui.colored_label(if find.error { palette.danger } else { palette.muted }, message);
                 }
             });
+            bar::paint_accent(ui, frame.response.rect);
         });
         if escape || close {
             self.find = None;
