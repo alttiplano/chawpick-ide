@@ -24,10 +24,10 @@ impl Left {
         ui: &Ui,
         language: Language,
         motion: MotionPreference,
-        shortcuts: [Option<Shortcut>; 2],
+        shortcut: Option<Shortcut>,
     ) -> Option<Tool> {
         let (end, clicked) = self.tools.show(ui, language);
-        mode::show(&mut self.mode, ui, end, language, motion, shortcuts);
+        mode::show(&mut self.mode, ui, end, language, motion, shortcut);
         clicked
     }
 }

@@ -11,7 +11,7 @@ impl Edit {
     pub(crate) fn new(change: Change, p: &Preferences) -> Self {
         // Simple fields replace their previous value. Composite fields need a baseline.
         let before = match &change {
-            Change::Controls(_) => Some(Change::Controls(p.controls.clone())),
+            Change::Controls(_) => Some(Change::Controls(Box::new(p.controls.clone()))),
             Change::Pet(_) => Some(Change::Pet(p.pet.clone())),
             Change::AgentShortcuts(_) => Some(Change::AgentShortcuts(p.agent_shortcuts.clone())),
             Change::Radar(_) => Some(Change::Radar(p.radar.clone())),
@@ -26,7 +26,7 @@ impl Edit {
         let mut next = self.change.clone();
         match (&self.before, &mut next) {
             (Some(Change::Controls(base)), Change::Controls(local)) => {
-                *local = controls(base, local, &current.controls)?;
+                **local = controls(base, local, &current.controls)?;
             }
             (Some(Change::Radar(base)), Change::Radar(local)) => {
                 for metric in RadarMetric::ALL {

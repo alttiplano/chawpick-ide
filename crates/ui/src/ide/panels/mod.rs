@@ -50,6 +50,11 @@ impl Panels {
         }
     }
 
+    pub(super) fn select_explorer(&mut self, tab: app_preferences::ExplorerTab) {
+        self.show_explorer();
+        self.explorer.select(tab);
+    }
+
     pub(super) fn create(&mut self, tree: &app_project::Tree, kind: app_project::EditKind) {
         self.show_explorer();
         self.explorer.create(tree, kind);

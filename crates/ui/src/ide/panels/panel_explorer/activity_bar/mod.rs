@@ -1,5 +1,6 @@
 use app_design::theme::{Accent, Palette};
-use app_i18n::{Language, Text};
+use app_i18n::Language;
+use app_preferences::{ExplorerTab as View, Shortcut};
 use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
 
 use crate::ide::{slanted_tab, svg::paint_icon};
@@ -7,14 +8,6 @@ use crate::ide::{slanted_tab, svg::paint_icon};
 const FILES: &str = app_assets::icon!("layout/panels/explorer/files.svg");
 const SEARCH: &str = app_assets::icon!("layout/panels/explorer/search.svg");
 const SOURCE_CONTROL: &str = app_assets::icon!("layout/panels/explorer/source-control.svg");
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(super) enum View {
-    #[default]
-    Files,
-    Search,
-    SourceControl,
-}
 
 #[derive(Default)]
 pub(super) struct ActivityBar {
@@ -25,26 +18,21 @@ pub(super) struct ActivityBar {
 }
 
 impl ActivityBar {
-    pub(super) fn show(&mut self, ui: &mut Ui, language: Language) -> View {
+    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, shortcuts: [Option<Shortcut>; 3]) -> View {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
         let size = vec2(36., 33.);
         let mut rect = Rect::from_min_size(bar.center_top() + vec2(-1.5 * size.x, 1.), size);
         let tabs = [
-            (View::Files, Text::ExplorerFiles, FILES, &mut self.files),
-            (
-                View::SourceControl,
-                Text::ExplorerSourceControl,
-                SOURCE_CONTROL,
-                &mut self.source_control,
-            ),
-            (View::Search, Text::ExplorerSearch, SEARCH, &mut self.search),
+            (View::Files, FILES, &mut self.files),
+            (View::SourceControl, SOURCE_CONTROL, &mut self.source_control),
+            (View::Search, SEARCH, &mut self.search),
         ]
-        .map(|(view, key, source, texture)| {
-            let label = language.text(key);
+        .map(|(view, source, texture)| {
+            let label = language.text(view.title());
             let response = ui
                 .interact(rect, ui.scope_id().with(view), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(label);
+                .on_hover_ui(|ui| crate::ide::shortcuts::tooltip(ui, language, label, shortcuts[view as usize]));
             if response.clicked() {
                 self.active = view;
                 if response.clicked_by(egui::PointerButton::Primary) {

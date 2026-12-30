@@ -30,7 +30,7 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
                         [None; 3],
                         MotionPreference::Reduced,
                     );
-                    left.show(ui, Language::English, MotionPreference::Reduced, [None; 2]);
+                    left.show(ui, Language::English, MotionPreference::Reduced, None);
                 });
             });
             let mut faces = Vec::new();
@@ -107,7 +107,7 @@ fn avatar_fits_between_wordmark_and_window_controls() {
                         [None; 3],
                         MotionPreference::Reduced,
                     );
-                    left.show(ui, language, MotionPreference::Reduced, [None; 2]);
+                    left.show(ui, language, MotionPreference::Reduced, None);
                     mark.show(ui, size.x / 2.);
                 });
             });

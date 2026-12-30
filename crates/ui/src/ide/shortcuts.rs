@@ -141,7 +141,7 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
 mod tests {
     use super::*;
     use crate::test_support::Window;
-    use app_preferences::{Mode, Panel};
+    use app_preferences::{ExplorerTab, Panel};
 
     #[test]
     fn close_project_matches_only_the_platform_delete_chord() {
@@ -216,8 +216,11 @@ mod tests {
             });
             result
         };
-        for (key, mode) in [(Key::Num1, Mode::Code), (Key::Num2, Mode::Zen)] {
-            assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Mode(mode)));
+        let primary = app_window::test_support::PRIMARY_MODIFIER;
+        assert_eq!(draw(Key::Backtick, primary), Some(Binding::ToggleMode));
+        assert_eq!(draw(Key::Backtick, primary), None);
+        for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
+            assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Explorer(tab)));
             assert_eq!(draw(key, Modifiers::ALT), None);
         }
         for (key, panel) in [Key::Q, Key::W, Key::E].into_iter().zip(Panel::ALL) {

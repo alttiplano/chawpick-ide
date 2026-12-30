@@ -14,7 +14,7 @@ pub(super) fn show(
     tools_end: Pos2,
     language: Language,
     motion: MotionPreference,
-    shortcuts: [Option<Shortcut>; 2],
+    shortcut: Option<Shortcut>,
 ) {
     let start = tools_end.x + 16.;
     let free = ui.available_rect_before_wrap();
@@ -63,13 +63,9 @@ pub(super) fn show(
         let selected = *current == mode;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, label));
         paint(ui, &response, label, mode, selected, motion);
-        if let Some(key) = shortcuts[mode as usize] {
+        if let Some(key) = shortcut {
             response.on_hover_ui(|ui| {
-                let action = match mode {
-                    Mode::Code => Text::SwitchCode,
-                    Mode::Zen => Text::SwitchZen,
-                };
-                super::super::shortcut_tooltip(ui, language, language.text(action), Some(key));
+                super::super::shortcut_tooltip(ui, language, language.text(Text::ToggleMode), Some(key));
             });
         }
     }

@@ -25,8 +25,11 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
         Text::FixedKeys => &[Text::FixedShortcuts],
         Text::GlobalKeys => &[
             Text::ShortcutModes,
-            Text::SwitchCode,
-            Text::SwitchZen,
+            Text::ToggleMode,
+            Text::Explorer,
+            Text::ExplorerFiles,
+            Text::ExplorerSourceControl,
+            Text::ExplorerSearch,
             Text::ShortcutPanels,
             Text::ToggleLeft,
             Text::ToggleBottom,

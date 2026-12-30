@@ -76,6 +76,54 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
 }
 
 #[test]
+fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
+    use app_preferences::ExplorerSide;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    let (_dir, project) = active_project();
+    let controls = Controls::default();
+    for side in [ExplorerSide::Left, ExplorerSide::Right] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut ide = Ide::default();
+        ide.panels.set_explorer_side(side);
+        ide.panels.visibility.left = false;
+        ide.panels.visibility.right = false;
+        let mut press = |key, modifiers| {
+            let events = [true, false].map(|pressed| Event::Key {
+                key,
+                physical_key: Some(if key == Key::Pipe { Key::Backtick } else { key }),
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+            let widgets = window.frame(events.to_vec(), |ui| {
+                ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
+                ide.show_workspace(ui, Language::English, &project, Default::default());
+            });
+            (ide.title_bar.in_code(), widgets)
+        };
+        assert!(!press(Key::Pipe, PRIMARY_MODIFIER).0);
+        for (key, title) in [
+            (Key::Num3, "Search"),
+            (Key::Num2, "Source Control"),
+            (Key::Num1, "Explorer"),
+        ] {
+            let (code, widgets) = press(key, Modifiers::ALT);
+            assert!(!code);
+            let heading = widgets
+                .iter()
+                .find(|w| w.role == egui::Role::Label && w.text == title)
+                .unwrap();
+            assert_eq!(
+                heading.rect.center().x < window.screen().center().x,
+                side == ExplorerSide::Left
+            );
+            assert_eq!(widgets.iter().any(|w| w.text == "example"), key == Key::Num1);
+        }
+        assert!(press(Key::Pipe, PRIMARY_MODIFIER).0);
+    }
+}
+
+#[test]
 fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_the_edge() {
     use app_preferences::ExplorerSide::{Left, Right};
     use app_window::test_support::pointer;

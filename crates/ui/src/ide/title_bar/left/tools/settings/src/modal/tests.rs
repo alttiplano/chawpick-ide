@@ -304,7 +304,7 @@ fn shortcut_search_shares_the_global_and_modes_heading_space() {
                     .unwrap()
                     .rect;
                 let modes = find(&output.widgets, lang.text(Text::ShortcutModes)).rect;
-                let row = find(&output.widgets, lang.text(Text::SwitchCode)).rect;
+                let row = find(&output.widgets, lang.text(Text::ToggleMode)).rect;
                 let field = output
                     .shapes
                     .iter()
@@ -335,7 +335,7 @@ fn both_searches_clear_and_handle_escape_before_settings() {
         let restored = if sidebar {
             "Appearance"
         } else {
-            Language::English.text(Text::SwitchCode)
+            Language::English.text(Text::ToggleMode)
         };
         if sidebar {
             let field = h
@@ -411,7 +411,7 @@ fn shortcut_search_filters_the_current_bindings_and_escape_restores_the_list() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     let left = Language::English.text(Text::ToggleLeft);
-    let code = Language::English.text(Text::SwitchCode);
+    let code = Language::English.text(Text::ToggleMode);
     h.click("Global");
     h.press(Key::F, Modifiers::CTRL);
     let results = h.draw(vec![Event::Text("aLt + Q".into())]);
@@ -461,12 +461,12 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     use app_preferences::Controls;
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
-    let code = Language::English.text(Text::SwitchCode);
+    let code = Language::English.text(Text::ToggleMode);
     let menu = Language::English.text(Text::ToggleStartMenu);
     h.click("Global");
     h.click(code);
     h.press(Key::Backtick, app_window::test_support::PRIMARY_MODIFIER);
-    let ctrl = h.store.preferences().controls.modes[0].unwrap();
+    let ctrl = h.store.preferences().controls.toggle_mode.unwrap();
     assert_eq!(ctrl.to_string(), format!("{}+`", app_preferences::Shortcut::PRIMARY));
 
     let press = |key, physical_key, modifiers| {
@@ -486,14 +486,14 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
         Key::Quote,
         app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
     ));
-    assert_eq!(h.store.preferences().controls.modes[0], Some(ctrl));
+    assert_eq!(h.store.preferences().controls.toggle_mode, Some(ctrl));
     h.draw(press(
         Key::Pipe,
         Key::Backtick,
         app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT,
     ));
     assert_eq!(
-        h.store.preferences().controls.modes[0].unwrap().to_string(),
+        h.store.preferences().controls.toggle_mode.unwrap().to_string(),
         format!(
             "{}+{}+`",
             app_preferences::Shortcut::PRIMARY,
@@ -522,27 +522,22 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     ));
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.start_menu, None);
-    assert_eq!(controls.modes[0], Some(Controls::DEFAULT_START_MENU));
+    assert_eq!(controls.toggle_mode, Some(Controls::DEFAULT_START_MENU));
 }
 
 #[test]
-fn mode_shortcuts_precede_panels_and_can_be_reassigned_cleared_and_reset() {
+fn mode_toggle_can_take_an_explorer_key_and_be_cleared_and_reset() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
-    let code = Language::English.text(Text::SwitchCode);
-    let zen = Language::English.text(Text::SwitchZen);
-    let rows = h.draw(vec![]);
-    assert!(find(&rows, code).rect.bottom() < find(&rows, zen).rect.top());
-    assert!(find(&rows, zen).rect.bottom() < find(&rows, Language::English.text(Text::ToggleLeft)).rect.top());
-    h.click(zen);
+    let toggle = Language::English.text(Text::ToggleMode);
+    h.click(toggle);
     h.press(Key::Num1, Modifiers::ALT);
-    assert_eq!(
-        h.store.preferences().controls.modes,
-        [None, app_preferences::Controls::default_modes()[0]]
-    );
-    h.click(zen);
+    let controls = &h.store.preferences().controls;
+    assert_eq!(controls.toggle_mode, app_preferences::Controls::default_explorer()[0]);
+    assert_eq!(controls.explorer[0], None);
+    h.click(toggle);
     h.click(Language::English.text(Text::ClearSlot));
-    assert_eq!(h.store.preferences().controls.modes, [None; 2]);
+    assert_eq!(h.store.preferences().controls.toggle_mode, None);
     h.click(Language::English.text(Text::ResetKeys));
     assert_eq!(h.store.preferences().controls, app_preferences::Controls::default());
 }
@@ -743,8 +738,7 @@ fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
     let mut bottom = 0.;
     for label in [
         "Modes",
-        "Switch to CODE",
-        "Switch to ZEN",
+        "Toggle CODE / ZEN",
         "Panels",
         "Toggle left panel",
         "Toggle bottom panel",
@@ -752,6 +746,10 @@ fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
         "Action wheels",
         "Default",
         "Desktop",
+        "Explorer",
+        "Files",
+        "Source Control",
+        "Search",
     ] {
         let rect = find(&widgets, label).rect;
         assert!(rect.top() >= bottom, "{label}");

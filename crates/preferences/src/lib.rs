@@ -10,7 +10,9 @@ use std::path::PathBuf;
 
 use app_i18n::Language;
 
-pub use controls::{Binding, Controls, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction};
+pub use controls::{
+    Binding, Controls, ExplorerTab, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction,
+};
 use file::Change;
 pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};
 pub use preferences::{
@@ -157,7 +159,7 @@ impl PreferenceStore {
             return;
         }
         self.controls_generation = self.controls_generation.wrapping_add(1);
-        self.change(Change::Controls(value));
+        self.change(Change::Controls(Box::new(value)));
     }
 
     pub fn set_agent_shortcuts(&mut self, value: AgentShortcuts) {
@@ -747,7 +749,7 @@ mod editor_tests {
 
         let menu = Controls::DEFAULT_START_MENU;
         let ctrl = Shortcut { alt: false, ..menu };
-        controls.set_shortcut(Binding::Mode(Mode::Code), Some(ctrl));
+        controls.set_shortcut(Binding::ToggleMode, Some(ctrl));
         controls.set_shortcut(Binding::Panel(Panel::Left), Some(Shortcut { shift: true, ..ctrl }));
         controls.set_shortcut(Binding::Wheel(0), Some(menu));
         assert_eq!(controls.start_menu, None);
@@ -757,19 +759,20 @@ mod editor_tests {
     }
 
     #[test]
-    fn mode_defaults_respect_legacy_bindings_and_explicitly_cleared_keys() {
+    fn explorer_defaults_respect_legacy_bindings_and_explicitly_cleared_keys() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("settings.json");
-        let [code, zen] = Controls::default_modes();
+        let [files, git, _] = Controls::default_explorer();
         for owner in [Binding::Panel(Panel::Left), Binding::Wheel(0)] {
             let mut controls = Controls::default();
-            controls.set_shortcut(owner, code);
+            controls.set_shortcut(owner, files);
             let mut legacy = serde_json::json!({"format":1,"controls":controls});
-            legacy["controls"].as_object_mut().unwrap().remove("modes");
+            legacy["controls"].as_object_mut().unwrap().remove("explorer");
+            legacy["controls"]["modes"] = serde_json::json!([null, git]);
             std::fs::write(&path, legacy.to_string()).unwrap();
             let mut store = PreferenceStore::load_from(path.clone());
             assert_eq!(store.preferences().controls, controls);
-            controls.set_shortcut(Binding::Mode(Mode::Code), zen);
+            controls.set_shortcut(Binding::Explorer(ExplorerTab::Files), git);
             store.set_controls(controls.clone());
             drop(store);
             assert_eq!(

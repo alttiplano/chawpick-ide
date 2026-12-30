@@ -155,7 +155,7 @@ mod tests {
             let mut icons = Icons::default();
             let mut bar = super::super::super::activity_bar::ActivityBar::default();
             let output = window.run_at(0., vec![], |ui| {
-                bar.show(ui, Language::English);
+                bar.show(ui, Language::English, [None; 3]);
                 show(ui, Language::English, true, true, &mut icons);
             });
             for texture in [icons.file, icons.folder] {
@@ -197,7 +197,7 @@ mod tests {
             let mut draw = |events| {
                 let mut action = None;
                 let widgets = window.frame(events, |ui| {
-                    bar.show(ui, language);
+                    bar.show(ui, language, [None; 3]);
                     action = show(ui, language, true, true, &mut icons).or(action.take());
                 });
                 (widgets, action)

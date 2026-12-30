@@ -4,14 +4,14 @@ use super::{Recorder, recorder::details};
 use crate::{View, components::card};
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_preferences::{Binding, Mode, Panel};
+use app_preferences::{Binding, Panel};
 use egui::{Align, Key, Modifiers, Rect, RichText, Ui, UiBuilder, pos2, vec2};
 
 fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
     Binding::all(wheels).map(|binding| {
         let (group, label) = match binding {
-            Binding::Mode(Mode::Code) => (Text::ShortcutModes, Text::SwitchCode),
-            Binding::Mode(Mode::Zen) => (Text::ShortcutModes, Text::SwitchZen),
+            Binding::ToggleMode => (Text::ShortcutModes, Text::ToggleMode),
+            Binding::Explorer(tab) => (Text::Explorer, tab.title()),
             Binding::Panel(Panel::Left) => (Text::ShortcutPanels, Text::ToggleLeft),
             Binding::Panel(Panel::Bottom) => (Text::ShortcutPanels, Text::ToggleBottom),
             Binding::Panel(Panel::Right) => (Text::ShortcutPanels, Text::ToggleRight),

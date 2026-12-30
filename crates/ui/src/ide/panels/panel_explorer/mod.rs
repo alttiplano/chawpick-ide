@@ -3,19 +3,24 @@ mod project_view;
 
 use crate::ide::ProjectAction;
 
-use activity_bar::View;
 use app_design::theme::Palette;
-use app_i18n::{Language, Text};
+use app_i18n::Language;
+use app_preferences::{ExplorerTab as View, Shortcut};
 use app_project::Tree;
 use eframe::egui::{self, Ui, vec2};
 
 #[derive(Default)]
 pub(in crate::ide) struct Explorer {
     activity_bar: activity_bar::ActivityBar,
+    pub(in crate::ide) shortcuts: [Option<Shortcut>; 3],
     project: project_view::ProjectView,
 }
 
 impl Explorer {
+    pub(super) fn select(&mut self, tab: View) {
+        self.activity_bar.active = tab;
+    }
+
     pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
         self.activity_bar.active = View::Files;
         self.project.set_root(Some(tree.root().id()));
@@ -49,10 +54,9 @@ impl Explorer {
         tree: Option<&Tree>,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
-        let heading = match self.activity_bar.show(ui, language) {
+        let heading = match self.activity_bar.show(ui, language, self.shortcuts) {
             View::Files => return self.project.panel(ui, language, tree, icons),
-            View::Search => Text::ExplorerSearch,
-            View::SourceControl => Text::ExplorerSourceControl,
+            tab => tab.title(),
         };
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);
@@ -98,6 +102,7 @@ fn divider(ui: &mut Ui) {
 mod tests {
     use super::*;
     use crate::test_support::{Window, find, press};
+    use app_i18n::Text;
     use app_window::test_support::pointer;
 
     #[test]

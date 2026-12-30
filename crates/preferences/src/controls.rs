@@ -159,7 +159,8 @@ impl Wheel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(Serialize))]
 pub struct Controls {
-    pub modes: [Option<Shortcut>; 2],
+    pub toggle_mode: Option<Shortcut>,
+    pub explorer: [Option<Shortcut>; 3],
     pub panels: [Option<Shortcut>; 3],
     pub start_menu: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
@@ -190,7 +191,8 @@ impl Default for Wheel {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            modes: Self::default_modes(),
+            toggle_mode: Some(Self::DEFAULT_TOGGLE_MODE),
+            explorer: Self::default_explorer(),
             panels: Self::default_panels(),
             start_menu: Some(Self::DEFAULT_START_MENU),
             wheels: vec![Wheel::default()],
@@ -206,13 +208,30 @@ pub enum Mode {
     Zen,
 }
 
-impl Mode {
-    pub const ALL: [Self; 2] = [Self::Code, Self::Zen];
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExplorerTab {
+    #[default]
+    Files,
+    SourceControl,
+    Search,
+}
+
+impl ExplorerTab {
+    pub const ALL: [Self; 3] = [Self::Files, Self::SourceControl, Self::Search];
+
+    pub fn title(self) -> Text {
+        match self {
+            Self::Files => Text::ExplorerFiles,
+            Self::SourceControl => Text::ExplorerSourceControl,
+            Self::Search => Text::ExplorerSearch,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
-    Mode(Mode),
+    ToggleMode,
+    Explorer(ExplorerTab),
     Panel(Panel),
     StartMenu,
     Wheel(usize),
@@ -221,17 +240,17 @@ pub enum Binding {
 impl Binding {
     /// Settings and reset share the same set of editable shortcuts.
     pub fn all(wheels: usize) -> impl Iterator<Item = Self> {
-        Mode::ALL
-            .into_iter()
-            .map(Self::Mode)
+        std::iter::once(Self::ToggleMode)
             .chain(Panel::ALL.into_iter().map(Self::Panel))
             .chain((0..wheels).map(Self::Wheel))
             .chain([Self::StartMenu])
+            .chain(ExplorerTab::ALL.into_iter().map(Self::Explorer))
     }
 
     pub fn default_shortcut(self) -> Option<Shortcut> {
         match self {
-            Self::Mode(mode) => Controls::default_modes()[mode as usize],
+            Self::ToggleMode => Some(Controls::DEFAULT_TOGGLE_MODE),
+            Self::Explorer(tab) => Controls::default_explorer()[tab as usize],
             Self::Panel(panel) => Controls::default_panels()[panel as usize],
             Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
             Self::Wheel(0) => Wheel::DEFAULT_SHORTCUT,
@@ -244,6 +263,12 @@ impl Controls {
     pub const MAX_WHEELS: usize = 3;
     // Previously a profile could have twelve custom wheels in addition to Default.
     const MAX_STORED_WHEELS: usize = 13;
+    pub const DEFAULT_TOGGLE_MODE: Shortcut = Shortcut {
+        key: '`',
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
     pub const DEFAULT_START_MENU: Shortcut = Shortcut {
         key: '`',
         ctrl: true,
@@ -316,8 +341,8 @@ impl Controls {
         }
     }
 
-    pub fn default_modes() -> [Option<Shortcut>; 2] {
-        ['1', '2'].map(|key| Some(Shortcut::alt(key)))
+    pub fn default_explorer() -> [Option<Shortcut>; 3] {
+        ['1', '2', '3'].map(|key| Some(Shortcut::alt(key)))
     }
 
     pub fn default_panels() -> [Option<Shortcut>; 3] {
@@ -326,7 +351,8 @@ impl Controls {
 
     pub fn shortcut(&self, binding: Binding) -> Option<Shortcut> {
         match binding {
-            Binding::Mode(mode) => self.modes[mode as usize],
+            Binding::ToggleMode => self.toggle_mode,
+            Binding::Explorer(tab) => self.explorer[tab as usize],
             Binding::Panel(panel) => self.panels[panel as usize],
             Binding::StartMenu => self.start_menu,
             Binding::Wheel(index) => self.wheels[index].shortcut,
@@ -402,7 +428,8 @@ impl Controls {
 
     pub(crate) fn shortcut_mut(&mut self, binding: Binding) -> &mut Option<Shortcut> {
         match binding {
-            Binding::Mode(mode) => &mut self.modes[mode as usize],
+            Binding::ToggleMode => &mut self.toggle_mode,
+            Binding::Explorer(tab) => &mut self.explorer[tab as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
             Binding::StartMenu => &mut self.start_menu,
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,

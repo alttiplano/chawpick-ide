@@ -15,7 +15,7 @@ fn code_is_initial_and_both_modes_support_pointer_and_keyboard() {
                 pos2(104., 16.),
                 Language::English,
                 MotionPreference::Reduced,
-                [None; 2],
+                None,
             )
         });
         (widgets, mode)
@@ -65,7 +65,7 @@ fn selector_fits_between_tools_and_update_at_each_scale() {
                         brand_left = size.x / 2. - surface::brand_half_width(ui);
                         separator(ui, 0.);
                         let _ = ui.button(label);
-                        show(&mut mode, ui, end, language, MotionPreference::Reduced, [None; 2]);
+                        show(&mut mode, ui, end, language, MotionPreference::Reduced, None);
                     });
                 });
                 let code = find(&widgets, "CODE").rect;
@@ -94,7 +94,7 @@ fn selected_mode_matches_the_idle_panel_and_inactive_mode_shows_the_bar() {
                     panel.rect.right_center(),
                     Language::English,
                     MotionPreference::Reduced,
-                    [None; 2],
+                    None,
                 );
             });
             let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
@@ -151,14 +151,7 @@ fn only_the_selected_mode_has_a_fading_corner_accent() {
                 let output = window.run(vec![], |ui| {
                     let end = ui.available_rect_before_wrap().left_center();
                     ui.set_max_width(16. + SLANT + surface::CONTROL_GAP + 2. * width + theme::BUTTON_GAP);
-                    show(
-                        &mut mode,
-                        ui,
-                        end,
-                        Language::English,
-                        MotionPreference::Reduced,
-                        [None; 2],
-                    );
+                    show(&mut mode, ui, end, Language::English, MotionPreference::Reduced, None);
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);

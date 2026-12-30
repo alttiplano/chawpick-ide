@@ -160,6 +160,7 @@ impl Ide {
         if session.is_some() {
             self.panels.set_explorer_side(preferences.explorer_side);
             self.panels.sizes = preferences.panel_sizes;
+            self.panels.explorer.shortcuts = preferences.controls.explorer;
             menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
@@ -370,7 +371,8 @@ impl Ide {
         let tools_open = self.title_bar.tools_open();
         if let Some(triggered) = shortcuts::pressed(ctx, controls, tools_open || self.status_bar.start_menu_open()) {
             match triggered.binding {
-                Binding::Mode(mode) => self.title_bar.set_mode(mode),
+                Binding::ToggleMode => self.title_bar.toggle_mode(),
+                Binding::Explorer(tab) => self.panels.select_explorer(tab),
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                 Binding::StartMenu => {
                     if tools_open {
