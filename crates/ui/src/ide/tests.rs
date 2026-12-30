@@ -1006,7 +1006,7 @@ fn creation_shortcuts_open_the_correct_panel_and_never_type_the_trigger() {
         };
         draw(&mut project, vec![]);
         for (key, name) in [(Key::C, "src"), (Key::X, "main.rs")] {
-            let chord = || {
+            let chord = |key: Key| {
                 vec![
                     Event::Key {
                         key,
@@ -1016,12 +1016,26 @@ fn creation_shortcuts_open_the_correct_panel_and_never_type_the_trigger() {
                         modifiers: Modifiers::ALT,
                     },
                     Event::Text(key.symbol_or_name().to_lowercase()),
+                    Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: false,
+                        repeat: false,
+                        modifiers: Modifiers::ALT,
+                    },
                 ]
             };
-            draw(&mut project, chord());
-            draw(&mut project, chord());
+            let other = if key == Key::X { Key::C } else { Key::X };
+            draw(&mut project, chord(other));
+            assert!(window.context().text_edit_focused(), "initial {key:?}");
+            draw(&mut project, vec![Event::Text(name[1..].into())]);
+            draw(&mut project, app_window::test_support::press(Key::Home));
+            let focus = window.context().memory(|m| m.focused());
+            draw(&mut project, chord(key));
+            draw(&mut project, chord(key));
             assert!(window.context().text_edit_focused());
-            draw(&mut project, vec![Event::Text(name.into())]);
+            assert_eq!(window.context().memory(|m| m.focused()), focus);
+            draw(&mut project, vec![Event::Text(name[..1].into())]);
             draw(&mut project, app_window::test_support::press(Key::Enter));
             let widgets = draw(&mut project, vec![]);
             assert_eq!(

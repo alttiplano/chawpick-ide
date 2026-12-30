@@ -1160,7 +1160,31 @@ fn header_creates_in_selected_folder_and_beside_selected_file() {
             "{label} {name}: {:?}",
             opened.widgets
         );
-        draw(vec![egui::Event::Text(name.into())]);
+        let typed = draw(vec![egui::Event::Text(name.into())]);
+        let text = typed
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(t) if t.galley.text() == name => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        let field = typed
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.stroke.width == 1. && r.rect.contains(text.pos) => Some(r.rect),
+                _ => None,
+            })
+            .unwrap();
+        let start = text.pos.x;
+        let middle = text.pos.y + text.galley.size().y / 2.;
+        assert!((start - field.left() - 6.).abs() <= 1., "{start} {field:?}");
+        assert!((middle - field.center().y).abs() <= 1., "{middle} {field:?}");
+        assert!(opened.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::LineSegment { points, .. }
+            if (points[0].x - start).abs() <= 1. && (points[0].y.midpoint(points[1].y) - middle).abs() <= 1.
+        )));
         draw(press(egui::Key::Enter));
         find(&draw(vec![]).widgets, name);
         assert!(view.edit.is_none());

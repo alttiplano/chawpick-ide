@@ -142,15 +142,9 @@ impl Tabs {
             || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&menu));
         let face = Rect::from_center_size(button.center(), vec2(23., 23.));
         let painter = ui.painter_at(button);
-        painter.rect_filled(
-            face,
-            5.,
-            if active {
-                palette.control_pressed
-            } else {
-                palette.control_hover
-            },
-        );
+        if menu.hovered() {
+            painter.rect_filled(face, 5., palette.control_hover);
+        }
         let color = if menu.has_focus() {
             Accent::of(ui.ctx())
         } else if active {

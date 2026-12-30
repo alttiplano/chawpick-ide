@@ -666,35 +666,48 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     let mut reader = Reader::default();
     let mut icons = crate::ide::file_icons::Icons::default();
     let language = std::cell::Cell::new(Language::English);
-    let mut draw = |events| {
-        let output = window.run(events, |ui| {
-            reader.panel(
-                ui,
-                language.get(),
-                EditorView {
-                    documents: Some(&mut docs),
-                    code_size: 14,
-                    blocked: egui::Popup::is_any_open(ui.ctx()),
-                    ..Default::default()
-                },
-                dir.path(),
-                &mut icons,
-            );
-        });
-        let doc = docs.active().unwrap();
-        (
-            output.widgets,
-            doc.text_range(0..doc.char_count()).unwrap(),
-            window.context().memory(|m| m.has_focus(reader.id.unwrap())),
-            output.cursor,
-        )
-    };
+    let mut draw =
+        |events| {
+            let output = window.run(events, |ui| {
+                reader.panel(
+                    ui,
+                    language.get(),
+                    EditorView {
+                        documents: Some(&mut docs),
+                        code_size: 14,
+                        blocked: egui::Popup::is_any_open(ui.ctx()),
+                        ..Default::default()
+                    },
+                    dir.path(),
+                    &mut icons,
+                );
+            });
+            let center = find(&output.widgets, language.get().text(Text::EditorActions))
+                .rect
+                .center();
+            let background = output.shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Rect(r) if r.rect.center() == center && r.fill != egui::Color32::TRANSPARENT
+        ));
+            let doc = docs.active().unwrap();
+            (
+                output.widgets,
+                doc.text_range(0..doc.char_count()).unwrap(),
+                window.context().memory(|m| m.has_focus(reader.id.unwrap())),
+                output.cursor,
+                background,
+            )
+        };
     draw(vec![]);
-    let widgets = draw(vec![]).0;
+    let idle = draw(vec![]);
+    assert!(!idle.4);
+    let widgets = idle.0;
     let trigger = find(&widgets, "Editor actions").rect.center();
     let area = find(&widgets, "Code editor").rect;
     assert!(trigger.y < area.top() && trigger.x > area.right());
-    assert_eq!(draw(pointer(trigger, None)).3, egui::CursorIcon::PointingHand);
+    let hover = draw(pointer(trigger, None));
+    assert_eq!(hover.3, egui::CursorIcon::PointingHand);
+    assert!(hover.4);
+    assert!(!draw(pointer(area.center(), None)).4);
     let code = area.center();
     let open = || egui::Popup::is_any_open(window.context());
     for _ in 0..2 {

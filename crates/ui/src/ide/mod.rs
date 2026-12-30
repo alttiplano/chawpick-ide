@@ -323,13 +323,16 @@ impl Ide {
                 (!ctx.text_edit_focused() || self.workspace.find_focused(ctx)).then_some(Clicked::Restart)
             }
             Workspace::Create(kind) => {
-                if !ctx.text_edit_focused()
-                    && project.status() == app_project::OpenStatus::Idle
+                if project.status() == app_project::OpenStatus::Idle
                     && let Some(tree) = project.tree()
                     && !tree.root_missing()
                     && tree.transfer_progress().is_none()
                 {
-                    self.panels.create(tree, kind);
+                    if ctx.text_edit_focused() {
+                        self.panels.explorer.switch_creation(ctx, tree, kind);
+                    } else {
+                        self.panels.create(tree, kind);
+                    }
                     ctx.request_repaint();
                 }
                 None

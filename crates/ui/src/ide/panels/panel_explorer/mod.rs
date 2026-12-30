@@ -28,6 +28,12 @@ impl Explorer {
         self.project.create(tree, kind);
     }
 
+    pub(in crate::ide) fn switch_creation(&mut self, ctx: &egui::Context, tree: &Tree, kind: app_project::EditKind) {
+        if self.activity_bar.active == View::Files {
+            self.project.switch_creation(ctx, tree, kind);
+        }
+    }
+
     pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
         self.activity_bar.active = View::Files;
         self.project.reveal_path = Some(path);

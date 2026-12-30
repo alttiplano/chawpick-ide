@@ -12,6 +12,7 @@ pub(super) struct Editor {
     name: String,
     initial: bool,
     refocus: bool,
+    field_id: Option<egui::Id>,
     pending: Option<u64>,
     error: Option<EditError>,
     pub(super) slot: Slot,
@@ -62,10 +63,35 @@ impl ProjectView {
             },
             initial: true,
             refocus: true,
+            field_id: None,
             pending: None,
             error: None,
             slot: Slot::default(),
         });
+        self.place_edit(tree);
+    }
+
+    pub(in crate::ide::panels::panel_explorer) fn switch_creation(
+        &mut self,
+        ctx: &egui::Context,
+        tree: &Tree,
+        kind: EditKind,
+    ) {
+        if self.root != Some(tree.root().id()) || kind == EditKind::Rename {
+            return;
+        }
+        self.sync(tree);
+        let Some(edit) = &mut self.edit else { return };
+        if edit.kind == EditKind::Rename
+            || edit.kind == kind
+            || edit.pending.is_some()
+            || !edit.field_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+        {
+            return;
+        }
+        edit.kind = kind;
+        edit.folder = kind == EditKind::NewFolder;
+        edit.error = None;
         self.place_edit(tree);
     }
 
@@ -184,6 +210,7 @@ impl Editor {
         let field = rect.with_min_x(icon.right() + 3.);
         // Child IDs change on refresh. Keep the draft's cursor and selection.
         let id = ui.scope_id().with(("edit-name", tree.root().id()));
+        self.field_id = Some(id);
         if std::mem::take(&mut self.initial) {
             let mut state = egui::text_edit::TextEditState::default();
             let end = selection_end(&self.name, self.folder);
@@ -204,9 +231,10 @@ impl Editor {
             TextEdit::singleline(&mut self.name)
                 .id(id)
                 .interactive(enabled)
-                .frame(egui::Frame::NONE)
-                .desired_width(field.width())
-                .margin(egui::Margin::symmetric(4, 0)),
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 0)))
+                .align(egui::Align2::LEFT_CENTER)
+                .min_size(field.size())
+                .desired_width(field.width()),
         );
         icons.preview(ui, &self.name, self.folder, icon);
         if response.changed() {
