@@ -419,8 +419,30 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
         assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(name) && t.galley.text().contains("mod.rs"))));
     }
     assert_tab_italics(&out, "third.rs", true);
+    let close = find(&out.widgets, "Close tab third.rs").rect;
+    let close_strokes = |frame: &crate::test_support::Output| {
+        frame
+            .shapes
+            .iter()
+            .filter(|item| {
+                matches!(&item.shape,
+                    egui::Shape::LineSegment { points, .. } if points.iter().all(|p| close.contains(*p))
+                )
+            })
+            .count()
+    };
+    assert_eq!(close_strokes(&out), 2);
     editor.activate(ids[0], false);
-    assert_tab_italics(&draw(&window, &mut editor, vec![]), "third.rs", true);
+    let inactive = draw(&window, &mut editor, vec![]);
+    assert_tab_italics(&inactive, "third.rs", true);
+    assert_eq!(close_strokes(&inactive), 0);
+    for pos in [rects[2].center(), close.center()] {
+        let hover = draw(&window, &mut editor, pointer(pos, None));
+        assert_eq!(close_strokes(&hover), 2);
+        assert_eq!(find(&hover.widgets, "Close tab third.rs").rect, close);
+    }
+    let away = draw(&window, &mut editor, pointer(window.screen().center(), None));
+    assert_eq!(close_strokes(&away), 0);
     editor.activate(ids[2], false);
     draw(&window, &mut editor, vec![]);
     let start = out

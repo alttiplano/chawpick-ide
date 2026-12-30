@@ -295,12 +295,13 @@ impl Tabs {
                             text,
                             label_color,
                         );
-                        if x.hovered() || x.has_focus() {
+                        let close_active = x.hovered() || x.has_focus();
+                        if close_active {
                             ui.painter().rect_filled(close, 4., palette.control_pressed);
                         }
-                        if tab.dirty && !x.hovered() && !x.has_focus() {
+                        if tab.dirty && !close_active {
                             ui.painter().circle_filled(close.center(), 3.5, syntax.dirty);
-                        } else {
+                        } else if selected || button.hovered() || close_active {
                             for dy in [3.5, -3.5] {
                                 let d = vec2(3.5, dy);
                                 ui.painter().line_segment(
