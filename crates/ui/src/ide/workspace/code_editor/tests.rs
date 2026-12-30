@@ -72,6 +72,38 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
 }
 
 #[test]
+fn line_number_gap_stays_clear_and_clicks_select_the_line_start() {
+    for (lines, size, scale) in [(2, 12, 1.), (10, 14, 2.), (100, 20, 1.)] {
+        let mut docs = session(&"abcd\n".repeat(lines - 1));
+        let doc = docs.active_mut().unwrap();
+        let window = Window::new(crate::MIN_SIZE * scale, scale, 1.);
+        let mut reader = Reader::default();
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, size));
+        let out = draw(vec![]);
+        let bounds = |label: &str| {
+            out.shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let number = bounds("1");
+        let code = bounds("abcd");
+        assert!((code.left() - number.right() - 38.).abs() <= 1.);
+        let gap = pos2(code.left() - 14., bounds("2").center().y);
+        draw(pointer(code.center(), Some(true)));
+        draw(pointer(code.center(), Some(false)));
+        draw(pointer(gap, Some(true)));
+        draw(pointer(gap, Some(false)));
+        assert_eq!(reader.selection.range(), 5..5);
+    }
+}
+
+#[test]
 fn horizontal_navigation_moves_only_the_bounded_text_run() {
     let mut session = session(&"x".repeat(1024 * 1024));
     let document = session.active_mut().unwrap();

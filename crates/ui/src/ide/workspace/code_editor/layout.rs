@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 pub(super) const MATCH_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(255, 146, 28, 68);
 
+const NUMBER_PADDING: f32 = 12.;
+const CODE_INSET: f32 = 26.;
+
 struct Run {
     start: usize,
     x: f32,
@@ -40,7 +43,7 @@ impl Layout {
         let (advance, height) = ui.fonts_mut(|fonts| (fonts.glyph_width(&font, '0').max(1.), fonts.row_height(&font)));
         let stride = (height + 4.).ceil();
         let lines = document.line_count();
-        let gutter = (lines.ilog10() + 1) as f32 * advance + 24.;
+        let gutter = (lines.ilog10() + 1) as f32 * advance + 2. * NUMBER_PADDING + CODE_INSET;
         let width = gutter + document.max_columns() as f32 * advance + 16.;
         let bold = FontId::new(font.size, fonts::bold_family(ui, font.family.clone()));
         // Keep hit testing on the same grid when a fallback face has a different advance.
@@ -196,13 +199,13 @@ impl Layout {
             }
             let left = row.left() + self.gutter;
             painter.text(
-                pos2(left - 12., row.center().y),
+                pos2(left - CODE_INSET - NUMBER_PADDING, row.center().y),
                 egui::Align2::RIGHT_CENTER,
                 line + 1,
                 self.font.clone(),
                 self.syntax.line_number,
             );
-            painter.vline(left - 6., row.y_range(), (1., self.gutter_line));
+            painter.vline(left - CODE_INSET, row.y_range(), (1., self.gutter_line));
             ui.painter_at(row).galley(
                 pos2(left, row.center().y - run.galley.size().y / 2.),
                 run.galley,
@@ -294,7 +297,7 @@ impl Layout {
         let end = (viewport.bottom() / self.stride).ceil() as usize + 1;
         let start_col = (viewport.left() / self.advance) as usize;
         let columns = start_col..start_col + (viewport.width() / self.advance).ceil() as usize + 2;
-        painter.vline(left - 6., clip.y_range(), (1., self.gutter_line));
+        painter.vline(left - CODE_INSET, clip.y_range(), (1., self.gutter_line));
         for index in first..end.min(document.line_count()) {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
             let row = Rect::from_min_size(
@@ -307,7 +310,7 @@ impl Layout {
                 painter.rect_filled(row.with_max_x(left - 3.), 0., accent);
             }
             painter.text(
-                pos2(left - 12., y),
+                pos2(left - CODE_INSET - NUMBER_PADDING, y),
                 egui::Align2::RIGHT_CENTER,
                 index + 1,
                 self.font.clone(),
