@@ -282,7 +282,8 @@ impl Reader {
         });
         self.offset = output.state.clamped_offset();
         if let (Some(rect), Some(track)) = (map, track) {
-            self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
+            self.minimap
+                .paint(ui, rect, area.bottom(), document, &self.executor, &layout);
             track.overlay(ui, self.offset.y, self.animate_overlays);
             if let Some(find) = &self.find {
                 find.paint_markers(ui, rect);

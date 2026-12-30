@@ -1,5 +1,5 @@
 mod navigation;
-use super::super::{Document, DocumentId, Rect, Ui, egui};
+use super::super::{Document, DocumentId, Layout, Palette, Rect, Ui, egui};
 use app_design::theme::syntax::Syntax;
 use app_editor::Snapshot;
 use app_tasks::{Executor, Group, Priority};
@@ -121,10 +121,12 @@ impl Minimap {
         bottom: f32,
         doc: &Document,
         executor: &Executor,
+        layout: &Layout,
     ) {
         let ctx = ui.ctx();
-        let syntax = Syntax::of(ctx);
-        let target = Target::new(doc, rect, ctx.pixels_per_point(), syntax);
+        let syntax = layout.syntax;
+        let content = rect.with_min_x(rect.left() + 1.);
+        let target = Target::new(doc, content, ctx.pixels_per_point(), syntax);
         if self.target != Some(target) {
             self.pending = None;
             if self
@@ -174,17 +176,27 @@ impl Minimap {
         }
         // Short files keep a short navigation track over a full-height background.
         let column = rect.with_max_y(bottom);
-        ui.painter().add(crate::ide::panels::right_shadow(ctx.theme(), column));
         let painter = ui.painter_at(column);
-        painter.rect_filled(column, 0., syntax.canvas.lerp_to_gamma(syntax.text, 0.04));
+        let [left, right] = Palette::surface_gradient(ctx.theme());
+        let mut gradient = egui::Mesh::default();
+        gradient.colored_vertex(column.left_top(), left);
+        gradient.colored_vertex(column.right_top(), right);
+        gradient.colored_vertex(column.right_bottom(), right);
+        gradient.colored_vertex(column.left_bottom(), left);
+        gradient.add_triangle(0, 1, 2);
+        gradient.add_triangle(0, 2, 3);
+        painter.add(gradient);
         if let Some(tex) = &self.texture {
             painter.image(
                 tex.id(),
-                rect,
+                content,
                 Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
                 Color32::WHITE,
             );
         }
+        // Blend against the editor canvas so the gradient does not tint the divider.
+        let edge = column.with_max_x(content.left());
+        painter.rect_filled(edge, 0., syntax.canvas.blend(layout.gutter_line));
     }
 }
 

@@ -12,10 +12,6 @@ use sizing::{CENTER_MIN, SIDE_MIN, Size};
 const AGENTS_ID: &str = "left_panel";
 const EXPLORER_ID: &str = "right_panel";
 
-pub(super) fn right_shadow(theme: egui::Theme, bounds: egui::Rect) -> egui::Mesh {
-    sizing::shadow(theme, bounds, Some(Side::Right))
-}
-
 pub(super) struct Visibility {
     pub(super) left: bool,
     pub(super) bottom: bool,

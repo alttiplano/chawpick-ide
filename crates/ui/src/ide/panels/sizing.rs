@@ -54,7 +54,7 @@ impl Size {
     }
 }
 
-pub(super) fn shadow(theme: Theme, bounds: Rect, side: Option<Side>) -> Mesh {
+fn shadow(theme: Theme, bounds: Rect, side: Option<Side>) -> Mesh {
     let (start, end, fade) = match side {
         Some(Side::Left) => (bounds.right_top(), bounds.right_bottom(), vec2(8., 0.)),
         Some(Side::Right) => (bounds.left_bottom(), bounds.left_top(), vec2(-8., 0.)),

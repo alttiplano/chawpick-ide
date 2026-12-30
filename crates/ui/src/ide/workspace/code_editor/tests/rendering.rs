@@ -280,14 +280,14 @@ fn minimap_fades_only_the_background_and_settles_after_leaving() {
 }
 
 #[test]
-fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files() {
+fn minimap_covers_long_lines_and_has_a_full_height_gradient_and_left_divider_even_for_short_files() {
     let mut docs = session(&"long_line ".repeat(120));
     let doc = docs.active_mut().unwrap();
     let mut reader = Reader::default();
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5)] {
         window.resize(size * scale, scale, 1.);
-        for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
             window.set_theme(theme);
             let out = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
             let code = find(&out.widgets, "Code editor").rect;
@@ -295,19 +295,46 @@ fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files
             let column = map.with_max_y(code.bottom());
             assert_eq!(map.height(), 3.);
             assert_eq!(code.right(), map.left());
-            let syntax = app_design::theme::syntax::Syntax::of(window.context());
-            let graphite = syntax.canvas.lerp_to_gamma(syntax.text, 0.04);
-            let background = out.shapes.iter().position(|s| {
-                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == column && r.fill == graphite && r.fill.a() == 255)
-            }).unwrap();
+            let [left, right] = Palette::surface_gradient(theme);
+            assert_ne!(left, right);
+            let background = out
+                .shapes
+                .iter()
+                .position(|s| {
+                    matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == column && m.vertices.iter().all(|v|
+                    v.color == if v.pos.x == column.left() { left } else { right }))
+                })
+                .unwrap();
             assert!(out.shapes[..background].iter().any(|s| {
                 matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("long_line") && s.clip_rect.right() <= code.right())
             }));
             let shadow = column.with_min_x(column.left() - 8.).with_max_x(column.left());
-            assert!(out.shapes.iter().any(|s| {
-                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == shadow && m.vertices.iter().all(|v|
-                    v.color == egui::Color32::from_black_alpha(if v.pos.x == code.right() {alpha} else {0})))
-            }));
+            assert!(
+                !out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == shadow))
+            );
+            let divider = out
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if points[0].x == points[1].x
+                            && points[0].x < code.left() + 60.
+                            && (points[0].y - points[1].y).abs() >= code.height() - 1. =>
+                    {
+                        Some(stroke.color)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let edge = column.with_max_x(column.left() + 1.);
+            let gray = Palette::for_theme(theme).background.blend(divider);
+            assert!(
+                out.shapes[background + 1..]
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == edge && r.fill == gray))
+            );
         }
     }
 }

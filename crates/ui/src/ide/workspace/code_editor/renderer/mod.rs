@@ -21,7 +21,7 @@ pub(super) struct Layout {
     font: FontId,
     bold: FontId,
     pub(super) syntax: &'static Syntax,
-    gutter_line: egui::Color32,
+    pub(super) gutter_line: egui::Color32,
     advance: f32,
     indent: usize,
     sticky: bool,
