@@ -99,7 +99,7 @@ impl Content {
                     ui.set_width(ui.available_width());
                     for (index, &group) in groups.iter().enumerate() {
                         if index > 0 {
-                            ui.add_space(29.);
+                            ui.add_space(if group == Text::GlobalKeys { 41. } else { 29. });
                         }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
