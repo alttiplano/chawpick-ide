@@ -374,29 +374,41 @@ fn sticky_headers_stay_inside_code_and_jump_without_moving_the_minimap() {
         let mut reader = Reader::default();
         let mut draw = |window: &Window, events, hidden| {
             reader.sticky_scroll_hidden = hidden;
-            window.frame(events, |ui| reader.show(ui, Language::English, doc, 14))
+            window.run(events, |ui| reader.show(ui, Language::English, doc, 14))
         };
         for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
             window.resize(size, 1., 1.);
-            let widgets = draw(&window, vec![], false);
+            let frame = draw(&window, vec![], false);
+            let widgets = frame.widgets;
             let area = find(&widgets, "Code editor").rect;
             let map = find(&widgets, "Minimap").rect;
             let parent = find(&widgets, "Go to ## Features").rect;
             let child = find(&widgets, "Go to ### 编辑").rect;
             assert_eq!(parent.top(), area.top());
             assert_eq!(parent.bottom(), child.top());
+            let block = parent.union(child);
+            let top = Palette::surface_gradient(theme)[0];
+            let bottom = app_design::theme::syntax::Syntax::of(window.context()).trail;
+            assert!(frame.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == block && m.vertices.iter().all(|v|
+                    v.color == if v.pos.y == block.top() { top } else { bottom }))
+            }));
+            assert!(frame.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds().left_top() == block.left_bottom()
+                    && m.calc_bounds().right() == block.right() && m.vertices.iter().any(|v| v.color.a() == 0))
+            }));
             assert!(child.right() <= map.left());
             assert_eq!(map.top(), area.top());
             assert_eq!(widgets.iter().filter(|w| w.text.starts_with("Go to ")).count(), 2);
-            let off = draw(&window, vec![], true);
+            let off = draw(&window, vec![], true).widgets;
             assert_eq!(find(&off, "Minimap").rect, map);
             assert!(!off.iter().any(|w| w.text.starts_with("Go to ")));
         }
-        let widgets = draw(&window, vec![], false);
+        let widgets = draw(&window, vec![], false).widgets;
         let pos = find(&widgets, "Go to ### 编辑").rect.center();
         draw(&window, pointer(pos, Some(true)), false);
         draw(&window, pointer(pos, Some(false)), false);
-        let top = draw(&window, vec![], false);
+        let top = draw(&window, vec![], false).widgets;
         assert!(!top.iter().any(|w| w.text.starts_with("Go to ")));
         assert_eq!(doc.view().caret, doc.line_to_char(2).unwrap());
         assert!(window.context().memory(|m| m.has_focus(reader.id.unwrap())));

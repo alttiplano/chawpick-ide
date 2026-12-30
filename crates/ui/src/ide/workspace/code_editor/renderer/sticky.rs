@@ -42,6 +42,26 @@ impl Layout {
         let width = viewport.width().min(area.width());
         let mut row = Rect::from_min_size(area.min, vec2(width, self.stride));
         let painter = ui.painter_at(area);
+        let theme = ui.ctx().theme();
+        let block = row.with_max_y(row.top() + self.stride * lines.len() as f32);
+        let gradient = |rect: Rect, top, bottom| {
+            let mut mesh = egui::Mesh::default();
+            mesh.colored_vertex(rect.left_top(), top);
+            mesh.colored_vertex(rect.right_top(), top);
+            mesh.colored_vertex(rect.right_bottom(), bottom);
+            mesh.colored_vertex(rect.left_bottom(), bottom);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            painter.add(mesh);
+        };
+        gradient(block, Palette::surface_gradient(theme)[0], self.syntax.trail);
+        let shadow = Rect::from_min_size(block.left_bottom(), vec2(width, 7.));
+        let opacity = if theme == egui::Theme::Dark { 90 } else { 24 };
+        gradient(
+            shadow,
+            egui::Color32::from_black_alpha(opacity),
+            egui::Color32::TRANSPARENT,
+        );
         let mut jump = None;
         for line in lines {
             let response = ui.interact(
@@ -67,7 +87,6 @@ impl Layout {
                     jump = Some(line);
                 }
             }
-            painter.rect_filled(row, 0., self.syntax.trail);
             if response.hovered() && !blocked {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 painter.rect_filled(row, 0., palette.control_hover);
@@ -87,7 +106,7 @@ impl Layout {
             }
             row = row.translate(vec2(0., self.stride));
         }
-        painter.hline(row.x_range(), row.top() - 0.5, (1., palette.control_pressed));
+        painter.hline(block.x_range(), block.bottom() - 0.5, (1., self.gutter_line));
         jump
     }
 }
