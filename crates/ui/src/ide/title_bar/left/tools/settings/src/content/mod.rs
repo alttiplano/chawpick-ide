@@ -106,7 +106,11 @@ impl Content {
                         last = group;
                         let shortcuts = matches!(group, Text::GlobalKeys | Text::FixedKeys);
                         if index > 0 {
-                            ui.add_space(if shortcuts { 49. } else { 29. });
+                            ui.add_space(match group {
+                                Text::GlobalKeys => 52.,
+                                Text::FixedKeys => 49.,
+                                _ => 29.,
+                            });
                         }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
