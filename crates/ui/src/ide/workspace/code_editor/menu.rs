@@ -169,7 +169,7 @@ impl Reader {
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 30.).max(60.))
                 .show(ui, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 320.));
+                    ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 160.));
                     let (reveal, jump) =
                         super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
                     if reveal.is_some() || jump.is_some() {
@@ -203,7 +203,7 @@ impl Reader {
                     }
                     for &(command, label) in ITEMS {
                         let enabled = command.enabled(doc, self.selection);
-                        let button = ui.add_enabled(enabled, egui::Button::new(lang.text(label)));
+                        let button = ui.add_enabled(enabled, egui::Button::new(lang.text(label)).wrap());
                         if first && enabled {
                             button.request_focus();
                             first = false;

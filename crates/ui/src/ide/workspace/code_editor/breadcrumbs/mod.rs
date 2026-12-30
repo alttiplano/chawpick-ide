@@ -6,7 +6,7 @@ use eframe::egui::{self, Rect, Ui, vec2};
 use std::path::{Path, PathBuf};
 
 const HEIGHT: f32 = 24.;
-const GAP: f32 = 16.;
+const GAP: f32 = 10.;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -33,7 +33,11 @@ pub(super) fn show(
     for (i, part) in relative.ancestors().enumerate() {
         let Some(name) = part.file_name() else { break };
         let file = i == 0;
-        let icon = if file && free > SIZE + 40. { SIZE + 4. } else { 0. };
+        let icon = if file && symbols.is_empty() && free > SIZE + 40. {
+            SIZE + 4.
+        } else {
+            0.
+        };
         let color = if file { syntax.tab_text } else { syntax.trail_text };
         let mut job =
             egui::text::LayoutJob::simple_singleline(name.to_string_lossy().into_owned(), font.clone(), color);

@@ -665,11 +665,12 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     let window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut reader = Reader::default();
     let mut icons = crate::ide::file_icons::Icons::default();
+    let language = std::cell::Cell::new(Language::English);
     let mut draw = |events| {
-        let widgets = window.frame(events, |ui| {
+        let output = window.run(events, |ui| {
             reader.panel(
                 ui,
-                Language::English,
+                language.get(),
                 EditorView {
                     documents: Some(&mut docs),
                     code_size: 14,
@@ -682,9 +683,10 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
         });
         let doc = docs.active().unwrap();
         (
-            widgets,
+            output.widgets,
             doc.text_range(0..doc.char_count()).unwrap(),
             window.context().memory(|m| m.has_focus(reader.id.unwrap())),
+            output.cursor,
         )
     };
     draw(vec![]);
@@ -692,6 +694,7 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     let trigger = find(&widgets, "Editor actions").rect.center();
     let area = find(&widgets, "Code editor").rect;
     assert!(trigger.y < area.top() && trigger.x > area.right());
+    assert_eq!(draw(pointer(trigger, None)).3, egui::CursorIcon::PointingHand);
     let code = area.center();
     let open = || egui::Popup::is_any_open(window.context());
     for _ in 0..2 {
@@ -748,6 +751,17 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
         draw(pointer(checkbox, Some(true)));
         assert!(draw(pointer(checkbox, Some(false))).2);
         assert!(!open());
+    }
+    for lang in Language::ALL {
+        language.set(lang);
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        let widgets = draw(vec![]).0;
+        for key in [Text::EditorStickyScroll, Text::EditorLineBelow, Text::EditorComment] {
+            let rect = find(&widgets, lang.text(key)).rect;
+            assert!(rect.width() <= 161. && window.screen().contains_rect(rect));
+        }
+        draw(press(Key::Escape));
     }
     assert_eq!(reader.sticky_scroll_change, Some(false));
     assert_eq!(reader.minimap_change, Some(false));

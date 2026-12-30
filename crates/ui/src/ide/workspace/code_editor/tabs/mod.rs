@@ -132,9 +132,35 @@ impl Tabs {
         tabs.shrink_clip_rect(strip);
         let action = self.strip(&mut tabs, language, view, root, icons);
         let menu = ui
-            .place(button, egui::Button::new("⋯").frame(false))
+            .place(button, egui::Button::new("").frame(false))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(language.text(Text::EditorActions));
         menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, language.text(Text::EditorActions)));
+        let palette = Palette::of(ui.ctx());
+        let active = menu.hovered()
+            || menu.has_focus()
+            || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&menu));
+        let face = Rect::from_center_size(button.center(), vec2(23., 23.));
+        let painter = ui.painter_at(button);
+        painter.rect_filled(
+            face,
+            5.,
+            if active {
+                palette.control_pressed
+            } else {
+                palette.control_hover
+            },
+        );
+        let color = if menu.has_focus() {
+            Accent::of(ui.ctx())
+        } else if active {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        for x in [-5., 0., 5.] {
+            painter.circle_filled(face.center() + vec2(x, 0.), 1.5, color);
+        }
         (action, menu)
     }
 
