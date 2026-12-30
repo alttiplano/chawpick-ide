@@ -177,7 +177,7 @@ impl Minimap {
         // Short files keep a short navigation track over a full-height background.
         let column = rect.with_max_y(bottom);
         let painter = ui.painter_at(column);
-        let [left, right] = Palette::surface_gradient(ctx.theme());
+        let [right, left] = Palette::surface_gradient(ctx.theme());
         let mut gradient = egui::Mesh::default();
         gradient.colored_vertex(column.left_top(), left);
         gradient.colored_vertex(column.right_top(), right);

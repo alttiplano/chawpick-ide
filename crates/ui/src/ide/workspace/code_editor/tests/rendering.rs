@@ -295,8 +295,8 @@ fn minimap_covers_long_lines_and_has_a_full_height_gradient_and_left_divider_eve
             let column = map.with_max_y(code.bottom());
             assert_eq!(map.height(), 3.);
             assert_eq!(code.right(), map.left());
-            let [left, right] = Palette::surface_gradient(theme);
-            assert_ne!(left, right);
+            let [right, left] = Palette::surface_gradient(theme);
+            assert!(left.intensity() < right.intensity());
             let background = out
                 .shapes
                 .iter()
