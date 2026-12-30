@@ -12,6 +12,7 @@ pub(in crate::sections) fn choose(ui: &mut Ui, lang: Language, current: &mut Acc
             (AccentChoice::Orange, Accent::Orange, Text::AccentOrange),
             (AccentChoice::Green, Accent::Green, Text::AccentGreen),
             (AccentChoice::Blue, Accent::Blue, Text::AccentBlue),
+            (AccentChoice::Fuchsia, Accent::Fuchsia, Text::AccentFuchsia),
         ] {
             if color_button(ui, lang.text(key), accent, *current == choice) {
                 *current = choice;

@@ -475,6 +475,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::AccentBlue => "蓝色",
         Text::AccentOrange => "橙色",
         Text::AccentGreen => "绿色",
+        Text::AccentFuchsia => "品红色",
         Text::LanguageAndVoice => "语言与语音",
         Text::Voice => "语音",
         Text::VoiceNone => "无",

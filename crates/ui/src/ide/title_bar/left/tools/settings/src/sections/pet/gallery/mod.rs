@@ -11,6 +11,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, pet: &mut Pet) {
     let color = match pet.color {
         AccentChoice::Blue => Accent::Blue,
         AccentChoice::Green => Accent::Green,
+        AccentChoice::Fuchsia => Accent::Fuchsia,
         AccentChoice::Orange => Accent::Orange,
     }
     .color(ui.ctx().theme());

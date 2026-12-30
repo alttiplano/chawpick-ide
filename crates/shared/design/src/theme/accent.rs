@@ -6,9 +6,12 @@ pub enum Accent {
     #[default]
     Orange,
     Green,
+    Fuchsia,
 }
 
 impl Accent {
+    pub const ALL: [Self; 4] = [Self::Orange, Self::Green, Self::Blue, Self::Fuchsia];
+
     pub const fn color(self, theme: Theme) -> Color32 {
         match (self, theme) {
             (Self::Blue, Theme::Dark) => Color32::from_rgb(0, 150, 255),
@@ -17,6 +20,8 @@ impl Accent {
             (Self::Orange, Theme::Light) => Color32::from_rgb(172, 66, 8),
             (Self::Green, Theme::Dark) => Color32::from_rgb(53, 214, 138),
             (Self::Green, Theme::Light) => Color32::from_rgb(8, 122, 72),
+            (Self::Fuchsia, Theme::Dark) => Color32::from_rgb(255, 82, 132),
+            (Self::Fuchsia, Theme::Light) => Color32::from_rgb(189, 20, 95),
         }
     }
 
@@ -55,7 +60,9 @@ mod tests {
     fn changing_accent_updates_both_themes() {
         let ctx = Context::default();
         assert_eq!(Accent::current(&ctx), Accent::Orange);
-        for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+        assert_eq!(Accent::Fuchsia.color(Theme::Dark), Color32::from_rgb(0xFF, 0x52, 0x84));
+        assert_eq!(Accent::Fuchsia.color(Theme::Light), Color32::from_rgb(0xBD, 0x14, 0x5F));
+        for accent in Accent::ALL {
             accent.apply(&ctx);
             assert_eq!(Accent::current(&ctx), accent);
             for theme in [Theme::Dark, Theme::Light] {

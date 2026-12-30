@@ -111,7 +111,7 @@ mod tests {
         let bell = screen.right_bottom() - egui::vec2(13., 13.);
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             window.set_theme(theme);
-            for accent in [Accent::Green, Accent::Blue, Accent::Orange] {
+            for accent in Accent::ALL {
                 for pos in [screen.center(), logo, bell, screen.center()] {
                     let out = window.run(pointer(pos, None), |ui| {
                         accent.apply(ui.ctx());

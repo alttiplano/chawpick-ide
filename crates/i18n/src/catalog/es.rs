@@ -493,6 +493,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::AccentBlue => "Azul",
         Text::AccentOrange => "Naranja",
         Text::AccentGreen => "Verde",
+        Text::AccentFuchsia => "Fucsia",
         Text::LanguageAndVoice => "Idioma y voz",
         Text::Voice => "Voz",
         Text::VoiceNone => "Ninguna",

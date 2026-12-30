@@ -550,6 +550,7 @@ pub(super) fn accent(choice: AccentChoice) -> Accent {
         AccentChoice::Blue => Accent::Blue,
         AccentChoice::Orange => Accent::Orange,
         AccentChoice::Green => Accent::Green,
+        AccentChoice::Fuchsia => Accent::Fuchsia,
     }
 }
 

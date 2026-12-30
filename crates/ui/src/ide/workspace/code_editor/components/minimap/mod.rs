@@ -189,6 +189,31 @@ impl Minimap {
 }
 
 #[test]
+fn minimap_pixels_follow_the_current_palette() {
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        "demo.rs".into(),
+        app_editor::Buffer::build(["aA1'x'#"], false, || false).unwrap(),
+        (),
+    );
+    let doc = docs.active_mut().unwrap();
+    let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(8., 1.));
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        for accent in app_design::theme::Accent::ALL {
+            let syntax = Syntax::get(theme, accent);
+            let target = Target::new(doc, rect, 1., syntax);
+            let pixels = target.render(&doc.snapshot(), || false).unwrap();
+            for (i, role) in ["", "keyword", "number", "string", "string", "string", "comment"]
+                .iter()
+                .enumerate()
+            {
+                assert_eq!(pixels.pixels()[i], syntax.ink("", role).color.gamma_multiply(0.68));
+            }
+        }
+    }
+}
+
+#[test]
 fn bands_follow_edits_and_geometry_but_not_scrolling() {
     let mut docs = app_editor::Session::default();
     docs.open(

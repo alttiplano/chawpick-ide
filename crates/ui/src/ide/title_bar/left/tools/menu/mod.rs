@@ -122,7 +122,7 @@ impl Menu {
                     .show(ui, |ui| {
                         ui.set_width(style::WIDTH - frame.total_margin().sum().x);
                         ui.spacing_mut().item_spacing.y = 2.;
-                        let mut buttons = Vec::with_capacity(10);
+                        let mut buttons = Vec::with_capacity(11);
                         let mut action = appearance(
                             ui,
                             language,
@@ -229,15 +229,20 @@ fn appearance(
         ui.add_space(8.);
         ui.set_height(style::ROW);
         ui.colored_label(Palette::of(ui.ctx()).foreground, language.text(Text::AccentColor));
-        ui.spacing_mut().item_spacing.x = 2.;
-        ui.add_space((ui.available_width() - 104.).max(0.));
-        for (choice, name) in [
+        const BUTTON: f32 = 30.;
+        const GAP: f32 = 2.;
+        let choices = [
             (AccentChoice::Orange, Text::AccentOrange),
             (AccentChoice::Green, Text::AccentGreen),
             (AccentChoice::Blue, Text::AccentBlue),
-        ] {
+            (AccentChoice::Fuchsia, Text::AccentFuchsia),
+        ];
+        ui.spacing_mut().item_spacing.x = GAP;
+        let width = BUTTON * choices.len() as f32 + GAP * (choices.len() - 1) as f32;
+        ui.add_space((ui.available_width() - width - 8.).max(0.));
+        for (choice, name) in choices {
             let accent = crate::app::accent(choice);
-            let (rect, response) = ui.allocate_exact_size(vec2(30., style::ROW), Sense::click());
+            let (rect, response) = ui.allocate_exact_size(vec2(BUTTON, style::ROW), Sense::click());
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
             let selected = current == accent;
             response.widget_info(|| {

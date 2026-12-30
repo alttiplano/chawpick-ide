@@ -111,7 +111,7 @@ fn glow_fades_across_and_below_the_title() {
     for size in [vec2(320., 56.), vec2(1050., 72.)] {
         let rect = Rect::from_min_size(egui::pos2(50., 20.), size);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
-            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            for accent in Accent::ALL {
                 let color = accent.color(theme);
                 let mesh = header_glow(rect, color);
                 assert!(mesh.is_valid());

@@ -132,7 +132,7 @@ fn clicking_a_slot_moves_or_clears_the_accent_fill() {
     let mut store = PreferenceStore::load_from(folder.path().join("settings.json"));
     for theme in [Theme::Light, Theme::Dark] {
         window.set_theme(theme);
-        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+        for accent in Accent::ALL {
             let mut agents = Agents::default();
             let mut draw = |events| {
                 window.run(events, |ui| {

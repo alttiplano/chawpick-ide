@@ -393,6 +393,7 @@ mod tests {
         assert_eq!(store.preferences().language, Some(Language::Spanish));
         assert!(store.preferences().voice_pending);
         store.set_theme(ThemeChoice::Dark);
+        store.set_accent(AccentChoice::Fuchsia);
         store.set_language(Language::English);
         store.set_voice("en-2");
         store.set_reduce_motion(true);
@@ -412,7 +413,7 @@ mod tests {
         store.close_profile();
         enter(&mut store, WEB, A);
         assert_eq!(store.preferences().pet.name, "private");
-        assert_eq!(store.preferences().accent, AccentChoice::Orange);
+        assert_eq!(store.preferences().accent, AccentChoice::Fuchsia);
         store.close_profile();
         enter(&mut store, "http://localhost:3000", A);
         assert_eq!(store.preferences().pet.name, "");
@@ -421,6 +422,7 @@ mod tests {
         let mut restored = PreferenceStore::device(Some(device));
         enter(&mut restored, WEB, A);
         assert_eq!(restored.preferences().theme, ThemeChoice::Dark);
+        assert_eq!(restored.preferences().accent, AccentChoice::Fuchsia);
         assert_eq!(restored.preferences().voice.as_deref(), Some("en-2"));
         assert!(restored.preferences().voice_pending);
         restored.close_profile();

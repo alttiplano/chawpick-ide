@@ -293,6 +293,12 @@ fn pending_promotion_reuses_a_read_and_late_pins_never_steal_activation() {
     assert_eq!(editor.documents.iter().len(), 2);
 }
 
+fn assert_tab_italics(output: &crate::test_support::Output, name: &str, expected: bool) {
+    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+        eframe::egui::Shape::Text(t) if t.galley.text() == name && t.galley.job.sections[0].format.italics == expected)),
+        "{name} should have italics={expected}");
+}
+
 #[test]
 fn double_click_promotes_preview_transfers_focus_and_keeps_the_same_identity() {
     use crate::ide::Ide;
@@ -346,6 +352,7 @@ fn double_click_promotes_preview_transfers_focus_and_keeps_the_same_identity() {
             .iter()
             .any(|w| w.role == egui::Role::Tab && w.text == "main.rs")
     );
+    assert_tab_italics(&out, "main.rs", true);
     assert_ne!(window.context().memory(|m| m.focused()).unwrap(), tree_focus);
     assert_eq!(editor.documents.active().unwrap().id(), id);
     assert!(ready.try_recv().is_err());
@@ -411,7 +418,11 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
     for name in ["one", "two"] {
         assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(name) && t.galley.text().contains("mod.rs"))));
     }
-    assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="third.rs" && t.galley.job.sections[0].format.italics)));
+    assert_tab_italics(&out, "third.rs", true);
+    editor.activate(ids[0], false);
+    assert_tab_italics(&draw(&window, &mut editor, vec![]), "third.rs", true);
+    editor.activate(ids[2], false);
+    draw(&window, &mut editor, vec![]);
     let start = out
         .widgets
         .iter()
@@ -431,6 +442,7 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
         draw(&window, &mut editor, pointer(p, button));
     }
     assert!(editor.preview.is_none(), "{rects:?}");
+    assert_tab_italics(&draw(&window, &mut editor, vec![]), "third.rs", true);
     let command = |key| {
         let mut events = press(key);
         if let egui::Event::Key { modifiers, .. } = &mut events[0] {
@@ -447,7 +459,7 @@ fn drag_pins_preview_shortcuts_follow_order_and_close_returns_to_recent_then_emp
     };
     draw(&window, &mut editor, command(egui::Key::Tab));
     assert_eq!(editor.documents.active().unwrap().id(), ids[0]);
-    draw(&window, &mut editor, vec![]);
+    assert_tab_italics(&draw(&window, &mut editor, vec![]), "third.rs", false);
     draw(&window, &mut editor, command(egui::Key::W));
     assert_eq!(editor.documents.active().unwrap().id(), ids[2]);
     editor.open(file, OpenMode::Preview);
@@ -484,7 +496,8 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
     use app_window::test_support::PRIMARY_MODIFIER;
     use eframe::egui::{self, Event, Key};
     let dir = project_tempdir();
-    let path = dir.path().join("demo.rs");
+    let name = "a_long_document_name_that_exceeds_the_tab_width.rs";
+    let path = dir.path().join(name);
     std::fs::write(&path, "\u{feff}original\r\n").unwrap();
     let mut project = app_project::Session::default();
     load_project(&mut project, dir.path());
@@ -540,6 +553,7 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
             _ => None,
         })
     };
+    assert_tab_italics(&dirty, name, true);
     let center = dot(&dirty).unwrap();
     assert!(dot(&draw(&mut editor, vec![Event::PointerMoved(center)])).is_none());
     let mut events = chord(Key::S, false);
@@ -550,6 +564,7 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
     assert!(!editor.documents.active().unwrap().is_saved());
     draw(&mut editor, chord(Key::Z, false));
     assert!(editor.documents.active().unwrap().is_saved());
+    assert_tab_italics(&draw(&mut editor, vec![]), name, true);
     assert_eq!(file.read(|| false).unwrap().blocks.concat(), "中original\r\n");
     draw(&mut editor, vec![Event::Paste("next".into())]);
     draw(&mut editor, chord(Key::Z, false));

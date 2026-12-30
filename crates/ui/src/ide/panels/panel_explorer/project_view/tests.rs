@@ -227,7 +227,7 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     finish(&mut session, Some(id));
     draw(&mut view, &session, press(egui::Key::ArrowRight));
     assert_eq!(view.selected, Some(2));
-    for accent in [Accent::Green, Accent::Orange, Accent::Blue] {
+    for accent in Accent::ALL {
         accent.apply(window.context());
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
@@ -491,7 +491,7 @@ fn project_name_follows_the_accent_without_an_icon_when_collapsed_and_reopened()
         let mut view = ProjectView::default();
         view.set_root(Some(tree.root().id()));
         for expanded in [true, false, true] {
-            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+            for accent in Accent::ALL {
                 accent.apply(window.context());
                 let out = window.run(vec![], |ui| {
                     view.show(ui, Language::English, tree, &mut Default::default());

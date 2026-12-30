@@ -627,7 +627,7 @@ mod tests {
             ctx.set_theme(theme);
             let expected_info = Accent::Blue.color(theme);
             let palette = Palette::for_theme(theme);
-            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            for accent in Accent::ALL {
                 accent.apply(&ctx);
                 assert_eq!(NoticeTone::Info.color(Palette::of(&ctx)), expected_info);
                 assert_eq!(NoticeTone::Success.color(Palette::of(&ctx)), palette.success);

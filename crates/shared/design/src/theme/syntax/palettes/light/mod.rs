@@ -1,4 +1,5 @@
 mod blue;
+mod fuchsia;
 mod green;
 mod orange;
 
@@ -9,5 +10,6 @@ pub(super) fn get(accent: Accent) -> &'static Syntax {
         Accent::Blue => &blue::PALETTE,
         Accent::Orange => &orange::PALETTE,
         Accent::Green => &green::PALETTE,
+        Accent::Fuchsia => &fuchsia::PALETTE,
     }
 }

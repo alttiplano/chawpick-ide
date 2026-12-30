@@ -203,7 +203,7 @@ impl Tabs {
                             egui::TextStyle::Body.resolve(ui.style()),
                             color,
                         );
-                        job.sections[0].format.italics = !tab.dirty && view.preview == Some(id);
+                        job.sections[0].format.italics = selected || (!tab.dirty && view.preview == Some(id));
                         job.wrap = egui::text::TextWrapping::truncate_at_width(186.);
                         let text = ui.painter().layout_job(job);
                         let (_, rect) = ui.allocate_space(vec2((text.size().x + 68.).max(102.), HEIGHT));

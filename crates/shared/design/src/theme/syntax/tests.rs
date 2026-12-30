@@ -3,7 +3,7 @@ use super::*;
 fn palettes() -> impl Iterator<Item = &'static Syntax> {
     [Theme::Dark, Theme::Light]
         .into_iter()
-        .flat_map(|theme| [Accent::Blue, Accent::Orange, Accent::Green].map(|accent| Syntax::get(theme, accent)))
+        .flat_map(|theme| Accent::ALL.map(|accent| Syntax::get(theme, accent)))
 }
 
 #[test]
@@ -30,66 +30,138 @@ fn exact_language_then_prefix_then_text() {
         assert_eq!(palette.ink("rust", "unknown.role").color, palette.text);
     }
     let green = Syntax::get(Theme::Light, Accent::Green);
-    assert_eq!(green.ink("rust", "type.builtin").color, rgb(0x135AE7));
+    assert_eq!(green.ink("rust", "type.builtin").color, rgb(0x004D9B));
     assert_ne!(green.ink("rust", "type.builtin"), green.ink("", "type.builtin"));
 }
 
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color| {
+        let c = egui::Rgba::from(color);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 #[test]
-fn lynx_contrast_on_canvas_active_line_and_both_selections() {
-    fn luminance(color: Color32) -> f32 {
-        let [r, g, b, _] = color.to_array().map(|v| v as f32 / 255.);
-        let linear = |v: f32| {
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-    }
-    fn check(ink: Color32, bg: Color32, minimum: f32) {
-        let (a, b) = (luminance(ink), luminance(bg));
-        assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= minimum, "{ink:?} on {bg:?}");
-    }
+fn controls_gutter_and_tabs_keep_contrast() {
     for theme in [Theme::Light, Theme::Dark] {
-        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+        for accent in Accent::ALL {
             let p = Syntax::get(theme, accent);
-            check(p.line_number, p.canvas, 4.5);
-            check(p.active_number, p.canvas, 4.5);
-            check(p.tab_text, p.tab, 4.5);
-            check(p.other_tab_text, p.other_tab, 4.5);
-            check(p.trail_text, p.trail, 4.5);
+            let check = |role, ink, bg, minimum| {
+                let ratio = contrast(ink, bg);
+                assert!(
+                    ratio >= minimum,
+                    "{theme:?} {accent:?} {role} {ink:?} on {bg:?}: {ratio}"
+                );
+            };
+            assert_eq!(p.active_number, accent.color(theme));
+            check("button", accent.on_color(theme), accent.color(theme), 4.5);
+            check("line number", p.line_number, p.canvas, 4.5);
+            check("active number", p.active_number, p.canvas, 4.5);
+            check("tab", p.tab_text, p.tab, 4.5);
+            check("other tab", p.other_tab_text, p.other_tab, 4.5);
+            check("hovered tab", p.tab_hover_text, p.other_tab.blend(p.tab_hover), 4.5);
+            check("trail", p.trail_text, p.trail, 4.5);
             for surface in [p.canvas, p.canvas.blend(p.line_fill)] {
-                check(p.caret, surface, 3.);
-                check(accent.color(theme), surface, 3.);
-                check(p.text, surface.blend(p.selection), 4.5);
-                check(p.text, surface.blend(p.inactive_selection), 4.5);
-                for key in [
-                    "",
-                    "keyword",
-                    "function",
-                    "function.macro",
-                    "type",
-                    "type.builtin",
-                    "type.trait",
-                    "lifetime",
-                    "number",
-                    "string",
-                    "comment",
-                    "comment.documentation",
-                    "attribute",
-                    "punctuation",
-                    "punctuation.bracket",
-                    "variable",
-                    "variable.parameter",
-                    "variable.builtin",
-                    "property",
-                    "escape",
-                    "operator",
-                    "constant",
-                    "constant.builtin",
+                check("caret", p.caret, surface, 3.);
+                check("accent", accent.color(theme), surface, 3.);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_language_and_capture_keeps_contrast_on_both_lines_and_selections() {
+    const LANGUAGES: &[&str] = &[
+        "rust",
+        "javascript",
+        "jsx",
+        "typescript",
+        "tsx",
+        "html",
+        "css",
+        "python",
+        "json",
+        "toml",
+        "yaml",
+        "markdown",
+    ];
+    const ROLES: &[&str] = &[
+        "",
+        "attribute",
+        "boolean",
+        "comment",
+        "comment.documentation",
+        "constant",
+        "constant.builtin",
+        "constant.numeric",
+        "constructor",
+        "embedded",
+        "escape",
+        "function",
+        "function.macro",
+        "function.method",
+        "keyword",
+        "keyword.operator",
+        "label",
+        "lifetime",
+        "markup.bold",
+        "markup.heading",
+        "markup.italic",
+        "markup.link",
+        "markup.raw",
+        "method",
+        "module",
+        "namespace",
+        "number",
+        "operator",
+        "parameter",
+        "property",
+        "punctuation",
+        "punctuation.bracket",
+        "punctuation.delimiter",
+        "string",
+        "string.escape",
+        "string.regex",
+        "string.regexp",
+        "string.special.key",
+        "tag",
+        "tag.attribute",
+        "tag.component",
+        "text.emphasis",
+        "text.literal",
+        "text.strong",
+        "text.title",
+        "text.uri",
+        "type",
+        "type.builtin",
+        "type.parameter",
+        "type.trait",
+        "variable",
+        "variable.builtin",
+        "variable.import",
+        "variable.member",
+        "variable.parameter",
+    ];
+    for theme in [Theme::Dark, Theme::Light] {
+        for accent in Accent::ALL {
+            let p = Syntax::get(theme, accent);
+            for (line, surface) in [("canvas", p.canvas), ("active", p.canvas.blend(p.line_fill))] {
+                for (state, bg) in [
+                    ("normal", surface),
+                    ("selected", surface.blend(p.selection)),
+                    ("inactive", surface.blend(p.inactive_selection)),
                 ] {
-                    check(p.ink("rust", key).color, surface, 4.5);
+                    for language in LANGUAGES {
+                        for role in ROLES {
+                            let ratio = contrast(p.ink(language, role).color, bg);
+                            assert!(
+                                ratio >= 4.5,
+                                "{theme:?} {accent:?} {language} {role:?} {line} {state}: {ratio}"
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -103,6 +175,9 @@ fn embedded_roles_use_the_child_language_in_each_palette() {
         for (language, role, expected) in [
             ("html", "tag", styles.tag),
             ("jsx", "tag.attribute", styles.tag_attribute),
+            ("jsx", "tag.component", styles.component),
+            ("tsx", "@tag.component.member", styles.component),
+            ("tsx", "variable.import.alias", styles.imported),
             ("javascript", "string.regexp", styles.regex),
             ("json", "string.special.key", styles.json_key),
             ("toml", "boolean", styles.toml_boolean),
@@ -120,10 +195,10 @@ fn embedded_roles_use_the_child_language_in_each_palette() {
 #[test]
 fn aliases_and_nested_captures_preserve_language_and_weight() {
     let light = Syntax::get(Theme::Light, Accent::Green);
-    assert_eq!(light.ink("rust", "@type.builtin.extra"), bold(0x135AE7));
-    assert_eq!(light.ink("tsx", "type.builtin"), bold(0x7C3AED));
-    assert_eq!(light.ink("json", "string.special.key.extra"), plain(0xB33F06));
-    assert_eq!(light.ink("yaml", "string.special.key"), plain(0x9A4F04));
+    assert_eq!(light.ink("rust", "@type.builtin.extra"), bold(0x004D9B));
+    assert_eq!(light.ink("tsx", "type.builtin"), bold(0x8C3800));
+    assert_eq!(light.ink("json", "string.special.key.extra"), plain(0x005050));
+    assert_eq!(light.ink("yaml", "string.special.key"), plain(0x804609));
     assert_eq!(light.ink("rust", "unknown.role"), plain(0x2D2D2D));
     for palette in palettes() {
         for (alias, key) in [
