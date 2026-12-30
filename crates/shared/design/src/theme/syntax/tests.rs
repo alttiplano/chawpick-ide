@@ -14,6 +14,8 @@ fn editor_follows_the_application_background_across_accents() {
         match palette.theme {
             Theme::Dark => {
                 assert_eq!(bg, rgb(0x141413));
+                assert_eq!(palette.line_number, rgb(0x898681));
+                assert_eq!(palette.whitespace(), rgb(0x969BA9).gamma_multiply(0.32));
                 assert_eq!(palette.tab, bg);
                 assert_eq!(palette.trail, bg);
                 assert_eq!(palette.other_tab, rgb(0x10100F));

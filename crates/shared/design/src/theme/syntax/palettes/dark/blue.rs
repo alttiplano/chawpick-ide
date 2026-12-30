@@ -5,7 +5,7 @@ pub(super) static PALETTE: Syntax = Syntax {
     theme: Theme::Dark,
     canvas: super::BACKGROUND,
     text: rgb(0xF5F7FF),
-    line_number: rgb(0x969BA9),
+    line_number: rgb(0x898681),
     active_number: rgb(0x0096FF),
     line_fill: rgba(0x0096FF14),
     caret: rgb(0x0096FF),
