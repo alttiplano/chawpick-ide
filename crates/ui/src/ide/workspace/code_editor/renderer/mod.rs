@@ -34,7 +34,7 @@ impl Layout {
     pub(super) fn new(ui: &Ui, document: &Document, size: u8, sticky: bool) -> Self {
         let font = FontId::monospace(size.into());
         let (advance, height) = ui.fonts_mut(|fonts| (fonts.glyph_width(&font, '0').max(1.), fonts.row_height(&font)));
-        let stride = (height + 4.).ceil();
+        let stride = (height + 5.).ceil();
         let lines = document.line_count();
         let gutter = gutter::width(lines, advance);
         let width = gutter + document.max_columns() as f32 * advance + 16.;
