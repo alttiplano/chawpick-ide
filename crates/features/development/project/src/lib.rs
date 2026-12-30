@@ -15,3 +15,4 @@ pub use operations::{EditError, EditKind, Transfer, TransferError, TransferResul
 pub use persistence::{ExplorerState, SessionSave};
 pub use session::{OpenError, OpenStatus, Session};
 pub use tree::{Children, Node, NodeId, NodeKind, Tree};
+pub use watch::FileWatch;

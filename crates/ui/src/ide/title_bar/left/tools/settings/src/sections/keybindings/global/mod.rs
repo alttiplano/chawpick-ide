@@ -1,15 +1,17 @@
+mod fixed;
+
 use super::{Recorder, recorder::details};
 use crate::{View, components::card};
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_preferences::{Binding, Mode, Panel};
+use app_preferences::{Binding, Panel};
 use egui::{Align, Key, Modifiers, Rect, RichText, Ui, UiBuilder, pos2, vec2};
 
 fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
     Binding::all(wheels).map(|binding| {
         let (group, label) = match binding {
-            Binding::Mode(Mode::Code) => (Text::ShortcutModes, Text::SwitchCode),
-            Binding::Mode(Mode::Zen) => (Text::ShortcutModes, Text::SwitchZen),
+            Binding::ToggleMode => (Text::ShortcutModes, Text::ToggleMode),
+            Binding::Explorer(tab) => (Text::Explorer, tab.title()),
             Binding::Panel(Panel::Left) => (Text::ShortcutPanels, Text::ToggleLeft),
             Binding::Panel(Panel::Bottom) => (Text::ShortcutPanels, Text::ToggleBottom),
             Binding::Panel(Panel::Right) => (Text::ShortcutPanels, Text::ToggleRight),
@@ -42,19 +44,25 @@ fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Bindin
 // Accept the native symbols as well as names typed on a different keyboard.
 fn normalize_shortcut(value: &str) -> String {
     value
-        .replace([' ', '+'], "")
+        .replace(' ', "")
+        .replace("++", "plus")
+        .replace('+', "")
+        .replace("escape", "esc")
+        .replace("pageup", "pgup")
+        .replace("pagedown", "pgdn")
         .replace("cmd", "ctrl")
         .replace('⌘', "ctrl")
         .replace("option", "alt")
         .replace('⌥', "alt")
         .replace('⇧', "shift")
+        .replace("altshift", "shiftalt")
 }
 
 pub(super) fn search(ui: &mut Ui, top: f32, lang: Language, query: &mut String) -> bool {
     // Share the two heading lines without moving the first shortcut card.
     let space = ui.available_rect_before_wrap();
     let width = (space.width() * 0.46).clamp(190., 424.);
-    let field = Rect::from_min_size(pos2(space.right() - width, top + 3.), vec2(width, 40.));
+    let field = Rect::from_min_size(pos2(space.right() - width, top + 7.), vec2(width, 40.));
     let mut child = ui.new_child(UiBuilder::new().id_salt("shortcut_search").max_rect(field));
     let search = crate::components::search(&mut child, query, lang, Text::SearchShortcuts);
     let mut changed = search.changed();
@@ -84,16 +92,8 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
         if !includes(view, query, row) {
             continue;
         }
-        if !first {
-            ui.add_space(12.);
-        }
+        heading(ui, view.language.text(group), first);
         first = false;
-        ui.label(
-            RichText::new(view.language.text(group))
-                .size(13.)
-                .color(Palette::of(ui.ctx()).muted),
-        );
-        ui.add_space(2.);
         card(ui).inner_margin(6).show(ui, |ui| {
             recorder.row(ui, view, binding, label);
             while let Some(row @ (_, binding, label)) = rows.next_if(|row| row.0 == group) {
@@ -104,9 +104,21 @@ pub(super) fn show(ui: &mut Ui, view: &mut View<'_>, recorder: &mut Recorder, qu
             }
         });
     }
-    if first {
+    if !query.is_empty() && !fixed::show(ui, view.language, query, first) && first {
         ui.weak(view.language.text(Text::NoSettings));
     }
+}
+
+pub(super) fn show_fixed(ui: &mut Ui, lang: Language) {
+    fixed::show(ui, lang, "", true);
+}
+
+fn heading(ui: &mut Ui, title: &str, first: bool) {
+    if !first {
+        ui.add_space(22.);
+    }
+    ui.label(RichText::new(title).size(13.).color(Palette::of(ui.ctx()).muted));
+    ui.add_space(7.);
 }
 
 #[test]

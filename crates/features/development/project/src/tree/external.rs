@@ -153,7 +153,7 @@ impl Listing {
                 .nodes
                 .iter()
                 .zip(&new.nodes)
-                .all(|(a, b)| a.name == b.name && a.kind == b.kind)
+                .all(|(a, b)| a.name == b.name && a.kind == b.kind && a.ignored == b.ignored)
     }
 
     fn folder(&self, path: &Path) -> Option<NodeId> {
@@ -164,6 +164,7 @@ impl Listing {
             },
             name: path.file_name()?.to_owned(),
             kind: NodeKind::Folder,
+            ignored: false,
         };
         let index = self
             .nodes

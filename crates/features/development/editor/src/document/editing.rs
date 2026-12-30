@@ -1,4 +1,6 @@
+mod find;
 use super::{Document, DocumentId, Rope};
+pub use find::Matches;
 use std::{collections::VecDeque, ops::Range, path::PathBuf};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
@@ -17,6 +19,19 @@ impl Snapshot {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    pub(crate) fn bom(&self) -> bool {
+        self.bom
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.text.len_bytes() + if self.bom { 3 } else { 0 }
+    }
+    /// Stream a logical line without copying it, even for a very long line.
+    pub fn line_chars(&self, line: usize) -> impl Iterator<Item = char> + '_ {
+        self.text
+            .chars_at(self.text.try_line_to_char(line).unwrap_or(self.text.len_chars()))
+            .take_while(|ch| !matches!(ch, '\r' | '\n'))
+    }
+
     pub fn blocks(&self) -> impl Iterator<Item = &str> {
         self.bom.then_some("\u{feff}").into_iter().chain(self.text.chunks())
     }
@@ -53,7 +68,8 @@ impl Document {
 
     pub(crate) fn confirm(&mut self, snapshot: Snapshot, path: PathBuf) {
         self.saved = snapshot.text;
-        self.path = path;
+        self.detached = false;
+        self.relocate(path);
         self.refresh_dirty();
     }
 
@@ -93,8 +109,10 @@ impl Document {
         let old_last = text.char_to_line(range.end);
         let caret = range.start + value.chars().count();
         let start = range.start;
+        let edit = self.syntax.begin(text, &range);
         text.remove(range);
         text.insert(start, value);
+        self.syntax.finish(text, edit, caret);
         self.buffer
             .columns
             .update(text, first, old_last, text.char_to_line(caret));
@@ -142,9 +160,19 @@ impl Document {
         self.replace(at.min(other)..at.max(other), "")
     }
 
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty()
+    }
+
     pub fn undo(&mut self) -> Option<usize> {
         let c = self.history.undo.pop_back()?;
+        let erased = self.syntax.take_erased();
         let caret = self.apply(c.start..c.start + c.inserted.chars().count(), &c.removed);
+        self.syntax.restore_erased(erased);
         self.history.redo.push(c);
         Some(caret)
     }

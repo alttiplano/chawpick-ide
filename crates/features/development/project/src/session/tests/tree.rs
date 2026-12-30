@@ -90,14 +90,14 @@ fn one_inflight_read_per_folder_and_no_late_result_after_reopening_the_same_root
     session.load_with(
         id,
         move || wake.send(()).unwrap(),
-        move |path, token| {
+        move |root, path, token| {
             started.send(std::thread::current().id()).unwrap();
             wait.recv_timeout(TIMEOUT).unwrap();
-            Listing::branch(path, token)
+            Listing::branch(root, path, token)
         },
     );
     assert_ne!(running.recv_timeout(TIMEOUT).unwrap(), std::thread::current().id());
-    session.load_with(id, || unreachable!(), |_, _| unreachable!());
+    session.load_with(id, || unreachable!(), |_, _, _| unreachable!());
     assert_eq!(session.active.as_ref().unwrap().pending.len(), 1);
     open(&mut session, dir.path());
     let tree = session.tree().unwrap();
@@ -150,7 +150,7 @@ fn a_failed_branch_can_retry_without_discarding_the_root_or_siblings() {
     session.load_with(
         id,
         move || wake.send(()).unwrap(),
-        |_, _| Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
+        |_, _, _| Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
     );
     ready.recv_timeout(TIMEOUT).unwrap();
     session.poll();
@@ -266,6 +266,7 @@ fn identical_lossy_labels_never_merge_native_names() {
             kind: NodeKind::Folder,
             name: std::ffi::OsStr::from_bytes(name).to_owned(),
             source: None,
+            ignored: false,
             listing: None,
         }));
     }

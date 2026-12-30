@@ -205,12 +205,20 @@ fn warning(ui: &Ui, button: &egui::Response, description: &str, capture: Option<
     p.foreground.lerp_to_gamma(p.danger, t)
 }
 
-fn paint_keycaps(ui: &Ui, key: Shortcut, mut end: egui::Pos2) {
+fn paint_keycaps(ui: &Ui, key: Shortcut, end: egui::Pos2) {
+    let mut buf = [0; 4];
+    paint_keys(ui, key.key.encode_utf8(&mut buf), key.modifiers(), end);
+}
+
+pub(super) fn paint_keys<'a>(
+    ui: &Ui,
+    key: &'a str,
+    modifiers: impl DoubleEndedIterator<Item = &'a str>,
+    mut end: egui::Pos2,
+) {
     let painter = ui.painter();
     let p = Palette::of(ui.ctx());
-    let mut buf = [0; 4];
-    let letter = key.key.encode_utf8(&mut buf);
-    for (i, part) in std::iter::once(&*letter).chain(key.modifiers().rev()).enumerate() {
+    for (i, part) in std::iter::once(key).chain(modifiers.rev()).enumerate() {
         if i > 0 {
             painter.text(
                 end - vec2(10., 0.),
@@ -221,7 +229,11 @@ fn paint_keycaps(ui: &Ui, key: Shortcut, mut end: egui::Pos2) {
             );
             end.x -= 20.;
         }
-        let width = if i == 0 { 30. } else { 48. };
+        let width = if i == 0 {
+            (part.chars().count() as f32 * 9. + 12.).max(30.)
+        } else {
+            48.
+        };
         let cap = Rect::from_center_size(end - vec2(width / 2., 0.), vec2(width, 26.));
         painter.rect_filled(cap, 5, p.control_hover);
         painter.rect_stroke(cap, 5, (1., p.muted.gamma_multiply(0.42)), StrokeKind::Inside);

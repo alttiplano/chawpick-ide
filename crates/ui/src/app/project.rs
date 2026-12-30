@@ -4,6 +4,25 @@ use app_project::Session;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
+pub(super) fn poll(project: &mut Session, editor: &mut Editor, repaint: &Arc<Mutex<egui::Context>>) {
+    project.poll();
+    editor.switching &= project.status() == app_project::OpenStatus::Opening;
+    if let Some((from, to)) = project.take_move() {
+        editor.moved(&from, &to);
+    }
+    editor.mutating = project.mutating();
+    editor.poll(project);
+    if !editor.mutating {
+        editor.start_next();
+        if !editor.saving()
+            && !editor.restoring_tabs()
+            && let Some(action) = editor.deferred.take()
+        {
+            dispatch(project, editor, action, repaint);
+        }
+    }
+}
+
 pub(super) fn handle(
     project: &mut Session,
     editor: &mut Editor,
@@ -27,6 +46,13 @@ pub(super) fn dispatch(
     action: ProjectAction,
     repaint: &Arc<Mutex<egui::Context>>,
 ) {
+    // Serialize native mutations with publication, including the final version check.
+    if matches!(action, ProjectAction::Edit { .. } | ProjectAction::Transfer(..))
+        && (editor.saving() || editor.restoring_tabs())
+    {
+        editor.deferred.get_or_insert(action);
+        return;
+    }
     let target = Arc::downgrade(repaint);
     let wake = move || {
         if let Some(target) = target.upgrade() {
@@ -34,6 +60,7 @@ pub(super) fn dispatch(
             ctx.request_repaint();
         }
     };
+    let switching = matches!(action, ProjectAction::Open(_) | ProjectAction::RecoverSession);
     match action {
         ProjectAction::Open(paths) => project.open(&paths, wake),
         ProjectAction::RemoveRecent(path) => project.remove_recent(path),
@@ -58,6 +85,10 @@ pub(super) fn dispatch(
             project.close();
         }
     }
+    if switching && project.status() == app_project::OpenStatus::Opening {
+        editor.switching = true;
+    }
+    editor.mutating = project.mutating();
     let ctx = repaint.lock().expect("window context").clone();
     ctx.request_repaint();
 }

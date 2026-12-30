@@ -420,7 +420,7 @@ fn viewing_notifications_keeps_bell_indicator_until_dismissed_or_resolved() {
         window.screen().right_bottom() - vec2(26., 26.),
         window.screen().right_bottom(),
     );
-    let accent_fill = Accent::Blue.color(Theme::Dark);
+    let accent_fill = Accent::default().color(Theme::Dark);
     let has_dot = |out: &Output| {
         out.shapes
             .iter()

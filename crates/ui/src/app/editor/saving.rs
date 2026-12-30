@@ -1,4 +1,4 @@
-use super::{DocumentId, Editor, FileVersion, Group, Priority, mpsc};
+use super::{DocumentId, Editor, FileVersion, Group, Priority, mpsc, prompt::Dialog};
 use app_editor::Snapshot;
 use app_i18n::{Language, Text};
 use app_project::SaveError;
@@ -45,7 +45,7 @@ impl Editor {
         self.saves.running.is_some() && self.saves.destination.as_deref() == Some(path)
     }
 
-    pub(super) fn saving(&self) -> bool {
+    pub(in crate::app) fn saving(&self) -> bool {
         self.saves.running.is_some() || !self.saves.queue.is_empty() || self.saves.prompt.is_some()
     }
     pub(super) fn save_prompt(&self) -> bool {
@@ -79,7 +79,10 @@ impl Editor {
         self.start_next();
     }
 
-    fn start_next(&mut self) {
+    pub(in crate::app) fn start_next(&mut self) {
+        if self.mutating {
+            return;
+        }
         if self.saves.running.is_some() || self.saves.prompt.is_some() {
             return;
         }
@@ -188,26 +191,11 @@ impl Editor {
 
     pub(in crate::app) fn save_dialog(&mut self, ctx: &egui::Context, language: Language) -> bool {
         let Some(prompt) = &self.saves.prompt else { return false };
-        let (path, message, button) = match prompt {
-            Prompt::Replace(_, target) => (target.path.as_path(), Text::EditorOverwrite, Text::EditorReplace),
-            Prompt::Failed(id, text, _) => (self.documents.get(*id).unwrap().path(), *text, Text::TryAgain),
+        let dialog = match prompt {
+            Prompt::Replace(_, target) => Dialog::Replace(&target.path),
+            Prompt::Failed(id, text, _) => Dialog::SaveFailed(self.documents.get(*id).unwrap().path(), *text),
         };
-        let title = language.text_with(
-            message,
-            &[("name", &path.file_name().unwrap_or_default().to_string_lossy())],
-        );
-        let modal = egui::Modal::new(egui::Id::unique("editor_save")).show(ctx, |ui| {
-            ui.set_max_width(360.);
-            ui.label(title);
-            ui.horizontal_wrapped(|ui| {
-                [button, Text::EditorSaveAs, Text::Cancel]
-                    .into_iter()
-                    .find(|key| ui.button(language.text(*key)).clicked())
-            })
-            .inner
-        });
-        let action = modal.inner.or_else(|| modal.should_close().then_some(Text::Cancel));
-        if let Some(action) = action {
+        if let Some(action) = dialog.show(ctx, language) {
             let prompt = self.saves.prompt.take().unwrap();
             let id = match &prompt {
                 Prompt::Replace(r, _) => r.snapshot.id(),
@@ -236,6 +224,25 @@ mod tests {
     use super::super::{Buffer, Executor, mpsc};
     use super::*;
     use std::{fs, time::Duration};
+    #[test]
+    fn lightweight_save_includes_the_unrendered_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.json");
+        let body = "x".repeat(1024 * 1024) + "尾";
+        fs::write(&path, &body).unwrap();
+        let mut editor = Editor::new(&Executor::new(1), || {});
+        let version = app_project::inspect(&path).unwrap().unwrap();
+        editor
+            .documents
+            .open(path.clone(), Buffer::build([&body], false, || false).unwrap(), version);
+        let doc = editor.documents.active_mut().unwrap();
+        assert!(doc.lightweight());
+        doc.replace(0..0, "中");
+        assert!(doc.line_window(0, 0..80).unwrap().1.len() < 512);
+        app_project::save(&path, Some(version), doc.snapshot().blocks(), || false).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), format!("中{body}"));
+    }
+
     #[test]
     fn snapshots_serialize_and_confirm_only_the_published_revision() {
         let dir = tempfile::tempdir().unwrap();

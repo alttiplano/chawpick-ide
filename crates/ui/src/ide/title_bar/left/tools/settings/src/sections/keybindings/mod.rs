@@ -19,6 +19,10 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
+    pub fn filtering(&self) -> bool {
+        !self.filter.is_empty()
+    }
+
     pub fn clear_search(&mut self) {
         self.query.clear();
         self.filter.clear();
@@ -40,6 +44,7 @@ impl Keys {
                     self.recorder.cancel();
                 }
             }
+            Text::FixedKeys => global::show_fixed(ui, view.language),
             Text::GlobalKeys => {
                 global::show(ui, view, &mut self.recorder, &self.filter);
                 if self.recorder.is_recording() {

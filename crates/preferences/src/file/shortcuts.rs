@@ -1,12 +1,14 @@
-use crate::{Binding, Controls, Mode, Panel, SettingsCategory, Wheel, WheelAction};
+use crate::{Binding, Controls, ExplorerTab, Panel, SettingsCategory, Wheel, WheelAction};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Wire identifiers are independent of enum order, translations and UI modules.
-pub(super) const GLOBAL: [(&str, Binding); 6] = [
-    ("mode.code", Binding::Mode(Mode::Code)),
-    ("mode.zen", Binding::Mode(Mode::Zen)),
+pub(super) const GLOBAL: [(&str, Binding); 8] = [
+    ("mode.toggle", Binding::ToggleMode),
+    ("explorer.files", Binding::Explorer(ExplorerTab::Files)),
+    ("explorer.source_control", Binding::Explorer(ExplorerTab::SourceControl)),
+    ("explorer.search", Binding::Explorer(ExplorerTab::Search)),
     ("panel.left", Binding::Panel(Panel::Left)),
     ("panel.bottom", Binding::Panel(Panel::Bottom)),
     ("panel.right", Binding::Panel(Panel::Right)),
@@ -229,20 +231,18 @@ pub(super) fn decode(value: &Value) -> Option<Controls> {
     }
     if legacy {
         c.panels = Deserialize::deserialize(value.get("panels")?).ok()?;
-        c.modes = [None; 2];
+        c.toggle_mode = None;
+        c.explorer = [None; 3];
         c.start_menu = None;
-        if let Some(modes) = value.get("modes") {
-            c.modes = Deserialize::deserialize(modes).ok()?;
-        }
         if let Some(key) = value.get("start_menu") {
             c.start_menu = Deserialize::deserialize(key).ok()?;
         }
         if value.get("has_default_wheel").is_none() {
             c.migrate_wheels();
         }
-        if value.get("modes").is_none() {
-            c.modes = Controls::default_modes().map(|key| key.filter(|&key| c.lookup(key).is_none()));
-        }
+        // Retired direct mode commands no longer claim Alt+1 or Alt+2.
+        c.toggle_mode = Some(Controls::DEFAULT_TOGGLE_MODE).filter(|&key| c.lookup(key).is_none());
+        c.explorer = Controls::default_explorer().map(|key| key.filter(|&key| c.lookup(key).is_none()));
         if value.get("start_menu").is_none() && c.lookup(Controls::DEFAULT_START_MENU).is_none() {
             c.start_menu = Some(Controls::DEFAULT_START_MENU);
         }
@@ -383,17 +383,18 @@ mod tests {
             key: 'J',
             ..Controls::default().panels[0].unwrap()
         };
-        let raw = json!({"version":2, "retired.toggle":key, "panel.right":null});
+        let raw = json!({"version":2, "mode.code":key, "mode.zen":null, "panel.right":null});
         let mut c = decode(&raw).unwrap();
         assert_eq!(c.lookup(key), None);
         assert_eq!(c.panels[2], None);
-        assert_eq!(c.modes, Controls::default_modes());
+        assert_eq!(c.explorer, Controls::default_explorer());
         c.set_shortcut(Binding::StartMenu, Some(key));
         let mut next = encode(&c);
         preserve_extensions(&raw, &mut next).unwrap();
-        assert_eq!(next["retired.toggle"], raw["retired.toggle"]);
+        assert_eq!(next["mode.code"], raw["mode.code"]);
         assert_eq!(c.lookup(key), Some(Binding::StartMenu));
-        assert!(next.get("mode.code").is_none());
+        assert_eq!(next.get("mode.zen"), Some(&Value::Null));
+        assert_eq!(c.toggle_mode, Some(Controls::DEFAULT_TOGGLE_MODE));
         assert_eq!(decode(&next), Some(c));
     }
 

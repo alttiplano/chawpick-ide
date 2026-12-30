@@ -1,5 +1,6 @@
 mod accent;
 pub mod fonts;
+pub mod syntax;
 
 pub use accent::Accent;
 use egui::{Color32, Theme, Vec2, vec2};

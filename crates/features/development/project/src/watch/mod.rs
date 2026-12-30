@@ -1,4 +1,6 @@
+mod files;
 use crate::{OpenError, Tree, Wake, tree::Listing};
+pub use files::FileWatch;
 use notify::{
     Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
     event::{ModifyKind, RenameMode},
@@ -192,6 +194,9 @@ impl Worker {
                 && self.wanted.contains(parent)
             {
                 dirty.insert(parent.to_owned());
+                if path.file_name().is_some_and(|name| name == ".gitignore") {
+                    dirty.extend(self.wanted.iter().filter(|p| p.starts_with(parent)).cloned());
+                }
             }
         }
         // A directory replaced at the same path may still have an old inode watch.
@@ -231,7 +236,8 @@ impl Worker {
             if self.owner.strong_count() == 0 {
                 break;
             }
-            let listing = safe_directory(&self.root, &path).and_then(|()| Listing::branch(path.clone(), &self.owner));
+            let listing =
+                safe_directory(&self.root, &path).and_then(|()| Listing::branch(&self.root, path.clone(), &self.owner));
             if listing.is_err() && path == self.root {
                 stale = true;
             }

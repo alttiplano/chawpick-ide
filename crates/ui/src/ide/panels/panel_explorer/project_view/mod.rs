@@ -10,11 +10,13 @@ use crate::ide::{ProjectAction, file_icons as icons};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_project::{Children, NodeId, NodeKind, OpenError, Tree};
+use context_menu::Target;
 use eframe::egui::{self, Ui, vec2};
 use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Default)]
 pub(super) struct ProjectView {
+    header_icons: header::Icons,
     root: Option<NodeId>,
     generation: Option<u64>,
     revision: u64,
@@ -26,6 +28,7 @@ pub(super) struct ProjectView {
     menu: context_menu::Menu,
     clipboard: Option<transfer::Clipboard>,
     confirmation: Option<transfer::Confirmation>,
+    pub(super) focus_requested: bool,
     restore_focus: bool,
     edit: Option<inline_edit::Editor>,
     submission: Option<ProjectAction>,
@@ -48,6 +51,21 @@ struct Row {
 }
 
 impl ProjectView {
+    pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
+        self.sync(tree);
+        if self.edit.is_some() || self.confirmation.is_some() {
+            return;
+        }
+        self.reveal_path = None;
+        let selected = self.selected.unwrap_or(0);
+        let folder = if tree.children(self.rows[selected].id).is_some() {
+            selected
+        } else {
+            self.parent.unwrap_or(0)
+        };
+        self.start_edit(tree, folder, kind);
+    }
+
     pub(super) fn panel(
         &mut self,
         ui: &mut Ui,
@@ -55,16 +73,21 @@ impl ProjectView {
         tree: Option<&Tree>,
         icons: &mut icons::Icons,
     ) -> Option<ProjectAction> {
+        if tree.is_none_or(|tree| tree.root_missing()) {
+            self.focus_requested = false;
+        }
         if let Some(tree) = tree.filter(|tree| tree.root_missing()) {
             self.track_paths(tree);
-            let action = header::show(ui, language, true);
+            let action = header::show(ui, language, true, false, &mut self.header_icons);
             ui.scope(|ui| missing_root(ui, language, tree));
             return matches!(action, Some(header::Action::Refresh)).then_some(ProjectAction::Refresh);
         }
         let action = header::show(
             ui,
             language,
-            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none(),
+            tree.is_some_and(|t| t.transfer_progress().is_none()) && self.edit.is_none() && self.confirmation.is_none(),
+            tree.is_some(),
+            &mut self.header_icons,
         );
         let tree = tree?;
         if tree.stale() {
@@ -82,10 +105,15 @@ impl ProjectView {
                 self.show(ui, language, tree, icons)
             })
             .inner;
-        if matches!(action, Some(header::Action::Refresh)) {
-            Some(ProjectAction::Refresh)
-        } else {
-            self.submission.take().or_else(|| load.map(ProjectAction::LoadChildren))
+        match action {
+            Some(header::Action::Refresh) => Some(ProjectAction::Refresh),
+            Some(header::Action::Create(kind)) => {
+                // Give the name field focus after the header click has finished.
+                self.create(tree, kind);
+                ui.ctx().request_repaint();
+                None
+            }
+            _ => self.submission.take().or_else(|| load.map(ProjectAction::LoadChildren)),
         }
     }
 
@@ -113,6 +141,14 @@ impl ProjectView {
             ui.scope_id().with(("tree", root)),
             egui::Sense::focusable_noninteractive(),
         );
+        if std::mem::take(&mut self.focus_requested)
+            && self.edit.is_none()
+            && self.confirmation.is_none()
+            && tree.transfer_progress().is_none()
+        {
+            focus.request_focus();
+            self.reveal_selection = true;
+        }
         // The modal still owns its layer during the closing pass.
         if self.restore_focus && tree.transfer_progress().is_none() {
             self.restore_focus = false;
@@ -213,6 +249,12 @@ impl ProjectView {
             }
             return None;
         }
+        let viewport = output.inner_rect;
+        if self.confirmation.is_none() && output.content_size.y < viewport.height() {
+            let blank = viewport.with_min_y(viewport.top() + output.content_size.y);
+            let response = ui.interact(blank, focus.id.with("background"), egui::Sense::CLICK);
+            self.menu.trigger(&response, Target::Background, false);
+        }
         if let Some((id, key, keyboard)) = self.menu.show(tree, &focus, language, self.clipboard.is_some())
             && let Some(index) = self.rows.iter().position(|r| !r.status && r.id == id)
         {
@@ -300,9 +342,9 @@ impl ProjectView {
                 egui::Stroke::new(1.3, palette.foreground),
             ));
         }
-        let color = if is_root {
-            Accent::Blue.color(ui.ctx().theme())
-        } else if self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
+        let color = if node.is_ignored() {
+            palette.muted
+        } else if is_root || self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
             accent
         } else {
             palette.foreground
@@ -318,7 +360,7 @@ impl ProjectView {
         ui.painter()
             .galley(label.left_center() + vec2(5., -text.size().y * 0.5), text, color);
         if self.edit.is_none() {
-            self.menu.trigger(&response, row.id, selected && focused);
+            self.menu.trigger(&response, Target::Row(row.id), selected && focused);
         }
         let clicked = response.clicked();
         if truncated {

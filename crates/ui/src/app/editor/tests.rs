@@ -2,6 +2,36 @@ use super::*;
 use std::time::Duration;
 
 #[test]
+fn cleanup_defers_large_batches_and_never_builds_an_unbounded_backlog() {
+    let editor = Editor::new(&Executor::new(1), || {});
+    let (resume, wait) = mpsc::channel();
+    let (started, running) = mpsc::channel();
+    editor
+        .cleanup
+        .submit(move |_| {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        })
+        .unwrap();
+    running.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let retained = Arc::new(());
+    release(&editor.cleanup, DEFER_RELEASE_CHARS - 1, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 1);
+    release(&editor.cleanup, DEFER_RELEASE_CHARS, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 2);
+    release(&editor.cleanup, DEFER_RELEASE_CHARS, retained.clone());
+    assert_eq!(Arc::strong_count(&retained), 2);
+
+    let (done, drained) = mpsc::channel();
+    let barrier = editor.executor.group(Priority::Background, 1);
+    barrier.submit(move |_| done.send(()).unwrap()).unwrap();
+    resume.send(()).unwrap();
+    drained.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(Arc::strong_count(&retained), 1);
+}
+
+#[test]
 fn refresh_keeps_the_document_when_the_file_row_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sample.rs");
@@ -43,7 +73,7 @@ fn refresh_keeps_the_document_when_the_file_row_changes() {
     }
 }
 
-fn load_project(project: &mut app_project::Session, path: &std::path::Path) {
+pub(super) fn load_project(project: &mut app_project::Session, path: &std::path::Path) {
     let (send, ready) = mpsc::channel();
     project.open(&[path.into()], move || send.send(()).unwrap());
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -526,4 +556,286 @@ fn keyboard_edit_pins_preview_shows_dirty_and_round_trips_the_published_version(
     draw(&mut editor, chord(Key::Z, true));
     assert!(!editor.documents.active().unwrap().is_saved());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{feff}中original\r\n");
+}
+
+#[test]
+fn hidden_tree_external_changes_preserve_identity_and_pending_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    std::fs::write(&path, "first").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (send, ready) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = send.send(());
+    });
+    editor.watching = true;
+    editor.poll(&project);
+    editor.open(
+        FileRequest::at(editor.project.unwrap(), path.clone()).unwrap(),
+        OpenMode::Pin,
+    );
+    let wait = |e: &mut Editor| {
+        ready.recv_timeout(Duration::from_secs(6)).unwrap();
+        e.poll(&project);
+    };
+    wait(&mut editor);
+    let id = editor.documents.active().unwrap().id();
+    let view = app_editor::persistence::View {
+        anchor: 1,
+        caret: 5,
+        offset: [1., 2.],
+    };
+    editor.documents.active_mut().unwrap().set_view(view);
+    std::fs::write(&path, "second").unwrap();
+    wait(&mut editor);
+    assert_eq!(editor.documents.active().unwrap().id(), id);
+    assert_eq!(editor.documents.active().unwrap().char_count(), 6);
+    assert!(editor.documents.active().unwrap().view() == view);
+    editor.documents.active_mut().unwrap().replace(0..0, "!");
+    let published = editor.documents.active().unwrap().revision();
+    editor.save_active(false);
+    while editor.saving() {
+        wait(&mut editor);
+    }
+    let rev = editor.documents.active().unwrap().revision();
+    assert!(editor.documents.active().unwrap().is_saved());
+    editor.documents.active_mut().unwrap().replace(0..0, "?");
+    std::fs::write(&path, "third").unwrap();
+    while editor.external.conflicts.is_empty() {
+        wait(&mut editor);
+    }
+    assert_eq!(rev, published);
+    assert_eq!(editor.documents.active().unwrap().revision(), published + 1);
+    assert_eq!(
+        editor
+            .documents
+            .active()
+            .unwrap()
+            .snapshot()
+            .blocks()
+            .collect::<String>(),
+        "?!second"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"third");
+    std::fs::remove_file(&path).unwrap();
+    while editor.external.conflicts.last().is_none_or(|c| c.1.is_ok()) {
+        wait(&mut editor);
+    }
+    assert!(!editor.documents.active().unwrap().is_saved());
+}
+
+#[test]
+fn project_operations_with_no_explorer_serialize_with_saves() {
+    use crate::app::project::{handle, poll};
+    use crate::ide::ProjectAction;
+    use app_project::{EditKind, Transfer};
+    use std::{fs, sync::Mutex, time::Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for folder in ["src", "out", "copies"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    let path = root.join("src/a");
+    fs::write(&path, "one").unwrap();
+    fs::write(root.join("src/taken"), "two").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, root);
+    let mut editor = Editor::new(&Executor::default(), || {});
+    let repaint = Arc::new(Mutex::new(eframe::egui::Context::default()));
+    poll(&mut project, &mut editor, &repaint);
+    editor.documents.open(
+        path.clone(),
+        Buffer::build(["one"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let row = |p: &app_project::Session, name: &str| p.tree().unwrap().find_path(&root.join(name)).unwrap();
+    let run = |p: &mut app_project::Session, e: &mut Editor, action| {
+        handle(p, e, action, &repaint);
+        let start = Instant::now();
+        loop {
+            poll(p, e, &repaint);
+            if !e.saving() && !p.mutating() && e.deferred.is_none() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(6));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let src = row(&project, "src");
+    let (tx, rx) = mpsc::channel();
+    project.load_children(src, move || tx.send(()).unwrap());
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    let file = row(&project, "src/a");
+    let rename = |target, name: &str| ProjectAction::Edit {
+        target,
+        kind: EditKind::Rename,
+        name: name.into(),
+    };
+    run(&mut project, &mut editor, rename(file, "taken"));
+    assert_eq!(editor.documents.active().unwrap().path(), path);
+    editor.documents.active_mut().unwrap().replace(0..0, "!");
+    editor.save_active(false);
+    run(&mut project, &mut editor, rename(file, "b"));
+    assert!(!path.exists());
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("src/b"));
+    let copy = ProjectAction::Transfer(src, Transfer::CopyTo(row(&project, "copies")));
+    run(&mut project, &mut editor, copy);
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("src/b"));
+    let mov = ProjectAction::Transfer(row(&project, "src"), Transfer::MoveTo(row(&project, "out")));
+    handle(&mut project, &mut editor, mov, &repaint);
+    editor.documents.active_mut().unwrap().replace(0..0, "?");
+    editor.save_active(false);
+    run(&mut project, &mut editor, ProjectAction::CancelFile);
+    assert_eq!(editor.documents.active().unwrap().path(), root.join("out/src/b"));
+    assert_eq!(fs::read(root.join("out/src/b")).unwrap(), b"?!one");
+    assert_eq!(fs::read(root.join("copies/src/b")).unwrap(), b"!one");
+    assert!(!root.join("src/b").exists());
+}
+
+#[test]
+fn folder_move_reopens_pending_reads_at_the_confirmed_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    std::fs::create_dir(&from).unwrap();
+    std::fs::write(from.join("file"), "old").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || tx.send(()).unwrap());
+    editor.poll(&project);
+    let request = FileRequest::at(editor.project.unwrap(), from.join("file")).unwrap();
+    editor.open(request, OpenMode::Pin);
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.mutating = true;
+    editor.poll(&project);
+    assert!(editor.documents.active().is_none());
+    std::fs::rename(&from, &to).unwrap();
+    std::fs::write(to.join("file"), "current").unwrap();
+    editor.moved(&from, &to);
+    editor.mutating = false;
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    let doc = editor.documents.active().unwrap();
+    assert_eq!(doc.path(), to.join("file"));
+    assert_eq!(doc.snapshot().blocks().collect::<String>(), "current");
+    assert!(!from.exists());
+}
+
+#[test]
+fn edit_undo_and_publish_round_trip_the_original_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input");
+    for text in [
+        "",
+        "\u{feff}hello\r\n",
+        "a\r\nb\nc\r\nlast",
+        "cafe\u{301}\t字符\t👩🏽‍💻\tñ\n",
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let mut project = app_project::Session::default();
+        load_project(&mut project, dir.path());
+        let tree = project.tree().unwrap();
+        let request = tree.file_request(tree.find_path(&path).unwrap()).unwrap();
+        let data = request.read(|| false).unwrap();
+        let mut docs = Session::default();
+        docs.open(
+            path.clone(),
+            Buffer::build(data.blocks, data.bom, || false).unwrap(),
+            data.version,
+        );
+        let doc = docs.active_mut().unwrap();
+        doc.replace(0..0, "test");
+        doc.undo();
+        assert!(doc.is_saved());
+        app_project::save(&path, Some(data.version), doc.snapshot().blocks(), || false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());
+    }
+}
+
+#[test]
+fn returning_from_a_shorter_tab_preserves_scroll_with_the_caret_offscreen() {
+    use crate::{
+        ide::Ide,
+        test_support::{Window, find},
+    };
+    use app_i18n::Language;
+    use app_window::test_support::pointer;
+    use eframe::egui::{self, Event, vec2};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = app_project::Session::default();
+    let mut editor = Editor::new(&Executor::default(), || {});
+    for (name, lines) in [("example.md", 500), ("example.js", 55)] {
+        let path = dir.path().join(name);
+        let body = "body\n".repeat(lines);
+        std::fs::write(&path, &body).unwrap();
+        let version = app_project::inspect(&path).unwrap().unwrap();
+        editor
+            .documents
+            .insert(path, Buffer::build([body], false, || false).unwrap(), version);
+    }
+    load_project(&mut project, dir.path());
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let ctx = Arc::new(std::sync::Mutex::new(window.context().clone()));
+    let mut draw = |events| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            action = action
+                .take()
+                .or(ide.show_workspace(ui, Language::English, &project, editor.view(14)).1);
+        });
+        if let Some(a) = action {
+            super::super::project::handle(&mut project, &mut editor, a, &ctx);
+        }
+        let doc = editor.documents.active().unwrap();
+        (widgets, doc.view(), doc.char_to_line(doc.view().caret).unwrap())
+    };
+    draw(vec![]);
+    let widgets = draw(vec![]).0;
+    let code = find(&widgets, "Code editor").rect;
+    let font = egui::FontId::monospace(14.);
+    let height = window.context().fonts_mut(|fonts| fonts.row_height(&font));
+    let line_four = code.left_top() + vec2(5., 3.5 * (height + 4.).ceil());
+    draw(pointer(line_four, Some(true)));
+    assert_eq!(draw(pointer(line_four, Some(false))).2, 3);
+    draw(vec![
+        Event::PointerMoved(code.center()),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -3000.),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    for _ in 0..60 {
+        draw(vec![]);
+    }
+    let (_, saved, line) = draw(vec![]);
+    assert_eq!(line, 3);
+    assert!(saved.offset[1] > 2000.);
+    for name in ["example.js", "example.md"].repeat(2) {
+        let tab = widgets
+            .iter()
+            .find(|w| w.role == egui::Role::Tab && w.text == name)
+            .unwrap()
+            .rect
+            .center();
+        draw(pointer(tab, Some(true)));
+        draw(pointer(tab, Some(false)));
+        for _ in 0..30 {
+            draw(vec![]);
+        }
+        let (_, current, line) = draw(vec![]);
+        if name == "example.js" {
+            assert_eq!(current.offset, [0., 0.]);
+        } else {
+            assert_eq!(line, 3);
+            assert_eq!(current.offset, saved.offset);
+        }
+    }
 }

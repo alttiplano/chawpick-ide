@@ -1,5 +1,7 @@
+pub use document::syntax;
 mod document;
-pub use document::Snapshot;
+pub mod persistence;
+pub use document::{Matches, Snapshot};
 
 pub use document::{Buffer, Document, DocumentId, LineRun};
 use std::path::PathBuf;
@@ -20,6 +22,10 @@ impl<V> Default for Session<V> {
 }
 
 impl<V> Session<V> {
+    pub fn entries(&self) -> impl ExactSizeIterator<Item = (&Document, &V)> {
+        self.documents.iter().map(|(d, v)| (d, v))
+    }
+
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Document> {
         self.documents.iter().map(|(document, _)| document)
     }
@@ -79,19 +85,38 @@ impl<V> Session<V> {
         id
     }
 
-    pub fn close(&mut self, id: DocumentId) {
-        self.documents.retain(|(document, _)| document.id() != id);
+    /// Detach immediately so the host can release a large document off the UI thread.
+    pub fn close(&mut self, id: DocumentId) -> Option<Document> {
+        let index = self.documents.iter().position(|(doc, _)| doc.id() == id)?;
+        let (document, _) = self.documents.remove(index);
         if self.active == Some(id) {
             self.active = self.documents.last().map(|(d, _)| d.id());
         }
+        Some(document)
     }
 
     pub fn clear(&mut self) {
         self.documents.clear();
         self.active = None;
     }
-}
 
+    pub fn recover(&mut self, document: Document, version: V) {
+        let id = document.id();
+        self.documents.push((document, version));
+        self.active.get_or_insert(id);
+    }
+
+    pub fn reload(&mut self, id: DocumentId, buffer: Buffer, version: V) {
+        if let Some((doc, v)) = self.documents.iter_mut().find(|(d, _)| d.id() == id) {
+            doc.reload(buffer);
+            *v = version;
+        }
+    }
+
+    pub fn get_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
+        self.documents.iter_mut().find(|(d, _)| d.id() == id).map(|(d, _)| d)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,7 +139,10 @@ mod tests {
         assert_eq!(session.active().unwrap().id(), active);
         session.activate(id);
         assert_eq!(session.disk_version(), Some(&1));
-        session.close(id);
+        let detached = session.close(id).unwrap();
+        assert_eq!(detached.id(), id);
+        assert!(session.get(id).is_none());
+        assert!(session.close(id).is_none());
         assert_eq!(session.active().unwrap().id(), active);
         session.clear();
         assert!(session.active().is_none() && session.disk_version().is_none());

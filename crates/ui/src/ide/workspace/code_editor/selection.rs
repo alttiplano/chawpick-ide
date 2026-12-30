@@ -1,17 +1,31 @@
+use super::menu::Command;
 use super::{Document, Key, Layout, Ui, Vec2, egui, vec2};
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Selection {
-    anchor: usize,
+    pub(super) anchor: usize,
     pub(super) caret: usize,
     goal_x: Option<f32>,
 }
 
 pub(super) fn primary(m: egui::Modifiers) -> bool {
-    !m.alt && (m.command || if cfg!(target_os = "macos") { m.mac_cmd } else { m.ctrl })
+    !m.alt
+        && if cfg!(target_os = "macos") {
+            !m.ctrl && (m.mac_cmd || m.command)
+        } else {
+            !m.mac_cmd && (m.ctrl || m.command)
+        }
 }
 
 impl Selection {
+    pub(super) fn at(caret: usize) -> Self {
+        Self {
+            anchor: caret,
+            caret,
+            goal_x: None,
+        }
+    }
+
     pub(super) fn range(&self) -> std::ops::Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
@@ -35,7 +49,7 @@ impl Selection {
         let pos = focus.interact_pointer_pos()?;
         focus.request_focus();
         let local = pos - focus.rect.min;
-        let line = (((local.y + offset.y) / layout.stride) as usize).min(doc.line_count() - 1);
+        let line = (((local.y as f64 + offset.y as f64) / layout.stride as f64) as usize).min(doc.line_count() - 1);
         self.caret = if local.x < layout.gutter {
             doc.line_to_char(line)?
         } else {
@@ -77,7 +91,7 @@ impl Selection {
                 },
             )
         });
-        let preedit = &mut state.preedit;
+
         use egui::{Event, ImeEvent};
         let mut actions = Vec::new();
         ui.input_mut(|input| {
@@ -90,24 +104,21 @@ impl Selection {
                         modifiers: m,
                         ..
                     } if !m.alt => {
-                        let command = primary(*m);
-                        match key {
-                            Key::A | Key::C | Key::X => command && !m.shift,
-                            Key::Z | Key::S => command,
-                            Key::Tab => !command && !m.shift,
-                            Key::Backspace
-                            | Key::Delete
-                            | Key::Enter
-                            | Key::ArrowUp
-                            | Key::ArrowDown
-                            | Key::ArrowLeft
-                            | Key::ArrowRight
-                            | Key::Home
-                            | Key::End
-                            | Key::PageUp
-                            | Key::PageDown => true,
-                            _ => false,
-                        }
+                        Command::shortcut(*key, *m).is_some()
+                            || matches!(
+                                *key,
+                                Key::Backspace
+                                    | Key::Delete
+                                    | Key::Enter
+                                    | Key::ArrowUp
+                                    | Key::ArrowDown
+                                    | Key::ArrowLeft
+                                    | Key::ArrowRight
+                                    | Key::Home
+                                    | Key::End
+                                    | Key::PageUp
+                                    | Key::PageDown
+                            )
                     }
                     _ => false,
                 };
@@ -125,11 +136,11 @@ impl Selection {
             let range = self.range();
             let next = match event {
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                    *preedit = text;
+                    state.preedit = text;
                     continue;
                 }
                 Event::Ime(ImeEvent::Commit(value)) => {
-                    preedit.clear();
+                    state.preedit.clear();
                     if value.is_empty() {
                         continue;
                     }
@@ -144,57 +155,47 @@ impl Selection {
                     "",
                 ),
                 Event::Ime(_) => {
-                    preedit.clear();
+                    state.preedit.clear();
                     continue;
                 }
-                _ if !preedit.is_empty() => continue,
-                Event::Text(value) | Event::Paste(value) => doc.replace(range, &value),
-                Event::Copy
-                | Event::Cut
-                | Event::Key {
-                    key: Key::C | Key::X, ..
-                } => {
-                    if range.is_empty() {
-                        continue;
-                    }
-                    ui.ctx().copy_text(doc.text_range(range.clone())?);
-                    if matches!(event, Event::Copy | Event::Key { key: Key::C, .. }) {
-                        continue;
-                    }
-                    doc.replace(range, "")
+                _ if !state.preedit.is_empty() => continue,
+                Event::Text(value) => {
+                    moved |= self.update(doc.type_text(self.anchor, self.caret, &value));
+                    continue;
+                }
+                Event::Paste(value) => doc.replace(range, &value),
+                Event::Copy | Event::Cut => {
+                    let cmd = if matches!(event, Event::Copy) {
+                        Command::Copy
+                    } else {
+                        Command::Cut
+                    };
+                    moved |= cmd.apply(ui, doc, self, state);
+                    continue;
                 }
                 Event::Key {
-                    key: Key::S,
-                    modifiers,
+                    key,
+                    modifiers: m,
                     repeat,
                     ..
                 } => {
-                    if !repeat {
-                        state.save = Some(super::ProjectAction::SaveFile(doc.snapshot(), modifiers.shift));
-                    }
-                    continue;
-                }
-                Event::Key { key, modifiers: m, .. } => match key {
-                    Key::Z if m.shift => doc.redo(),
-                    Key::Z => doc.undo(),
-                    Key::Backspace | Key::Delete if !range.is_empty() => doc.replace(range, ""),
-                    Key::Backspace | Key::Delete => doc.delete(self.caret, key == Key::Delete),
-                    Key::Enter => {
-                        let line = doc.char_to_line(range.start)?;
-                        let end = doc.line_range(line)?.end;
-                        let crlf = doc.line_to_char(line + 1) == Some(end + 2)
-                            || (line > 0
-                                && line + 1 == doc.line_count()
-                                && doc.line_range(line - 1)?.end + 2 == doc.line_to_char(line)?);
-                        doc.replace(range, if crlf { "\r\n" } else { "\n" })
-                    }
-                    Key::Tab => doc.replace(range, "\t"),
-                    _ => {
-                        self.navigate(ui, doc, layout, key, m, page)?;
-                        moved = true;
+                    if let Some(command) = Command::shortcut(key, m) {
+                        if !repeat || key != Key::S {
+                            moved |= command.apply(ui, doc, self, state);
+                        }
                         continue;
                     }
-                },
+                    match key {
+                        Key::Backspace | Key::Delete if !range.is_empty() => doc.replace(range, ""),
+                        Key::Backspace | Key::Delete => doc.delete(self.caret, key == Key::Delete),
+                        Key::Enter => doc.newline(range),
+                        _ => {
+                            self.navigate(ui, doc, layout, key, m, page)?;
+                            moved = true;
+                            continue;
+                        }
+                    }
+                }
                 _ => continue,
             };
             if let Some(at) = next {
@@ -211,6 +212,13 @@ impl Selection {
         self.reveal(ui, focus, doc, layout, offset)
     }
 
+    pub(super) fn update(&mut self, result: Option<(usize, usize)>) -> bool {
+        let Some((anchor, caret)) = result else { return false };
+        *self = Self::at(caret);
+        self.anchor = anchor;
+        true
+    }
+
     pub(super) fn reveal(
         &self,
         ui: &Ui,
@@ -220,7 +228,8 @@ impl Selection {
         offset: Vec2,
     ) -> Option<Vec2> {
         let x = layout.x(ui, doc, self.caret);
-        let y = doc.char_to_line(self.caret)? as f32 * layout.stride;
+        let line = doc.char_to_line(self.caret)?;
+        let y = (line as f64 * layout.stride as f64) as f32;
         let size = focus.rect.size();
         let visible = vec2(
             (size.x - layout.gutter - 12.).max(0.),
@@ -229,7 +238,7 @@ impl Selection {
         let caret = vec2(x, y);
         Some(
             offset
-                .min(caret)
+                .min(vec2(x, layout.reveal_top(doc, line, size.y)))
                 .max(caret - visible)
                 .clamp(Vec2::ZERO, (layout.extent - size).max(Vec2::ZERO)),
         )
@@ -250,11 +259,6 @@ impl Selection {
         let command = m.command || m.ctrl || m.mac_cmd;
         let goal = self.goal_x.take();
         self.caret = match key {
-            Key::A => {
-                self.anchor = 0;
-                self.caret = doc.char_count();
-                return Some(());
-            }
             Key::Home if command => 0,
             Key::End if command => doc.char_count(),
             Key::Home => range.start,

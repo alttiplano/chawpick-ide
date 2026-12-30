@@ -72,6 +72,38 @@ fn visible_rows_follow_focus_resize_font_and_scroll_without_idle_frames() {
 }
 
 #[test]
+fn line_number_gap_stays_clear_and_clicks_select_the_line_start() {
+    for (lines, size, scale) in [(2, 12, 1.), (10, 14, 2.), (100, 20, 1.)] {
+        let mut docs = session(&"abcd\n".repeat(lines - 1));
+        let doc = docs.active_mut().unwrap();
+        let window = Window::new(crate::MIN_SIZE * scale, scale, 1.);
+        let mut reader = Reader::default();
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, size));
+        let out = draw(vec![]);
+        let bounds = |label: &str| {
+            out.shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let number = bounds("1");
+        let code = bounds("abcd");
+        assert!((code.left() - number.right() - 38.).abs() <= 1.);
+        let gap = pos2(code.left() - 14., bounds("2").center().y);
+        draw(pointer(code.center(), Some(true)));
+        draw(pointer(code.center(), Some(false)));
+        draw(pointer(gap, Some(true)));
+        draw(pointer(gap, Some(false)));
+        assert_eq!(reader.selection.range(), 5..5);
+    }
+}
+
+#[test]
 fn horizontal_navigation_moves_only_the_bounded_text_run() {
     let mut session = session(&"x".repeat(1024 * 1024));
     let document = session.active_mut().unwrap();
@@ -79,7 +111,7 @@ fn horizontal_navigation_moves_only_the_bounded_text_run() {
     let mut reader = Reader::default();
     let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, document, 14));
     let first = draw(vec![]);
-    let pos = window.screen().right_center() - vec2(10., 0.);
+    let pos = find(&first.widgets, "Code editor").rect.right_center() - vec2(10., 0.);
     draw(pointer(pos, Some(true)));
     draw(pointer(pos, Some(false)));
     let shifted = draw(press(Key::ArrowRight));
@@ -290,10 +322,10 @@ fn keyboard_crosses_crlf_and_keeps_the_target_column_past_short_lines() {
 }
 
 #[test]
-fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spaces() {
-    let mut session = session("first\n\t\titem\n        item");
-    let doc = session.active_mut().unwrap();
+fn active_row_has_no_side_marker_and_bands_align_for_tabs_and_spaces() {
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut session = session("first\n\t\titem\n        item");
+        let doc = session.active_mut().unwrap();
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         window.set_theme(theme);
         let mut reader = Reader {
@@ -305,41 +337,93 @@ fn active_row_and_side_marker_follow_the_caret_and_guides_align_for_tabs_and_spa
         let mut previous: Option<f32> = None;
         for line in ["\t\titem", "        item"] {
             let frame = draw(press(Key::ArrowDown));
-            let accent = app_design::theme::Accent::of(window.context());
-            let rect = |color| {
-                frame
-                    .shapes
-                    .iter()
-                    .find_map(|item| match &item.shape {
-                        egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
-                        _ => None,
-                    })
-                    .unwrap()
-            };
-            let marker = rect(accent);
-            let row = rect(accent.gamma_multiply(0.10));
-            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
-            assert_eq!(row.y_range(), marker.y_range());
-            assert!(marker.right() < start.x && row.contains(start));
-            let guides: Vec<_> = frame
+            let colors = app_design::theme::syntax::Syntax::of(window.context());
+            let row = frame
                 .shapes
                 .iter()
-                .filter_map(|item| match &item.shape {
-                    egui::Shape::LineSegment { points, stroke }
-                        if stroke.color != accent && points[0].y == row.top() && points[1].y == row.bottom() =>
-                    {
-                        Some(points[0].x)
-                    }
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if r.fill == colors.line_fill => Some(r.rect),
                     _ => None,
                 })
-                .collect();
-            assert_eq!(guides.len(), 2);
-            if let Some(x) = previous {
-                assert!((guides[1] - x).abs() <= 1.);
+                .unwrap();
+            let start = ink(&frame).find(|(s, _)| *s == line).unwrap().1;
+            assert!(row.contains(start));
+            let mut bands = Vec::new();
+            for item in &frame.shapes {
+                match &item.shape {
+                    egui::Shape::Rect(r) if r.rect.y_range() == row.y_range() => {
+                        assert!(r.rect.left() >= row.left(), "unexpected side marker");
+                        if [colors.indent_fill(0), colors.indent_fill(1)].contains(&r.fill) {
+                            bands.push(r.rect);
+                        }
+                    }
+                    egui::Shape::LineSegment { points, .. } if points[0].x >= row.left() => {
+                        assert_ne!([points[0].y, points[1].y], [row.top(), row.bottom()]);
+                    }
+                    _ => {}
+                }
             }
-            previous = Some(guides[1]);
+            assert_eq!(bands.len(), 2);
+            if let Some(x) = previous {
+                assert!((bands[1].left() - x).abs() <= 1.);
+            }
+            previous = Some(bands[1].left());
         }
     }
+}
+
+#[test]
+fn caret_pulses_from_the_center_and_resets_on_input() {
+    let mut docs = session("abc");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |time, events, animate| {
+        reader.animate_overlays = animate;
+        let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
+        let color = app_design::theme::syntax::Syntax::of(window.context()).caret;
+        let rect = frame.shapes.iter().find_map(|item| match &item.shape {
+            egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
+            _ => None,
+        });
+        (rect, frame.repaint_delay)
+    };
+    let full = draw(0., vec![], true).0.unwrap();
+    assert_eq!(full.width(), 2.);
+    let shrinking = draw(0.75, vec![], true).0.unwrap();
+    let small = draw(0.9, vec![], true).0.unwrap();
+    assert_eq!(small.center(), full.center());
+    assert_eq!(small.width(), full.width());
+    assert!((small.height() / full.height() - 0.33).abs() < 0.001);
+    assert!(small.height() < shrinking.height() && shrinking.height() < full.height());
+    assert_eq!(draw(1.05, vec![], true).0.unwrap(), shrinking);
+    assert_eq!(draw(1.2, vec![], true).0.unwrap(), full);
+    for (time, events) in [
+        (2.1, press(Key::ArrowRight)),
+        (2.44, vec![egui::Event::Text("x".into())]),
+    ] {
+        let moved = draw(time, events, true).0.unwrap();
+        assert_eq!(moved.height(), full.height());
+        assert!(moved.left() > full.left());
+    }
+    assert!(
+        draw(2.5, modified(Key::ArrowRight, egui::Modifiers::SHIFT), true)
+            .0
+            .is_none()
+    );
+    draw(2.6, press(Key::ArrowLeft), true);
+    window.set_occluded(true);
+    for step in 1..=8 {
+        draw(2.6 + step as f64 * 0.1, vec![], true);
+    }
+    assert_eq!(draw(3.5, vec![], true).1, Duration::MAX);
+    window.set_occluded(false);
+    let (fixed, delay) = draw(4.32, vec![], false);
+    assert_eq!(fixed.unwrap().height(), full.height());
+    assert_eq!(delay, Duration::MAX);
 }
 
 #[test]
@@ -392,4 +476,939 @@ fn composition_is_temporary_and_ordered_input_survives_repeated_passes() {
     draw(modified(Key::A, PRIMARY_MODIFIER), false);
     assert_eq!(draw(vec![Event::Cut], false), "");
     assert_eq!(draw(vec![Event::Text("ignored".into())], true), "");
+}
+
+#[test]
+fn reloading_preserves_the_view_and_limits_a_selection_after_truncation() {
+    let text = ("x".repeat(500) + "\n").repeat(500);
+    let mut docs = session(&text);
+    let id = docs.active().unwrap().id();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let draw = |reader: &mut Reader, doc: &mut Document| {
+        window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    };
+    draw(&mut reader, docs.active_mut().unwrap());
+    reader.selection.caret = 51;
+    reader.selection.anchor = 5;
+    for (body, end) in [(text.as_str(), 51), ("ab", 2)] {
+        docs.reload(id, app_editor::Buffer::build([body], false, || false).unwrap(), ());
+        draw(&mut reader, docs.active_mut().unwrap());
+        assert_eq!(reader.selection.range(), 5.min(end)..end);
+    }
+}
+
+#[test]
+fn a_new_reader_resumes_the_saved_selection() {
+    let mut docs = session("abcde");
+    let doc = docs.active_mut().unwrap();
+    doc.set_view(app_editor::persistence::View {
+        caret: 3,
+        anchor: 1,
+        offset: [0., 0.],
+    });
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+    assert_eq!(reader.selection.range(), 1..3);
+}
+
+#[test]
+fn rust_sample_matches_all_six_lynx_palettes_without_reparsing() {
+    use app_design::theme::{Accent, syntax::Syntax};
+    use egui::Theme::{Dark, Light};
+    let source = "// Visible panels · 面板\npub struct Panels {\n    width: u16,\n}\n\nfn main() {\n    let width = 320;\n    println!(\"Ancho: {width}\");\n}";
+    let mut session = session(source);
+    let doc = session.active_mut().unwrap();
+    doc.relocate("mod.rs".into());
+    doc.replace(0..0, " ");
+    doc.set_visible_lines(0..doc.line_count());
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+    let mut reader = Reader::default();
+    let mut position = None;
+    for (theme, accent, swatches) in [
+        (Dark, Accent::Blue, [0x42BBFF, 0xFFD38B, 0xE4A8FA, 0xFFAD66]),
+        (Dark, Accent::Orange, [0xFF9354, 0x28A5FF, 0xDEB2FF, 0x35D68A]),
+        (Dark, Accent::Green, [0x35D68A, 0x79C9FF, 0xFFA996, 0xF6CF83]),
+        (Light, Accent::Blue, [0x005DB0, 0x6944B8, 0x953873, 0x924307]),
+        (Light, Accent::Orange, [0xAC4208, 0x005DB0, 0x933466, 0x14643D]),
+        (Light, Accent::Green, [0xAD2091, 0x007650, 0x846000, 0x144610]),
+    ] {
+        window.set_theme(theme);
+        accent.apply(window.context());
+        let frame = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+        for (token, hex) in ["fn", "main", "320", "\"Ancho: {width}\""].into_iter().zip(swatches) {
+            let color = egui::Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+            assert!(
+                frame.shapes.iter().any(|item| {
+                    let egui::Shape::Text(t) = &item.shape else {
+                        return false;
+                    };
+                    t.galley.job.sections.iter().any(|s| {
+                        let range = &s.byte_range;
+                        &t.galley.text()[range.start.0..range.end.0] == token && s.format.color == color
+                    })
+                }),
+                "{theme:?} {accent:?} {token}"
+            );
+        }
+        assert!(doc.syntax_target().is_none());
+        assert!(doc.view() == *position.get_or_insert(doc.view()));
+        assert_eq!(
+            Syntax::of(window.context()).canvas,
+            Palette::of(window.context()).background
+        );
+    }
+    assert_eq!(doc.undo(), Some(0));
+    assert!(doc.is_saved());
+}
+
+#[test]
+fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mod.rs");
+    let source = "impl Panel { fn render(&self) { let x = 3; } }";
+    std::fs::write(&path, source).unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build([source], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(0..1);
+    let caret = source.find("let").unwrap();
+    doc.set_view(app_editor::persistence::View {
+        caret,
+        anchor: caret,
+        ..Default::default()
+    });
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader::default();
+    let mut icons = crate::ide::file_icons::Icons::default();
+    let mut draw = |docs: &mut app_editor::Session<app_project::FileVersion>, events| {
+        window.frame(events, |ui| {
+            reader.panel(
+                ui,
+                Language::English,
+                EditorView {
+                    documents: Some(docs),
+                    code_size: 14,
+                    ..Default::default()
+                },
+                dir.path(),
+                &mut icons,
+            );
+        })
+    };
+    draw(&mut docs, vec![]);
+    let start = source.find("render").unwrap();
+    for name in ["render", "impl Panel"] {
+        let code = find(&draw(&mut docs, vec![]), "Code editor").rect.center();
+        for pressed in [true, false] {
+            let mut events = pointer(code, Some(pressed));
+            if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+                *button = egui::PointerButton::Secondary;
+            }
+            draw(&mut docs, events);
+        }
+        let widgets = draw(&mut docs, vec![]);
+        let label = Language::English.text_with(Text::JumpToSymbol, &[("name", name)]);
+        let target = find(&widgets, &label).rect.center();
+        draw(&mut docs, pointer(target, Some(true)));
+        if name == "impl Panel" {
+            let doc = docs.active_mut().unwrap();
+            doc.replace(0..0, " ");
+            assert!(doc.symbols().is_empty());
+            assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+        }
+        draw(&mut docs, pointer(target, Some(false)));
+        assert_eq!(docs.active().unwrap().view().caret, start);
+    }
+}
+
+#[test]
+fn focused_line_edits_are_atomic_and_keep_tab_focus() {
+    let mut docs = session("中\r\nβ");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![]);
+    draw(modified(Key::A, PRIMARY_MODIFIER));
+    assert_eq!(draw(press(Key::Tab)), "    中\r\n    β");
+    assert_eq!(draw(modified(Key::Tab, egui::Modifiers::SHIFT)), "中\r\nβ");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "    中\r\n    β");
+    assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)), "中\r\nβ");
+    assert_eq!(draw(modified(Key::Enter, PRIMARY_MODIFIER)), "中\r\nβ\r\n");
+    let delete_line = if cfg!(target_os = "macos") {
+        Key::Delete
+    } else {
+        Key::Backspace
+    };
+    assert_eq!(draw(modified(delete_line, PRIMARY_MODIFIER)), "中\r\nβ");
+    assert_eq!(draw(modified(delete_line, PRIMARY_MODIFIER)), "中");
+}
+
+#[test]
+fn pairing_only_applies_to_typed_text_and_comments_use_active_language() {
+    let mut docs = session("");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("demo.rs".into());
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        doc.text_range(0..doc.char_count()).unwrap()
+    };
+    draw(vec![]);
+    assert_eq!(draw(vec![egui::Event::Text("(".into())]), "()");
+    assert_eq!(draw(vec![egui::Event::Ime(egui::ImeEvent::Commit("[".into()))]), "([)");
+    assert_eq!(draw(vec![egui::Event::Paste("]".into())]), "([])");
+    assert_eq!(draw(modified(Key::Slash, PRIMARY_MODIFIER)), "// ([])");
+    assert_eq!(draw(modified(Key::Slash, PRIMARY_MODIFIER)), "([])");
+}
+
+#[test]
+fn local_bars_overlay_code_and_return_focus_on_pointer_close() {
+    for (theme, animate) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
+        let mut docs = session("first\nsecond");
+        let doc = docs.active_mut().unwrap();
+        let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        window.set_theme(theme);
+        app_design::theme::fonts::install(window.context(), app_preferences::Typography::default());
+        let mut reader = Reader {
+            focus: true,
+            animate_overlays: animate,
+            ..Default::default()
+        };
+        let lang = Language::English;
+        let mut draw = |window: &Window, time, events| {
+            window.run_at(time, events, |ui| {
+                // The workspace parent already spans the full width, including the minimap.
+                ui.expand_to_include_rect(ui.available_rect_before_wrap());
+                reader.show(ui, lang, doc, 14)
+            })
+        };
+        let initial = draw(&window, 0., vec![]);
+        let geometry = |out: &Output| {
+            (
+                find(&out.widgets, lang.text(Text::CodeEditor)).rect,
+                find(&out.widgets, lang.text(Text::EditorMinimap)).rect,
+                ink(out).find(|(s, _)| *s == "first").unwrap().1,
+            )
+        };
+        let original = geometry(&initial);
+        let close = |out: &Output| find(&out.widgets, lang.text(Text::Close)).rect;
+        draw(&window, 1., modified(Key::F, PRIMARY_MODIFIER));
+        let opening = draw(&window, 1.02, vec![]);
+        let opened = draw(&window, 1.2, vec![]);
+        assert_eq!(geometry(&opening), original);
+        assert_eq!(geometry(&opened), original);
+        assert_eq!(close(&opening).top() < close(&opened).top(), animate);
+        assert!((original.0.right() - close(&opened).right() - 14.).abs() < 1.);
+        assert!(close(&opened).right() + 6. < original.1.left());
+        let centered = |out: &Output, label: &str| {
+            let center = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some(text.pos.y + text.galley.size().y / 2.)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!(
+                (center - close(out).center().y).abs() <= 1.,
+                "{label} {center} {:?}",
+                close(out)
+            );
+        };
+        centered(&opened, lang.text(Text::EditorFind));
+        let hover = draw(&window, 1.3, pointer(close(&opened).center(), None));
+        assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+        draw(&window, 1.4, vec![egui::Event::Text("xyz".into())]);
+        centered(&draw(&window, 1.5, vec![]), "xyz");
+        draw(&window, 2., modified(Key::G, PRIMARY_MODIFIER));
+        let jump = draw(&window, 2.2, vec![]);
+        assert_eq!(geometry(&jump), original);
+        assert_eq!(close(&jump), close(&opened));
+        centered(&jump, lang.text(Text::EditorGo));
+        let at = find(&jump.widgets, lang.text(Text::EditorJump)).rect.center();
+        assert_eq!(
+            draw(&window, 2.4, pointer(at, None)).cursor,
+            egui::CursorIcon::PointingHand
+        );
+        window.resize(vec2(260., 220.), 1., 1.);
+        let narrow = draw(&window, 3., vec![]);
+        assert!(window.screen().contains_rect(close(&narrow)));
+        let at = close(&narrow).center();
+        draw(&window, 3.1, pointer(at, Some(true)));
+        draw(&window, 3.2, pointer(at, Some(false)));
+        assert!(reader.find.is_none());
+        assert!(window.context().memory(|m| m.has_focus(reader.id.unwrap())));
+        assert_eq!(reader.selection.range(), 0..0);
+    }
+}
+
+#[test]
+fn local_find_wraps_and_jump_checks_lines_and_escapes() {
+    let mut docs = session("中x\r\n中y");
+    let doc = docs.active_mut().unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        let labels = ink(&out).map(|(s, _)| s.to_owned()).collect::<Vec<_>>();
+        (
+            reader.selection.range(),
+            reader.find.is_some(),
+            labels,
+            doc.char_count(),
+            out.shapes.iter().find_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.fill == layout::MATCH_FILL => Some(r.rect),
+                _ => None,
+            }),
+        )
+    };
+    draw(vec![]);
+    assert!(draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT)).4.is_none());
+    assert!(draw(modified(Key::F, PRIMARY_MODIFIER)).1);
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    let first = loop {
+        let r = draw(vec![]);
+        if r.2.iter().any(|s| s == "1 of 2") {
+            break r.4.unwrap();
+        }
+        assert!(std::time::Instant::now() < until, "{r:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    let next = draw(press(Key::Enter));
+    assert_eq!(next.0, 4..5);
+    assert!(next.4.unwrap().top() > first.top());
+    assert_eq!(draw(modified(Key::Enter, egui::Modifiers::SHIFT)).0, 0..1);
+    draw(vec![egui::Event::Text("zzz".into())]);
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let r = draw(vec![]);
+        if r.2.iter().any(|s| s == "No matches") {
+            assert!(r.4.is_none());
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "{r:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!draw(press(Key::Escape)).1);
+    assert!(draw(modified(Key::G, PRIMARY_MODIFIER)).1);
+    draw(vec![egui::Event::Text("0".into())]);
+    let invalid = draw(press(Key::Enter));
+    assert!(
+        invalid.1 && invalid.2.iter().any(|s| s.contains("1 to 2")),
+        "{invalid:?}"
+    );
+    draw(press(Key::Backspace));
+    draw(vec![egui::Event::Text("2".into())]);
+    let end = draw(press(Key::Enter));
+    assert_eq!((end.0, end.1, end.3), (4..4, false, 6));
+}
+
+#[test]
+fn editor_menus_share_commands_and_restore_keyboard_focus() {
+    for size in [crate::MIN_SIZE + vec2(260., 0.), crate::INITIAL_SIZE] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.rs");
+        std::fs::write(&path, "中").unwrap();
+        let mut docs = app_editor::Session::default();
+        docs.open(
+            path.clone(),
+            app_editor::Buffer::build(["中"], false, || false).unwrap(),
+            app_project::inspect(&path).unwrap().unwrap(),
+        );
+        let window = Window::new(size, 1., 1.);
+        let mut reader = Reader::default();
+        let mut icons = crate::ide::file_icons::Icons::default();
+        let language = std::cell::Cell::new(Language::English);
+        let mut draw = |events| {
+            let output = window.run(events, |ui| {
+                // Leave room for the Explorer to the right of the editor.
+                ui.set_max_width(crate::MIN_SIZE.x);
+                reader.panel(
+                    ui,
+                    language.get(),
+                    EditorView {
+                        documents: Some(&mut docs),
+                        code_size: 14,
+                        blocked: egui::Popup::is_any_open(ui.ctx()),
+                        ..Default::default()
+                    },
+                    dir.path(),
+                    &mut icons,
+                );
+            });
+            let center = find(&output.widgets, language.get().text(Text::EditorActions))
+                .rect
+                .center();
+            let background = output.shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Rect(r) if r.rect.center() == center && r.fill != egui::Color32::TRANSPARENT
+        ));
+            let tab_hint = ink(&output).find(|(text, _)| *text == "Tab").map(|(_, pos)| pos);
+            let doc = docs.active().unwrap();
+            (
+                output.widgets,
+                doc.text_range(0..doc.char_count()).unwrap(),
+                window.context().memory(|m| m.has_focus(reader.id.unwrap())),
+                output.cursor,
+                background,
+                tab_hint,
+            )
+        };
+        draw(vec![]);
+        let idle = draw(vec![]);
+        assert!(!idle.4);
+        let widgets = idle.0;
+        let trigger = find(&widgets, "Editor actions").rect.center();
+        let area = find(&widgets, "Code editor").rect;
+        assert!(trigger.y < area.top() && trigger.x > area.right());
+        let hover = draw(pointer(trigger, None));
+        assert_eq!(hover.3, egui::CursorIcon::PointingHand);
+        assert!(hover.4);
+        assert!(!draw(pointer(area.center(), None)).4);
+        let code = area.center();
+        let open = || egui::Popup::is_any_open(window.context());
+        for _ in 0..2 {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            assert!(open());
+            draw(pointer(code, Some(true)));
+            draw(pointer(code, Some(false)));
+            assert!(!open());
+            assert!(draw(vec![]).2);
+        }
+        draw(modified(Key::F10, egui::Modifiers::SHIFT));
+        assert!(open());
+        assert!(draw(press(Key::Escape)).2);
+        assert!(!open());
+        draw(modified(Key::A, PRIMARY_MODIFIER));
+        draw(pointer(trigger, Some(true)));
+        draw(pointer(trigger, Some(false)));
+        let (actions, _, _, _, _, tab_hint) = draw(vec![]);
+        let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
+        assert!(!actions.iter().any(|item| item.text == reveal));
+        let item = find(&actions, "Indent Tab").rect;
+        let hint = tab_hint.expect("Indent shortcut");
+        assert!(item.contains(hint) && hint.x > item.center().x);
+        assert!((item.width() - 280.).abs() <= 1.);
+        assert!(item.left() < area.right() && item.right() > area.right());
+        assert!(item.right() <= find(&widgets, "Editor actions").rect.right());
+        let indent = item.center();
+        draw(pointer(indent, Some(true)));
+        assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
+        assert!(!open());
+        draw(modified(Key::F10, egui::Modifiers::SHIFT));
+        draw(vec![]);
+        assert_eq!(draw(press(Key::Enter)).1, "中");
+        assert!(!open());
+        for pressed in [true, false] {
+            let mut events = pointer(area.center_bottom() - vec2(0., 8.), Some(pressed));
+            if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+                *button = egui::PointerButton::Secondary;
+            }
+            draw(events);
+        }
+        assert!(open());
+        let context = draw(vec![]).0;
+        assert!(context.iter().any(|item| item.text == reveal));
+        let save_as = if cfg!(target_os = "macos") {
+            "⌘⇧S"
+        } else {
+            "Ctrl+Shift+S"
+        };
+        let last = find(&context, &format!("Save as… {save_as}"));
+        assert!(window.screen().contains_rect(last.rect));
+        let redo_label = if cfg!(target_os = "macos") {
+            "Redo ⌘⇧Z"
+        } else {
+            "Redo Ctrl+Shift+Z"
+        };
+        let redo = find(&context, redo_label).rect.center();
+        draw(pointer(redo, Some(true)));
+        assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
+        assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
+        assert!(!open());
+        for visible in [false, true, false, true] {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let checkbox = find(&draw(vec![]).0, "Minimap").rect.center();
+            draw(pointer(checkbox, Some(true)));
+            draw(pointer(checkbox, Some(false)));
+            assert!(!open());
+            let next = draw(vec![]).0;
+            assert_eq!(next.iter().any(|item| item.text == "Minimap"), visible);
+        }
+        for _ in 0..2 {
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let checkbox = find(&draw(vec![]).0, "Sticky Scroll").rect.center();
+            draw(pointer(checkbox, Some(true)));
+            assert!(draw(pointer(checkbox, Some(false))).2);
+            assert!(!open());
+        }
+        window.set_theme(egui::Theme::Light);
+        for lang in Language::ALL {
+            language.set(lang);
+            draw(pointer(trigger, Some(true)));
+            draw(pointer(trigger, Some(false)));
+            let widgets = draw(vec![]).0;
+            let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+            for label in [
+                lang.text(Text::EditorStickyScroll).to_owned(),
+                format!("{} {primary}Enter", lang.text(Text::EditorLineBelow)),
+                format!("{} {primary}/", lang.text(Text::EditorComment)),
+                format!("{} {save_as}", lang.text(Text::EditorSaveAs)),
+            ] {
+                let rect = find(&widgets, &label).rect;
+                assert!(rect.width() <= 281. && window.screen().contains_rect(rect));
+            }
+            draw(press(Key::Escape));
+        }
+        assert_eq!(reader.sticky_scroll_change, Some(false));
+        assert_eq!(reader.minimap_change, Some(false));
+    }
+}
+
+#[test]
+fn minimap_highlights_on_hover_and_marks_the_left_edge_only_while_pressed() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut docs = session(&"body\n".repeat(300));
+        let doc = docs.active_mut().unwrap();
+        let mut reader = Reader::default();
+        let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        let idle = draw(vec![]);
+        let map = find(&idle.widgets, "Minimap").rect;
+        let accent = app_design::theme::syntax::Syntax::of(window.context()).active_number;
+        let overlay = |out: &Output| {
+            let has = |width, opacity| {
+                out.shapes.iter().any(|item| {
+                    matches!(&item.shape,
+                        egui::Shape::Rect(r) if r.rect.left() == map.left() && r.rect.width() == width
+                            && r.fill == accent.gamma_multiply(opacity)
+                    )
+                })
+            };
+            (has(map.width(), 0.18), has(2., 0.65))
+        };
+        assert_eq!(overlay(&idle), (false, false));
+        let inside = map.center();
+        let outside = inside - vec2(map.width(), 20.);
+        assert_eq!(overlay(&draw(pointer(inside, None))), (true, false));
+        assert_eq!(overlay(&draw(pointer(inside, Some(true)))), (true, true));
+        assert_eq!(overlay(&draw(pointer(outside, None))), (true, true));
+        assert_eq!(overlay(&draw(pointer(outside, Some(false)))), (false, false));
+        assert_eq!(overlay(&draw(pointer(inside, Some(true)))), (true, true));
+        assert_eq!(overlay(&draw(pointer(inside, Some(false)))), (true, false));
+        assert_eq!(overlay(&draw(pointer(outside, None))), (false, false));
+    }
+}
+
+#[test]
+fn minimap_fades_only_the_background_and_settles_after_leaving() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut docs = session(&"body\n".repeat(300));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader {
+        animate_overlays: true,
+        ..Default::default()
+    };
+    let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    let idle = draw(vec![]);
+    let map = find(&idle.widgets, "Minimap").rect;
+    let accent = app_design::theme::syntax::Syntax::of(window.context()).active_number;
+    let alpha = |out: &Output, width| {
+        out.shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.rect.left() == map.left() && r.rect.width() == width && r.fill.a() < 255 => {
+                    Some(r.fill.a())
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let full = accent.gamma_multiply(0.18).a();
+    let pressed = draw(pointer(map.center(), Some(true)));
+    assert!((1..full).contains(&alpha(&pressed, map.width())));
+    assert_eq!(alpha(&pressed, 2.), accent.gamma_multiply(0.65).a());
+    let released = draw(pointer(map.center(), Some(false)));
+    assert_eq!(alpha(&released, 2.), 0);
+    for _ in 0..6 {
+        draw(vec![]);
+    }
+    assert_eq!(alpha(&draw(vec![]), map.width()), full);
+    let leaving = draw(pointer(window.screen().center(), None));
+    assert!((1..full).contains(&alpha(&leaving, map.width())));
+    for _ in 0..8 {
+        draw(vec![]);
+    }
+    assert_eq!(alpha(&draw(vec![]), map.width()), 0);
+}
+
+#[test]
+fn minimap_markers_jump_cycle_and_clear_with_search() {
+    let text = "x\n".to_owned() + &"body\n".repeat(500) + "x x";
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut docs = session(&text);
+        let doc = docs.active_mut().unwrap();
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader {
+            focus: true,
+            ..Default::default()
+        };
+        let mut draw = |events| {
+            let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+            let map = find(&out.widgets, "Minimap").rect;
+            let markers = out
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) if map.contains_rect(r.rect) && r.rect.size() == vec2(5., 5.) => {
+                        Some((r.rect.center(), r.fill))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (markers, reader.selection.range(), reader.offset.y, map)
+        };
+        let map = draw(vec![]).3;
+        draw(modified(Key::ArrowRight, egui::Modifiers::SHIFT));
+        draw(modified(Key::F, PRIMARY_MODIFIER));
+        let until = std::time::Instant::now() + Duration::from_secs(4);
+        let markers = loop {
+            let result = draw(vec![]);
+            if result.0.len() == 2 {
+                break result.0;
+            }
+            assert!(std::time::Instant::now() < until, "{result:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        let [(top, active), (bottom, other)] = markers[..] else {
+            unreachable!()
+        };
+        assert_ne!(active, other);
+        assert!(top.y < map.top() + 5. && bottom.y > map.bottom() - 5.);
+        assert_eq!(draw(pointer(bottom, Some(true))).2, 0.);
+        let jumped = draw(pointer(bottom, Some(false)));
+        assert_eq!(jumped.0, [(top, other), (bottom, active)]);
+        assert_eq!(jumped.1, text.len() - 3..text.len() - 2);
+        assert!(jumped.2 > 0.);
+        assert_eq!(jumped.3, map);
+        draw(pointer(bottom, Some(true)));
+        assert_eq!(draw(pointer(bottom, Some(false))).1, text.len() - 1..text.len());
+        assert_eq!(draw(press(Key::Enter)).1, 0..1);
+        assert!(draw(press(Key::Escape)).0.is_empty());
+    }
+}
+
+#[test]
+fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
+    let mut docs = session(&("a\n".repeat(999_999) + "last"));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut draw = |window: &Window, events| {
+        let out = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+        (out, reader.selection.range(), reader.offset.y)
+    };
+    let first = draw(&window, vec![]).0;
+    draw(&window, modified(Key::ArrowRight, egui::Modifiers::SHIFT));
+    let code = find(&first.widgets, "Code editor").rect;
+    let end = code.right_bottom() + vec2(30., -1.);
+    draw(&window, pointer(end, Some(true)));
+    let last = draw(&window, pointer(end, Some(false)));
+    assert!(last.2 > 10_000_000.);
+    assert_eq!(last.1, 0..1);
+    assert!(ink(&last.0).any(|(text, _)| text == "last"));
+    draw(&window, pointer(end, Some(true)));
+    window.resize(crate::MIN_SIZE, 1., 1.);
+    let top = egui::pos2(window.screen().right() - 25., 1.);
+    draw(&window, pointer(top, None));
+    let back = draw(&window, pointer(top, Some(false)));
+    assert_eq!((back.1, back.2), (0..1, 0.));
+}
+
+#[test]
+fn theme_and_resize_keep_search_selection_and_analysis() {
+    use app_design::theme::Accent;
+    let mut docs = session("fn selected() {}\n");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("sample.rs".into());
+    doc.set_visible_lines(0..2);
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for events in [
+        vec![],
+        modified(Key::ArrowRight, egui::Modifiers::SHIFT),
+        modified(Key::F, PRIMARY_MODIFIER),
+    ] {
+        window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    }
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            accent.apply(window.context());
+            for (size, scale, font) in [(crate::MIN_SIZE, 2., 20), (crate::INITIAL_SIZE, 1., 12)] {
+                window.resize(size * scale, scale, 1.);
+                for lang in Language::ALL {
+                    let out = window.run(vec![], |ui| reader.show(ui, lang, doc, font));
+                    assert!(reader.field_focused(window.context()));
+                    assert_eq!(reader.selection.range(), 0..1);
+                    assert!(doc.syntax_target().is_none() && !doc.highlights().is_empty());
+                    for key in [Text::CodeEditor, Text::EditorMinimap, Text::Close] {
+                        assert!(window.screen().contains_rect(find(&out.widgets, lang.text(key)).rect));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn minimap_covers_long_lines_and_casts_a_full_height_shadow_even_for_short_files() {
+    let mut docs = session(&"long_line ".repeat(120));
+    let doc = docs.active_mut().unwrap();
+    let mut reader = Reader::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (size, scale) in [(crate::INITIAL_SIZE, 1.), (crate::MIN_SIZE, 1.5)] {
+        window.resize(size * scale, scale, 1.);
+        for (theme, alpha) in [(egui::Theme::Dark, 82), (egui::Theme::Light, 26)] {
+            window.set_theme(theme);
+            let out = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+            let code = find(&out.widgets, "Code editor").rect;
+            let map = find(&out.widgets, "Minimap").rect;
+            let column = map.with_max_y(code.bottom());
+            assert_eq!(map.height(), 3.);
+            assert_eq!(code.right(), map.left());
+            let syntax = app_design::theme::syntax::Syntax::of(window.context());
+            let graphite = syntax.canvas.lerp_to_gamma(syntax.text, 0.04);
+            let background = out.shapes.iter().position(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == column && r.fill == graphite && r.fill.a() == 255)
+            }).unwrap();
+            assert!(out.shapes[..background].iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("long_line") && s.clip_rect.right() <= code.right())
+            }));
+            let shadow = column.with_min_x(column.left() - 8.).with_max_x(column.left());
+            assert!(out.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(m) if m.calc_bounds() == shadow && m.vertices.iter().all(|v|
+                    v.color == egui::Color32::from_black_alpha(if v.pos.x == code.right() {alpha} else {0})))
+            }));
+        }
+    }
+}
+
+#[test]
+fn sticky_headers_stay_inside_code_and_jump_without_moving_the_minimap() {
+    let text = format!("# Project\n## Features\n### 编辑\n{}", "body\n".repeat(300));
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        "sample.md".into(),
+        app_editor::Buffer::build([text.as_str()], false, || false).unwrap(),
+        (),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(50..90);
+    let mut analyzer = app_editor::syntax::Analyzer::default();
+    assert!(doc.accept_analysis(analyzer.analyze(doc.syntax_request().unwrap(), || false).unwrap()));
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        doc.set_view(app_editor::persistence::View {
+            offset: [0., 1100.],
+            ..Default::default()
+        });
+        let mut reader = Reader::default();
+        let mut draw = |window: &Window, events, hidden| {
+            reader.sticky_scroll_hidden = hidden;
+            window.frame(events, |ui| reader.show(ui, Language::English, doc, 14))
+        };
+        for size in [crate::INITIAL_SIZE, crate::MIN_SIZE] {
+            window.resize(size, 1., 1.);
+            let widgets = draw(&window, vec![], false);
+            let area = find(&widgets, "Code editor").rect;
+            let map = find(&widgets, "Minimap").rect;
+            let parent = find(&widgets, "Go to ## Features").rect;
+            let child = find(&widgets, "Go to ### 编辑").rect;
+            assert_eq!(parent.top(), area.top());
+            assert_eq!(parent.bottom(), child.top());
+            assert!(child.right() <= map.left());
+            assert_eq!(map.top(), area.top());
+            assert_eq!(widgets.iter().filter(|w| w.text.starts_with("Go to ")).count(), 2);
+            let off = draw(&window, vec![], true);
+            assert_eq!(find(&off, "Minimap").rect, map);
+            assert!(!off.iter().any(|w| w.text.starts_with("Go to ")));
+        }
+        let widgets = draw(&window, vec![], false);
+        let pos = find(&widgets, "Go to ### 编辑").rect.center();
+        draw(&window, pointer(pos, Some(true)), false);
+        draw(&window, pointer(pos, Some(false)), false);
+        let top = draw(&window, vec![], false);
+        assert!(!top.iter().any(|w| w.text.starts_with("Go to ")));
+        assert_eq!(doc.view().caret, doc.line_to_char(2).unwrap());
+        assert!(window.context().memory(|m| m.has_focus(reader.id.unwrap())));
+    }
+}
+
+#[test]
+fn whitespace_marks_boundaries_and_tints_only_leading_columns() {
+    let mut docs = session("  a b  c \n      d\n\tq\n");
+    let doc = docs.active_mut().unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::MIN_SIZE * 2., 2., 1.);
+        window.set_theme(theme);
+        let mut reader = Reader::default();
+        let frame = window.run(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+        let colors = app_design::theme::syntax::Syntax::of(window.context());
+        let mut bands = Vec::new();
+        let mut dots = Vec::new();
+        for item in &frame.shapes {
+            match &item.shape {
+                egui::Shape::Rect(r) if [colors.indent_fill(0), colors.indent_fill(1)].contains(&r.fill) => {
+                    bands.push((r.rect, r.fill));
+                }
+                egui::Shape::Circle(c) if c.fill == colors.whitespace() => dots.push(c.center),
+                _ => {}
+            }
+        }
+        assert_eq!(bands.len(), 4);
+        assert_eq!(dots.len(), 12);
+        assert!(bands[0].0.contains(dots[0]) && bands[0].0.contains(dots[1]));
+        assert!(dots[2].x > bands[0].0.right() + bands[0].0.width());
+        assert_eq!(bands[1].1, colors.indent_fill(0));
+        assert_eq!(bands[2].1, colors.indent_fill(1));
+        assert_eq!(bands[1].0.right(), bands[2].0.left());
+        assert_eq!(bands[1].0.x_range(), bands[3].0.x_range());
+        assert!((bands[1].0.width() - 2. * bands[0].0.width()).abs() < 0.01);
+        assert!((bands[2].0.width() - bands[0].0.width()).abs() < 0.01);
+    }
+}
+
+#[test]
+fn active_pair_guide_bridges_empty_rows_and_follows_the_caret() {
+    let source = "function view() {\n  return (\n    <div>\n\n    </div>\n  );\n}";
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        "view.tsx".into(),
+        app_editor::Buffer::build([source], false, || false).unwrap(),
+        (),
+    );
+    let doc = docs.active_mut().unwrap();
+    doc.set_visible_lines(0..7);
+    let result = app_editor::syntax::Analyzer::default()
+        .analyze(doc.syntax_request().unwrap(), || false)
+        .unwrap();
+    assert!(doc.accept_analysis(result));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let colors = app_design::theme::syntax::Syntax::of(window.context());
+    let draw = |line, focus| {
+        window.run(vec![], |ui| {
+            let layout = Layout::new(ui, doc, 14, false);
+            layout.paint(
+                ui,
+                doc,
+                egui::Pos2::ZERO,
+                window.screen(),
+                Selection::at(doc.line_to_char(line).unwrap()),
+                focus,
+            );
+        })
+    };
+    let guides = |out: &Output, level| {
+        out.shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == colors.active_guide(level) => {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let inner = guides(&draw(3, true), 1);
+    assert_eq!(inner.len(), 2);
+    assert_eq!(inner[0][0], inner[1][0]);
+    assert!(inner[0][1].x > inner[0][0].x);
+    assert!(inner[1][1].y > inner[1][0].y);
+    assert!(guides(&draw(3, false), 1).is_empty());
+    let outer = guides(&draw(1, true), 0);
+    assert_eq!(outer.len(), 2);
+    assert!(outer[1][0].x < inner[1][0].x);
+}
+
+#[test]
+fn typing_deleting_undo_and_selection_keep_the_original_token_colors() {
+    let mut docs = session("fn main() {\n    let count = 320;\n}");
+    let doc = docs.active_mut().unwrap();
+    doc.relocate("sample.rs".into());
+    doc.set_visible_lines(0..3);
+    let analysis = app_editor::syntax::Analyzer::default()
+        .analyze(doc.syntax_request().unwrap(), || false)
+        .unwrap();
+    assert!(doc.accept_analysis(analysis));
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut reader = Reader {
+        focus: true,
+        ..Default::default()
+    };
+    let mut draw = |events| window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+    let colors = |out: &Output| {
+        out.shapes
+            .iter()
+            .filter_map(|item| {
+                let egui::Shape::Text(t) = &item.shape else { return None };
+                (t.galley.text() == "    let count = 320;")
+                    .then(|| t.galley.job.sections.iter().map(|s| s.format.color).collect::<Vec<_>>())
+            })
+            .next()
+            .unwrap()
+    };
+    let expected = colors(&draw(vec![]));
+    assert!(expected.windows(2).any(|pair| pair[0] != pair[1]));
+    for events in [
+        vec![egui::Event::Text("中".into())],
+        press(Key::Backspace),
+        modified(Key::Z, PRIMARY_MODIFIER),
+        modified(Key::Z, PRIMARY_MODIFIER),
+        modified(Key::A, PRIMARY_MODIFIER),
+    ] {
+        assert_eq!(colors(&draw(events)), expected);
+    }
+    assert_eq!(reader.selection.range(), 0..doc.char_count());
 }

@@ -7,6 +7,8 @@ impl ProjectView {
         if self.root != root {
             *self = Self {
                 root,
+                // Shortcut dispatch precedes project tracking in the same frame.
+                focus_requested: self.focus_requested && root.is_some(),
                 ..Default::default()
             };
         }
@@ -42,7 +44,10 @@ impl ProjectView {
             self.rows_dirty = false;
             self.external = tree.external_revision();
             if replaced {
-                self.edit = None;
+                // An unsubmitted draft follows the selected path across a refresh.
+                if self.edit.as_ref().is_some_and(|edit| !edit.can_cancel()) {
+                    self.edit = None;
+                }
                 self.confirmation = None;
             }
             self.submission = None;

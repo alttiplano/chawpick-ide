@@ -16,6 +16,33 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    pub(super) fn set_editor_options(
+        &mut self,
+        minimap_hidden: bool,
+        sticky_scroll_hidden: bool,
+        motion: app_design::motion::MotionPreference,
+    ) {
+        self.reader.animate_overlays = motion == app_design::motion::MotionPreference::Normal;
+        self.reader.minimap_hidden = minimap_hidden;
+        self.reader.sticky_scroll_hidden = sticky_scroll_hidden;
+    }
+
+    pub(super) fn take_sticky_scroll_change(&mut self) -> Option<bool> {
+        self.reader.sticky_scroll_change.take()
+    }
+
+    pub(super) fn take_minimap_change(&mut self) -> Option<bool> {
+        self.reader.minimap_change.take()
+    }
+
+    pub(super) fn find_focused(&self, ctx: &egui::Context) -> bool {
+        self.reader.field_focused(ctx)
+    }
+
+    pub(super) fn editor_composing(&self, ctx: &egui::Context) -> bool {
+        self.editor_focused(ctx) && self.reader.composing(ctx)
+    }
+
     pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
         self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
     }
@@ -53,15 +80,24 @@ impl Workspace {
         if project.root().is_none() || editor.documents.as_deref().is_some_and(|s| s.active().is_none()) {
             self.reader = Default::default();
         }
+        let has_document = editor.documents.as_deref().and_then(|s| s.active()).is_some();
+        // A refresh reopens the tree without blocking the current document like a project switch does.
+        let open_status = match project.status() {
+            OpenStatus::Opening if has_document && project.root().is_some() && !editor.blocked => OpenStatus::Idle,
+            status => status,
+        };
+        if !has_document || open_status != OpenStatus::Idle {
+            self.reader.hide_minimap();
+        }
         let panel = egui::CentralPanel::default().show(ui, |ui| {
             if let Some(action) = session_notice(ui, language, project.save_status()) {
                 return Some(action);
             }
-            match project.status() {
+            match open_status {
                 OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
                 OpenStatus::Idle => {
                     let action = code_editor::notice(ui, language, &editor);
-                    if editor.documents.as_deref().and_then(|s| s.active()).is_some() {
+                    if has_document {
                         let tab = self.reader.panel(ui, language, editor, project.root()?, icons);
                         action.or(tab)
                     } else {

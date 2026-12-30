@@ -42,7 +42,10 @@ impl Size {
                 contents(ui)
             });
         let bounds = response.response.rect;
-        shadow(ui, bounds, side);
+        // Above the workspace painted later, below foreground popups.
+        ui.ctx()
+            .layer_painter(LayerId::new(Order::Middle, ui.scope_id().with("panel_shadows")))
+            .add(shadow(ui.ctx().theme(), bounds, side));
         let actual = bounds.size()[axis];
         if (actual - requested).abs() >= 0.5 && resize_finished(ui, id) {
             *saved = Some(actual.round() as u16);
@@ -51,13 +54,13 @@ impl Size {
     }
 }
 
-fn shadow(ui: &Ui, bounds: Rect, side: Option<Side>) {
+pub(super) fn shadow(theme: Theme, bounds: Rect, side: Option<Side>) -> Mesh {
     let (start, end, fade) = match side {
         Some(Side::Left) => (bounds.right_top(), bounds.right_bottom(), vec2(8., 0.)),
         Some(Side::Right) => (bounds.left_bottom(), bounds.left_top(), vec2(-8., 0.)),
         None => (bounds.left_top(), bounds.right_top(), vec2(0., -8.)),
     };
-    let edge = Color32::from_black_alpha(if ui.ctx().theme() == Theme::Dark { 82 } else { 26 });
+    let edge = Color32::from_black_alpha(if theme == Theme::Dark { 82 } else { 26 });
     let mut mesh = Mesh::default();
     mesh.colored_vertex(start, edge);
     mesh.colored_vertex(end, edge);
@@ -65,11 +68,7 @@ fn shadow(ui: &Ui, bounds: Rect, side: Option<Side>) {
     mesh.colored_vertex(start + fade, Color32::TRANSPARENT);
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
-
-    // Above the workspace painted later, below foreground popups.
-    ui.ctx()
-        .layer_painter(LayerId::new(Order::Middle, ui.scope_id().with("panel_shadows")))
-        .add(mesh);
+    mesh
 }
 
 fn resize_finished(ui: &Ui, panel: egui::Id) -> bool {

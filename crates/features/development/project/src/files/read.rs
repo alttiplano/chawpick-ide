@@ -11,6 +11,14 @@ const MAX_BYTES: u64 = 128 * 1024 * 1024;
 impl FileRequest {
     /// Blocking. Read from a single handle and reject a replacement before delivery.
     pub fn read(&self, cancelled: impl Fn() -> bool) -> Result<FileContents, ReadError> {
+        self.read_with_budget(MAX_BYTES, cancelled)
+    }
+
+    pub(super) fn read_with_budget(
+        &self,
+        budget: u64,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<FileContents, ReadError> {
         if cancelled() {
             return Err(ReadError::Cancelled);
         }
@@ -23,12 +31,15 @@ impl FileRequest {
         }
         let mut file = open(&self.root, relative)?;
         let version = version_of(&file)?;
-        if version.bytes > MAX_BYTES {
+        if version.bytes > budget.min(MAX_BYTES) {
             return Err(ReadError::TooLarge);
         }
         let mut hash = Sha256::new();
         let mut remaining = version.bytes as usize;
-        let mut blocks = Vec::with_capacity(remaining.div_ceil(BLOCK));
+        let mut blocks = Vec::new();
+        blocks
+            .try_reserve_exact(remaining.div_ceil(BLOCK))
+            .map_err(|_| ReadError::TooLarge)?;
         let mut carry = Vec::new();
         let mut bom = false;
         while remaining != 0 {
@@ -38,6 +49,7 @@ impl FileRequest {
             let count = remaining.min(BLOCK);
             let start = carry.len();
             let mut bytes = std::mem::take(&mut carry);
+            bytes.try_reserve_exact(count).map_err(|_| ReadError::TooLarge)?;
             bytes.resize(start + count, 0);
             file.read_exact(&mut bytes[start..])?;
             hash.update(&bytes[start..]);

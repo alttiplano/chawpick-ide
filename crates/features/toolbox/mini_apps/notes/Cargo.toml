@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+app-lines.workspace = true
 app-design.workspace = true
 app-i18n.workspace = true
 regex.workspace = true

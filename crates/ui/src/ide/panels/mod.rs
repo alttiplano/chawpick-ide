@@ -12,6 +12,10 @@ use sizing::{CENTER_MIN, SIDE_MIN, Size};
 const AGENTS_ID: &str = "left_panel";
 const EXPLORER_ID: &str = "right_panel";
 
+pub(super) fn right_shadow(theme: egui::Theme, bounds: egui::Rect) -> egui::Mesh {
+    sizing::shadow(theme, bounds, Some(Side::Right))
+}
+
 pub(super) struct Visibility {
     pub(super) left: bool,
     pub(super) bottom: bool,
@@ -39,11 +43,25 @@ pub(super) struct Panels {
 }
 
 impl Panels {
-    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+    fn show_explorer(&mut self) {
         match self.explorer_side {
             ExplorerSide::Left => self.visibility.left = true,
             ExplorerSide::Right => self.visibility.right = true,
         }
+    }
+
+    pub(super) fn select_explorer(&mut self, tab: app_preferences::ExplorerTab) {
+        self.show_explorer();
+        self.explorer.select(tab);
+    }
+
+    pub(super) fn create(&mut self, tree: &app_project::Tree, kind: app_project::EditKind) {
+        self.show_explorer();
+        self.explorer.create(tree, kind);
+    }
+
+    pub(super) fn reveal(&mut self, path: std::path::PathBuf) {
+        self.show_explorer();
         self.explorer.reveal(path);
     }
 

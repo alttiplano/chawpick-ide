@@ -1,9 +1,11 @@
 mod changes;
 mod external;
+mod ignore_rules;
 mod loading;
 mod sorting;
 
 use crate::OpenError;
+pub(crate) use ignore_rules::Rules;
 pub(crate) use loading::Listing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -29,6 +31,7 @@ pub struct Node {
     id: NodeId,
     name: OsString,
     kind: NodeKind,
+    ignored: bool,
 }
 
 impl Node {
@@ -38,6 +41,10 @@ impl Node {
 
     pub fn name(&self) -> &OsStr {
         &self.name
+    }
+
+    pub fn is_ignored(&self) -> bool {
+        self.ignored
     }
 
     pub fn kind(&self) -> NodeKind {
@@ -82,7 +89,7 @@ impl Tree {
         if !path.metadata()?.is_dir() {
             return Err(OpenError::ChooseOneFolder);
         }
-        let listing = Listing::read(path.to_owned(), owner)?;
+        let listing = Listing::read(path, path.to_owned(), owner)?;
         let id = NodeId {
             listing: listing.id,
             index: usize::MAX,
@@ -93,6 +100,7 @@ impl Tree {
                 id,
                 name: path.file_name().unwrap_or(path.as_os_str()).to_owned(),
                 kind: NodeKind::Folder,
+                ignored: false,
             },
             path: path.to_owned(),
             listings: HashMap::from([(listing.id, listing)]),
@@ -176,7 +184,7 @@ impl Tree {
                     return Err(OpenError::Unavailable);
                 }
                 let path = self.begin(id).expect("new folder");
-                let result = Listing::branch(path, owner);
+                let result = Listing::branch(&self.path, path, owner);
                 if let Ok(listing) = &result {
                     pending.push(listing.id);
                 }

@@ -15,6 +15,7 @@ members = [
     "crates/preferences",
     "crates/shared/assets",
     "crates/shared/design",
+    "crates/shared/lines",
     "crates/shared/tasks",
     "crates/shared/window",
     "crates/ui",
@@ -43,6 +44,7 @@ app-assets = { path = "crates/shared/assets" }
 app-audio = { path = "crates/audio" }
 app-brand = { path = "crates/brand" }
 app-design = { path = "crates/shared/design" }
+app-lines = { path = "crates/shared/lines" }
 app-tasks = { path = "crates/shared/tasks" }
 app-i18n = { path = "crates/i18n" }
 app-preferences = { path = "crates/preferences" }
@@ -50,6 +52,17 @@ app-editor = { path = "crates/features/development/editor" }
 unicode-width = { version = "0.2.3", default-features = false } # Column estimates for horizontal text windows
 unicode-segmentation = "1.13.3" # Grapheme boundaries in the editor
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] } # UTF-8 blocks with LF line indexing
+tree-sitter = "0.27.3" # Incremental syntax trees and highlight queries
+tree-sitter-rust = "0.24.2" # Bundled Rust grammar and queries
+tree-sitter-javascript = "0.25.0"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-html = "0.23.2"
+tree-sitter-css = "0.25.0"
+tree-sitter-python = "0.25.0"
+tree-sitter-json = "0.24.8"
+tree-sitter-toml-ng = "0.7.0"
+tree-sitter-yaml = "0.7.2"
+tree-sitter-md = "0.5.4"
 app-project = { path = "crates/features/development/project" }
 app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
@@ -101,6 +114,7 @@ windows-registry = "0.6.1" # Read the per-user Inno Setup installation record wi
 zstd = { version = "0.13", default-features = false } # streaming voice package decompression
 tempfile = "3.27" # same-volume staging and cleanup
 notify = "=9.0.1" # Native project directory events
+ignore = { version = "0.4.25", default-features = false } # Git-compatible .gitignore patterns in project listings
 trash2 = "=5.8.0" # Recoverable removal, including the source of a completed cross-volume move
 rustix = { version = "1.1", features = ["fs", "process"] } # Linux mount, ownership and atomic exchange
 winapi-util = "0.1.11" # File identity from an open Windows handle

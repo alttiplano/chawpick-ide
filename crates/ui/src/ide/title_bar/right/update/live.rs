@@ -76,6 +76,19 @@ impl Updates {
         }
     }
 
+    pub(crate) fn manual_restart_problem(&self) -> Option<Text> {
+        match self.client.as_ref()?.status() {
+            Status::Verified | Status::Installed => Some(Text::RestartFromUpdate),
+            Status::Downloading(_) | Status::Verifying | Status::Installing | Status::Restarting | Status::Reopened => {
+                Some(Text::UpdateBusy)
+            }
+            Status::Failed(Error::Recovery | Error::Repair | Error::Unconfirmed) => {
+                Some(self.failure_text(Text::UpdateRecovery))
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn reopened(&self) -> bool {
         self.client.as_ref().is_some_and(|c| c.status() == Status::Reopened)
     }

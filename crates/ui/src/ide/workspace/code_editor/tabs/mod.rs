@@ -1,13 +1,13 @@
 use super::{EditorView, ProjectAction};
 use crate::ide::file_icons::{Icons, Kind, SIZE};
+use crate::ide::slanted_tab;
 use app_design::theme::{Accent, Palette};
 use app_editor::DocumentId;
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Rect, Ui, vec2};
+use eframe::egui::{self, Color32, Rect, Ui, vec2};
 use std::path::{Path, PathBuf};
 
 const HEIGHT: f32 = 32.;
-const SLANT: f32 = 10.;
 
 struct Tab {
     id: DocumentId,
@@ -56,6 +56,7 @@ impl Tabs {
                     });
                 }
             }
+            self.order.sort_by_key(|tab| session.get(tab.id).unwrap().order());
             for i in 0..self.order.len() {
                 self.order[i].label = label(&self.order, i);
             }
@@ -123,11 +124,53 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+    ) -> (Option<ProjectAction>, egui::Response) {
+        let (_, row) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
+        let button = row.with_min_x((row.right() - 30.).max(row.left()));
+        let strip = row.with_max_x(button.left());
+        let mut tabs = ui.new_child(egui::UiBuilder::new().max_rect(strip));
+        tabs.shrink_clip_rect(strip);
+        let action = self.strip(&mut tabs, language, view, root, icons);
+        let menu = ui
+            .place(button, egui::Button::new("").frame(false))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(language.text(Text::EditorActions));
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, language.text(Text::EditorActions)));
+        let palette = Palette::of(ui.ctx());
+        let active = menu.hovered()
+            || menu.has_focus()
+            || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&menu));
+        let face = Rect::from_center_size(button.center(), vec2(23., 23.));
+        let painter = ui.painter_at(button);
+        if menu.hovered() {
+            painter.rect_filled(face, 5., palette.control_hover);
+        }
+        let color = if menu.has_focus() {
+            Accent::of(ui.ctx())
+        } else if active {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        for x in [-5., 0., 5.] {
+            painter.circle_filled(face.center() + vec2(x, 0.), 1.5, color);
+        }
+        (action, menu)
+    }
+
+    fn strip(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        view: &EditorView<'_>,
+        root: &Path,
+        icons: &mut Icons,
     ) -> Option<ProjectAction> {
         let session = view.documents.as_deref()?;
         let active = session.active()?.id();
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
+        let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
         let mut action = if view.blocked { None } else { self.shortcut(ui, active) };
@@ -143,14 +186,18 @@ impl Tabs {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
-                    ui.add_space(SLANT / 2.);
+                    ui.add_space(slanted_tab::SLANT / 2.);
                     for tab in &self.order {
                         let id = tab.id;
                         let selected = active == id;
                         let relative = &tab.path;
                         let path = relative.to_string_lossy();
                         let name = relative.file_name().unwrap_or_default();
-                        let color = if selected { palette.foreground } else { palette.muted };
+                        let color = if selected {
+                            syntax.tab_text
+                        } else {
+                            syntax.other_tab_text
+                        };
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             tab.label.clone(),
                             egui::TextStyle::Body.resolve(ui.style()),
@@ -211,39 +258,48 @@ impl Tabs {
                         if !ui.is_rect_visible(rect) {
                             continue;
                         }
-                        let shift = vec2(SLANT / 2., 0.);
-                        let points = [
-                            rect.left_bottom() - shift,
-                            rect.left_top() + shift,
-                            rect.right_top() + shift,
-                            rect.right_bottom() - shift,
-                        ];
+                        let points = slanted_tab::points(rect);
                         let fill = if selected {
-                            palette.control_pressed
+                            syntax.tab
                         } else if button.hovered() {
-                            palette.control_hover
+                            syntax.other_tab.blend(syntax.tab_hover)
                         } else {
-                            egui::Color32::TRANSPARENT
+                            syntax.other_tab
                         };
-                        let edge = if button.has_focus() {
+                        let edge = if selected {
+                            Color32::TRANSPARENT
+                        } else if button.has_focus() {
                             accent
                         } else {
-                            palette.control_pressed
+                            syntax.tab_border
                         };
                         ui.painter()
                             .add(egui::Shape::convex_polygon(points.to_vec(), fill, (1., edge)));
                         if selected {
-                            ui.painter().add(egui::Shape::line(points[1..].to_vec(), (2., accent)));
+                            slanted_tab::paint_accent(ui.painter(), points, accent);
+                            if button.has_focus() {
+                                let [bottom_left, left, _, bottom] = points;
+                                ui.painter()
+                                    .add(egui::Shape::line(vec![left, bottom_left, bottom], (1., accent)));
+                            }
                         }
                         let icon = Rect::from_center_size(rect.left_center() + vec2(19., 0.), egui::Vec2::splat(SIZE));
                         icons.paint(ui, Kind::File, name, Some(relative), icon);
-                        ui.painter()
-                            .galley(rect.left_center() + vec2(33., -text.size().y / 2.), text, color);
+                        let label_color = if !selected && button.hovered() {
+                            syntax.tab_hover_text
+                        } else {
+                            color
+                        };
+                        ui.painter().galley_with_override_text_color(
+                            rect.left_center() + vec2(33., -text.size().y / 2.),
+                            text,
+                            label_color,
+                        );
                         if x.hovered() || x.has_focus() {
                             ui.painter().rect_filled(close, 4., palette.control_pressed);
                         }
                         if tab.dirty && !x.hovered() && !x.has_focus() {
-                            ui.painter().circle_filled(close.center(), 3.5, color);
+                            ui.painter().circle_filled(close.center(), 3.5, syntax.dirty);
                         } else {
                             for dy in [3.5, -3.5] {
                                 let d = vec2(3.5, dy);
@@ -256,7 +312,7 @@ impl Tabs {
                         button.on_hover_text(path.as_ref());
                         x.on_hover_text(language.text(Text::Close));
                     }
-                    ui.add_space(SLANT / 2.);
+                    ui.add_space(slanted_tab::SLANT / 2.);
                 });
             });
         if let Some((id, x)) = drag
@@ -270,6 +326,9 @@ impl Tabs {
             if from != to {
                 let tab = self.order.remove(from);
                 self.order.insert(to, tab);
+                for (index, tab) in self.order.iter().enumerate() {
+                    session.get(tab.id).unwrap().set_order(index);
+                }
                 ui.ctx().request_repaint();
             }
         }

@@ -32,7 +32,7 @@ impl From<io::Error> for ReadError {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileVersion {
     identity: (u64, u64),
     bytes: u64,
@@ -83,3 +83,39 @@ impl FileRequest {
 
 #[cfg(test)]
 mod tests;
+
+impl FileRequest {
+    /// Reopen a native path independently of the explorer's loaded rows.
+    pub fn at(project: NodeId, path: PathBuf) -> Option<Self> {
+        if !path.is_absolute()
+            || path.file_name().is_none()
+            || path.components().any(|c| c == std::path::Component::ParentDir)
+        {
+            return None;
+        }
+        let root = path.ancestors().last()?.to_owned();
+        Some(Self {
+            project,
+            path,
+            root,
+            regular: true,
+        })
+    }
+
+    pub(crate) fn stamp(&self) -> Result<FileVersion, ReadError> {
+        let relative = self
+            .path
+            .strip_prefix(&self.root)
+            .map_err(|_| ReadError::UnsafeTarget)?;
+        read::version_of(&read::open(&self.root, relative)?)
+    }
+}
+
+impl FileVersion {
+    pub(crate) fn stamp(self) -> Self {
+        Self {
+            digest: [0; 32],
+            ..self
+        }
+    }
+}

@@ -4,10 +4,9 @@ use app_i18n::{Language, Text};
 use app_preferences::{Mode, Shortcut};
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
 
-use crate::ide::title_bar::surface;
+use crate::ide::{slanted_tab::SLANT, title_bar::surface};
 
 const HEIGHT: f32 = 26.;
-const SLANT: f32 = 10.;
 
 pub(super) fn show(
     current: &mut Mode,
@@ -15,7 +14,7 @@ pub(super) fn show(
     tools_end: Pos2,
     language: Language,
     motion: MotionPreference,
-    shortcuts: [Option<Shortcut>; 2],
+    shortcut: Option<Shortcut>,
 ) {
     let start = tools_end.x + 16.;
     let free = ui.available_rect_before_wrap();
@@ -64,13 +63,9 @@ pub(super) fn show(
         let selected = *current == mode;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, label));
         paint(ui, &response, label, mode, selected, motion);
-        if let Some(key) = shortcuts[mode as usize] {
+        if let Some(key) = shortcut {
             response.on_hover_ui(|ui| {
-                let action = match mode {
-                    Mode::Code => Text::SwitchCode,
-                    Mode::Zen => Text::SwitchZen,
-                };
-                super::super::shortcut_tooltip(ui, language, language.text(action), Some(key));
+                super::super::shortcut_tooltip(ui, language, language.text(Text::ToggleMode), Some(key));
             });
         }
     }
@@ -79,15 +74,8 @@ pub(super) fn show(
 fn paint(ui: &Ui, response: &Response, label: &str, mode: Mode, selected: bool, motion: MotionPreference) {
     let palette = Palette::of(ui.ctx());
     let rect = response.rect;
-    let skew = vec2(SLANT / 2., 0.);
-    let points = [
-        rect.left_top() + skew,
-        rect.right_top() + skew,
-        rect.right_bottom() - skew,
-        rect.left_bottom() - skew,
-    ];
     let painter = ui.painter();
-    surface::mode(ui, points, response, mode, selected, motion);
+    surface::mode(ui, response, mode, selected, motion);
 
     let color = if selected || response.hovered() {
         palette.foreground

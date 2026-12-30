@@ -85,6 +85,7 @@ impl Content {
         let mut body = ui.new_child(UiBuilder::new().id_salt("body").max_rect(area));
         let groups = crate::sections::groups(nav.category);
         let mut active = groups[0];
+        let mut last = active;
         let mut scroll = ScrollArea::vertical()
             .id_salt(nav.category)
             .auto_shrink([false, false])
@@ -98,8 +99,18 @@ impl Content {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     for (index, &group) in groups.iter().enumerate() {
+                        // Filtered fixed shortcuts already appear with the global search results.
+                        if group == Text::FixedKeys && self.keys.filtering() {
+                            continue;
+                        }
+                        last = group;
+                        let shortcuts = matches!(group, Text::GlobalKeys | Text::FixedKeys);
                         if index > 0 {
-                            ui.add_space(29.);
+                            ui.add_space(match group {
+                                Text::GlobalKeys => 52.,
+                                Text::FixedKeys => 49.,
+                                _ => 29.,
+                            });
                         }
                         let y = ui.next_widget_position().y;
                         if y <= area.top() + 12. {
@@ -108,7 +119,12 @@ impl Content {
                         if jump == Some(group) {
                             ui.scroll_to_cursor(Some(Align::TOP));
                         }
-                        let heading = RichText::new(view.language.text(group))
+                        let title = if group == Text::FixedKeys {
+                            Text::FixedShortcuts
+                        } else {
+                            group
+                        };
+                        let heading = RichText::new(view.language.text(title))
                             .size(if compact { 16. } else { 18. })
                             .strong();
                         if group == nav.group {
@@ -121,7 +137,7 @@ impl Content {
                         if group == Text::GlobalKeys {
                             self.keys.search(ui, y, view.language);
                         }
-                        ui.add_space(8.);
+                        ui.add_space(if shortcuts { 14. } else { 8. });
                         let enter_group = nav.enter_content && group == nav.group && group != Text::Wheels;
                         if enter_group {
                             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
@@ -156,7 +172,7 @@ impl Content {
         });
         self.glow.show(ui, rect, &output, view.motion);
         if jump.is_none() && crate::components::at_bottom(&output) {
-            active = *groups.last().unwrap();
+            active = last;
         }
         // A short section may already be visible and unable to align with the top.
         // Keep an explicit selection until the user actually scrolls the pane.

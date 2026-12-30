@@ -2,6 +2,7 @@ mod file_icons;
 mod panels;
 mod radar;
 mod shortcuts;
+mod slanted_tab;
 mod status_bar;
 mod svg;
 mod title_bar;
@@ -18,6 +19,7 @@ pub(super) use title_bar::Updates;
 
 #[derive(Default)]
 pub(super) struct EditorView<'a> {
+    pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
     pub focus: bool,
@@ -69,6 +71,7 @@ pub(super) enum ProjectAction {
 }
 
 pub(super) enum Clicked {
+    Restart,
     Project(ProjectAction),
     SetRadar(app_preferences::RadarPreferences),
     RetryRadar,
@@ -153,29 +156,22 @@ impl Ide {
         ui.visuals_mut().panel_fill = Palette::of(ui.ctx()).background;
         let preferences = store.preferences();
         let mut menu = status_bar::MenuShortcut::default();
-        let mut project_action = None;
+        let mut shortcut = None;
         if session.is_some() {
             self.panels.set_explorer_side(preferences.explorer_side);
             self.panels.sizes = preferences.panel_sizes;
+            self.panels.explorer.shortcuts = preferences.controls.explorer;
             menu.key = preferences.controls.start_menu;
             if !self.started {
                 self.started = true;
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
-                if project.root().is_some() && self.close_project_pressed(ui.ctx()) {
-                    project_action = Some(ProjectAction::Close);
-                } else {
-                    let reserved = self.workspace.editor_focused(ui.ctx())
-                        && ui.input(|input| {
-                            input.events.iter().any(|event| {
-                                matches!(event, egui::Event::Key { key: egui::Key::S, pressed:true, modifiers, .. }
-                                if !modifiers.alt && (modifiers.command || modifiers.ctrl || modifiers.mac_cmd))
-                            })
-                        });
-                    if !reserved {
-                        self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
-                    }
+                if !editor.blocked {
+                    shortcut = self.workspace_shortcut(ui.ctx(), project);
+                }
+                if shortcut.is_none() {
+                    self.handle_shortcuts(ui.ctx(), &preferences.controls, &mut menu);
                 }
             }
         }
@@ -270,11 +266,23 @@ impl Ide {
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };
+            self.workspace
+                .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
-            project_action = project_action.or(action);
+            shortcut = match shortcut {
+                Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
+                _ => shortcut.or_else(|| action.map(Clicked::Project)),
+            };
             workspace::companion(ui, bounds, &preferences.pet, motion);
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
-            if self.panels.sizes != preferences.panel_sizes {
+            let sizes_changed = self.panels.sizes != preferences.panel_sizes;
+            if let Some(hidden) = self.workspace.take_minimap_change() {
+                store.set_minimap_hidden(hidden);
+            }
+            if let Some(hidden) = self.workspace.take_sticky_scroll_change() {
+                store.set_sticky_scroll_hidden(hidden);
+            }
+            if sizes_changed {
                 store.set_panel_sizes(self.panels.sizes);
             }
             self.show_mini_apps(ui, language, Some(store), motion);
@@ -300,22 +308,48 @@ impl Ide {
                 None => {}
             }
         }
-        clicked
-            .or(status_action)
-            .or_else(|| project_action.map(Clicked::Project))
+        clicked.or(status_action).or(shortcut)
     }
 
-    fn close_project_pressed(&self, ctx: &egui::Context) -> bool {
-        !self.workspace.editor_focused(ctx) && !self.project_input_blocked(ctx) && shortcuts::close_project(ctx)
+    fn workspace_shortcut(&mut self, ctx: &egui::Context, project: &app_project::Session) -> Option<Clicked> {
+        if self.workspace_blocked(ctx) {
+            return None;
+        }
+        use shortcuts::Workspace;
+        match shortcuts::workspace(ctx, project.root().is_some())? {
+            Workspace::Close => Some(Clicked::Project(ProjectAction::Close)),
+            _ if self.workspace.editor_composing(ctx) => None,
+            Workspace::Restart => {
+                (!ctx.text_edit_focused() || self.workspace.find_focused(ctx)).then_some(Clicked::Restart)
+            }
+            Workspace::Create(kind) => {
+                if project.status() == app_project::OpenStatus::Idle
+                    && let Some(tree) = project.tree()
+                    && !tree.root_missing()
+                    && tree.transfer_progress().is_none()
+                {
+                    if ctx.text_edit_focused() {
+                        self.panels.explorer.switch_creation(ctx, tree, kind);
+                    } else {
+                        self.panels.create(tree, kind);
+                    }
+                    ctx.request_repaint();
+                }
+                None
+            }
+        }
     }
 
     fn project_input_blocked(&self, ctx: &egui::Context) -> bool {
+        self.workspace_blocked(ctx) || ctx.text_edit_focused()
+    }
+
+    fn workspace_blocked(&self, ctx: &egui::Context) -> bool {
         self.shortcuts_blocked()
             || self.settings.is_some()
             || self.title_bar.tools_open()
             || self.status_bar.start_menu_open()
             || egui::Popup::is_any_open(ctx)
-            || ctx.text_edit_focused()
             || ctx.memory(|m| m.top_modal_layer().is_some())
     }
 
@@ -328,7 +362,7 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
-        if self.shortcuts_blocked() {
+        if self.shortcuts_blocked() || self.workspace.editor_composing(ctx) {
             return;
         }
         if let Some(settings) = &self.settings {
@@ -344,7 +378,8 @@ impl Ide {
         let tools_open = self.title_bar.tools_open();
         if let Some(triggered) = shortcuts::pressed(ctx, controls, tools_open || self.status_bar.start_menu_open()) {
             match triggered.binding {
-                Binding::Mode(mode) => self.title_bar.set_mode(mode),
+                Binding::ToggleMode => self.title_bar.toggle_mode(),
+                Binding::Explorer(tab) => self.panels.select_explorer(tab),
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                 Binding::StartMenu => {
                     if tools_open {
@@ -490,7 +525,9 @@ impl Ide {
             .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(..)));
         let editor = if self.title_bar.in_code() {
             EditorView {
-                blocked: editor.blocked || self.project_input_blocked(ui.ctx()),
+                blocked: editor.blocked
+                    || self.workspace_blocked(ui.ctx())
+                    || (ui.ctx().text_edit_focused() && !self.workspace.find_focused(ui.ctx())),
                 ..editor
             }
         } else {

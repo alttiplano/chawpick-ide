@@ -1,4 +1,4 @@
-use super::{DocumentId, Editor};
+use super::{DocumentId, Editor, prompt::Dialog};
 use crate::ide::ProjectAction;
 use app_i18n::{Language, Text};
 use eframe::egui;
@@ -8,6 +8,7 @@ pub(in crate::app) enum Exit {
     Window,
     SignOut,
     Expired,
+    ManualRestart,
     Restart,
     CancelRestart,
 }
@@ -19,7 +20,34 @@ pub(super) struct Closing {
 
 impl Editor {
     pub(in crate::app) fn protected(&self) -> bool {
-        self.closing.is_some() || self.saving() || self.documents.iter().any(|d| !d.is_saved())
+        self.closing.is_some()
+            || self.waiting_for_files()
+            || self.local_pending()
+            || self.documents.iter().any(|d| !d.is_saved())
+    }
+
+    fn waiting_for_files(&self) -> bool {
+        self.saving() || self.mutating || self.deferred.is_some()
+    }
+
+    // Discards are staged until every affected document has a decision.
+    pub(super) fn discarded(&self) -> &[(DocumentId, u64)] {
+        if let Some(closing) = &self.closing
+            && !self.waiting_for_files()
+            && self.unresolved().is_none()
+        {
+            &closing.discarded
+        } else {
+            &[]
+        }
+    }
+
+    fn expiring(&self) -> bool {
+        self.local.is_some() && self.closing.as_ref().is_some_and(|c| matches!(c.exit, Exit::Expired))
+    }
+
+    pub(in crate::app) fn intercept_close(&self, reopening: bool) -> bool {
+        !reopening && self.protected()
     }
 
     pub(in crate::app) fn request_exit(&mut self, exit: Exit) {
@@ -34,6 +62,9 @@ impl Editor {
     }
 
     fn unresolved(&self) -> Option<DocumentId> {
+        if self.expiring() {
+            return None;
+        }
         let closing = self.closing.as_ref()?;
         self.documents
             .iter()
@@ -48,14 +79,14 @@ impl Editor {
             .map(|d| d.id())
     }
 
-    fn decide(&mut self, choice: Text) -> Option<Exit> {
+    pub(super) fn decide(&mut self, choice: Text) -> Option<Exit> {
         if choice == Text::Cancel {
             return match self.closing.take()?.exit {
                 Exit::Restart => Some(Exit::CancelRestart),
                 _ => None,
             };
         }
-        if self.saving() {
+        if self.waiting_for_files() {
             return None;
         }
         if let Some(id) = self.unresolved() {
@@ -68,7 +99,7 @@ impl Editor {
                 _ => {}
             }
         }
-        if self.saving() || self.unresolved().is_some() {
+        if self.waiting_for_files() || self.unresolved().is_some() || self.local_pending() {
             return None;
         }
         Some(self.closing.take()?.exit)
@@ -78,37 +109,42 @@ impl Editor {
         if self.save_dialog(ctx, lang) {
             return None;
         }
-        self.closing.as_ref()?;
-        if self.saves.cancelled {
+        if self
+            .local
+            .as_ref()
+            .is_some_and(|s| s.has_notice(self.closing.is_some()))
+        {
+            if self.expiring() && !self.storage_failed() && !self.waiting_for_files() {
+                return Some(self.closing.take()?.exit);
+            }
+            return self.recovery_dialog(ctx, lang);
+        }
+        if self.closing.is_none() {
+            self.external_dialog(ctx, lang);
+            return None;
+        }
+        if self.saves.cancelled && !self.expiring() {
             return self.decide(Text::Cancel);
         }
-        if !self.saving() && self.unresolved().is_none() {
+        if !self.waiting_for_files() && self.unresolved().is_none() && !self.local_pending() {
             return Some(self.closing.take()?.exit);
         }
-        let modal = egui::Modal::new(egui::Id::unique("editor_exit")).show(ctx, |ui| {
-            ui.set_max_width(360.);
-            if self.saving() {
-                ui.label(lang.text(Text::EditorWaiting));
-                return ui.button(lang.text(Text::Cancel)).clicked().then_some(Text::Cancel);
-            }
-            let doc = self.documents.get(self.unresolved()?)?;
-            let name = doc.path().file_name()?.to_string_lossy();
-            ui.label(lang.text_with(Text::EditorPending, &[("name", &name)]));
-            if self
+        let dialog = if !self.waiting_for_files()
+            && let Some(id) = self.unresolved()
+        {
+            let doc = self.documents.get(id)?;
+            let duplicate = self
                 .documents
                 .iter()
-                .any(|other| other.id() != doc.id() && other.path().file_name() == doc.path().file_name())
-            {
-                ui.add(egui::Label::new(doc.path().to_string_lossy()).wrap());
+                .any(|other| other.id() != doc.id() && other.path().file_name() == doc.path().file_name());
+            Dialog::Save {
+                path: doc.path(),
+                duplicate,
             }
-            ui.horizontal_wrapped(|ui| {
-                [Text::EditorSave, Text::EditorDiscard, Text::Cancel]
-                    .into_iter()
-                    .find(|key| ui.button(lang.text(*key)).clicked())
-            })
-            .inner
-        });
-        let choice = modal.inner.or_else(|| modal.should_close().then_some(Text::Cancel))?;
+        } else {
+            Dialog::Waiting
+        };
+        let choice = dialog.show(ctx, lang)?;
         ctx.request_repaint();
         self.decide(choice)
     }
