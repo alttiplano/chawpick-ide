@@ -1,31 +1,24 @@
 use super::{Editor, Local};
-use crate::{app::editor::Exit, ide::ProjectAction};
+use crate::{
+    app::editor::{Exit, prompt::Dialog},
+    ide::ProjectAction,
+};
 use app_i18n::{Language, Text};
 use eframe::egui;
 
 impl Editor {
     pub(in crate::app::editor) fn recovery_dialog(&mut self, ctx: &egui::Context, lang: Language) -> Option<Exit> {
         let state = self.local.as_ref()?;
-        if !state.offer && !state.read_error && !state.failed {
+        let dialog = if state.failed {
+            Dialog::LocalFailed
+        } else if state.read_error {
+            Dialog::RecoveryFailed
+        } else if state.offer {
+            Dialog::Recover(state.recovered.len())
+        } else {
             return None;
-        }
-        let modal = egui::Modal::new(egui::Id::unique("editor_recovery")).show(ctx, |ui| {
-            ui.set_max_width(400.);
-            let actions = if state.failed || state.read_error {
-                ui.label(lang.text(if state.failed {
-                    Text::EditorLocalFailed
-                } else {
-                    Text::EditorRecoveryFailed
-                }));
-                &[Text::TryAgain, Text::Cancel][..]
-            } else {
-                ui.label(lang.text_with(Text::EditorRecovery, &[("count", &state.recovered.len().to_string())]));
-                &[Text::EditorRecover, Text::EditorDiscard, Text::Cancel][..]
-            };
-            ui.horizontal_wrapped(|ui| actions.iter().copied().find(|key| ui.button(lang.text(*key)).clicked()))
-                .inner
-        });
-        let choice = modal.inner.or_else(|| modal.should_close().then_some(Text::Cancel))?;
+        };
+        let choice = dialog.show(ctx, lang)?;
         ctx.request_repaint();
         self.resolve_recovery(choice)
     }

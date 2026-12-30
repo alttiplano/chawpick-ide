@@ -32,17 +32,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::RevealInExplorer => "Mostrar {path} en el explorador",
         Text::CloseTab => "Cerrar pestaña {name}",
         Text::EditorReload => "Descartar cambios y recargar",
-        Text::EditorLost => "El archivo original no está disponible. Guarda una copia para conservar el texto.",
+        Text::EditorLost => "El archivo original no está disponible.",
+        Text::EditorLostDetail => "Guarda una copia para conservar el texto.",
         Text::EditorRecover => "Recuperar borradores",
-        Text::EditorRecovery => {
-            "¿Recuperar {count} borradores sin guardar? Los archivos en disco se conservarán. Cancelar cierra el proyecto y conserva los borradores."
+        Text::EditorRecovery => "¿Recuperar {count} borradores sin guardar?",
+        Text::EditorRecoveryDetail => {
+            "Los archivos en disco se conservarán. Cancelar cierra el proyecto y conserva los borradores."
         }
-        Text::EditorLocalFailed => {
-            "No se pudo guardar la sesión del editor o los borradores. Reintenta antes de salir."
-        }
-        Text::EditorRecoveryFailed => {
-            "No se pudieron leer los borradores. Reintenta o cierra el proyecto para conservar los datos originales."
-        }
+        Text::EditorLocalFailed => "No se pudo guardar la sesión del editor o los borradores.",
+        Text::EditorLocalFailedDetail => "Reintenta antes de salir.",
+        Text::EditorRecoveryFailed => "No se pudieron leer los borradores.",
+        Text::EditorRecoveryFailedDetail => "Reintenta o cierra el proyecto para conservar los datos originales.",
         Text::EditorSave => "Guardar",
         Text::EditorStickyScroll => "Encabezados fijos",
         Text::EditorMinimap => "Minimapa",
@@ -65,9 +65,12 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorDiscard => "Descartar cambios",
         Text::EditorReplace => "Reemplazar",
         Text::EditorOverwrite => "¿Reemplazar {name}?",
-        Text::EditorChanged => "El archivo cambió en disco. Guarda una copia para conservar ambas versiones.",
-        Text::EditorUnsafe => "No se puede reemplazar este destino de forma segura. Elige otro archivo.",
-        Text::EditorFailed => "No se pudo guardar {name}. Tus cambios siguen abiertos.",
+        Text::EditorChanged => "El archivo cambió en disco.",
+        Text::EditorChangedDetail => "Guarda una copia para conservar ambas versiones.",
+        Text::EditorUnsafe => "No se puede reemplazar este destino de forma segura.",
+        Text::EditorUnsafeDetail => "Elige otro archivo.",
+        Text::EditorFailed => "No se pudo guardar {name}.",
+        Text::EditorFailedDetail => "Tus cambios siguen abiertos.",
         Text::EditorCollision => "Otra pestaña ya tiene abierto este archivo.",
         Text::EditorPending => "¿Guardar los cambios en «{name}»?",
         Text::EditorWaiting => "Esperando a que terminen los guardados…",

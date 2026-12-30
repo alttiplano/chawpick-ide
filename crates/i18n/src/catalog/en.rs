@@ -31,15 +31,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::RevealInExplorer => "Reveal {path} in Explorer",
         Text::CloseTab => "Close tab {name}",
         Text::EditorReload => "Discard edits and reload",
-        Text::EditorLost => "The original file is unavailable. Save a copy to keep your text.",
+        Text::EditorLost => "The original file is unavailable.",
+        Text::EditorLostDetail => "Save a copy to keep your text.",
         Text::EditorRecover => "Recover drafts",
-        Text::EditorRecovery => {
-            "Recover {count} unsaved drafts? Files on disk will stay unchanged. Cancel closes the project and keeps the drafts."
+        Text::EditorRecovery => "Recover {count} unsaved drafts?",
+        Text::EditorRecoveryDetail => {
+            "Files on disk will stay unchanged. Cancel closes the project and keeps the drafts."
         }
-        Text::EditorLocalFailed => "Could not save the editor session or drafts. Retry before leaving.",
-        Text::EditorRecoveryFailed => {
-            "Could not read the drafts. Retry or close the project to keep the original data."
-        }
+        Text::EditorLocalFailed => "Could not save the editor session or drafts.",
+        Text::EditorLocalFailedDetail => "Retry before leaving.",
+        Text::EditorRecoveryFailed => "Could not read the drafts.",
+        Text::EditorRecoveryFailedDetail => "Retry or close the project to keep the original data.",
         Text::EditorSave => "Save",
         Text::EditorStickyScroll => "Sticky Scroll",
         Text::EditorMinimap => "Minimap",
@@ -62,9 +64,12 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorDiscard => "Discard changes",
         Text::EditorReplace => "Replace",
         Text::EditorOverwrite => "Replace {name}?",
-        Text::EditorChanged => "The file changed on disk. Save a copy to keep both versions.",
-        Text::EditorUnsafe => "This destination cannot be replaced safely. Choose a different file.",
-        Text::EditorFailed => "Could not save {name}. Your changes are still open.",
+        Text::EditorChanged => "The file changed on disk.",
+        Text::EditorChangedDetail => "Save a copy to keep both versions.",
+        Text::EditorUnsafe => "This destination cannot be replaced safely.",
+        Text::EditorUnsafeDetail => "Choose a different file.",
+        Text::EditorFailed => "Could not save {name}.",
+        Text::EditorFailedDetail => "Your changes are still open.",
         Text::EditorCollision => "Another tab already has this file open.",
         Text::EditorPending => "Save changes to “{name}”?",
         Text::EditorWaiting => "Waiting for saves to finish…",

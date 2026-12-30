@@ -1,4 +1,4 @@
-use super::{Buffer, DocumentId, Editor, FileRequest, FileVersion, Reply};
+use super::{Buffer, DocumentId, Editor, FileRequest, FileVersion, Reply, prompt::Dialog};
 use app_i18n::{Language, Text};
 use app_project::FileWatch;
 use eframe::egui;
@@ -127,22 +127,12 @@ impl Editor {
             return;
         };
         let Some(doc) = self.documents.get(*id) else { return };
-        let modal = egui::Modal::new(egui::Id::unique("external_change")).show(ctx, |ui| {
-            ui.set_max_width(400.);
-            ui.add(egui::Label::new(doc.path().to_string_lossy()).wrap());
-            ui.label(lang.text(if reply.is_ok() {
-                Text::EditorChanged
-            } else {
-                Text::EditorLost
-            }));
-            ui.horizontal_wrapped(|ui| {
-                [Text::EditorReload, Text::EditorSaveAs, Text::Cancel]
-                    .into_iter()
-                    .find(|key| (*key != Text::EditorReload || reply.is_ok()) && ui.button(lang.text(*key)).clicked())
-            })
-            .inner
-        });
-        if let Some(choice) = modal.inner.or_else(|| modal.should_close().then_some(Text::Cancel)) {
+        let dialog = if reply.is_ok() {
+            Dialog::Changed(doc.path())
+        } else {
+            Dialog::Unavailable(doc.path())
+        };
+        if let Some(choice) = dialog.show(ctx, lang) {
             let (id, reply) = self.external.conflicts.pop().unwrap();
             match choice {
                 Text::EditorReload => {

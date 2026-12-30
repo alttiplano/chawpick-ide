@@ -2,6 +2,7 @@ mod analysis;
 mod closing;
 mod external;
 mod local;
+mod prompt;
 pub(super) use closing::Exit;
 mod saving;
 use crate::ide::OpenMode;
