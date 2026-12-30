@@ -148,7 +148,9 @@ impl Reader {
         if trigger.clicked_by(egui::PointerButton::Primary) {
             trigger.surrender_focus();
         }
-        if keyboard || trigger.clicked() {
+        if keyboard {
+            self.context_at = Some(trigger.rect.left_bottom());
+        } else if trigger.clicked() {
             self.context_at = None;
         } else if code.secondary_clicked() && (!self.blocked || was_open) {
             self.context_at = code.interact_pointer_pos();
@@ -170,17 +172,19 @@ impl Reader {
                 .max_height((ctx.content_rect().height() - 30.).max(60.))
                 .show(ui, |ui| {
                     ui.set_width((ctx.content_rect().width() - 36.).clamp(80., 160.));
-                    let (reveal, jump) =
-                        super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
-                    if reveal.is_some() || jump.is_some() {
-                        self.reveal = reveal;
-                        if let Some(at) = jump {
-                            self.selection = Selection::at(at);
-                            jumped = true;
+                    if self.context_at.is_some() {
+                        let (reveal, jump) =
+                            super::breadcrumbs::show(ui, lang, menu.root, doc.path(), menu.icons, doc.symbols());
+                        if reveal.is_some() || jump.is_some() {
+                            self.reveal = reveal;
+                            if let Some(at) = jump {
+                                self.selection = Selection::at(at);
+                                jumped = true;
+                            }
+                            ui.close();
+                            code.request_focus();
+                            ctx.request_repaint();
                         }
-                        ui.close();
-                        code.request_focus();
-                        ctx.request_repaint();
                     }
                     for (key, hidden, change) in [
                         (Text::EditorMinimap, &mut self.minimap_hidden, &mut self.minimap_change),

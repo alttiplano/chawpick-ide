@@ -525,9 +525,14 @@ fn breadcrumb_jumps_to_method_and_ignores_release_after_edit() {
     draw(&mut docs, vec![]);
     let start = source.find("render").unwrap();
     for name in ["render", "impl Panel"] {
-        let trigger = find(&draw(&mut docs, vec![]), "Editor actions").rect.center();
-        draw(&mut docs, pointer(trigger, Some(true)));
-        draw(&mut docs, pointer(trigger, Some(false)));
+        let code = find(&draw(&mut docs, vec![]), "Code editor").rect.center();
+        for pressed in [true, false] {
+            let mut events = pointer(code, Some(pressed));
+            if let egui::Event::PointerButton { button, .. } = &mut events[1] {
+                *button = egui::PointerButton::Secondary;
+            }
+            draw(&mut docs, events);
+        }
         let widgets = draw(&mut docs, vec![]);
         let label = Language::English.text_with(Text::JumpToSymbol, &[("name", name)]);
         let target = find(&widgets, &label).rect.center();
@@ -816,7 +821,10 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
     draw(modified(Key::A, PRIMARY_MODIFIER));
     draw(pointer(trigger, Some(true)));
     draw(pointer(trigger, Some(false)));
-    let indent = find(&draw(vec![]).0, "Indent").rect.center();
+    let actions = draw(vec![]).0;
+    let reveal = Language::English.text_with(Text::RevealInExplorer, &[("path", "sample.rs")]);
+    assert!(!actions.iter().any(|item| item.text == reveal));
+    let indent = find(&actions, "Indent").rect.center();
     draw(pointer(indent, Some(true)));
     assert_eq!(draw(pointer(indent, Some(false))).1, "    中");
     assert!(!open());
@@ -832,7 +840,9 @@ fn editor_menus_share_commands_and_restore_keyboard_focus() {
         draw(events);
     }
     assert!(open());
-    let redo = find(&draw(vec![]).0, "Redo").rect.center();
+    let context = draw(vec![]).0;
+    assert!(context.iter().any(|item| item.text == reveal));
+    let redo = find(&context, "Redo").rect.center();
     draw(pointer(redo, Some(true)));
     assert_eq!(draw(pointer(redo, Some(false))).1, "    中");
     assert_eq!(draw(modified(Key::Z, PRIMARY_MODIFIER)).1, "中");
