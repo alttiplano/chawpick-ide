@@ -691,8 +691,8 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     h.draw(vec![]);
     assert_eq!(h.dialog.nav.group, Text::AccentColor);
-    h.click("Orange");
-    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Orange);
+    h.click("Blue");
+    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Blue);
 }
 
 #[test]
@@ -946,7 +946,7 @@ fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
     let mut h = Harness::new();
     h.click("Appearance");
     for (theme, label, choice, offset) in [
-        (Theme::Light, "Orange", AccentChoice::Orange, 19.),
+        (Theme::Light, "Blue", AccentChoice::Blue, 19.),
         (Theme::Dark, "Green", AccentChoice::Green, 5.),
     ] {
         h.window.set_theme(theme);
@@ -1625,7 +1625,7 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
         .unwrap()
         .rect;
     let bar_y = default_tab.bottom() - 4.;
-    let accent = Accent::Blue.color(Theme::Dark);
+    let accent = Accent::default().color(Theme::Dark);
     let mut on_default = false;
     for _ in 0..32 {
         h.press(Key::Tab, Modifiers::NONE);
@@ -1781,7 +1781,7 @@ fn wheel_action_focus_marks_the_row_without_covering_the_assigned_color() {
         h.click("Action wheel");
         h.press(Key::ArrowRight, Modifiers::NONE);
         let palette = Palette::for_theme(theme);
-        let accent = Accent::Blue.color(theme);
+        let accent = Accent::default().color(theme);
         for (key, label, fill) in [
             (Key::ArrowDown, "Left panel", palette.control_pressed),
             (Key::ArrowUp, "Settings", palette.background.lerp_to_gamma(accent, 0.16)),

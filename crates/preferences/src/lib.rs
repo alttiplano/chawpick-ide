@@ -437,7 +437,7 @@ mod tests {
         for json in [r#"{"theme":"dark"}"#, r#"{"theme":"dark","accent":"future"}"#] {
             folder.write(json);
             let store = folder.open();
-            assert_eq!(store.preferences().accent, AccentChoice::Blue);
+            assert_eq!(store.preferences().accent, AccentChoice::Orange);
             assert_eq!(store.preferences().theme, ThemeChoice::Dark);
         }
     }
@@ -450,7 +450,7 @@ mod tests {
         store.set_language(Language::Spanish);
         store.set_voice("es-3");
         store.set_theme(ThemeChoice::Light);
-        store.set_accent(AccentChoice::Orange);
+        store.set_accent(AccentChoice::Blue);
         store.set_onboarding_step(OnboardingStep::Appearance);
         store.set_animation_paused(true);
         store.set_music_paused(true);
@@ -463,7 +463,7 @@ mod tests {
             voice: Some("es-3".to_owned()),
             voice_pending: false,
             theme: ThemeChoice::Light,
-            accent: AccentChoice::Orange,
+            accent: AccentChoice::Blue,
             onboarding_step: OnboardingStep::Appearance,
             animation_paused: true,
             music_paused: true,

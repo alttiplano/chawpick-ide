@@ -232,9 +232,9 @@ fn appearance(
         ui.spacing_mut().item_spacing.x = 2.;
         ui.add_space((ui.available_width() - 104.).max(0.));
         for (choice, name) in [
-            (AccentChoice::Blue, Text::AccentBlue),
             (AccentChoice::Orange, Text::AccentOrange),
             (AccentChoice::Green, Text::AccentGreen),
+            (AccentChoice::Blue, Text::AccentBlue),
         ] {
             let accent = crate::app::accent(choice);
             let (rect, response) = ui.allocate_exact_size(vec2(30., style::ROW), Sense::click());

@@ -2,8 +2,8 @@ use egui::{Color32, Context, Id, Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Accent {
-    #[default]
     Blue,
+    #[default]
     Orange,
     Green,
 }
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn changing_accent_updates_both_themes() {
         let ctx = Context::default();
-        assert_eq!(Accent::current(&ctx), Accent::Blue);
+        assert_eq!(Accent::current(&ctx), Accent::Orange);
         for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
             accent.apply(&ctx);
             assert_eq!(Accent::current(&ctx), accent);

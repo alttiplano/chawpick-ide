@@ -408,7 +408,7 @@ mod tests {
         store.close_profile();
         enter(&mut store, WEB, A);
         assert_eq!(store.preferences().pet.name, "private");
-        assert_eq!(store.preferences().accent, AccentChoice::Blue);
+        assert_eq!(store.preferences().accent, AccentChoice::Orange);
         store.close_profile();
         enter(&mut store, "http://localhost:3000", A);
         assert_eq!(store.preferences().pet.name, "");
@@ -449,19 +449,19 @@ mod tests {
         let path = profile::path(dir.path(), &profile::key(WEB, A));
         let lock = path.with_extension("lock");
         fs::create_dir(&lock).unwrap();
-        store.set_accent(AccentChoice::Orange);
+        store.set_accent(AccentChoice::Blue);
         assert_eq!(crate::tests::settle(&store), SaveState::Failed);
         store.close_profile();
         enter(&mut store, WEB, B);
-        assert_eq!(store.preferences().accent, AccentChoice::Blue);
+        assert_eq!(store.preferences().accent, AccentChoice::Orange);
         assert_eq!(store.save_state(), SaveState::Saved);
         assert_eq!(store.restart_save_state(), SaveState::Failed);
         store.close_profile();
         fs::remove_dir(&lock).unwrap();
         enter(&mut store, WEB, A);
-        assert_eq!(store.preferences().accent, AccentChoice::Orange);
+        assert_eq!(store.preferences().accent, AccentChoice::Blue);
         assert_eq!(crate::tests::settle(&store), SaveState::Saved);
-        assert_eq!(crate::file::read(&path).unwrap().accent, AccentChoice::Orange);
+        assert_eq!(crate::file::read(&path).unwrap().accent, AccentChoice::Blue);
     }
 
     #[test]

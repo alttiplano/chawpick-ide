@@ -159,7 +159,7 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);
-                let line = app_design::theme::Accent::Blue
+                let line = app_design::theme::Accent::default()
                     .color(theme)
                     .lerp_to_gamma(egui::Color32::BLACK, 0.18);
                 let lines: Vec<_> = output
@@ -172,7 +172,7 @@ fn only_the_selected_mode_has_a_right_accent_line() {
                     .collect();
                 let skew = vec2(SLANT / 2., 0.);
                 assert_eq!(lines, [[selected.right_top() + skew, selected.right_bottom() - skew]]);
-                let glow = app_design::theme::Accent::Blue
+                let glow = app_design::theme::Accent::default()
                     .color(theme)
                     .lerp_to_gamma(egui::Color32::BLACK, 0.22)
                     .gamma_multiply(0.34);
