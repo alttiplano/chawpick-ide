@@ -66,7 +66,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorUnsafe => "This destination cannot be replaced safely. Choose a different file.",
         Text::EditorFailed => "Could not save {name}. Your changes are still open.",
         Text::EditorCollision => "Another tab already has this file open.",
-        Text::EditorPending => "Save changes to {name} before leaving?",
+        Text::EditorPending => "Save changes to “{name}”?",
         Text::EditorWaiting => "Waiting for saves to finish…",
         Text::EditorExpired => "Your session ended. Resolve unsaved files before signing in again.",
         Text::EditorDirty => "{name}, unsaved changes",

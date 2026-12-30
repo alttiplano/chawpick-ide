@@ -63,7 +63,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorUnsafe => "无法安全替换此目标。请选择其他文件。",
         Text::EditorFailed => "无法保存 {name}。更改仍保留在编辑器中。",
         Text::EditorCollision => "此文件已在另一个标签页中打开。",
-        Text::EditorPending => "离开前保存对 {name} 的更改吗？",
+        Text::EditorPending => "是否保存对“{name}”的更改？",
         Text::EditorWaiting => "正在等待保存完成…",
         Text::EditorExpired => "会话已结束。请先处理未保存的文件，再重新登录。",
         Text::EditorDirty => "{name}，有未保存的更改",

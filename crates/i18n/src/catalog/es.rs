@@ -69,7 +69,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EditorUnsafe => "No se puede reemplazar este destino de forma segura. Elige otro archivo.",
         Text::EditorFailed => "No se pudo guardar {name}. Tus cambios siguen abiertos.",
         Text::EditorCollision => "Otra pestaña ya tiene abierto este archivo.",
-        Text::EditorPending => "¿Guardar los cambios de {name} antes de salir?",
+        Text::EditorPending => "¿Guardar los cambios en «{name}»?",
         Text::EditorWaiting => "Esperando a que terminen los guardados…",
         Text::EditorExpired => "Tu sesión terminó. Resuelve los archivos pendientes antes de volver a iniciar sesión.",
         Text::EditorDirty => "{name}, cambios sin guardar",

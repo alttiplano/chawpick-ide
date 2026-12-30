@@ -1,3 +1,5 @@
+mod prompt;
+
 use super::{DocumentId, Editor};
 use crate::ide::ProjectAction;
 use app_i18n::{Language, Text};
@@ -129,29 +131,23 @@ impl Editor {
         if !self.waiting_for_files() && self.unresolved().is_none() && !self.local_pending() {
             return Some(self.closing.take()?.exit);
         }
-        let modal = egui::Modal::new(egui::Id::unique("editor_exit")).show(ctx, |ui| {
-            ui.set_max_width(360.);
-            if self.waiting_for_files() || self.unresolved().is_none() {
-                ui.label(lang.text(Text::EditorWaiting));
-                return ui.button(lang.text(Text::Cancel)).clicked().then_some(Text::Cancel);
-            }
-            let doc = self.documents.get(self.unresolved()?)?;
-            let name = doc.path().file_name()?.to_string_lossy();
-            ui.label(lang.text_with(Text::EditorPending, &[("name", &name)]));
-            if self
+        let dialog = egui::Modal::new(egui::Id::unique("editor_exit"));
+        let modal = if !self.waiting_for_files()
+            && let Some(id) = self.unresolved()
+        {
+            let doc = self.documents.get(id)?;
+            let duplicate = self
                 .documents
                 .iter()
-                .any(|other| other.id() != doc.id() && other.path().file_name() == doc.path().file_name())
-            {
-                ui.add(egui::Label::new(doc.path().to_string_lossy()).wrap());
-            }
-            ui.horizontal_wrapped(|ui| {
-                [Text::EditorSave, Text::EditorDiscard, Text::Cancel]
-                    .into_iter()
-                    .find(|key| ui.button(lang.text(*key)).clicked())
+                .any(|other| other.id() != doc.id() && other.path().file_name() == doc.path().file_name());
+            prompt::show(dialog, ctx, lang, doc.path(), duplicate)
+        } else {
+            dialog.show(ctx, |ui| {
+                ui.set_max_width(360.);
+                ui.label(lang.text(Text::EditorWaiting));
+                ui.button(lang.text(Text::Cancel)).clicked().then_some(Text::Cancel)
             })
-            .inner
-        });
+        };
         let choice = modal.inner.or_else(|| modal.should_close().then_some(Text::Cancel))?;
         ctx.request_repaint();
         self.decide(choice)
