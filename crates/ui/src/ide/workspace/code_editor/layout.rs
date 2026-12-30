@@ -23,6 +23,7 @@ pub(super) struct Layout {
     font: FontId,
     bold: FontId,
     syntax: &'static Syntax,
+    gutter_line: egui::Color32,
     advance: f32,
     sticky: bool,
     pub(super) stride: f32,
@@ -45,7 +46,13 @@ impl Layout {
         } else {
             font.clone()
         };
+        let divider = Palette::of(ui.ctx()).control_pressed;
         Self {
+            gutter_line: if ui.ctx().theme() == egui::Theme::Dark {
+                divider.gamma_multiply(0.5)
+            } else {
+                divider
+            },
             bold,
             syntax: Syntax::of(ui.ctx()),
             font,
@@ -183,7 +190,7 @@ impl Layout {
                 self.font.clone(),
                 self.syntax.line_number,
             );
-            painter.vline(left - 6., row.y_range(), (1., palette.control_pressed));
+            painter.vline(left - 6., row.y_range(), (1., self.gutter_line));
             ui.painter_at(row).galley(
                 pos2(left, row.center().y - run.galley.size().y / 2.),
                 run.galley,
@@ -275,7 +282,7 @@ impl Layout {
         let end = (viewport.bottom() / self.stride).ceil() as usize + 1;
         let start_col = (viewport.left() / self.advance) as usize;
         let columns = start_col..start_col + (viewport.width() / self.advance).ceil() as usize + 2;
-        painter.vline(left - 6., clip.y_range(), (1., palette.control_pressed));
+        painter.vline(left - 6., clip.y_range(), (1., self.gutter_line));
         for index in first..end.min(document.line_count()) {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
             let row = Rect::from_min_size(
