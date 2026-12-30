@@ -15,9 +15,16 @@ since the merge base. A move covers both the old and new paths.
 | Change into dev | Checks |
 | --- | --- |
 | Documentation only | Check changed Markdown in the selection job |
-| Rust UI source only | Format, lint, build and test |
-| Platform packaging | Affected formats on both CPUs |
-| Shared code, dependencies, workflows, unknown paths or uncertain history | Full suite |
+| Regular Rust source and bundled UI, font or audio assets | Format, Clippy, build and test the workspace on Linux x64 |
+| Cargo manifests, lockfile, build scripts, desktop launcher, audio, window, radar engine or shared updater code | Linux checks plus native builds and tests on all six targets |
+| Windows, macOS or Unix modules | Linux checks plus native checks for the affected platforms |
+| Package-specific updater code | Linux checks and the affected package rehearsals on both CPUs, with native checks for Windows or macOS |
+| Platform packaging scripts and templates | Affected formats on both CPUs |
+| Release identity, app icon, changelog, CI policy, workflows, unknown paths or uncertain history | Full suite |
+
+The selector evaluates the whole pull request on each update. A correction to
+an editor test still includes the checks for any earlier dependency or installer
+changes in that pull request.
 
 Keep `gate` required in branch protection. It checks selection and each job
 result, including skipped jobs. The default `linux-windows-x64` profile requires

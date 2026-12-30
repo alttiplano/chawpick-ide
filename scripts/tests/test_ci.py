@@ -19,14 +19,69 @@ class Policy(unittest.TestCase):
     def setUp(self):
         self.enterContext(redirect_stdout(io.StringIO()))
 
-    def test_dev(self):
+    def test_dev_core_checks_cover_the_workspace(self):
+        paths = [
+            "crates/ui/src/ide/workspace/code_editor/tests.rs",
+            "crates/ui/src/ide/title_bar/left/tools/mod.rs",
+            "crates/ui/src/ide/title_bar/left/tools/radar/mod.rs",
+            "crates/ui/src/ide/title_bar/left/tools/settings/src/lib.rs",
+            "crates/features/development/editor/src/document.rs",
+            "crates/features/development/project/src/session.rs",
+            "crates/shared/design/src/theme/syntax.rs",
+            "crates/i18n/src/catalog/es.rs",
+            "crates/preferences/src/preferences.rs",
+            "assets/icons/layout/panels/explorer/new-file.svg",
+            "assets/fonts/code/SpaceAtún-Regular.ttf",
+            "clippy.toml",
+            "rustfmt.toml",
+        ]
+        expected = {"format", "lint", "build", "test"}
+        self.assertEqual(ci.select("dev", paths), expected)
+        self.assertEqual(ci.select("dev", paths + ["README.md"]), expected | {"docs"})
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(ci.select("dev", [path]), expected)
+        for profile in ci.PROFILES:
+            ci.gate(results(expected), profile, "dev")
+            for job in expected:
+                checks = results(expected)
+                checks[job]["result"] = "failure"
+                with self.assertRaises(ValueError):
+                    ci.gate(checks, profile, "dev")
+
+    def test_dev_native_checks_do_not_require_installers(self):
+        for path, native in [
+            ("Cargo.toml", ci.NATIVE),
+            ("Cargo.lock", ci.NATIVE),
+            ("crates/ui/Cargo.toml", ci.NATIVE),
+            ("apps/chawpick-ide/Cargo.toml", ci.NATIVE),
+            ("apps/chawpick-ide/src/main.rs", ci.NATIVE),
+            ("crates/voice/build.rs", ci.NATIVE),
+            ("crates/audio/src/output.rs", ci.NATIVE),
+            ("crates/shared/window/src/lib.rs", ci.NATIVE),
+            ("crates/ui/src/ide/title_bar/left/tools/radar/engine/src/lib.rs", ci.NATIVE),
+            ("crates/features/development/project/src/operations/windows.rs", {"windows_x64", "windows_arm64"}),
+            ("crates/features/development/project/src/operations/unix.rs", {"macos_intel", "macos_silicon"}),
+        ]:
+            with self.subTest(path=path):
+                jobs = ci.select("dev", [path])
+                self.assertEqual(jobs, ci.CORE | native)
+                self.assertTrue(jobs.isdisjoint({"appimage", "deb"}))
+                self.assertFalse(any(job.endswith("_packages") for job in jobs))
+                ci.gate(results(jobs), "all", "dev")
+
+    def test_dev_docs_and_packages(self):
         for path, expected in [
             ("README.md", {"docs"}),
-            ("crates/ui/src/theme/mod.rs", ci.UI),
-            ("crates/ui/src/ide/title_bar/left/tools/mod.rs", ci.UI),
-            ("crates/ui/src/ide/title_bar/left/tools/radar/mod.rs", ci.UI),
-            ("crates/ui/src/ide/title_bar/left/tools/radar/engine/src/lib.rs", ci.FULL),
-            ("crates/ui/src/ide/title_bar/left/tools/settings/src/lib.rs", ci.FULL),
+            ("crates/ui/src/ide/workspace/editing.md", {"docs"}),
+            ("crates/update/src/restart.rs", ci.CORE | ci.LINUX),
+            ("crates/update/src/appimage/mod.rs", ci.CORE | {"appimage", "linux_arm64_packages"}),
+            ("apps/chawpick-ide/src/appimage.rs", ci.CORE | {"appimage", "linux_arm64_packages"}),
+            ("crates/update/src/bin/chawpick-deb.rs", ci.CORE | {"deb", "linux_arm64_packages"}),
+            ("crates/update/src/deb/helper.rs", ci.CORE | {"deb", "linux_arm64_packages"}),
+            ("crates/update/src/native/windows/recovery.rs", ci.CORE | ci.WINDOWS_NATIVE | ci.WINDOWS),
+            ("crates/update/src/native/macos.rs", ci.CORE | ci.MAC),
+            ("crates/update/src/native/mod.rs", ci.CORE | ci.WINDOWS_NATIVE | ci.WINDOWS | ci.MAC),
             ("packaging/windows/installer.iss", ci.WINDOWS),
             ("scripts/windows/build.py", ci.WINDOWS),
             ("scripts/tests/integration/test-windows-installer.ps1", ci.WINDOWS),
@@ -49,15 +104,17 @@ class Policy(unittest.TestCase):
         git.side_effect = [b"base\n", b"crates/ui/src/old file.rs\0README.md\0scripts/windows/build.py\0"]
         paths = ci.changes("base", "head")
         self.assertIn("--no-renames", git.call_args.args[0])
-        self.assertEqual(ci.select("dev", paths), ci.UI | ci.WINDOWS | {"docs"})
+        self.assertEqual(ci.select("dev", paths), ci.CORE | ci.WINDOWS | {"docs"})
 
     def test_full(self):
         for base in ("main", "", "other"):
             self.assertEqual(ci.select(base, ["README.md"]), ci.FULL)
+            self.assertEqual(ci.select(base, ["crates/ui/src/lib.rs"]), ci.FULL)
             with self.assertRaises(ValueError):
-                ci.gate(results(ci.UI), "linux-windows", base)
-        for path in ("Cargo.lock", "crates/audio/src/lib.rs", "crates/ui/Cargo.toml",
-                     ".github/workflows/ci.yml", "unknown", "CHANGELOG.md"):
+                ci.gate(results(ci.CORE), "linux-windows", base)
+        for path in ("crates/brand/src/lib.rs", "apps/chawpick-ide/src/package.rs",
+                     "assets/app-icon/app-icon.png", "crates/update/src/trusted-keys.bin",
+                     ".github/workflows/ci.yml", "scripts/ci.py", "unknown", "CHANGELOG.md"):
             self.assertEqual(ci.select("dev", ["README.md", path]), ci.FULL | {"docs"})
         self.assertEqual(ci.select("dev", []), ci.FULL)
 
@@ -74,7 +131,7 @@ class Policy(unittest.TestCase):
                 jobs = ci.suite(event, profile)
                 self.assertEqual(jobs & PRODUCERS.keys(), expected)
                 self.assertEqual(sum(len(PRODUCERS[j][2]) for j in expected), count)
-                self.assertTrue(ci.UI | {"linux_x64", "windows_x64"} <= jobs)
+                self.assertTrue(ci.CORE | {"linux_x64", "windows_x64"} <= jobs)
                 ci.gate(results(jobs), profile, "", event)
                 for job in jobs:
                     checks = results(jobs)
@@ -130,16 +187,16 @@ class Policy(unittest.TestCase):
         self.assertIn("::warning::Optional platform check macos_silicon_packages", log.getvalue())
         with self.assertRaises(ValueError):
             ci.gate(checks, "all", "dev")
-        checks = results(ci.UI)
+        checks = results(ci.CORE)
         checks["macos_silicon_packages"]["result"] = "abandoned"
         with self.assertRaises(ValueError):
             ci.gate(checks, "linux-windows", "dev")
 
     def test_invalid_plan(self):
-        for jobs in (set(), {"unknown"}):
+        for jobs in (set(), {"unknown"}, ci.CORE - {"test"}, {"docs", "lint"}):
             with self.assertRaises(ValueError):
                 ci.gate(results(jobs), "linux-windows", "dev")
-        checks = results(ci.UI)
+        checks = results(ci.CORE)
         checks["deb"]["result"] = "success"
         with self.assertRaises(ValueError):
             ci.gate(checks, "linux-windows", "dev")
