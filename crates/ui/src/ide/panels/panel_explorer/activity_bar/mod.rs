@@ -31,13 +31,13 @@ impl ActivityBar {
         let mut rect = Rect::from_min_size(bar.center_top() + vec2(-1.5 * size.x, 1.), size);
         let tabs = [
             (View::Files, Text::ExplorerFiles, FILES, &mut self.files),
-            (View::Search, Text::ExplorerSearch, SEARCH, &mut self.search),
             (
                 View::SourceControl,
                 Text::ExplorerSourceControl,
                 SOURCE_CONTROL,
                 &mut self.source_control,
             ),
+            (View::Search, Text::ExplorerSearch, SEARCH, &mut self.search),
         ]
         .map(|(view, key, source, texture)| {
             let label = language.text(key);

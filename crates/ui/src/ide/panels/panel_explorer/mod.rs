@@ -115,8 +115,8 @@ mod tests {
             find(&first, language.text(Text::Explorer));
             draw(&window, press(egui::Key::Tab));
             for (key, activation) in [
-                (Text::ExplorerSearch, egui::Key::Enter),
-                (Text::ExplorerSourceControl, egui::Key::Space),
+                (Text::ExplorerSourceControl, egui::Key::Enter),
+                (Text::ExplorerSearch, egui::Key::Space),
             ] {
                 draw(&window, press(egui::Key::Tab));
                 let widgets = draw(&window, press(activation));
