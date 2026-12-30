@@ -1,4 +1,4 @@
-use super::{EditorView, ProjectAction};
+use super::super::{EditorView, ProjectAction};
 use crate::ide::file_icons::{Icons, Kind, SIZE};
 use crate::ide::slanted_tab;
 use app_design::theme::{Accent, Palette};
@@ -17,7 +17,7 @@ struct Tab {
 }
 
 #[derive(Default)]
-pub(super) struct Tabs {
+pub(in crate::ide::workspace::code_editor) struct Tabs {
     order: Vec<Tab>,
     recent: Vec<DocumentId>,
     loaded: Vec<DocumentId>,
@@ -25,7 +25,7 @@ pub(super) struct Tabs {
 }
 
 impl Tabs {
-    pub(super) fn contains(&self, id: DocumentId) -> bool {
+    pub(in crate::ide::workspace::code_editor) fn contains(&self, id: DocumentId) -> bool {
         self.loaded.contains(&id)
     }
 
@@ -117,7 +117,7 @@ impl Tabs {
         ))
     }
 
-    pub(super) fn show(
+    pub(in crate::ide::workspace::code_editor) fn show(
         &mut self,
         ui: &mut Ui,
         language: Language,
