@@ -22,7 +22,7 @@ impl Workspace {
         sticky_scroll_hidden: bool,
         motion: app_design::motion::MotionPreference,
     ) {
-        self.reader.animate_minimap = motion == app_design::motion::MotionPreference::Normal;
+        self.reader.animate_overlays = motion == app_design::motion::MotionPreference::Normal;
         self.reader.minimap_hidden = minimap_hidden;
         self.reader.sticky_scroll_hidden = sticky_scroll_hidden;
     }

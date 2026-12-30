@@ -3,6 +3,8 @@ use app_design::theme::{Accent, fonts, syntax::Syntax};
 use std::ops::Range;
 use std::sync::Arc;
 
+pub(super) const MATCH_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(255, 146, 28, 68);
+
 struct Run {
     start: usize,
     x: f32,
@@ -26,6 +28,7 @@ pub(super) struct Layout {
     gutter_line: egui::Color32,
     advance: f32,
     sticky: bool,
+    pub(super) active_match: bool,
     pub(super) stride: f32,
     pub(super) gutter: f32,
     pub(super) extent: Vec2,
@@ -58,6 +61,7 @@ impl Layout {
             font,
             advance,
             sticky,
+            active_match: false,
             stride,
             gutter,
             extent: vec2(width, lines as f32 * stride),
@@ -89,7 +93,15 @@ impl Layout {
                     } else {
                         b
                     };
-                    let color = self.syntax.foreground(ink, inside, false);
+                    let color = if inside && self.active_match {
+                        if ui.ctx().theme() == egui::Theme::Dark {
+                            egui::Color32::from_rgb(255, 193, 107)
+                        } else {
+                            egui::Color32::from_rgb(106, 52, 0)
+                        }
+                    } else {
+                        self.syntax.foreground(ink, inside, false)
+                    };
                     let mut format = egui::TextFormat::simple(font.clone(), color);
                     format.italics = ink.italic;
                     job.append(&run.text[a - start..next - start], 0., format);
@@ -321,7 +333,9 @@ impl Layout {
                 code.rect_filled(
                     Rect::from_x_y_ranges(a..=b, row.y_range()),
                     0.,
-                    if focus {
+                    if self.active_match {
+                        MATCH_FILL
+                    } else if focus {
                         self.syntax.selection
                     } else {
                         self.syntax.inactive_selection

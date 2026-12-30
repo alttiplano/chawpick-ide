@@ -61,7 +61,7 @@ pub(super) struct Reader {
     context_at: Option<egui::Pos2>,
     executor: app_tasks::Executor,
     minimap: minimap::Minimap,
-    pub(super) animate_minimap: bool,
+    pub(super) animate_overlays: bool,
     pub(super) minimap_hidden: bool,
     pub(super) minimap_change: Option<bool>,
     pub(super) sticky_scroll_hidden: bool,
@@ -157,7 +157,6 @@ impl Reader {
         if self.document != Some(document.id()) {
             self.find = None;
         }
-        let reveal = self.find_bar(ui, language, document);
         let mut area = ui.available_rect_before_wrap();
         let map = if !self.minimap_hidden && area.width() >= 440. && area.height() > 1. {
             let width = (area.width() * 0.14).clamp(72., 104.);
@@ -175,6 +174,7 @@ impl Reader {
         if !area.is_positive() {
             return;
         }
+        let reveal = self.find_bar(ui, area, language, document);
         let mut layout = Layout::new(ui, document, size, !self.sticky_scroll_hidden);
         let response = ui
             .interact(area, ui.scope_id().with("reader"), egui::Sense::click_and_drag())
@@ -257,6 +257,10 @@ impl Reader {
             let end = (viewport.bottom() / layout.stride).ceil() as usize + 1;
             document.set_visible_lines(first.saturating_sub(1)..end.min(document.line_count()));
             ui.set_min_size(layout.extent);
+            layout.active_match = self
+                .find
+                .as_ref()
+                .is_some_and(|find| find.is_current_match(self.selection, document));
             layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
             if response.has_focus() && !self.blocked {
                 layout.ime(ui, document, area, viewport, self.selection.caret, &self.input.preedit);
@@ -277,7 +281,7 @@ impl Reader {
         self.offset = output.state.clamped_offset();
         if let (Some(rect), Some(track)) = (map, track) {
             self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
-            track.overlay(ui, self.offset.y, self.animate_minimap);
+            track.overlay(ui, self.offset.y, self.animate_overlays);
         }
         document.set_view(app_editor::persistence::View {
             anchor: self.selection.anchor,

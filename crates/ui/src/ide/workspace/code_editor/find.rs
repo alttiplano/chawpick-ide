@@ -1,3 +1,4 @@
+mod bar;
 use super::{Document, Key, Language, Reader, Selection, Text, Ui, egui, selection::primary};
 use app_tasks::{Executor, Group, Priority};
 use std::sync::mpsc;
@@ -23,6 +24,7 @@ pub(super) struct Find {
     index: usize,
     error: bool,
     fresh: bool,
+    opened_at: Option<f64>,
 }
 
 fn field() -> egui::Id {
@@ -53,20 +55,22 @@ impl Reader {
             index: 0,
             error: false,
             fresh: true,
+            opened_at: None,
         });
     }
 
-    pub(super) fn find_bar(&mut self, ui: &mut Ui, lang: Language, doc: &Document) -> bool {
+    pub(super) fn find_bar(&mut self, ui: &mut Ui, area: egui::Rect, lang: Language, doc: &Document) -> bool {
         let focused = self.field_focused(ui.ctx());
-        let code = self.id.is_some_and(|id| ui.memory(|m| m.has_focus(id)));
+        let active = |id| self.id == Some(id) || (self.find.is_some() && bar::owns(id));
+        let code = ui.memory(|m| m.focused().is_some_and(active));
         // egui clears keyboard focus at the start of an Escape frame.
         let lost_on_escape = self.find.is_some()
             && ui.input(|i| i.key_pressed(Key::Escape))
-            && ui.memory(|m| m.had_focus_last_frame(field()) || self.id.is_some_and(|id| m.had_focus_last_frame(id)));
+            && ui.memory(|m| bar::had_focus(m) || self.id.is_some_and(|id| m.had_focus_last_frame(id)));
         let mut escape = false;
         let mut step = None;
         let mut open = None;
-        if !self.blocked && (focused || code || lost_on_escape) && !self.composing(ui.ctx()) {
+        if !self.blocked && (code || lost_on_escape) && !self.composing(ui.ctx()) {
             ui.input_mut(|i| {
                 i.events.retain(|e| {
                     let egui::Event::Key {
@@ -100,126 +104,129 @@ impl Reader {
         let mut close = false;
         let mut reveal = false;
         let line = find.mode == Mode::Line;
-        let label = lang.text(if line { Text::EditorGo } else { Text::EditorFind });
-        let fresh = std::mem::take(&mut find.fresh);
-        if fresh && !self.blocked {
-            ui.memory_mut(|m| m.request_focus(field()));
-        }
+
         if find.revision != doc.revision() {
             find.revision = doc.revision();
             find.initial = self.selection;
             find.restart(doc, &self.executor, ui.ctx());
         }
-        ui.add_enabled_ui(!self.blocked, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let caption = ui.label(label);
-                let mut out = egui::TextEdit::singleline(&mut find.query)
-                    .id(field())
-                    .desired_width(170_f32.min(ui.available_width().max(50.)))
-                    .char_limit(4096)
-                    .return_key(None)
-                    .show(ui);
-                egui::Response::clone(&out.response).labelled_by(caption.id);
-                if fresh {
-                    use egui::text::{CCursor, CCursorRange};
-                    out.state.cursor.set_char_range(Some(CCursorRange::two(
-                        CCursor::new(0),
-                        CCursor::new(find.query.chars().count()),
-                    )));
-                    out.state.store(ui.ctx(), field());
-                }
-                if fresh || out.response.changed() {
-                    find.restart(doc, &self.executor, ui.ctx());
-                }
-                if line {
-                    if ui.button(lang.text(Text::EditorJump)).clicked() {
-                        step = Some(false)
+        let (overlay, width) = bar::overlay(ui, area, find, self.animate_overlays);
+        overlay.show(ui.ctx(), |ui| {
+            ui.set_clip_rect(area);
+            ui.set_width(width);
+            // The first Area pass is invisible and would surrender the field's focus.
+            if ui.is_sizing_pass() {
+                ui.set_height(40.);
+                ui.ctx().request_discard("editor search bar sizing");
+                return;
+            }
+            let fresh = !self.blocked && std::mem::take(&mut find.fresh);
+            if self.blocked {
+                ui.disable();
+            } else if fresh {
+                ui.memory_mut(|m| m.request_focus(field()));
+            }
+            bar::frame(ui).show(ui, |ui| {
+                let mut message = None;
+                ui.horizontal(|ui| {
+                    let (mut out, counter) = bar::input(ui, lang, find);
+                    if fresh {
+                        use egui::text::{CCursor, CCursorRange};
+                        out.state.cursor.set_char_range(Some(CCursorRange::two(
+                            CCursor::new(0),
+                            CCursor::new(find.query.chars().count()),
+                        )));
+                        out.state.store(ui.ctx(), field());
                     }
-                    if step.is_some() {
-                        match find
-                            .query
-                            .trim()
-                            .parse::<usize>()
-                            .ok()
-                            .filter(|n| (1..=doc.line_count()).contains(n))
-                        {
-                            Some(n) => {
-                                self.selection = Selection::at(doc.line_to_char(n - 1).unwrap());
-                                close = true;
+                    if fresh || out.response.changed() {
+                        find.restart(doc, &self.executor, ui.ctx());
+                    }
+                    if line {
+                        if bar::button(ui, lang, bar::Action::Jump, true) {
+                            step = Some(false)
+                        }
+                        if step.is_some() {
+                            match find
+                                .query
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|n| (1..=doc.line_count()).contains(n))
+                            {
+                                Some(n) => {
+                                    self.selection = Selection::at(doc.line_to_char(n - 1).unwrap());
+                                    close = true;
+                                    reveal = true;
+                                }
+                                None => {
+                                    find.error = true;
+                                    out.response.request_focus()
+                                }
+                            }
+                        }
+                        if find.error {
+                            message =
+                                Some(lang.text_with(Text::EditorLineError, &[("end", &doc.line_count().to_string())]));
+                        }
+                    } else {
+                        if let Some(task) = &find.pending {
+                            match task.rx.try_recv() {
+                                Ok(hits) => {
+                                    find.pending = None;
+                                    find.hits = hits;
+                                    find.index = find.hits.count_before(find.initial.range().start);
+                                    if find.index == find.hits.len() {
+                                        find.index = 0;
+                                    }
+                                    reveal = fresh || focused;
+                                }
+                                Err(mpsc::TryRecvError::Disconnected) => {
+                                    find.pending = None;
+                                    find.error = true;
+                                }
+                                Err(mpsc::TryRecvError::Empty) => {}
+                            }
+                        }
+                        let count = find.hits.len();
+                        for (back, action) in [(true, bar::Action::Previous), (false, bar::Action::Next)] {
+                            if bar::button(ui, lang, action, count > 0) {
+                                step = Some(back);
+                                out.response.request_focus();
+                            }
+                        }
+                        if count > 0 {
+                            if let Some(back) = step {
+                                find.index = (find.index + if back { count - 1 } else { 1 }) % count;
                                 reveal = true;
                             }
-                            None => {
-                                find.error = true;
-                                out.response.request_focus()
+                            if reveal {
+                                let at = find.hits.position(find.index).unwrap();
+                                self.selection = Selection::at(at + find.query.chars().count());
+                                self.selection.anchor = at;
                             }
-                        }
-                    }
-                    if find.error {
-                        ui.colored_label(
-                            super::Palette::of(ui.ctx()).danger,
-                            lang.text_with(Text::EditorLineError, &[("end", &doc.line_count().to_string())]),
-                        );
-                    }
-                } else {
-                    if let Some(task) = &find.pending {
-                        match task.rx.try_recv() {
-                            Ok(hits) => {
-                                find.pending = None;
-                                find.hits = hits;
-                                find.index = find.hits.count_before(find.initial.range().start);
-                                if find.index == find.hits.len() {
-                                    find.index = 0;
-                                }
-                                reveal = fresh || focused;
+                            let matches = lang.text_with(
+                                Text::EditorMatches,
+                                &[
+                                    ("current", &(find.index + 1).to_string()),
+                                    ("total", &count.to_string()),
+                                ],
+                            );
+                            if !bar::counter(ui, counter, &matches) {
+                                message = Some(matches);
                             }
-                            Err(mpsc::TryRecvError::Disconnected) => {
-                                find.pending = None;
-                                find.error = true;
-                            }
-                            Err(mpsc::TryRecvError::Empty) => {}
+                        } else if find.error {
+                            message = Some(lang.text(Text::EditorSearchError).to_owned());
+                        } else if find.pending.is_none() && !find.query.is_empty() {
+                            message = Some(lang.text(Text::EditorNoMatch).to_owned());
                         }
                     }
-                    let count = find.hits.len();
-                    for (back, text) in [(true, Text::NotePreviousMatch), (false, Text::NoteNextMatch)] {
-                        let button = ui
-                            .add_enabled(count > 0, egui::Button::new(if back { "↑" } else { "↓" }))
-                            .on_hover_text(lang.text(text));
-                        button
-                            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, count > 0, lang.text(text)));
-                        if button.clicked() {
-                            step = Some(back);
-                            out.response.request_focus();
-                        }
-                    }
-                    if count > 0 {
-                        if let Some(back) = step {
-                            find.index = (find.index + if back { count - 1 } else { 1 }) % count;
-                            reveal = true;
-                        }
-                        if reveal {
-                            let at = find.hits.position(find.index).unwrap();
-                            self.selection = Selection::at(at + find.query.chars().count());
-                            self.selection.anchor = at;
-                        }
-                        ui.label(lang.text_with(
-                            Text::EditorMatches,
-                            &[
-                                ("current", &(find.index + 1).to_string()),
-                                ("total", &count.to_string()),
-                            ],
-                        ));
-                    } else if find.error {
-                        ui.label(lang.text(Text::EditorSearchError));
-                    } else if find.pending.is_none() && !find.query.is_empty() {
-                        ui.label(lang.text(Text::EditorNoMatch));
-                    }
+                    close |= bar::button(ui, lang, bar::Action::Close, true);
+                });
+                if let Some(message) = message {
+                    let palette = super::Palette::of(ui.ctx());
+                    ui.colored_label(if find.error { palette.danger } else { palette.muted }, message);
                 }
-                let dismiss = ui.button(lang.text(Text::Close));
-                if dismiss.clicked() {
-                    dismiss.surrender_focus();
-                    close = true;
-                }
-            })
+            });
         });
         if escape || close {
             self.find = None;
@@ -232,6 +239,14 @@ impl Reader {
 }
 
 impl Find {
+    pub(super) fn is_current_match(&self, selection: Selection, doc: &Document) -> bool {
+        let range = selection.range();
+        !range.is_empty()
+            && self.revision == doc.revision()
+            && self.hits.position(self.index) == Some(range.start)
+            && range.len() == self.query.chars().count()
+    }
+
     fn restart(&mut self, doc: &Document, executor: &Executor, ctx: &egui::Context) {
         self.pending = None;
         self.hits = Default::default();
@@ -276,11 +291,11 @@ fn stale_search_is_dropped_on_revision_change() {
     reader.open_find(Mode::Find, d);
     let window = crate::test_support::Window::new(crate::MIN_SIZE, 1., 1.);
     window.run(vec![], |ui| {
-        reader.find_bar(ui, Language::English, d);
+        reader.find_bar(ui, ui.available_rect_before_wrap(), Language::English, d);
     });
     d.replace(0..3, "x");
     window.run(vec![], |ui| {
-        reader.find_bar(ui, Language::English, d);
+        reader.find_bar(ui, ui.available_rect_before_wrap(), Language::English, d);
     });
     let f = reader.find.as_ref().unwrap();
     assert_eq!(f.revision, d.revision());
