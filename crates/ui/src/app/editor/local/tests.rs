@@ -88,6 +88,79 @@ fn offered(editor: &Editor) -> bool {
 }
 
 #[test]
+fn approved_window_close_does_not_restore_tabs_or_cancel_the_native_close() {
+    let dir = project_tempdir();
+    let root = dir.path();
+    let profile = root.join("profile");
+    let project = project(root);
+    let window = crate::test_support::Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let ctx = window.context();
+    let mut e = editor(&profile);
+    wait(&mut e, &project, ready);
+    open(&mut e, &root.join("file"));
+    let id = e.documents.active().unwrap().id();
+    assert!(e.intercept_close(false));
+    e.request_exit(Exit::Window);
+    e.checkpoint(ctx, false);
+    assert!(e.decide(Text::EditorWaiting).is_none());
+    wait(&mut e, &project, ready);
+    let output = window.run(vec![], |ui| {
+        if let Some(Exit::Window) = e.dialogs(ui.ctx(), app_i18n::Language::English) {
+            e.finish_window_close(ui.ctx());
+        }
+    });
+    assert_eq!(output.commands, [egui::ViewportCommand::Close]);
+
+    // The native Close command returns as an input event on a later frame.
+    for _ in 0..3 {
+        e.poll(&project);
+        e.checkpoint(ctx, false);
+        assert!(!e.intercept_close(false));
+        assert!(!e.restoring_tabs());
+        assert_eq!(e.documents.active().unwrap().id(), id);
+        assert!(e.view(14).blocked);
+    }
+    drop(e);
+    let mut next = editor(&profile);
+    wait(&mut next, &project, ready);
+    assert_eq!(next.documents.active().unwrap().path(), root.join("file"));
+    assert!(!next.view(14).blocked);
+}
+
+#[test]
+fn cancelling_window_close_keeps_edits_and_final_discard_cannot_recreate_drafts() {
+    let dir = project_tempdir();
+    let root = dir.path();
+    let profile = root.join("profile");
+    let project = project(root);
+    let ctx = egui::Context::default();
+    let mut e = editor(&profile);
+    wait(&mut e, &project, ready);
+    let file = root.join("file");
+    open(&mut e, &file);
+    e.documents.active_mut().unwrap().replace(0..0, "edit");
+    e.request_exit(Exit::Window);
+    assert!(e.decide(Text::Cancel).is_none());
+    assert!(e.intercept_close(false));
+    assert!(!e.view(14).blocked);
+    e.checkpoint(&ctx, true);
+    wait(&mut e, &project, ready);
+
+    e.request_exit(Exit::Window);
+    assert!(e.decide(Text::EditorDiscard).is_none());
+    e.checkpoint(&ctx, false);
+    assert!(e.intercept_close(false));
+    wait(&mut e, &project, ready);
+    assert!(matches!(e.decide(Text::EditorWaiting), Some(Exit::Window)));
+    e.finish_window_close(&ctx);
+    assert!(!e.intercept_close(false));
+    e.checkpoint(&ctx, true);
+    assert!(ready(&e));
+    assert!(Store::new(&profile, root).drafts::<FileVersion>().unwrap().is_empty());
+    assert_eq!(fs::read(file).unwrap(), b"abcde");
+}
+
+#[test]
 fn crash_recovers_only_the_last_generation_after_consent_and_leaves_disk_and_other_profile_intact() {
     let dir = project_tempdir();
     let root = dir.path();
