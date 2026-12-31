@@ -497,9 +497,13 @@ fn project_name_follows_the_accent_without_an_icon_when_collapsed_and_reopened()
                     view.show(ui, Language::English, tree, &mut Default::default());
                 });
                 assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
+                let expected = match theme {
+                    egui::Theme::Dark => accent.color(theme).lerp_to_gamma(Palette::for_theme(theme).muted, 0.15),
+                    egui::Theme::Light => accent.color(theme),
+                };
                 assert!(out.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Text(t) if t.galley.text() == name
-                        && t.galley.job.sections[0].format.color == accent.color(theme)
+                        && t.galley.job.sections[0].format.color == expected
                 )));
                 assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
@@ -1331,7 +1335,11 @@ fn ignored_names_use_muted_text_in_both_themes() {
             view.show(ui, Language::English, tree, &mut Default::default());
         });
         let palette = Palette::of(window.context());
-        for (name, color) in [("node_modules", palette.muted), (".gitignore", palette.foreground)] {
+        let (ignored, normal) = match theme {
+            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(232, 230, 227)),
+            egui::Theme::Light => (palette.muted, palette.foreground),
+        };
+        for (name, color) in [("node_modules", ignored), (".gitignore", normal)] {
             find(&output.widgets, name);
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                 egui::Shape::Text(text) if text.galley.text() == name && text.galley.job.sections[0].format.color == color
