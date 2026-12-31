@@ -50,7 +50,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
         PanelSizes {
             agents_width: Some(278),
             explorer_width: Some(341),
-            bottom_height: Some(245)
+            bottom_height: Some(296)
         }
     );
     drop(store);
@@ -106,7 +106,7 @@ fn temporary_limits_and_profile_changes_do_not_leak_cached_dimensions() {
     let defaults = draw(&window, &mut next, vec![]);
     assert_eq!(defaults.left(), 240.);
     assert_eq!(defaults.right(), crate::INITIAL_SIZE.x - 294.);
-    assert_eq!(defaults.bottom(), crate::INITIAL_SIZE.y - 200.);
+    assert_eq!(defaults.bottom(), crate::INITIAL_SIZE.y - 251.);
     assert_eq!(next.sizes, PanelSizes::default());
     assert_eq!(draw(&window, &mut panels, vec![]), original);
 }

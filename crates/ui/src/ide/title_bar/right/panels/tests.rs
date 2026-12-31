@@ -83,6 +83,7 @@ fn bottom_panel_resizes_between_the_sides_and_restores_its_height() {
             assert!(heading.left() >= closed.left() && heading.right() <= closed.right());
             assert_eq!(open.width(), closed.width());
             assert!(open.height() >= 120. && open.height() < closed.height());
+            assert!((closed.height() - open.height() - closed.height() * 0.33).abs() < 1.);
 
             let start = open.center_bottom();
             let end = start + vec2(0., 40.);
