@@ -731,7 +731,7 @@ fn cloud_button_follows_only_cloud_confirmation_and_respects_reduced_motion() {
                     save::button(ui, footer, footer.left(), lang, &note, animate);
                 })
             };
-            for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+            for accent in Accent::ALL {
                 accent.apply(window.context());
                 let out = draw(LocalSave::Saved, CloudSave::default(), false);
                 let center = find(&out.widgets, lang.text(Text::NoteSave)).rect.center();

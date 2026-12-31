@@ -9,6 +9,7 @@ pub enum AccentChoice {
     #[default]
     Orange,
     Green,
+    Fuchsia,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

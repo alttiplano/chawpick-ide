@@ -53,7 +53,7 @@ fn active_accent_fades_at_both_tips_and_stays_inside_the_tab() {
         assert_eq!(intensity(left, corner, bottom, bottom), 0.);
         assert_eq!(intensity(left, corner, bottom, corner), 1.);
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
-            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+            for accent in Accent::ALL {
                 let mesh = tab_glow(left, corner, bottom, accent.color(theme));
                 assert!(mesh.is_valid());
                 for v in &mesh.vertices {

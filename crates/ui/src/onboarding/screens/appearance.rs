@@ -11,7 +11,7 @@ use eframe::egui::{
 
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
-use crate::onboarding::{components::navigation, flow::Step, layout};
+use crate::onboarding::{flow::Step, layout, widgets::navigation};
 use app_design::theme;
 
 const OPTIONS: [(ThemeChoice, Text); 3] = [

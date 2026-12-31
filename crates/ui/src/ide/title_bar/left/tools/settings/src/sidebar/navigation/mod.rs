@@ -87,7 +87,7 @@ fn sidebar_selection_uses_an_accent_marker_and_a_neutral_subgroup() {
     for theme in [Theme::Light, Theme::Dark] {
         window.set_theme(theme);
         let palette = Palette::for_theme(theme);
-        for accent in [Accent::Blue, Accent::Green, Accent::Orange] {
+        for accent in Accent::ALL {
             for in_content in [false, true] {
                 let output = window.run(vec![], |ui| {
                     accent.apply(ui.ctx());

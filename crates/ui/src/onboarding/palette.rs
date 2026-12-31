@@ -42,7 +42,10 @@ const DARK: Palette = Palette {
     contour_lifted_alpha: 0.85,
     orb_glow:             1.0,
     mark_opacity:         0.6,
-    playback_fill:        Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x13, 184),
+    playback_fill:        {
+        let bg = theme::Palette::for_theme(Theme::Dark).background;
+        Color32::from_rgba_unmultiplied_const(bg.r(), bg.g(), bg.b(), 184)
+    },
     playback_border:      Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 18),
     playback_icon:        Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 191),
 };

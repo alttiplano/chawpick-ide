@@ -1,6 +1,6 @@
-use crate::onboarding::components::navigation;
 use crate::onboarding::palette::Palette;
 use crate::onboarding::style;
+use crate::onboarding::widgets::navigation;
 use app_design::theme;
 use app_i18n::{Language, Text};
 use eframe::egui::{FontId, Galley, Pos2, Rect, Ui, Vec2, pos2, text::LayoutJob, vec2};

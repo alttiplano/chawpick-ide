@@ -47,7 +47,14 @@ impl Editor {
     }
 
     pub(in crate::app) fn intercept_close(&self, reopening: bool) -> bool {
-        !reopening && self.protected()
+        !reopening && !self.window_close_approved && self.protected()
+    }
+
+    pub(in crate::app) fn finish_window_close(&mut self, ctx: &egui::Context) {
+        // Close comes back as input on a later frame. Clearing the project here
+        // would restart tab restoration and cause that close to be vetoed.
+        self.window_close_approved = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     pub(in crate::app) fn request_exit(&mut self, exit: Exit) {

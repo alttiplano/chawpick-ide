@@ -1,19 +1,20 @@
-mod breadcrumbs;
-mod caret;
-mod find;
-mod layout;
-mod menu;
-mod minimap;
-mod selection;
-mod tabs;
+mod components;
+mod input;
+mod renderer;
 use super::{EditorView, ProjectAction};
-use app_design::theme::Palette;
+use app_design::theme::{Palette, syntax::Syntax};
 use app_editor::{Document, DocumentId};
 use app_i18n::{Language, Text};
 use app_project::ReadError;
+use components::{find, menu, minimap, tabs};
 use eframe::egui::{self, FontId, Key, Rect, Ui, Vec2, pos2, vec2};
-use layout::Layout;
-use selection::Selection;
+use input::{Input, Selection};
+use renderer::Layout;
+
+// Keep location cues closer to the code palette than to the full-strength caret.
+fn secondary_accent(syntax: &Syntax) -> egui::Color32 {
+    syntax.ink("", "keyword").color.lerp_to_gamma(syntax.line_number, 0.35)
+}
 
 pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> Option<ProjectAction> {
     let (message, color, retry) = if let Some((file, error, mode)) = view.failure {
@@ -58,7 +59,7 @@ pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
     pub(super) id: Option<egui::Id>,
     input: Input,
-    blink: Option<caret::Blink>,
+    caret: renderer::Caret,
     find: Option<find::Find>,
     context_at: Option<egui::Pos2>,
     executor: app_tasks::Executor,
@@ -75,12 +76,6 @@ pub(super) struct Reader {
     blocked: bool,
     document: Option<DocumentId>,
     offset: Vec2,
-}
-
-#[derive(Default)]
-struct Input {
-    preedit: String,
-    save: Option<ProjectAction>,
 }
 
 impl Reader {
@@ -120,25 +115,7 @@ impl Reader {
         );
         self.positions.retain(|id, _| self.tabs.contains(*id));
         if !composing && !self.field_focused(ui.ctx()) && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
-            ui.input_mut(|i| {
-                i.events.retain(|event| {
-                    if let egui::Event::Key {
-                        key: Key::S,
-                        pressed: true,
-                        repeat,
-                        modifiers,
-                        ..
-                    } = event
-                        && selection::primary(*modifiers)
-                    {
-                        if !repeat {
-                            self.input.save = Some(ProjectAction::SaveFile(document.snapshot(), modifiers.shift));
-                        }
-                        return false;
-                    }
-                    true
-                })
-            });
+            self.input.handle_remaining_save(ui, document);
         }
         self.input.save.take().or(action)
     }
@@ -274,12 +251,30 @@ impl Reader {
             let end = (viewport.bottom() / layout.stride).ceil() as usize + 1;
             document.set_visible_lines(first.saturating_sub(1)..end.min(document.line_count()));
             ui.set_min_size(layout.extent);
-            layout.active_match = self
+            let active_match = self
                 .find
                 .as_ref()
                 .is_some_and(|find| find.is_current_match(self.selection, document));
-            let caret = layout.paint(ui, document, area.min, viewport, self.selection, response.has_focus());
-            self.paint_caret(ui, document, caret, layout.syntax.caret);
+            let highlight = renderer::Highlight {
+                caret: self.selection.caret,
+                range: self.selection.range(),
+                active_match,
+                copy_progress: self.input.copy_progress(
+                    ui,
+                    document,
+                    self.selection,
+                    self.animate_overlays && !self.blocked,
+                ),
+            };
+            let caret = layout.paint(ui, document, area.min, viewport, highlight, response.has_focus());
+            self.caret.paint(
+                ui,
+                caret,
+                layout.syntax.caret,
+                (document.id(), document.revision(), self.selection.caret),
+                self.animate_overlays && !self.blocked && self.input.preedit.is_empty(),
+            );
+
             if response.has_focus() && !self.blocked {
                 layout.ime(ui, document, area, viewport, self.selection.caret, &self.input.preedit);
             }
@@ -298,7 +293,8 @@ impl Reader {
         });
         self.offset = output.state.clamped_offset();
         if let (Some(rect), Some(track)) = (map, track) {
-            self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
+            self.minimap
+                .paint(ui, rect, area.bottom(), document, &self.executor, &layout);
             track.overlay(ui, self.offset.y, self.animate_overlays);
             if let Some(find) = &self.find {
                 find.paint_markers(ui, rect);

@@ -5,8 +5,8 @@ use crate::onboarding::style;
 use crate::test_support::{Widget, Window, find, press};
 use app_design::theme;
 use app_i18n::Text;
-use components::navigation;
 use eframe::egui::{Key, Modifiers, Rect, Vec2, accesskit, pos2, vec2};
+use widgets::navigation;
 
 // Physical pixels at 100% display scaling.
 const SMALLEST: Vec2 = vec2(640.0, 400.0);

@@ -227,7 +227,7 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     finish(&mut session, Some(id));
     draw(&mut view, &session, press(egui::Key::ArrowRight));
     assert_eq!(view.selected, Some(2));
-    for accent in [Accent::Green, Accent::Orange, Accent::Blue] {
+    for accent in Accent::ALL {
         accent.apply(window.context());
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
@@ -258,9 +258,13 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let draw = |panels: &mut Panels, window: &Window, session: &Session, events| {
         let mut load = None;
         let out = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) =
-                panels.show(ui, Language::English, session.tree(), &mut Default::default())
-            {
+            if let Some(ProjectAction::LoadChildren(id)) = panels.show(
+                ui,
+                Language::English,
+                app_preferences::Mode::Code,
+                session.tree(),
+                &mut Default::default(),
+            ) {
                 load = Some(id);
             }
         });
@@ -491,15 +495,19 @@ fn project_name_follows_the_accent_without_an_icon_when_collapsed_and_reopened()
         let mut view = ProjectView::default();
         view.set_root(Some(tree.root().id()));
         for expanded in [true, false, true] {
-            for accent in [Accent::Orange, Accent::Green, Accent::Blue] {
+            for accent in Accent::ALL {
                 accent.apply(window.context());
                 let out = window.run(vec![], |ui| {
                     view.show(ui, Language::English, tree, &mut Default::default());
                 });
                 assert_eq!(view.expanded.contains_key(&tree.root().id()), expanded);
+                let expected = match theme {
+                    egui::Theme::Dark => accent.color(theme).lerp_to_gamma(Palette::for_theme(theme).muted, 0.15),
+                    egui::Theme::Light => accent.color(theme),
+                };
                 assert!(out.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Text(t) if t.galley.text() == name
-                        && t.galley.job.sections[0].format.color == accent.color(theme)
+                        && t.galley.job.sections[0].format.color == expected
                 )));
                 assert!(!out.shapes.iter().any(|item| matches!(&item.shape,
                     egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
@@ -985,9 +993,13 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
     let draw = |panels: &mut Panels, session: &mut Session, window: &Window, events| {
         let mut load = None;
         let widgets = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) =
-                panels.show(ui, Language::English, session.tree(), &mut Default::default())
-            {
+            if let Some(ProjectAction::LoadChildren(id)) = panels.show(
+                ui,
+                Language::English,
+                app_preferences::Mode::Code,
+                session.tree(),
+                &mut Default::default(),
+            ) {
                 load = Some(id);
             }
         });
@@ -1102,7 +1114,13 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
         let mut draw = |panels: &mut Panels, project: &Session| {
             let mut load = None;
             let widgets = window.frame(vec![], |ui| {
-                match panels.show(ui, Language::English, project.tree(), &mut icons) {
+                match panels.show(
+                    ui,
+                    Language::English,
+                    app_preferences::Mode::Code,
+                    project.tree(),
+                    &mut icons,
+                ) {
                     Some(ProjectAction::LoadChildren(id)) => load = Some(id),
                     None => {}
                     _ => panic!("revealing a path must only load directories"),
@@ -1331,7 +1349,11 @@ fn ignored_names_use_muted_text_in_both_themes() {
             view.show(ui, Language::English, tree, &mut Default::default());
         });
         let palette = Palette::of(window.context());
-        for (name, color) in [("node_modules", palette.muted), (".gitignore", palette.foreground)] {
+        let (ignored, normal) = match theme {
+            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(223, 220, 217)),
+            egui::Theme::Light => (palette.muted, palette.foreground),
+        };
+        for (name, color) in [("node_modules", ignored), (".gitignore", normal)] {
             find(&output.widgets, name);
             assert!(output.shapes.iter().any(|item| matches!(&item.shape,
                 egui::Shape::Text(text) if text.galley.text() == name && text.galley.job.sections[0].format.color == color

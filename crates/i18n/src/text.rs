@@ -22,6 +22,9 @@ texts! {
     // Workspace modes and panels
     CodeMode,
     ZenMode,
+    ZenPlanning,
+    ZenThread,
+    ZenNewChat,
     HideLeftPanel,
     ShowLeftPanel,
     BottomPanel,
@@ -263,6 +266,7 @@ texts! {
     AccentBlue,
     AccentOrange,
     AccentGreen,
+    AccentFuchsia,
     LanguageAndVoice,
     Voice,
     VoiceNone,

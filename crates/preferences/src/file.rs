@@ -502,6 +502,21 @@ mod tests {
     }
 
     #[test]
+    fn accent_keys_round_trip_without_replacing_other_fields() {
+        for (choice, key) in [
+            (AccentChoice::Orange, "orange"),
+            (AccentChoice::Green, "green"),
+            (AccentChoice::Blue, "blue"),
+            (AccentChoice::Fuchsia, "fuchsia"),
+        ] {
+            let json = saved_over(Some(r#"{"format":1,"theme":"dark"}"#), &[Change::Accent(choice)]).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["accent"], key);
+            assert_eq!(parse(&json).accent, choice);
+            assert_eq!(parse(&json).theme, ThemeChoice::Dark);
+        }
+    }
+
+    #[test]
     fn saved_choices_read_back() {
         let changes = [
             Change::Language(Language::SimplifiedChinese),

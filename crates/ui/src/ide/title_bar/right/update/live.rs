@@ -92,6 +92,12 @@ impl Updates {
     pub(crate) fn reopened(&self) -> bool {
         self.client.as_ref().is_some_and(|c| c.status() == Status::Reopened)
     }
+    pub(crate) fn blocks_close(&self) -> bool {
+        matches!(
+            self.client.as_ref().map(Client::status),
+            Some(Status::Installing | Status::Restarting)
+        )
+    }
     pub(crate) fn waiting_for_editor(&self) -> bool {
         self.restart.requested && self.client.as_ref().is_some_and(|c| c.status() == Status::Installed)
     }
@@ -132,9 +138,7 @@ impl Updates {
             self.sync_status();
         }
         let status = self.client.as_ref().map(Client::status);
-        if matches!(status, Some(Status::Installing | Status::Restarting))
-            && ctx.input(|i| i.viewport().close_requested())
-        {
+        if self.blocks_close() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
         }
         match status {

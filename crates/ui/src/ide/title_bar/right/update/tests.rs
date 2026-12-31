@@ -473,7 +473,7 @@ fn live_offer_uses_the_same_primary_action_for_every_native_package() {
 fn update_button_text_stays_readable_in_both_themes() {
     for theme in [Theme::Light, Theme::Dark] {
         let palette = Palette::for_theme(theme);
-        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+        for accent in Accent::ALL {
             assert!(contrast(accent.color(theme), palette.background) >= 4.5);
         }
     }

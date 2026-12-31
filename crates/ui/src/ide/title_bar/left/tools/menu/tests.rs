@@ -101,6 +101,11 @@ fn menu_fits_and_only_exposes_available_updates() {
                     Text::LightTheme
                 };
                 let button = find(&out.widgets, language.text(theme_key)).rect;
+                let label = find(&out.widgets, language.text(Text::AccentColor)).rect;
+                let first = find(&out.widgets, language.text(Text::AccentOrange)).rect;
+                let last = find(&out.widgets, language.text(Text::AccentFuchsia)).rect;
+                assert!(label.right() <= first.left() && last.right() <= button.right());
+                assert_eq!(first.center().y, last.center().y);
                 let side = find(&out.widgets, language.text(Text::AgentsLeft)).rect;
                 assert_eq!(side.right(), button.right());
                 assert_eq!(side.height(), button.height());
@@ -186,7 +191,7 @@ fn keyboard_switches_agents_side_and_continues_to_language() {
     h.draw(press(Key::Tab));
     h.draw(press(Key::Enter));
     h.draw(vec![]);
-    for _ in 0..4 {
+    for _ in 0..5 {
         h.draw(press(Key::ArrowDown));
     }
     let out = h.draw(vec![]);
@@ -215,14 +220,25 @@ fn each_accent_closes_the_menu_without_focusing_the_trigger() {
         (Text::AccentOrange, AccentChoice::Orange),
         (Text::AccentGreen, AccentChoice::Green),
         (Text::AccentBlue, AccentChoice::Blue),
+        (Text::AccentFuchsia, AccentChoice::Fuchsia),
     ] {
+        crate::app::accent(expected).apply(h.window.context());
         let out = h.open();
         let trigger = find(&out.widgets, h.language.text(Text::QuickMenu)).rect;
         let orange = find(&out.widgets, h.language.text(Text::AccentOrange)).rect;
         let green = find(&out.widgets, h.language.text(Text::AccentGreen)).rect;
         let blue = find(&out.widgets, h.language.text(Text::AccentBlue)).rect;
-        assert!(orange.right() < green.left() && green.right() < blue.left());
-        h.click(find(&out.widgets, h.language.text(label)).rect.center());
+        let fuchsia = find(&out.widgets, h.language.text(Text::AccentFuchsia)).rect;
+        assert!(orange.right() < green.left() && green.right() < blue.left() && blue.right() < fuchsia.left());
+        let selected = find(&out.widgets, h.language.text(label)).rect;
+        for rect in [orange, green, blue, fuchsia] {
+            let checked = out.shapes.iter().any(|item| {
+                matches!(&item.shape,
+                egui::Shape::Path(path) if path.points.len() == 3 && path.points.iter().all(|p| rect.contains(*p)))
+            });
+            assert_eq!(checked, rect == selected);
+        }
+        h.click(selected.center());
         assert!(matches!(h.action.take(), Some(Clicked::SetAccent(choice)) if choice == expected));
         assert!(!h.menu.open);
         assert!(!outlined(&h.draw(vec![]), trigger));
@@ -399,10 +415,11 @@ fn keyboard_switches_accent_and_trigger_toggles_the_menu() {
     assert!(h.menu.is_open());
     h.draw(press(Key::Enter));
     assert!(matches!(h.action.take(), Some(Clicked::SetTheme(_))));
-    h.draw(press(Key::ArrowRight));
-    h.draw(press(Key::ArrowRight));
+    for _ in 0..4 {
+        h.draw(press(Key::ArrowRight));
+    }
     h.draw(press(Key::Enter));
-    assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Green))));
+    assert!(matches!(h.action, Some(Clicked::SetAccent(AccentChoice::Fuchsia))));
     assert!(!h.menu.is_open());
     h.draw(press(Key::Enter));
     assert!(h.menu.is_open());

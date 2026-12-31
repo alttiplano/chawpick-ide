@@ -151,14 +151,14 @@ fn removing_lines_before_the_next_frame_invalidates_the_old_viewport() {
 fn rename_to_plain_rejects_old_analysis_and_preserves_edits() {
     let mut d = doc("fn f() {}");
     let mut a = Analyzer::default();
-    assert!(a.grammars.is_empty());
+    assert!(a.cache_is_empty());
     let late = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
     d.relocate("no_extension".into());
     assert!(!d.accept_analysis(late));
     assert!(d.syntax_request().is_none());
     d.replace(3..4, "main");
     d.relocate("lib.RS".into());
-    a.grammars.insert(Language::Rust, None);
+    a.fail_language(Language::Rust);
     assert!(a.analyze(d.syntax_request().unwrap(), || false).is_none());
     assert!(d.highlights().is_empty());
     assert_eq!(d.snapshot().blocks().collect::<String>(), "\u{feff}fn main() {}");
@@ -224,7 +224,7 @@ fn javascript_family_composes_types_templates_and_tags() {
         &mut a,
         "app.jsx",
         "const a = <Panel size={1+2}/>;",
-        &[("Panel", "tag"), ("size", "tag.attribute"), ("2", "number")],
+        &[("Panel", "tag.component"), ("size", "tag.attribute"), ("2", "number")],
     );
     check_sample(
         &mut a,
@@ -237,7 +237,7 @@ fn javascript_family_composes_types_templates_and_tags() {
         "app.TSX",
         "const a = <Panel<T> size={user.width}/>;",
         &[
-            ("Panel", "tag"),
+            ("Panel", "tag.component"),
             ("T", "type"),
             ("size", "tag.attribute"),
             ("width", "property"),
@@ -249,9 +249,97 @@ fn javascript_family_composes_types_templates_and_tags() {
 }
 
 #[test]
+fn jsx_and_tsx_distinguish_imports_components_and_native_elements() {
+    let mut analyzer = Analyzer::default();
+    let source = r#"import { Panel, Item as Card } from "./ui";
+export default function Example() {
+  return <main id="demo" tabIndex={-1}>
+    <Panel visible={false} title={user.name} />
+    <UI.Card size={2} />
+    <Card /><my-button />
+  </main>;
+}"#;
+    for path in ["demo.jsx", "demo.tsx"] {
+        check_sample(
+            &mut analyzer,
+            path,
+            source,
+            &[
+                ("import", "keyword"),
+                ("as", "keyword"),
+                ("from", "keyword"),
+                ("export", "keyword"),
+                ("default", "keyword"),
+                ("function", "keyword"),
+                ("return", "keyword"),
+                ("Panel", "variable.import"),
+                ("Item", "variable.import"),
+                ("Card", "variable.import"),
+                ("Example", "function"),
+                ("\"./ui\"", "string"),
+                ("\"demo\"", "string"),
+                ("main", "tag"),
+                ("my-button", "tag"),
+                ("Panel", "tag.component"),
+                ("UI", "tag.component"),
+                ("Card", "tag.component"),
+                ("id", "tag.attribute"),
+                ("tabIndex", "tag.attribute"),
+                ("visible", "tag.attribute"),
+                ("title", "tag.attribute"),
+                ("size", "tag.attribute"),
+                ("false", "constant.builtin"),
+                ("1", "number"),
+                ("2", "number"),
+                ("user", "variable"),
+                (".", "punctuation.delimiter"),
+                ("name", "property"),
+            ],
+        );
+        check_sample(
+            &mut analyzer,
+            path,
+            r#"import Root, * as UI from "ui"; const a = <><Root><Árbol /><X-card /></Root></>; const b = a < Panel.width;"#,
+            &[
+                ("Root", "variable.import"),
+                ("UI", "variable.import"),
+                ("Root", "tag.component"),
+                ("Árbol", "tag.component"),
+                ("X-card", "tag"),
+                ("width", "property"),
+                ("<", "operator"),
+            ],
+        );
+        check_sample(
+            &mut analyzer,
+            path,
+            "const x = <UI.Forms.Card></UI.Forms.Card>;",
+            &[
+                ("UI", "tag.component"),
+                ("Forms", "tag.component"),
+                ("Card", "tag.component"),
+                (".", "punctuation.delimiter"),
+            ],
+        );
+    }
+    check_sample(
+        &mut analyzer,
+        "example.md",
+        "中文 💡\n```tsx\nconst x = <UI.Forms.Árbol<T> />;\n```\n",
+        &[
+            ("UI", "tag.component"),
+            ("Forms", "tag.component"),
+            ("Árbol", "tag.component"),
+            ("T", "type"),
+            (".", "punctuation.delimiter"),
+        ],
+    );
+}
+
+#[test]
 fn grammar_failures_and_renames_are_scoped_by_language() {
     let mut a = Analyzer::default();
-    a.grammars.insert(Language::Tsx, None);
+    a.fail_language(Language::Tsx);
     let mut d = doc("fn f() {}");
     let late = a.analyze(d.syntax_request().unwrap(), || false).unwrap();
     d.relocate("app.tsx".into());
@@ -414,26 +502,6 @@ fn lightweight_releases_tree_and_restores_analysis_without_losing_the_tail() {
         d.undo();
         assert!(d.is_saved() && !d.lightweight() && d.syntax_request().is_some());
     }
-}
-
-#[test]
-fn grammar_cache_evicts_the_least_recently_used() {
-    let mut a = Analyzer::default();
-    for language in [
-        Language::Rust,
-        Language::Python,
-        Language::Json,
-        Language::Css,
-        Language::Yaml,
-        Language::Html,
-        Language::Rust,
-        Language::Toml,
-    ] {
-        assert!(a.grammar(language).is_some());
-    }
-    assert_eq!(a.grammars.len(), 6);
-    assert!(!a.grammars.contains_key(&Language::Python));
-    assert!(a.grammars.contains_key(&Language::Rust));
 }
 
 #[test]

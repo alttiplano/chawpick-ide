@@ -45,6 +45,7 @@ pub(super) struct Editor {
     pub(super) switching: bool,
     saves: saving::Saves,
     closing: Option<closing::Closing>,
+    pub(super) window_close_approved: bool,
     project: Option<NodeId>,
     executor: Executor,
     cleanup: Group,
@@ -70,6 +71,7 @@ impl Editor {
             switching: false,
             saves: Default::default(),
             closing: None,
+            window_close_approved: false,
             project: None,
             executor: executor.clone(),
             cleanup: executor.group(Priority::Background, 1),
@@ -87,7 +89,8 @@ impl Editor {
     }
 
     pub(super) fn view(&mut self, code_size: u8) -> crate::ide::EditorView<'_> {
-        let blocked = self.closing.is_some()
+        let blocked = self.window_close_approved
+            || self.closing.is_some()
             || self.save_prompt()
             || self.switching
             || self.local.as_ref().is_some_and(local::Local::awaiting);

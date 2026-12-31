@@ -7,10 +7,35 @@ use egui::{Event, Rect, vec2};
 fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
     let mut center = Rect::NOTHING;
     window.frame(events, |ui| {
-        panels.show(ui, Language::English, None, &mut Default::default());
+        panels.show(
+            ui,
+            Language::English,
+            app_preferences::Mode::Code,
+            None,
+            &mut Default::default(),
+        );
         center = ui.available_rect_before_wrap();
     });
     center
+}
+
+#[test]
+fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut panels = Panels::default();
+    for (width, expected) in [(1920., 472.), (2560., 472.), (900., 240.), (1200., 295.)] {
+        window.resize(vec2(width, 760.) * 1.5, 1.5, 1.);
+        let center = draw(&window, &mut panels, vec![]);
+        assert_eq!(center.left(), expected);
+        assert_eq!(width - center.right(), 294.);
+        window.frame(vec![], |ui| {
+            panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            let zen = ui.available_rect_before_wrap();
+            assert_eq!(zen.left(), 276.);
+            assert_eq!(zen.right(), center.right());
+        });
+        assert_eq!(panels.sizes, PanelSizes::default());
+    }
 }
 
 #[test]
@@ -42,9 +67,9 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     assert_eq!(
         panels.sizes,
         PanelSizes {
-            agents_width: Some(278),
+            agents_width: Some(333),
             explorer_width: Some(341),
-            bottom_height: Some(245)
+            bottom_height: Some(311)
         }
     );
     drop(store);
@@ -60,7 +85,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     panels.set_explorer_side(ExplorerSide::Left);
     let swapped = draw(&window, &mut panels, vec![]);
     assert_eq!(swapped.left(), 341.);
-    assert_eq!(swapped.right(), crate::INITIAL_SIZE.x - 278.);
+    assert_eq!(swapped.right(), crate::INITIAL_SIZE.x - 333.);
     assert_eq!(swapped.bottom(), center.bottom());
     panels.visibility.left = false;
     panels.visibility.bottom = false;
@@ -98,11 +123,37 @@ fn temporary_limits_and_profile_changes_do_not_leak_cached_dimensions() {
     let mut next = Panels::default();
     next.visibility.bottom = true;
     let defaults = draw(&window, &mut next, vec![]);
-    assert_eq!(defaults.left(), 240.);
+    assert_eq!(defaults.left(), 295.);
     assert_eq!(defaults.right(), crate::INITIAL_SIZE.x - 294.);
-    assert_eq!(defaults.bottom(), crate::INITIAL_SIZE.y - 200.);
+    assert_eq!(defaults.bottom(), crate::INITIAL_SIZE.y - 266.);
     assert_eq!(next.sizes, PanelSizes::default());
     assert_eq!(draw(&window, &mut panels, vec![]), original);
+}
+
+#[test]
+fn zen_sidebar_has_a_fixed_divider_on_either_edge() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut panels = Panels::default();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        for (side, x) in [
+            (ExplorerSide::Right, 275.5),
+            (ExplorerSide::Left, window.screen().right() - 275.5),
+        ] {
+            panels.set_explorer_side(side);
+            let output = window.run(pointer(egui::pos2(x, 200.), None), |ui| {
+                panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            });
+            assert_ne!(output.cursor, egui::CursorIcon::ResizeHorizontal);
+            let color = crate::ide::components::divider_color(window.context()).gamma_multiply(1.25);
+            assert!(output.shapes.iter().any(|item| matches!(
+                &item.shape,
+                egui::Shape::LineSegment { points, stroke }
+                    if points[0] == egui::pos2(x, 0.) && points[1] == egui::pos2(x, window.screen().bottom())
+                        && *stroke == egui::Stroke::new(1., color)
+            )));
+        }
+    }
 }
 
 #[test]
@@ -115,7 +166,13 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
             window.set_theme(theme);
             let mut center = Rect::NOTHING;
             let output = window.run(vec![], |ui| {
-                panels.show(ui, Language::English, None, &mut Default::default());
+                panels.show(
+                    ui,
+                    Language::English,
+                    app_preferences::Mode::Code,
+                    None,
+                    &mut Default::default(),
+                );
                 center = ui.available_rect_before_wrap();
             });
             let left = center.left();
@@ -148,6 +205,86 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
                         })
                 }));
             }
+        }
+    }
+}
+
+#[test]
+fn splitter_light_tapers_symmetrically_and_only_appears_during_interaction() {
+    use app_design::theme::{Accent, Palette};
+    for (theme, size, scale) in [
+        (egui::Theme::Dark, crate::INITIAL_SIZE, 1.),
+        (egui::Theme::Light, crate::MIN_SIZE, 1.5),
+    ] {
+        let window = Window::new(size * scale, scale, 1.);
+        window.set_theme(theme);
+        let mut panels = Panels::default();
+        panels.visibility.bottom = true;
+        let center = draw(&window, &mut panels, vec![]);
+        for (point, axis, span) in [
+            (
+                egui::pos2(center.left() + 1.5, window.screen().center().y),
+                1,
+                window.screen().height(),
+            ),
+            (
+                egui::pos2(center.right() - 1.5, window.screen().center().y),
+                1,
+                window.screen().height(),
+            ),
+            (center.center_bottom() - vec2(0., 1.5), 0, center.width()),
+        ] {
+            let mut frame = |events, expected| {
+                let out = window.run(events, |ui| {
+                    panels.show(
+                        ui,
+                        Language::English,
+                        app_preferences::Mode::Code,
+                        None,
+                        &mut Default::default(),
+                    );
+                });
+                let highlight = out.shapes.iter().find_map(|item| {
+                    let egui::Shape::Mesh(mesh) = &item.shape else {
+                        return None;
+                    };
+                    let bounds = mesh.calc_bounds();
+                    if bounds.center().distance(point) > 0.01 || (bounds.size()[axis] - span * 0.9).abs() > 0.01 {
+                        return None;
+                    }
+                    let (rows, remainder) = mesh.vertices.as_chunks::<4>();
+                    assert!(remainder.is_empty());
+                    let mid = rows.len() / 2;
+                    let width = |i: usize| rows[i][0].pos.distance(rows[i][3].pos);
+                    for i in 0..mid {
+                        let opposite = rows.len() - i - 1;
+                        assert_eq!(rows[i][1].color, rows[opposite][1].color);
+                        assert!((width(i) - width(opposite)).abs() < 0.01);
+                        assert!(width(i) < width(i + 1));
+                        assert!(rows[i][1].color.a() < rows[i + 1][1].color.a());
+                    }
+                    assert!(
+                        rows[0]
+                            .iter()
+                            .chain(rows.last().unwrap().iter())
+                            .all(|v| v.color.a() == 0)
+                    );
+                    Some(rows[mid][1].color)
+                });
+                assert_eq!(highlight, expected, "{theme:?} {point:?}");
+            };
+            // At minimum height the bottom splitter meets both side midpoints.
+            let target = if axis == 1 {
+                point - vec2(0., span * 0.25)
+            } else {
+                point
+            };
+            let away = pointer(center.center(), None);
+            frame(away.clone(), None);
+            frame(pointer(target, None), Some(Palette::for_theme(theme).muted));
+            frame(pointer(target, Some(true)), Some(Accent::of(window.context())));
+            frame(pointer(target, Some(false)), Some(Palette::for_theme(theme).muted));
+            frame(away, None);
         }
     }
 }

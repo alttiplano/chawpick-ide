@@ -1,15 +1,6 @@
-use super::{Analyzer, Arc, ControlFlow, Grammar, Language, Range, Rope, Tree};
+use super::{Analyzer, Grammar, Language, Range, Rope, Tree};
+use std::{ops::ControlFlow, sync::Arc};
 use tree_sitter::{Node, QueryCursor, QueryCursorOptions, StreamingIterator};
-
-// Override generic literal and label captures with the roles used by Rust.
-pub(super) const RUST: &str = r#"
-[(integer_literal) (float_literal)] @number
-(lifetime) @lifetime
-(trait_item name: (type_identifier) @type.trait)
-(impl_item trait: (type_identifier) @type.trait)
-(macro_invocation macro: (scoped_identifier name: (identifier) @function.macro) "!" @function.macro)
-((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]+$"))
-"#;
 
 /// Non-overlapping UTF-8 byte ranges in the document, excluding the BOM.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,12 +86,6 @@ impl Grammar {
             }
             let capture = m.captures()[*i];
             let node = capture.node;
-            let bytes = base + node.start_byte()..base + node.end_byte();
-            let start = bytes.start.max(range.start);
-            let end = bytes.end.min(range.end);
-            if start >= end {
-                continue;
-            }
             let category = &self.categories[capture.index as usize];
             let injection = match &**category {
                 "inject.javascript" => Some(Language::JavaScript),
@@ -120,7 +105,10 @@ impl Grammar {
                 _ => None,
             };
             if let Some(child) = injection {
-                layers.regions.push((child, bytes));
+                let bytes = base + node.start_byte()..base + node.end_byte();
+                if bytes.start.max(range.start) < bytes.end.min(range.end) {
+                    layers.regions.push((child, bytes));
+                }
                 continue;
             }
             if category.starts_with("inject.") {
@@ -130,16 +118,41 @@ impl Grammar {
             if self.language == Language::Rust && node.parent().is_some_and(|n| n.kind() == "lifetime") {
                 continue;
             }
-            let key = Capture {
-                embedded: origin.is_some(),
-                start: bytes.start,
-                pattern: m.pattern_index,
-                end: bytes.end,
-                language: self.language.name(),
-                category: category.clone(),
+            let mut record = |part: Node<'_>| {
+                let bytes = base + part.start_byte()..base + part.end_byte();
+                let start = bytes.start.max(range.start);
+                let end = bytes.end.min(range.end);
+                if start >= end {
+                    return;
+                }
+                let key = Capture {
+                    embedded: origin.is_some(),
+                    start: bytes.start,
+                    pattern: m.pattern_index,
+                    end: bytes.end,
+                    language: self.language.name(),
+                    category: category.clone(),
+                };
+                layers.events.push((start, true, key.clone()));
+                layers.events.push((end, false, key));
             };
-            layers.events.push((start, true, key.clone()));
-            layers.events.push((end, false, key));
+            // Give each name in <UI.Forms.Card> priority over its own identifier, leaving dots intact.
+            let mut part = node;
+            if &**category == "tag.component" {
+                while part.kind() == "member_expression" {
+                    if cancelled() {
+                        return None;
+                    }
+                    if let Some(property) = part.child_by_field_name("property") {
+                        record(property);
+                    }
+                    let Some(object) = part.child_by_field_name("object") else {
+                        break;
+                    };
+                    part = object;
+                }
+            }
+            record(part);
         }
         (!cancelled()).then_some(())
     }
