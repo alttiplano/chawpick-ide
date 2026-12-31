@@ -125,11 +125,15 @@ fn active_row_has_no_side_marker_and_bands_align_for_tabs_and_spaces() {
         for line in ["\t\titem", "        item"] {
             let frame = draw(press(Key::ArrowDown));
             let colors = app_design::theme::syntax::Syntax::of(window.context());
+            let fill = match theme {
+                egui::Theme::Dark => egui::Color32::from_white_alpha(5),
+                egui::Theme::Light => colors.line_fill,
+            };
             let row = frame
                 .shapes
                 .iter()
                 .find_map(|item| match &item.shape {
-                    egui::Shape::Rect(r) if r.fill == colors.line_fill => Some(r.rect),
+                    egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
                     _ => None,
                 })
                 .unwrap();

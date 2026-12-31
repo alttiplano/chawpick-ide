@@ -19,7 +19,7 @@ impl Layout {
             index + 1,
             self.font.clone(),
             if current {
-                self.syntax.active_number
+                self.secondary_accent
             } else {
                 self.syntax.line_number
             },

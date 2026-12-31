@@ -282,6 +282,35 @@ const SAVE_AS_HINT: &str = if cfg!(target_os = "macos") {
 };
 
 #[test]
+fn modified_tab_uses_the_line_number_accent_until_close_is_hovered() {
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    editor.docs.active_mut().unwrap().replace(0..0, " ");
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        editor.window.set_theme(theme);
+        let syntax = Syntax::of(editor.window.context());
+        let out = editor.draw(pointer(pos2(10., 100.), None));
+        let dot = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Circle(dot) if dot.radius == 3.5 => Some(dot),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(dot.fill, secondary_accent(syntax));
+        assert!(crate::test_support::contrast(dot.fill, syntax.tab) >= 3.);
+        let hovered = editor.draw(pointer(dot.center, None));
+        assert!(!hovered.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Circle(c) if c.center == dot.center
+        )));
+        assert!(hovered.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::LineSegment { stroke, points } if stroke.color == syntax.tab_text
+                && points[0].distance(dot.center) < 6.
+        )));
+    }
+}
+
+#[test]
 fn panel_and_menu_dispatch_each_save_once_and_respect_focus() {
     for shift in [false, true] {
         let mut editor = MenuEditor::new(crate::INITIAL_SIZE);

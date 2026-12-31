@@ -133,6 +133,44 @@ export default function Example() {
 }
 
 #[test]
+fn active_number_tracks_the_caret_with_a_quieter_accent() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    for (theme, accent, _) in SWATCHES {
+        let mut docs = session("first\nsecond");
+        let doc = docs.active_mut().unwrap();
+        window.set_theme(theme);
+        accent.apply(window.context());
+        let syntax = Syntax::of(window.context());
+        let active = secondary_accent(syntax);
+        assert_ne!(active, syntax.line_number);
+        assert_ne!(active, syntax.caret);
+        let channel_range = |color: Color32| {
+            let [r, g, b, _] = color.to_array();
+            r.max(g).max(b) - r.min(g).min(b)
+        };
+        assert!(channel_range(active) < channel_range(accent.color(theme)));
+        assert!(crate::test_support::contrast(active, syntax.canvas) >= 4.5);
+        let mut reader = Reader {
+            focus: true,
+            ..Default::default()
+        };
+        for (events, current) in [(vec![], "1"), (press(Key::ArrowDown), "2")] {
+            let output = window.run(events, |ui| reader.show(ui, Language::English, doc, 14));
+            for number in ["1", "2"] {
+                let expected = if number == current { active } else { syntax.line_number };
+                assert!(
+                    output.shapes.iter().any(|s| matches!(&s.shape,
+                        egui::Shape::Text(t) if t.galley.text() == number &&
+                            t.galley.job.sections[0].format.color == expected
+                    )),
+                    "{theme:?} {accent:?} line {number}, current {current}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn search_match_uses_its_own_fill_and_readable_ink_on_both_lines() {
     let mut docs = session("first\nsecond");
     let doc = docs.active_mut().unwrap();
@@ -162,7 +200,16 @@ fn search_match_uses_its_own_fill_and_readable_ink_on_both_lines() {
                 );
             });
             let fill = Color32::from_rgba_unmultiplied(255, 146, 28, 68);
-            for (text, bg) in [("first", p.canvas), ("second", p.canvas.blend(p.line_fill))] {
+            let line_fill = match theme {
+                Dark => Color32::from_white_alpha(5),
+                Light => p.line_fill,
+            };
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == line_fill))
+            );
+            for (text, bg) in [("first", p.canvas), ("second", p.canvas.blend(line_fill))] {
                 let row = out
                     .shapes
                     .iter()

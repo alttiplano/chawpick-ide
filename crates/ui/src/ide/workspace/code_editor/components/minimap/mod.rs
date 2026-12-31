@@ -13,7 +13,7 @@ struct Target {
     revision: u64,
     size: [usize; 2],
     lines: usize,
-    colors: [Color32; 5],
+    colors: [Color32; 6],
 }
 
 impl Target {
@@ -30,11 +30,12 @@ impl Target {
                 (pixels.y as usize).clamp(1, height),
             ],
             colors: [
-                syntax.text,
-                ink("keyword"),
-                ink("number"),
-                ink("string"),
-                ink("comment"),
+                syntax.text.gamma_multiply(0.52),
+                ink("keyword").gamma_multiply(0.68),
+                ink("number").gamma_multiply(0.68),
+                ink("string").gamma_multiply(0.68),
+                ink("comment").gamma_multiply(0.68),
+                ink("punctuation").gamma_multiply(0.52),
             ],
         }
     }
@@ -73,13 +74,15 @@ impl Target {
                     3
                 } else if ch.is_numeric() {
                     2
-                } else if ch.is_uppercase() || ch.is_ascii_punctuation() {
+                } else if ch.is_ascii_punctuation() {
+                    5
+                } else if ch.is_uppercase() {
                     1
                 } else {
                     0
                 };
                 for yy in y..end - (usize::from(end - y >= 3)) {
-                    image.pixels_mut()[yy * w + x] = self.colors[role].gamma_multiply(0.68);
+                    image.pixels_mut()[yy * w + x] = self.colors[role];
                 }
                 x += 1;
             }
@@ -205,7 +208,7 @@ fn minimap_pixels_follow_the_current_palette() {
     let mut docs = app_editor::Session::default();
     docs.open(
         "demo.rs".into(),
-        app_editor::Buffer::build(["aA1'x'#"], false, || false).unwrap(),
+        app_editor::Buffer::build(["aA1'x';#"], false, || false).unwrap(),
         (),
     );
     let doc = docs.active_mut().unwrap();
@@ -215,11 +218,25 @@ fn minimap_pixels_follow_the_current_palette() {
             let syntax = Syntax::get(theme, accent);
             let target = Target::new(doc, rect, 1., syntax);
             let pixels = target.render(&doc.snapshot(), || false).unwrap();
-            for (i, role) in ["", "keyword", "number", "string", "string", "string", "comment"]
-                .iter()
-                .enumerate()
+            for (i, role) in [
+                "",
+                "keyword",
+                "number",
+                "string",
+                "string",
+                "string",
+                "punctuation",
+                "comment",
+            ]
+            .iter()
+            .enumerate()
             {
-                assert_eq!(pixels.pixels()[i], syntax.ink("", role).color.gamma_multiply(0.68));
+                let opacity = if matches!(*role, "" | "punctuation") {
+                    0.52
+                } else {
+                    0.68
+                };
+                assert_eq!(pixels.pixels()[i], syntax.ink("", role).color.gamma_multiply(opacity));
             }
         }
     }

@@ -22,6 +22,8 @@ pub(super) struct Layout {
     font: FontId,
     bold: FontId,
     pub(super) syntax: &'static Syntax,
+    secondary_accent: egui::Color32,
+    line_fill: egui::Color32,
     pub(super) gutter_line: egui::Color32,
     advance: f32,
     indent: usize,
@@ -47,14 +49,17 @@ impl Layout {
             font.clone()
         };
         let divider = Palette::of(ui.ctx()).control_pressed;
+        let syntax = Syntax::of(ui.ctx());
+        let (gutter_line, line_fill) = match ui.ctx().theme() {
+            egui::Theme::Dark => (divider.gamma_multiply(0.5), egui::Color32::from_white_alpha(5)),
+            egui::Theme::Light => (divider, syntax.line_fill),
+        };
         Self {
-            gutter_line: if ui.ctx().theme() == egui::Theme::Dark {
-                divider.gamma_multiply(0.5)
-            } else {
-                divider
-            },
+            gutter_line,
+            line_fill,
+            secondary_accent: super::secondary_accent(syntax),
             bold,
-            syntax: Syntax::of(ui.ctx()),
+            syntax,
             font,
             advance,
             indent: document.indent_columns(),
@@ -124,7 +129,7 @@ impl Layout {
             let row = Rect::from_min_size(pos2(left, y - self.stride / 2.), vec2(clip.width(), self.stride));
             let current = Some(index) == active;
             if current {
-                code.rect_filled(row, 0., self.syntax.line_fill);
+                code.rect_filled(row, 0., self.line_fill);
             }
             self.line_number(painter, left, y, index, current);
             let run = self.run(ui, document, index, columns.clone(), bytes.clone());
@@ -165,7 +170,7 @@ impl Layout {
                     if (line_start..next).contains(&at) && at >= run.start {
                         let a = x + run.x_at(at);
                         let b = x + run.x_at(at + 1);
-                        code.hline(a..=b, row.bottom() - 2., (2., accent));
+                        code.hline(a..=b, row.bottom() - 2., (2., self.secondary_accent));
                     }
                 }
             }
