@@ -60,6 +60,18 @@ macOS uses the pinned prebuilt library. For offline builds, set `GHOSTTY_RELEASE
 the directory containing the release archives listed in the pinned `ghostty-vt-sys`
 crate's `GHOSTTY.lock`. Running the built IDE requires neither Zig nor a Ghostty installation.
 
+To keep Zig private to one checkout, extract its archive into `.cargo/local/` and create
+`.cargo/local/config.toml`. Git ignores this directory, and `cargo clean` preserves it.
+For Linux x86_64 with Zig 0.17.1, use the following configuration. Adjust the executable
+path for other platforms. Existing environment variables take precedence.
+
+```toml
+[env]
+ZIG = { value = "local/zig-x86_64-linux-0.17.1/zig", relative = true }
+# Uncomment only when the pinned archives are present in .cargo/local/releases/.
+# GHOSTTY_RELEASE_DIR = { value = "local/releases", relative = true }
+```
+
 ### Check a change without signing in
 
 Run these from the workspace root. The UI tests use simulated input and audio. You can
