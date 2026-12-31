@@ -230,6 +230,7 @@ fn closed_menu_keeps_update_checks_out_of_the_workspace() {
                     ui,
                     None,
                     Services {
+                        terminal: &mut Default::default(),
                         editor: EditorView::default(),
                         project: &app_project::Session::default(),
                         frame: &eframe::Frame::_new_kittest(),

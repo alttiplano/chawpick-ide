@@ -14,6 +14,7 @@ use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
 pub use components::terminal_surface::TerminalSurface;
+pub(crate) use panels::{TerminalAction, TerminalView};
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]
@@ -31,6 +32,7 @@ pub(super) struct EditorView<'a> {
 pub(super) struct Services<'a> {
     pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
+    pub terminal: &'a mut TerminalView,
     pub editor: EditorView<'a>,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
@@ -148,6 +150,7 @@ impl Ide {
         let Services {
             project,
             editor,
+            terminal,
             frame,
             mut updates,
             radar,
@@ -275,7 +278,13 @@ impl Ide {
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
-            let (bounds, action) = self.show_workspace(ui, language, project, editor);
+            terminal.typography = preferences.typography;
+            terminal.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
+            let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);
+            if matches!(terminal.action, Some(TerminalAction::Folder)) {
+                terminal.action = None;
+                self.workspace.welcome.pick(ui.ctx(), language);
+            }
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
                 _ => shortcut.or_else(|| action.map(Clicked::Project)),
@@ -535,6 +544,7 @@ impl Ide {
         self.workspace.welcome.poll()
     }
 
+    #[cfg(test)]
     pub(super) fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -542,13 +552,24 @@ impl Ide {
         project: &app_project::Session,
         editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
+        self.layout_workspace(ui, language, project, editor, &mut TerminalView::default())
+    }
+
+    fn layout_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &app_project::Session,
+        editor: EditorView<'_>,
+        terminal: &mut TerminalView,
+    ) -> (egui::Rect, Option<ProjectAction>) {
         if project.tree().is_none() {
             self.file_icons = Default::default();
         }
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, self.mode, project.tree(), &mut self.file_icons);
+            .show(ui, language, self.mode, project.tree(), &mut self.file_icons, terminal);
         if self.mode == Mode::Zen {
             let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
                 self.panels.show_zen(ui, language);

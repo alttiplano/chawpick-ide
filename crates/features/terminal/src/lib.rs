@@ -21,7 +21,7 @@ pub use screen::{Cell, Color, Screen};
 use session::{Control, Handle};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 /// Failures never contain a project path, command line or terminal output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +134,7 @@ pub struct Sessions {
     serial: u64,
     sessions: HashMap<SessionId, Handle>,
     tasks: app_tasks::Group,
+    workers: (mpsc::Sender<()>, mpsc::Receiver<()>),
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -141,6 +142,7 @@ impl Sessions {
     pub fn new(executor: &app_tasks::Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             project: None,
+            workers: mpsc::channel(),
             generation: 0,
             serial: 0,
             sessions: HashMap::new(),
@@ -163,6 +165,14 @@ impl Sessions {
         self.tasks.cancel();
     }
 
+    /// Stop all generations and wait for the last worker to release its PTY.
+    /// Only call after the event loop exits. Project and profile changes use reset.
+    pub fn shutdown(mut self) {
+        self.reset();
+        drop(self.workers.0);
+        let _ = self.workers.1.recv();
+    }
+
     /// Schedule an explicit launch. Only queued preparations are limited to 32.
     /// Preparation failures arrive as a terminal update.
     pub fn open(&mut self, target: Target, program: Program, size: Size) -> Result<SessionId, Error> {
@@ -173,7 +183,7 @@ impl Sessions {
             generation: self.generation,
             serial: self.serial,
         };
-        let (handle, worker) = Handle::pair(id, target, self.wake.clone())?;
+        let (handle, worker) = Handle::pair(id, target, self.wake.clone(), self.workers.0.clone())?;
         self.tasks
             .submit(move |token| {
                 if !token.cancelled() {

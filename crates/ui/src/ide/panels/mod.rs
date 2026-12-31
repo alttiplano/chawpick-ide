@@ -2,6 +2,7 @@ mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
 mod sizing;
+pub(crate) use panel_bottom::{TerminalAction, TerminalView};
 
 use app_i18n::{Language, Text};
 use app_preferences::{ExplorerSide, Mode, PanelSizes};
@@ -92,6 +93,7 @@ impl Panels {
         mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
+        terminal: &mut TerminalView,
     ) -> Option<super::ProjectAction> {
         if mode == Mode::Zen {
             self.agents.track_project(tree.map(app_project::Tree::root_path));
@@ -178,7 +180,19 @@ impl Panels {
         }
 
         if self.visibility.bottom {
-            panel_bottom::show(ui, language, self.animate_grips, &mut self.sizes.bottom_height);
+            panel_bottom::show(
+                ui,
+                language,
+                self.animate_grips,
+                &mut self.sizes.bottom_height,
+                terminal,
+                tree.is_some(),
+            );
+            if matches!(terminal.action, Some(TerminalAction::Hide)) {
+                terminal.action = None;
+                self.visibility.bottom = false;
+                ui.ctx().request_repaint();
+            }
         }
         panel_action
     }

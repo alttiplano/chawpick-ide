@@ -51,6 +51,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 app_preferences::Mode::Code,
                 project.tree(),
                 &mut Default::default(),
+                &mut Default::default(),
             );
             space = ui.available_rect_before_wrap();
             workspace.show(
@@ -74,11 +75,11 @@ fn bottom_panel_resizes_between_the_sides_and_restores_its_height() {
             let mut draw = layout(&window);
             let (initial, closed) = draw(vec![]);
             let toggle = find(&initial, "Show bottom panel").rect.center();
-            assert!(!initial.iter().any(|w| w.text == "Bottom panel"));
+            assert!(!initial.iter().any(|w| w.text == "Terminal"));
             draw(pointer(toggle, Some(true)));
             let (widgets, open) = draw(pointer(toggle, Some(false)));
             find(&widgets, "Hide bottom panel");
-            let heading = find(&widgets, "Bottom panel").rect;
+            let heading = find(&widgets, "Terminal").rect;
             assert!(heading.top() >= open.bottom() && heading.bottom() < closed.bottom());
             assert!(heading.left() >= closed.left() && heading.right() <= closed.right());
             assert_eq!(open.width(), closed.width());

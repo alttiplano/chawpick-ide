@@ -45,6 +45,8 @@ fn main() {
     #[cfg(unix)]
     native_shell(&mut sessions);
     #[cfg(unix)]
+    interactive_shells(&mut sessions, project.path());
+    #[cfg(unix)]
     {
         let id = open(&mut sessions, "fixture-queries");
         wait_exit(&sessions, id, Exit::Code(7));
@@ -72,10 +74,17 @@ fn main() {
     assert!(sessions.remove(next));
     wait(|| fd_count() <= handles);
     let replacement = tempfile::tempdir().unwrap();
-    sessions.bind_project(replacement.path(), dir);
+    sessions.bind_project(replacement.path(), dir.clone());
     let wrong = open(&mut sessions, "fixture-fast");
     wait(|| sessions.state(wrong).unwrap().finished());
     assert_eq!(sessions.state(wrong), Some(State::Failed(Error::Directory)));
+    sessions.bind_project(project.path(), dir);
+    let a = open(&mut sessions, "fixture-blocked");
+    let b = open(&mut sessions, "fixture-blocked");
+    wait_text(&sessions, a, "BLOCKED");
+    wait_text(&sessions, b, "BLOCKED");
+    sessions.shutdown();
+    assert!(fd_count() <= handles);
     println!("PTY lifecycle, isolation and teardown passed");
 }
 
@@ -106,6 +115,16 @@ fn fixture(action: &str) {
                 print!("{}", String::from_utf8(result.stdout).unwrap());
             }
             println!("RECEIVED-{}", line.trim());
+        }
+        #[cfg(unix)]
+        "fixture-server" => {
+            let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            std::fs::write("server.port", server.local_addr().unwrap().port().to_string()).unwrap();
+            println!("SERVER-READY");
+            for (i, connection) in server.incoming().enumerate() {
+                writeln!(connection.unwrap(), "{i}").unwrap();
+                println!("REQUEST-{i}");
+            }
         }
         "fixture-burst" => {
             for n in 0..12_000 {
@@ -161,6 +180,68 @@ fn native_shell(sessions: &mut Sessions) {
     let id = sessions.open(Target::Shell, program, Size::default()).unwrap();
     wait_exit(sessions, id, Exit::Code(7));
     assert!(sessions.remove(id));
+}
+
+#[cfg(unix)]
+fn interactive_shells(sessions: &mut Sessions, root: &std::path::Path) {
+    use std::io::Read;
+    use std::net::TcpStream;
+
+    let shells = app_terminal::shells();
+    let preferred = shells.first().unwrap();
+    let mut open = |path: &std::path::Path| {
+        // Never load a developer's interactive configuration or write their history.
+        let shell = match path.file_name().unwrap().to_str() {
+            Some("fish") => Program::new(path).arg("--no-config"),
+            Some("bash") => Program::new(path).arg("--noprofile").arg("--norc"),
+            Some("zsh") => Program::new(path).arg("-f"),
+            _ => Program::new("sh"),
+        };
+        let program = shell
+            .arg("-i")
+            .env("HOME", root)
+            .env("ENV", "")
+            .env("HISTFILE", "/dev/null")
+            .env("XDG_DATA_HOME", root)
+            .env("XDG_CONFIG_HOME", root)
+            .env("TEST_SERVER", env::current_exe().unwrap());
+        sessions.open(Target::Shell, program, Size::default()).unwrap()
+    };
+    let server = open(preferred);
+    let second = open(preferred);
+    let other = open(std::path::Path::new("sh"));
+    sessions.write(server, b"\"$TEST_SERVER\" fixture-server\r").unwrap();
+    wait_text(sessions, server, "SERVER-READY");
+    let port: u16 = std::fs::read_to_string(root.join("server.port"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let request = |expected: &str| {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.set_read_timeout(Some(LIMIT)).unwrap();
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        assert_eq!(reply.trim(), expected);
+    };
+    sessions.set_visible(server, false).unwrap();
+    request("0");
+    sessions.write(second, b"printf 'SECOND-%s\\n' OK\r").unwrap();
+    wait_text(sessions, second, "SECOND-OK");
+    sessions.write(other, b"exit 0\r").unwrap();
+    wait_exit(sessions, other, Exit::Code(0));
+    assert!(sessions.remove(other));
+    request("1");
+    sessions.set_visible(server, true).unwrap();
+    wait_text(sessions, server, "REQUEST-1");
+    sessions.write(server, b"\x03").unwrap();
+    sessions.write(server, b"printf 'RESUMED-%s\\n' OK\r").unwrap();
+    wait_text(sessions, server, "RESUMED-OK");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    for id in [server, second] {
+        sessions.close(id);
+        wait_exit(sessions, id, Exit::Cancelled);
+        assert!(sessions.remove(id));
+    }
 }
 
 fn fd_count() -> usize {

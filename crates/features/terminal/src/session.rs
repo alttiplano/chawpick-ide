@@ -88,7 +88,12 @@ pub(super) struct Handle {
 }
 
 impl Handle {
-    pub fn pair(id: SessionId, target: Target, wake: Arc<dyn Fn() + Send + Sync>) -> Result<(Self, Worker), Error> {
+    pub fn pair(
+        id: SessionId,
+        target: Target,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        lifetime: std::sync::mpsc::Sender<()>,
+    ) -> Result<(Self, Worker), Error> {
         let (signal, receiver) = transport::channel()?;
         let shared = Arc::new(Shared {
             wake,
@@ -106,7 +111,14 @@ impl Handle {
                 blocked: false,
             }),
         });
-        Ok((Self { shared: shared.clone() }, Worker { shared, receiver }))
+        Ok((
+            Self { shared: shared.clone() },
+            Worker {
+                shared,
+                receiver,
+                _lifetime: lifetime,
+            },
+        ))
     }
 
     pub fn state(&self) -> State {
@@ -167,6 +179,8 @@ impl Drop for Handle {
 pub(super) struct Worker {
     shared: Arc<Shared>,
     receiver: transport::Receiver,
+    // Drop last so shutdown observes the release of the control pipe as well.
+    _lifetime: std::sync::mpsc::Sender<()>,
 }
 
 impl Worker {

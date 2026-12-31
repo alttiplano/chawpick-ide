@@ -264,6 +264,7 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
                 app_preferences::Mode::Code,
                 session.tree(),
                 &mut Default::default(),
+                &mut Default::default(),
             ) {
                 load = Some(id);
             }
@@ -999,6 +1000,7 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
                 app_preferences::Mode::Code,
                 session.tree(),
                 &mut Default::default(),
+                &mut Default::default(),
             ) {
                 load = Some(id);
             }
@@ -1120,6 +1122,7 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
                     app_preferences::Mode::Code,
                     project.tree(),
                     &mut icons,
+                    &mut Default::default(),
                 ) {
                     Some(ProjectAction::LoadChildren(id)) => load = Some(id),
                     None => {}

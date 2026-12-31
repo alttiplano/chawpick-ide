@@ -13,6 +13,7 @@ fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
             app_preferences::Mode::Code,
             None,
             &mut Default::default(),
+            &mut Default::default(),
         );
         center = ui.available_rect_before_wrap();
     });
@@ -29,7 +30,14 @@ fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
         assert_eq!(center.left(), expected);
         assert_eq!(width - center.right(), 294.);
         window.frame(vec![], |ui| {
-            panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            panels.show(
+                ui,
+                Language::English,
+                Mode::Zen,
+                None,
+                &mut Default::default(),
+                &mut Default::default(),
+            );
             let zen = ui.available_rect_before_wrap();
             assert_eq!(zen.left(), 276.);
             assert_eq!(zen.right(), center.right());
@@ -142,7 +150,14 @@ fn zen_sidebar_has_a_fixed_divider_on_either_edge() {
         ] {
             panels.set_explorer_side(side);
             let output = window.run(pointer(egui::pos2(x, 200.), None), |ui| {
-                panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+                panels.show(
+                    ui,
+                    Language::English,
+                    Mode::Zen,
+                    None,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                );
             });
             assert_ne!(output.cursor, egui::CursorIcon::ResizeHorizontal);
             let color = crate::ide::components::divider_color(window.context()).gamma_multiply(1.25);
@@ -171,6 +186,7 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
                     Language::English,
                     app_preferences::Mode::Code,
                     None,
+                    &mut Default::default(),
                     &mut Default::default(),
                 );
                 center = ui.available_rect_before_wrap();
@@ -241,6 +257,7 @@ fn splitter_light_tapers_symmetrically_and_only_appears_during_interaction() {
                         Language::English,
                         app_preferences::Mode::Code,
                         None,
+                        &mut Default::default(),
                         &mut Default::default(),
                     );
                 });

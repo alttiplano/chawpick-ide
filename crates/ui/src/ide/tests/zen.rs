@@ -335,3 +335,42 @@ fn explorer_only_opens_explicit_requests_in_code_and_preserves_the_zen_thread() 
         }
     }
 }
+
+#[test]
+fn bottom_session_survives_hidden_frames_and_mode_switches_without_launch_actions() {
+    use app_terminal::{Program, Sessions, State, Target, Update};
+    let (_dir, project) = active_project();
+    let executor = app_tasks::Executor::default();
+    let mut sessions = Sessions::new(&executor, || {});
+    let tree = project.tree().unwrap();
+    sessions.bind_project(tree.root_path(), tree.root_directory().unwrap());
+    let id = sessions
+        .open(Target::Shell, Program::new("./missing"), Default::default())
+        .unwrap();
+    let mut terminal = TerminalView::default();
+    terminal.enabled = true;
+    terminal.add(
+        Update {
+            id,
+            target: Target::Shell,
+            state: State::Starting,
+            screen: None,
+        },
+        "shell".into(),
+    );
+    let mut ide = Ide::default();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    for mode in [Mode::Code, Mode::Zen, Mode::Code] {
+        ide.select_mode(window.context(), mode);
+        for visible in [true, false, true] {
+            ide.panels.visibility.bottom = visible;
+            window.frame(vec![], |ui| {
+                ide.layout_workspace(ui, Language::English, &project, Default::default(), &mut terminal);
+            });
+            assert_eq!(terminal.selected, Some(id));
+            assert_eq!(terminal.tabs.len(), 1);
+            assert_eq!(std::mem::take(&mut terminal.tabs[0].shown), visible);
+            assert!(terminal.action.is_none());
+        }
+    }
+}
