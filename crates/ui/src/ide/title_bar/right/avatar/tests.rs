@@ -30,7 +30,13 @@ fn panels_share_the_mode_hover_and_avatar_keeps_its_hit_area() {
                         [None; 3],
                         MotionPreference::Reduced,
                     );
-                    left.show(ui, Language::English, MotionPreference::Reduced, None);
+                    left.show(
+                        ui,
+                        Language::English,
+                        MotionPreference::Reduced,
+                        None,
+                        &mut Default::default(),
+                    );
                 });
             });
             let mut faces = Vec::new();
@@ -107,7 +113,7 @@ fn avatar_fits_between_wordmark_and_window_controls() {
                         [None; 3],
                         MotionPreference::Reduced,
                     );
-                    left.show(ui, language, MotionPreference::Reduced, None);
+                    left.show(ui, language, MotionPreference::Reduced, None, &mut Default::default());
                     mark.show(ui, size.x / 2.);
                 });
             });
@@ -196,7 +202,13 @@ fn explorer_defaults_to_the_first_panel_buttons_lower_left_corner() {
                         MotionPreference::Reduced,
                     ));
                 });
-                panels.show(ui, Language::English, None, &mut Default::default());
+                panels.show(
+                    ui,
+                    Language::English,
+                    app_preferences::Mode::Code,
+                    None,
+                    &mut Default::default(),
+                );
                 divider = ui.available_rect_before_wrap().right();
             });
             let first = crate::test_support::find(&output.widgets, "Hide left panel").rect;

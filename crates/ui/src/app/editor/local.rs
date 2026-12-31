@@ -215,7 +215,7 @@ impl Editor {
     }
 
     pub(in crate::app) fn checkpoint(&mut self, ctx: &egui::Context, force: bool) {
-        if self.switching {
+        if self.switching || self.window_close_approved {
             return;
         }
         let force = force || self.closing.is_some();

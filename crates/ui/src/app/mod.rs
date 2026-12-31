@@ -192,10 +192,7 @@ impl App {
                 self.expired = false;
                 self.leave_profile(ctx);
             }
-            Exit::Window => {
-                self.editor.clear();
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            Exit::Window => self.editor.finish_window_close(ctx),
             Exit::ManualRestart => self.restart.wait(),
             Exit::Restart => self.update_restart_allowed = true,
             Exit::CancelRestart => {
@@ -205,6 +202,31 @@ impl App {
             }
         }
         ctx.request_repaint();
+    }
+
+    fn draw_ide(
+        &mut self,
+        ui: &mut egui::Ui,
+        frame: &eframe::Frame,
+        motion: MotionPreference,
+        connectivity: OsConnectivity,
+    ) -> Option<Clicked> {
+        let code_size = self.preference_store.preferences().typography.code.size;
+        self.ide.show(
+            ui,
+            self.account.session(),
+            ide::Services {
+                project: &self.project,
+                editor: self.editor.view(code_size),
+                frame,
+                updates: self.updates.as_mut(),
+                radar: &mut self.radar,
+                connectivity,
+            },
+            self.language,
+            motion,
+            &mut self.preference_store,
+        )
     }
 
     fn show_main(
@@ -234,21 +256,7 @@ impl App {
             project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
         }
         project::poll(&mut self.project, &mut self.editor, &self.repaint);
-        let clicked = self.ide.show(
-            ui,
-            self.account.session(),
-            ide::Services {
-                project: &self.project,
-                editor: self.editor.view(typography.code.size),
-                frame,
-                updates: self.updates.as_mut(),
-                radar: &mut self.radar,
-                connectivity,
-            },
-            self.language,
-            motion,
-            &mut self.preference_store,
-        );
+        let clicked = self.draw_ide(ui, frame, motion, connectivity);
 
         self.editor.analyze_visible();
         self.ide.save_project(&mut self.project);
@@ -407,7 +415,7 @@ impl eframe::App for &mut App {
         }
         self.system.update(ui.ctx());
         let os_connectivity = self.connectivity.update();
-        if !self.update_session(ui) || self.prepare_restart(ui) {
+        if !self.editor.window_close_approved && (!self.update_session(ui) || self.prepare_restart(ui)) {
             return;
         }
         if let Some(updates) = &mut self.updates {
@@ -429,6 +437,17 @@ impl eframe::App for &mut App {
                 restart::status(ui, self.language);
                 return;
             }
+        }
+
+        if self.editor.window_close_approved {
+            // Keep the last document visible without polling, dispatching actions or saving discarded drafts.
+            self.draw_ide(ui, frame, MotionPreference::Reduced, os_connectivity);
+            if !self.updates.as_ref().is_some_and(Updates::blocks_close)
+                && !ui.input(|i| i.viewport().close_requested())
+            {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
         }
 
         if self.updates.as_ref().is_some_and(Updates::waiting_for_editor) && self.editor.protected() {

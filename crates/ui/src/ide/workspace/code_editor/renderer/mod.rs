@@ -48,11 +48,11 @@ impl Layout {
         } else {
             font.clone()
         };
-        let divider = Palette::of(ui.ctx()).control_pressed;
+        let gutter_line = crate::ide::components::divider_color(ui.ctx());
         let syntax = Syntax::of(ui.ctx());
-        let (gutter_line, line_fill) = match ui.ctx().theme() {
-            egui::Theme::Dark => (divider.gamma_multiply(0.5), egui::Color32::from_white_alpha(5)),
-            egui::Theme::Light => (divider, syntax.line_fill),
+        let line_fill = match ui.ctx().theme() {
+            egui::Theme::Dark => egui::Color32::from_white_alpha(5),
+            egui::Theme::Light => syntax.line_fill,
         };
         Self {
             gutter_line,

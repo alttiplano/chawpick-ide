@@ -1,3 +1,5 @@
+mod zen;
+
 use super::*;
 use crate::test_support::{Window, find, project_tempdir};
 use egui::{Event, Key, Modifiers, PointerButton, Theme};
@@ -33,6 +35,9 @@ fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
         }
     };
     check_idle(&mut ide, &mut project);
+    ide.select_mode(window.context(), Mode::Zen);
+    check_idle(&mut ide, &mut project);
+    ide.select_mode(window.context(), Mode::Code);
     ide.panels.visibility.right = false;
     check_idle(&mut ide, &mut project);
     project.close();
@@ -76,6 +81,36 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
 }
 
 #[test]
+fn mode_changes_are_idempotent_and_obey_custom_and_disabled_shortcuts() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut controls = Controls::default();
+    assert_eq!(ide.mode, Mode::Code);
+    controls.set_shortcut(
+        Binding::ToggleMode,
+        app_settings::shortcut(Key::B, None, Modifiers::ALT),
+    );
+    let mut press = |controls: &Controls, repeat| {
+        let event = Event::Key {
+            key: Key::B,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::ALT,
+        };
+        window.frame(vec![event], |ui| {
+            ide.handle_shortcuts(ui.ctx(), controls, &mut Default::default());
+            ide.select_mode(ui.ctx(), ide.mode);
+        });
+        ide.mode
+    };
+    assert_eq!(press(&controls, false), Mode::Zen);
+    assert_eq!(press(&controls, true), Mode::Zen);
+    controls.set_shortcut(Binding::ToggleMode, None);
+    assert_eq!(press(&controls, false), Mode::Zen);
+}
+
+#[test]
 fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
     use app_preferences::ExplorerSide;
     use app_window::test_support::PRIMARY_MODIFIER;
@@ -99,7 +134,7 @@ fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
                 ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
                 ide.show_workspace(ui, Language::English, &project, Default::default());
             });
-            (ide.title_bar.in_code(), widgets)
+            (ide.mode == Mode::Code, widgets)
         };
         assert!(!press(Key::Pipe, PRIMARY_MODIFIER).0);
         for (key, title) in [
@@ -771,10 +806,16 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
     project.open(&[root], move || send.send(()).unwrap());
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
     project.poll();
-    for theme in [Theme::Light, Theme::Dark] {
+    for (mode, theme) in [
+        (Mode::Zen, Theme::Light),
+        (Mode::Code, Theme::Light),
+        (Mode::Zen, Theme::Dark),
+        (Mode::Code, Theme::Dark),
+    ] {
         let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
         window.set_theme(theme);
         let mut ide = Ide::default();
+        ide.select_mode(window.context(), mode);
         let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
             let mut load = None;
             let widgets = window.frame(events, |ui| {
@@ -792,7 +833,8 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
         assert!(child.left() > find(&initial, "example").rect.left());
         draw(&window, &mut ide, &project, pointer(child.center(), Some(true)));
         let (_, load) = draw(&window, &mut ide, &project, pointer(child.center(), Some(false)));
-        if theme == Theme::Light {
+        assert_eq!(ide.mode, mode);
+        if mode == Mode::Zen && theme == Theme::Light {
             let (wake, received) = mpsc::channel();
             project.load_children(load.unwrap(), move || wake.send(()).unwrap());
             find(&draw(&window, &mut ide, &project, vec![]).0, "Loading folder…");

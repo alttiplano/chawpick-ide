@@ -99,6 +99,16 @@ impl Wordmark {
                 ui.painter().add(band);
                 ui.painter().add(glow);
                 ui.painter().add(edge);
+
+                let painter = ui.painter().with_clip_rect(body);
+                let gray = Palette::of(ctx).muted.gamma_multiply(progress);
+                let label = painter.layout_no_wrap(
+                    format!("v{} (B E T A)", app_brand::VERSION),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    gray,
+                );
+                let pos = panel.center() + vec2(0., 3.) - label.size() / 2.0;
+                painter.galley(pos, label, gray);
             });
     }
 }
@@ -201,6 +211,16 @@ mod tests {
             assert_eq!(editor, ui.available_rect_before_wrap());
         });
         assert!(output.commands.is_empty());
+        if motion == MotionPreference::Reduced && output.shapes.iter().any(|item| matches!(item.shape, Shape::Band(_)))
+        {
+            let expected = format!("v{} (B E T A)", app_brand::VERSION);
+            assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                Shape::Text(text) if text.galley.text() == expected && text.override_text_color.is_none()
+                && text.galley.job.sections[0].format.color == Palette::of(window.context()).muted
+                && (text.pos.y + text.galley.size().y / 2. - theme::WINDOW_BAR_HEIGHT - style::SIZE.y / 2. - 3.).abs() < 1.
+                && (text.pos.x + text.galley.size().x / 2. - window.screen().center().x).abs() < 1.
+            )));
+        }
         output.shapes.into_iter().find_map(|item| match item.shape {
             Shape::Band(band) => Some(band),
             _ => None,

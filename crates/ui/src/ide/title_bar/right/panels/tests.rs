@@ -45,7 +45,13 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 });
             });
             status.show(ui, None, Language::English, None, Default::default());
-            panels.show(ui, Language::English, project.tree(), &mut Default::default());
+            panels.show(
+                ui,
+                Language::English,
+                app_preferences::Mode::Code,
+                project.tree(),
+                &mut Default::default(),
+            );
             space = ui.available_rect_before_wrap();
             workspace.show(
                 ui,
@@ -77,6 +83,7 @@ fn bottom_panel_resizes_between_the_sides_and_restores_its_height() {
             assert!(heading.left() >= closed.left() && heading.right() <= closed.right());
             assert_eq!(open.width(), closed.width());
             assert!(open.height() >= 120. && open.height() < closed.height());
+            assert!((closed.height() - open.height() - closed.height() * 0.35).abs() < 1.);
 
             let start = open.center_bottom();
             let end = start + vec2(0., 40.);

@@ -4,18 +4,20 @@ mod panel_explorer;
 mod sizing;
 
 use app_i18n::{Language, Text};
-use app_preferences::{ExplorerSide, PanelSizes};
+use app_preferences::{ExplorerSide, Mode, PanelSizes};
 use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
 // Keep the original egui IDs so each panel carries its width across a swap.
 const AGENTS_ID: &str = "left_panel";
+const SIDEBAR_ID: &str = "zen_sidebar";
 const EXPLORER_ID: &str = "right_panel";
 
 pub(super) struct Visibility {
     pub(super) left: bool,
     pub(super) bottom: bool,
     pub(super) right: bool,
+    inactive_agents: bool,
 }
 
 impl Default for Visibility {
@@ -24,6 +26,7 @@ impl Default for Visibility {
             left: true,
             bottom: false,
             right: true,
+            inactive_agents: true,
         }
     }
 }
@@ -40,6 +43,19 @@ pub(super) struct Panels {
 }
 
 impl Panels {
+    // Edge controls always operate on the visible mode, even after a side swap.
+    pub(super) fn switch_mode(&mut self) {
+        let active = match self.explorer_side {
+            ExplorerSide::Left => &mut self.visibility.right,
+            ExplorerSide::Right => &mut self.visibility.left,
+        };
+        std::mem::swap(active, &mut self.visibility.inactive_agents);
+    }
+
+    pub(super) fn show_zen(&self, ui: &mut egui::Ui, language: Language) {
+        self.agents.show_zen(ui, language);
+    }
+
     fn show_explorer(&mut self) {
         match self.explorer_side {
             ExplorerSide::Left => self.visibility.left = true,
@@ -73,9 +89,13 @@ impl Panels {
         &mut self,
         ui: &mut egui::Ui,
         language: Language,
+        mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
     ) -> Option<super::ProjectAction> {
+        if mode == Mode::Zen {
+            self.agents.track_project(tree.map(app_project::Tree::root_path));
+        }
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
@@ -91,31 +111,52 @@ impl Panels {
         if agents.visible(&self.visibility) {
             // At minimum width, make room for the aligned explorer before
             // reducing the central workspace. Keep each default independent of drags.
+            let width = match mode {
+                Mode::Code => (area.width() * 0.246).round().clamp(240., 472.),
+                Mode::Zen => 276.,
+            };
             let default = if explorer.visible(&self.visibility) {
-                (budget - default_width).min(240.)
+                (budget - default_width).min(width)
             } else {
-                240.
+                width
             };
             let reserved = if explorer.visible(&self.visibility) {
                 explorer_width.min(budget / 2.)
             } else {
                 0.
             };
-            Size {
-                id: AGENTS_ID,
-                default,
-                min: SIDE_MIN,
-                max: budget - reserved,
+            let max = budget - reserved;
+            match mode {
+                Mode::Code => Size {
+                    id: AGENTS_ID,
+                    default,
+                    min: SIDE_MIN,
+                    max,
+                }
+                .show(
+                    ui,
+                    Some(agents),
+                    self.animate_grips,
+                    &mut self.sizes.agents_width,
+                    |ui| self.agents.show(ui, agents.heading(language)),
+                ),
+                Mode::Zen => {
+                    let bounds = agents
+                        .panel(SIDEBAR_ID)
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .exact_size(default.max(SIDE_MIN).min(max))
+                        .show(ui, |ui| self.agents.sidebar(ui, language))
+                        .response
+                        .rect;
+                    let x = match agents {
+                        Side::Left => bounds.right() - 0.5,
+                        Side::Right => bounds.left() + 0.5,
+                    };
+                    let color = super::components::divider_color(ui.ctx()).gamma_multiply(1.25);
+                    ui.painter().vline(x, bounds.y_range(), (1., color));
+                }
             }
-            .show(
-                ui,
-                Some(agents),
-                self.animate_grips,
-                &mut self.sizes.agents_width,
-                |ui| {
-                    self.agents.show(ui, agents.heading(language));
-                },
-            );
         }
 
         self.explorer.track_project(tree);
