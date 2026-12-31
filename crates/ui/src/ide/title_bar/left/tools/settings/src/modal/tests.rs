@@ -763,7 +763,13 @@ fn global_groups_include_editable_custom_wheels_and_share_shortcut_conflicts() {
         "Source Control",
         "Search",
     ] {
-        let rect = find(&widgets, label).rect;
+        // The fixed shortcuts repeat the Explorer heading below the editable groups.
+        let rect = widgets
+            .iter()
+            .filter(|widget| widget.text == label)
+            .map(|widget| widget.rect)
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .unwrap_or_else(|| panic!("missing shortcut group or row {label}"));
         assert!(rect.top() >= bottom, "{label}");
         bottom = rect.bottom();
     }

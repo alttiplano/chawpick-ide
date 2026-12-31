@@ -35,6 +35,9 @@ fn settled_workspace_stops_requesting_frames_with_and_without_a_project() {
         }
     };
     check_idle(&mut ide, &mut project);
+    ide.select_mode(window.context(), Mode::Zen);
+    check_idle(&mut ide, &mut project);
+    ide.select_mode(window.context(), Mode::Code);
     ide.panels.visibility.right = false;
     check_idle(&mut ide, &mut project);
     project.close();
@@ -803,10 +806,16 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
     project.open(&[root], move || send.send(()).unwrap());
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
     project.poll();
-    for theme in [Theme::Light, Theme::Dark] {
+    for (mode, theme) in [
+        (Mode::Zen, Theme::Light),
+        (Mode::Code, Theme::Light),
+        (Mode::Zen, Theme::Dark),
+        (Mode::Code, Theme::Dark),
+    ] {
         let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
         window.set_theme(theme);
         let mut ide = Ide::default();
+        ide.select_mode(window.context(), mode);
         let draw = |window: &Window, ide: &mut Ide, project: &app_project::Session, events| {
             let mut load = None;
             let widgets = window.frame(events, |ui| {
@@ -824,7 +833,8 @@ fn expanding_a_folder_requests_one_level_and_reveals_the_cached_rows_again() {
         assert!(child.left() > find(&initial, "example").rect.left());
         draw(&window, &mut ide, &project, pointer(child.center(), Some(true)));
         let (_, load) = draw(&window, &mut ide, &project, pointer(child.center(), Some(false)));
-        if theme == Theme::Light {
+        assert_eq!(ide.mode, mode);
+        if mode == Mode::Zen && theme == Theme::Light {
             let (wake, received) = mpsc::channel();
             project.load_children(load.unwrap(), move || wake.send(()).unwrap());
             find(&draw(&window, &mut ide, &project, vec![]).0, "Loading folder…");

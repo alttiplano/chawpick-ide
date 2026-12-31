@@ -273,12 +273,13 @@ impl Ide {
             };
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
+            let drawn_mode = self.mode;
             let (bounds, action) = self.show_workspace(ui, language, project, editor);
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
                 _ => shortcut.or_else(|| action.map(Clicked::Project)),
             };
-            if self.mode == Mode::Code {
+            if drawn_mode == Mode::Code {
                 workspace::companion(ui, bounds, &preferences.pet, motion);
             }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
@@ -545,14 +546,22 @@ impl Ide {
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, self.mode, project.tree(), &mut self.file_icons)
-            .filter(|action| self.mode == Mode::Code || !matches!(action, ProjectAction::OpenFile(..)));
+            .show(ui, language, self.mode, project.tree(), &mut self.file_icons);
         if self.mode == Mode::Zen {
             let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
                 self.panels.show_zen(ui, language);
                 None
             });
-            return (bounds, action.or(panel_action));
+            // Finish the ZEN layout before switching so the editor never receives the opening gesture.
+            let action = match panel_action {
+                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) => action,
+                Some(ProjectAction::OpenFile(_, OpenMode::Pin)) => {
+                    self.select_mode(ui.ctx(), Mode::Code);
+                    panel_action
+                }
+                _ => action.or(panel_action),
+            };
+            return (bounds, action);
         }
         let editor = EditorView {
             blocked: editor.blocked

@@ -245,3 +245,86 @@ fn keyboard_creates_and_selects_threads_in_every_language() {
         }
     }
 }
+
+#[test]
+fn explorer_only_opens_explicit_requests_in_code_and_preserves_the_zen_thread() {
+    use crate::test_support::press;
+    use app_preferences::ExplorerSide;
+    use app_window::test_support::pointer;
+
+    let (_dir, mut project) = active_project();
+    let path = project.root().unwrap().join("sample.bin");
+    std::fs::write(&path, [0]).unwrap();
+    let (send, ready) = std::sync::mpsc::channel();
+    project.refresh(move || send.send(()).unwrap());
+    ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    project.poll();
+
+    for (side, theme, size, scale) in [
+        (ExplorerSide::Left, Theme::Dark, crate::MIN_SIZE, 1.5),
+        (ExplorerSide::Right, Theme::Light, crate::INITIAL_SIZE, 1.),
+    ] {
+        for keyboard in [false, true] {
+            let window = Window::new(size * scale, scale, 1.);
+            window.set_theme(theme);
+            let mut ide = Ide::default();
+            ide.panels.set_explorer_side(side);
+            ide.select_mode(window.context(), Mode::Zen);
+            let draw = |ide: &mut Ide, time, events| {
+                let mut action = None;
+                let output = window.run_at(time, events, |ui| {
+                    if let Some(next) = ide
+                        .show_workspace(ui, Language::English, &project, Default::default())
+                        .1
+                    {
+                        assert!(action.replace(next).is_none());
+                    }
+                });
+                (output.widgets, action)
+            };
+            let new_chat = find(&draw(&mut ide, 0., vec![]).0, "New chat").rect.center();
+            draw(&mut ide, 0.1, pointer(new_chat, Some(true)));
+            draw(&mut ide, 0.2, pointer(new_chat, Some(false)));
+            let file = find(&draw(&mut ide, 1., vec![]).0, "sample.bin").rect.center();
+            assert!(draw(&mut ide, 1.05, pointer(file, Some(true))).1.is_none());
+            assert!(draw(&mut ide, 1.1, pointer(file, Some(false))).1.is_none());
+            assert_eq!(ide.mode, Mode::Zen);
+            let events = if keyboard {
+                press(Key::Enter)
+            } else {
+                assert!(draw(&mut ide, 1.15, pointer(file, Some(true))).1.is_none());
+                pointer(file, Some(false))
+            };
+            let Some(ProjectAction::OpenFile(request, OpenMode::Pin)) = draw(&mut ide, 1.2, events).1 else {
+                panic!("expected one pinned file request");
+            };
+            assert_eq!(ide.mode, Mode::Code);
+            assert_eq!(request.path(), path);
+            assert!(draw(&mut ide, 1.3, vec![]).1.is_none());
+
+            let error = request.read(|| false).err().unwrap();
+            let failed = window.run_at(1.4, vec![], |ui| {
+                let editor = EditorView {
+                    failure: Some((&request, error, OpenMode::Pin)),
+                    ..Default::default()
+                };
+                assert!(ide.show_workspace(ui, Language::English, &project, editor).1.is_none());
+            });
+            find(&failed.widgets, Language::English.text(Text::FileBinary));
+            find(&failed.widgets, Language::English.text(Text::TryAgain));
+            let mut center = egui::Rect::NOTHING;
+            ide.select_mode(window.context(), Mode::Zen);
+            let restored = window.run_at(1.5, vec![], |ui| {
+                let (bounds, action) = ide.show_workspace(ui, Language::English, &project, Default::default());
+                assert!(action.is_none());
+                center = bounds;
+            });
+            assert!(
+                restored
+                    .widgets
+                    .iter()
+                    .any(|w| w.text == "Chat 2" && center.contains(w.rect.center()))
+            );
+        }
+    }
+}
