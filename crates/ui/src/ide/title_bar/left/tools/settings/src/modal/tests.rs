@@ -1123,7 +1123,8 @@ fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
         h.store.preferences().typography,
         Typography {
             interface,
-            code: FontChoice::CODE
+            code: FontChoice::CODE,
+            ..Default::default()
         }
     );
     h.click("Interface");
@@ -1132,10 +1133,29 @@ fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
 }
 
 #[test]
+fn terminal_typography_changes_and_resets_only_its_size() {
+    let mut h = Harness::new();
+    h.window.run(vec![], |ui| {
+        app_design::theme::fonts::install(ui.ctx(), Default::default())
+    });
+    h.click("Appearance");
+    h.click("Increase font size");
+    let before = h.store.preferences().typography;
+    h.click("Terminal");
+    h.click("Decrease font size");
+    let after = h.store.preferences().typography;
+    assert_eq!(after.terminal_size, before.terminal_size - 1);
+    assert_eq!(after.code, before.code);
+    h.click("Reset");
+    assert_eq!(h.store.preferences().typography, before);
+}
+
+#[test]
 fn typography_fits_narrow_and_wide_windows() {
     use app_preferences::{FontChoice, FontWeight, Typeface, Typography};
     let mut h = Harness::new();
     let fonts = Typography {
+        terminal_size: 20,
         interface: FontChoice {
             family: Typeface::PlexSans,
             weight: FontWeight::Bold,
@@ -1151,10 +1171,11 @@ fn typography_fits_narrow_and_wide_windows() {
     h.window
         .run(vec![], |ui| app_design::theme::fonts::install(ui.ctx(), fonts));
     h.click("Appearance");
-    for (size, scale, theme) in [
+    let sizes = [
         (app_window::INITIAL_SIZE, 1., Theme::Dark),
         (app_window::MIN_SIZE, 1.5, Theme::Light),
-    ] {
+    ];
+    for (size, scale, theme) in sizes {
         h.window.resize(size * scale, scale, 1.);
         h.window.set_theme(theme);
         for lang in Language::ALL {
@@ -1172,6 +1193,22 @@ fn typography_fits_narrow_and_wide_windows() {
             assert!(rect(Text::FontIncrease).right() <= size.x - 24.);
             let preview = rect(Text::FontSample);
             assert!(preview.left() > weight.right() || preview.top() > rect(Text::FontIncrease).bottom());
+        }
+    }
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.draw(vec![]);
+    h.click("Terminal");
+    for (size, scale, theme) in sizes {
+        h.window.resize(size * scale, scale, 1.);
+        h.window.set_theme(theme);
+        for lang in Language::ALL {
+            let widgets = h.window.frame(vec![], |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, lang));
+            });
+            let rect = |key| find(&widgets, lang.text(key)).rect;
+            assert!(rect(Text::FontTerminal).right() < rect(Text::FontReset).left());
+            assert!(rect(Text::TerminalTypeface).bottom() < rect(Text::FontIncrease).top());
+            assert!(rect(Text::FontIncrease).right() <= size.x - 24.);
         }
     }
 }

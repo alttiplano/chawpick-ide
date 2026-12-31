@@ -684,6 +684,7 @@ mod editor_tests {
             ..Pet::default()
         });
         let typography = Typography {
+            terminal_size: 19,
             interface: FontChoice {
                 family: Typeface::Inter,
                 size: 17,
@@ -721,6 +722,7 @@ mod editor_tests {
         assert_eq!(fonts.interface.family, Typeface::Monospace);
         assert_eq!(fonts.interface.size, 17);
         assert_eq!(fonts.code, FontChoice::CODE);
+        assert_eq!(fonts.terminal_size, FontChoice::CODE.size);
         fonts.code.family = Typeface::JetBrainsMono;
         store.set_typography(fonts);
         drop(store);
@@ -736,6 +738,24 @@ mod editor_tests {
             let store = PreferenceStore::load_from(path.clone());
             assert_eq!(store.preferences().typography.interface.family, Typeface::Geist);
             assert_eq!(store.preferences().typography.code, FontChoice::CODE);
+        }
+    }
+
+    #[test]
+    fn terminal_size_migrates_without_changing_the_code_font() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        for extra in ["", r#","terminal_size":100"#, r#","terminal_size":"bad""#] {
+            let old = format!(r#"{{"typography":{{"code":{{"family":"monospace","size":19}}{extra}}}}}"#);
+            std::fs::write(&path, old).unwrap();
+            let mut store = PreferenceStore::load_from(path.clone());
+            let mut fonts = store.preferences().typography;
+            assert_eq!(fonts.code.size, 19);
+            assert_eq!(fonts.terminal_size, FontChoice::CODE.size);
+            fonts.terminal_size = 12;
+            store.set_typography(fonts);
+            drop(store);
+            assert_eq!(PreferenceStore::load_from(path.clone()).preferences().typography, fonts);
         }
     }
 

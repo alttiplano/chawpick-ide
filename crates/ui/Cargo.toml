@@ -41,3 +41,7 @@ app-window = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "terminal_surface"
+harness = false

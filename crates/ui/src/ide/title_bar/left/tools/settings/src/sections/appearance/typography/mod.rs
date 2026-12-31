@@ -7,14 +7,17 @@ use app_i18n::{Language, Text};
 use app_preferences::{FontChoice, Typography};
 use egui::{Align, Button, CursorIcon, Frame, Layout, RichText, Role, Slider, Ui, WidgetInfo, vec2};
 
-pub(super) struct Editor {
-    code: bool,
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Tab {
+    Interface,
+    #[default]
+    Code,
+    Terminal,
 }
 
-impl Default for Editor {
-    fn default() -> Self {
-        Self { code: true }
-    }
+#[derive(Default)]
+pub(super) struct Editor {
+    tab: Tab,
 }
 
 pub(crate) fn matches_font(lang: Language, query: &str) -> bool {
@@ -40,12 +43,12 @@ impl Editor {
                         self.controls(ui, lang, &mut fonts)
                     })
                     .inner;
-                ui.vertical(|ui| preview::show(ui, lang, sample, self.code));
+                ui.vertical(|ui| preview::show(ui, lang, sample, self.tab != Tab::Interface));
             });
         } else {
             let sample = self.controls(ui, lang, &mut fonts);
             ui.add_space(10.);
-            preview::show(ui, lang, sample, self.code);
+            preview::show(ui, lang, sample, self.tab != Tab::Interface);
         }
         if fonts != view.store.preferences().typography {
             view.store.set_typography(fonts);
@@ -57,12 +60,12 @@ impl Editor {
         ui.spacing_mut().item_spacing = vec2(8., 6.);
         let reset = ui
             .horizontal(|ui| {
-                tabs(ui, lang, &mut self.code);
+                tabs(ui, lang, &mut self.tab);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let changed = if self.code {
-                        fonts.code != FontChoice::CODE
-                    } else {
-                        fonts.interface != FontChoice::INTERFACE
+                    let changed = match self.tab {
+                        Tab::Code => fonts.code != FontChoice::CODE,
+                        Tab::Interface => fonts.interface != FontChoice::INTERFACE,
+                        Tab::Terminal => fonts.terminal_size != FontChoice::CODE.size,
                     };
                     let button =
                         Button::new(RichText::new(lang.text(Text::FontReset)).size(13.)).frame_when_inactive(false);
@@ -73,7 +76,24 @@ impl Editor {
                 .inner
             })
             .inner;
-        let (choice, default) = if self.code {
+        if self.tab == Tab::Terminal {
+            if reset {
+                fonts.terminal_size = FontChoice::CODE.size;
+            }
+            ui.add_space(5.);
+            ui.label(
+                RichText::new(lang.text(Text::TerminalTypeface))
+                    .size(13.)
+                    .color(Palette::of(ui.ctx()).muted),
+            );
+            ui.add_space(4.);
+            size_controls(ui, lang, &mut fonts.terminal_size);
+            return FontChoice {
+                size: fonts.terminal_size,
+                ..fonts.code
+            };
+        }
+        let (choice, default) = if self.tab == Tab::Code {
             (&mut fonts.code, FontChoice::CODE)
         } else {
             (&mut fonts.interface, FontChoice::INTERFACE)
@@ -82,14 +102,14 @@ impl Editor {
             *choice = default;
         }
         ui.add_space(5.);
-        let hovered = picker::show(ui, lang, self.code, choice);
+        let hovered = picker::show(ui, lang, self.tab == Tab::Code, choice);
         ui.add_space(4.);
         size_controls(ui, lang, &mut choice.size);
         hovered.unwrap_or(*choice)
     }
 }
 
-fn tabs(ui: &mut Ui, lang: Language, code: &mut bool) {
+fn tabs(ui: &mut Ui, lang: Language, tab: &mut Tab) {
     let palette = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
     Frame::new()
@@ -99,8 +119,12 @@ fn tabs(ui: &mut Ui, lang: Language, code: &mut bool) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.;
-                for (mode, key) in [(false, Text::FontInterface), (true, Text::FontCode)] {
-                    let selected = *code == mode;
+                for (mode, key) in [
+                    (Tab::Interface, Text::FontInterface),
+                    (Tab::Code, Text::FontCode),
+                    (Tab::Terminal, Text::FontTerminal),
+                ] {
+                    let selected = *tab == mode;
                     let label = RichText::new(lang.text(key)).size(14.).color(if selected {
                         accent
                     } else {
@@ -108,12 +132,12 @@ fn tabs(ui: &mut Ui, lang: Language, code: &mut bool) {
                     });
                     let mut button = Button::selectable(selected, label)
                         .corner_radius(6)
-                        .min_size(vec2(78., 28.));
+                        .min_size(vec2(70., 28.));
                     if selected {
                         button = button.fill(accent.gamma_multiply(0.14));
                     }
                     if ui.add(button).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                        *code = mode;
+                        *tab = mode;
                     }
                 }
             });

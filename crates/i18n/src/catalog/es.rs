@@ -452,6 +452,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::FontSample => "Vista previa",
         Text::FontInterface => "Interfaz",
         Text::FontCode => "Código",
+        Text::FontTerminal => "Terminal",
+        Text::TerminalTypeface => "La terminal usa la familia y el grosor de fuente de Código.",
+        Text::TerminalPasteTitle => "¿Pegar varias líneas en la terminal?",
+        Text::TerminalPasteMessage => {
+            "Los programas que admiten pegado delimitado reciben las líneas por separado. En los demás, los saltos de línea se sustituyen por espacios."
+        }
+        Text::TerminalPasteConfirm => "Pegar",
+        Text::TerminalPasteBlocked => "Pegado bloqueado",
+        Text::TerminalPasteLimit => {
+            "Pega hasta 16 KiB de texto sin caracteres de control. Se permiten tabulaciones y saltos de línea."
+        }
         Text::FontFamily => "Familia tipográfica",
         Text::FontWeight => "Grosor",
         Text::FontSize => "Tamaño de fuente",

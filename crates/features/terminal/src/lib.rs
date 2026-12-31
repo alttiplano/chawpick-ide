@@ -7,12 +7,16 @@
 //! the previous snapshot. The engine never persists or logs the byte stream.
 //! [`Sessions::reset`] invalidates the whole project or profile generation.
 
+mod input;
 mod launch;
+mod paste;
 mod screen;
 mod session;
 mod transport;
 
+pub use input::{Input, Key, KeyAction, Modifiers, MouseAction, MouseButton};
 pub use launch::{Program, run_pty_child, shells};
+pub use paste::Paste;
 pub use screen::{Cell, Color, Screen};
 use session::{Control, Handle};
 use std::collections::HashMap;
@@ -205,6 +209,16 @@ impl Sessions {
             return Err(Error::InputTooLarge);
         }
         self.handle(id)?.send(Control::Write(bytes.to_vec()))
+    }
+
+    /// Encode on the session worker using the modes active when input reaches the PTY.
+    pub fn input(&self, id: SessionId, event: Input) -> Result<(), Error> {
+        self.handle(id)?.send(Control::Input(event))
+    }
+
+    /// Send a reviewed paste as one control, including both delimiters when enabled.
+    pub fn paste(&self, id: SessionId, paste: &Paste) -> Result<(), Error> {
+        self.handle(id)?.send(Control::Paste(paste.clone()))
     }
 
     pub fn resize(&self, id: SessionId, size: Size) -> Result<(), Error> {

@@ -13,6 +13,7 @@ use app_preferences::{Binding, Controls, Mode, PreferenceStore, Wheel, WheelActi
 use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
+pub use components::terminal_surface::TerminalSurface;
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]
@@ -354,6 +355,7 @@ impl Ide {
 
     fn workspace_blocked(&self, ctx: &egui::Context) -> bool {
         self.shortcuts_blocked()
+            || components::terminal_surface::focused(ctx)
             || self.settings.is_some()
             || self.title_bar.tools_open()
             || self.status_bar.start_menu_open()

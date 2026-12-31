@@ -1,5 +1,5 @@
 use super::{
-    Activity, Error, Exit, Program, Screen, SessionId, Size, State, Target, Update, launch,
+    Activity, Error, Exit, Input, Paste, Program, Screen, SessionId, Size, State, Target, Update, launch,
     screen::Emulator,
     transport::{self, Process},
 };
@@ -15,6 +15,8 @@ const CONTROL_CAPACITY: usize = 32;
 
 pub(super) enum Control {
     Write(Vec<u8>),
+    Input(Input),
+    Paste(Paste),
     Resize(Size),
     Scroll(isize),
     Visible(bool),
@@ -257,8 +259,21 @@ impl Active {
         };
         match command {
             Control::Write(bytes) => {
+                self.dirty |= self.vt.follow_input()?;
                 self.write = bytes.into();
                 self.activity = Activity::Active;
+            }
+            Control::Paste(paste) => {
+                self.dirty |= self.vt.follow_input()?;
+                self.write = self.vt.paste(paste)?.into();
+                self.activity = Activity::Active;
+            }
+            Control::Input(event) => {
+                self.write = self.vt.encode(event)?.into();
+                if matches!(event, Input::Key { .. }) && !self.write.is_empty() {
+                    self.dirty |= self.vt.follow_input()?;
+                    self.activity = Activity::Active;
+                }
             }
             Control::Resize(size) => {
                 pty.resize(size)?;

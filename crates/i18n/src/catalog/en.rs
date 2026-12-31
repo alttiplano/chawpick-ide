@@ -441,6 +441,17 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::FontSample => "Preview",
         Text::FontInterface => "Interface",
         Text::FontCode => "Code",
+        Text::FontTerminal => "Terminal",
+        Text::TerminalTypeface => "The terminal uses the font family and weight selected for Code.",
+        Text::TerminalPasteTitle => "Paste multiple lines into the terminal?",
+        Text::TerminalPasteMessage => {
+            "Programs that support bracketed paste receive separate lines. Otherwise, line breaks become spaces."
+        }
+        Text::TerminalPasteConfirm => "Paste",
+        Text::TerminalPasteBlocked => "Paste blocked",
+        Text::TerminalPasteLimit => {
+            "Paste up to 16 KiB of text without control characters. Tabs and line breaks are allowed."
+        }
         Text::FontFamily => "Font family",
         Text::FontWeight => "Weight",
         Text::FontSize => "Font size",

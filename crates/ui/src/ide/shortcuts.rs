@@ -1,3 +1,4 @@
+use super::components::terminal_surface;
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
 use app_project::EditKind;
@@ -44,6 +45,9 @@ fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> boo
 }
 
 pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Workspace> {
+    if terminal_surface::focused(ctx) {
+        return None;
+    }
     ctx.input_mut(|input| {
         let mut action = None;
         retain_unhandled(&mut input.events, |event| {
@@ -109,6 +113,9 @@ pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
 }
 
 fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
+    if terminal_surface::focused(ctx) {
+        return None;
+    }
     ctx.input_mut(|input| {
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.

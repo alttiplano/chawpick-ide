@@ -1,4 +1,4 @@
-use crate::{Error, Size};
+use crate::{Error, Input, Paste, Size, input::Encoders};
 use ghostty_vt::{
     Terminal,
     render::{Dirty, RenderState, RowIterator},
@@ -47,13 +47,22 @@ pub struct Cell {
 pub struct Screen {
     pub size: Size,
     pub rows: Vec<Arc<[Cell]>>,
+    /// Rows that continue onto the next line without a hard line break.
+    pub wrapped: Vec<bool>,
     pub cursor: Option<(u16, u16)>,
     pub history_rows: usize,
     pub alternate: bool,
     pub bracketed_paste: bool,
+    pub mouse_tracking: bool,
     pub focus_reporting: bool,
     pub application_cursor: bool,
     pub keyboard_flags: u8,
+}
+
+impl Screen {
+    pub fn reports_key_releases(&self) -> bool {
+        self.keyboard_flags & ghostty_vt::key::KittyKeyFlags::REPORT_EVENTS.bits() != 0
+    }
 }
 
 impl From<ghostty_vt::error::Error> for Error {
@@ -64,9 +73,11 @@ impl From<ghostty_vt::error::Error> for Error {
 
 pub(crate) struct Emulator {
     term: Terminal,
+    encoders: Encoders,
     render: RenderState,
     iter: RowIterator,
     rows: Vec<Arc<[Cell]>>,
+    wrapped: Vec<bool>,
     size: Size,
 }
 
@@ -82,9 +93,11 @@ impl Emulator {
         term.resize(size.columns, size.rows, size.cell_width.into(), size.cell_height.into())?;
         Ok(Self {
             term,
+            encoders: Encoders::new()?,
             render: RenderState::new()?,
             iter: RowIterator::new()?,
             rows: Vec::new(),
+            wrapped: Vec::new(),
             size,
         })
     }
@@ -99,6 +112,22 @@ impl Emulator {
 
     pub fn scroll(&mut self, lines: isize) {
         self.term.scroll_viewport(ScrollViewport::Delta(lines));
+    }
+
+    pub fn encode(&mut self, input: Input) -> Result<Vec<u8>, Error> {
+        self.encoders.encode(&self.term, self.size, input)
+    }
+
+    pub fn paste(&self, paste: Paste) -> Result<Vec<u8>, Error> {
+        paste.encode(self.term.mode(Mode::BRACKETED_PASTE)?)
+    }
+
+    pub fn follow_input(&mut self) -> Result<bool, Error> {
+        if self.term.is_viewport_active()? {
+            return Ok(false);
+        }
+        self.term.scroll_viewport(ScrollViewport::Bottom);
+        Ok(true)
     }
 
     pub fn feed(&mut self, data: &[u8], mut replies: Option<&mut VecDeque<u8>>) -> Result<(), Error> {
@@ -121,14 +150,18 @@ impl Emulator {
     pub fn screen(&mut self) -> Result<Arc<Screen>, Error> {
         let snapshot = self.render.update(&self.term)?;
         if self.rows.is_empty() || snapshot.dirty()? == Dirty::Full {
-            self.rows = (0..self.size.rows)
-                .map(|y| row(&self.term, y, self.size.columns))
-                .collect::<Result<_, _>>()?;
+            self.rows.clear();
+            self.wrapped.clear();
+            for y in 0..self.size.rows {
+                self.rows.push(row(&self.term, y, self.size.columns)?);
+                self.wrapped.push(wrapped(&self.term, y)?);
+            }
         } else {
             let mut iter = self.iter.update(&snapshot)?;
             while let Some((y, _)) = iter.next_dirty() {
                 let target = self.rows.get_mut(usize::from(y)).ok_or(Error::Emulator)?;
                 *target = row(&self.term, y, self.size.columns)?;
+                self.wrapped[usize::from(y)] = wrapped(&self.term, y)?;
             }
         }
         let cursor = if snapshot.cursor_visible()? {
@@ -140,15 +173,24 @@ impl Emulator {
         Ok(Arc::new(Screen {
             size: self.size,
             rows: self.rows.clone(),
+            wrapped: self.wrapped.clone(),
             cursor,
             history_rows: self.term.scrollback_rows()?,
             alternate: self.term.active_screen()? == Buffer::Alternate,
             bracketed_paste: self.term.mode(Mode::BRACKETED_PASTE)?,
+            mouse_tracking: self.term.is_mouse_tracking()?,
             focus_reporting: self.term.mode(Mode::FOCUS_EVENT)?,
             application_cursor: self.term.mode(Mode::DECCKM)?,
             keyboard_flags: self.term.kitty_keyboard_flags()?.bits(),
         }))
     }
+}
+
+fn wrapped(term: &Terminal, y: u16) -> Result<bool, Error> {
+    Ok(term
+        .grid_ref(Point::Viewport(PointCoordinate { x: 0, y: y.into() }))?
+        .row()?
+        .is_wrapped()?)
 }
 
 fn row(term: &Terminal, y: u16, columns: u16) -> Result<Arc<[Cell]>, Error> {
