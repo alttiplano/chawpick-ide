@@ -15,7 +15,6 @@ pub(super) enum Tool {
 #[derive(Default)]
 pub(super) struct Left {
     pub(super) tools: tools::Tools,
-    pub(super) mode: Mode,
 }
 
 impl Left {
@@ -25,9 +24,10 @@ impl Left {
         language: Language,
         motion: MotionPreference,
         shortcut: Option<Shortcut>,
+        selected: &mut Mode,
     ) -> Option<Tool> {
         let (end, clicked) = self.tools.show(ui, language);
-        mode::show(&mut self.mode, ui, end, language, motion, shortcut);
+        mode::show(selected, ui, end, language, motion, shortcut);
         clicked
     }
 }

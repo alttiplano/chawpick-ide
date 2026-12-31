@@ -258,9 +258,13 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
     let draw = |panels: &mut Panels, window: &Window, session: &Session, events| {
         let mut load = None;
         let out = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) =
-                panels.show(ui, Language::English, session.tree(), &mut Default::default())
-            {
+            if let Some(ProjectAction::LoadChildren(id)) = panels.show(
+                ui,
+                Language::English,
+                app_preferences::Mode::Code,
+                session.tree(),
+                &mut Default::default(),
+            ) {
                 load = Some(id);
             }
         });
@@ -989,9 +993,13 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
     let draw = |panels: &mut Panels, session: &mut Session, window: &Window, events| {
         let mut load = None;
         let widgets = window.frame(events, |ui| {
-            if let Some(ProjectAction::LoadChildren(id)) =
-                panels.show(ui, Language::English, session.tree(), &mut Default::default())
-            {
+            if let Some(ProjectAction::LoadChildren(id)) = panels.show(
+                ui,
+                Language::English,
+                app_preferences::Mode::Code,
+                session.tree(),
+                &mut Default::default(),
+            ) {
                 load = Some(id);
             }
         });
@@ -1106,7 +1114,13 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
         let mut draw = |panels: &mut Panels, project: &Session| {
             let mut load = None;
             let widgets = window.frame(vec![], |ui| {
-                match panels.show(ui, Language::English, project.tree(), &mut icons) {
+                match panels.show(
+                    ui,
+                    Language::English,
+                    app_preferences::Mode::Code,
+                    project.tree(),
+                    &mut icons,
+                ) {
                     Some(ProjectAction::LoadChildren(id)) => load = Some(id),
                     None => {}
                     _ => panic!("revealing a path must only load directories"),

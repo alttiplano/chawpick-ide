@@ -9,7 +9,7 @@ use app_account::Session;
 use app_design::motion::MotionPreference;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
-use app_preferences::{Binding, Controls, PreferenceStore, Wheel, WheelAction};
+use app_preferences::{Binding, Controls, Mode, PreferenceStore, Wheel, WheelAction};
 use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
@@ -88,6 +88,7 @@ pub(super) enum Clicked {
 
 #[derive(Default)]
 pub(super) struct Ide {
+    mode: Mode,
     title_bar: title_bar::TitleBar,
     status_bar: status_bar::StatusBar,
     panels: panels::Panels,
@@ -180,10 +181,14 @@ impl Ide {
             language,
             motion,
             title_bar::PanelControls {
+                mode: self.mode,
                 visibility: &mut self.panels.visibility,
                 shortcuts: &preferences.controls,
             },
         );
+        if let Some(mode) = triggers.mode {
+            self.select_mode(ui.ctx(), mode);
+        }
         if session.is_some() && app_window::frame::is_visible(ui) {
             let ctx = ui.ctx().clone();
             radar.watch(self.title_bar.radar_open(), &preferences.radar, move || {
@@ -251,7 +256,8 @@ impl Ide {
             }
             app_design::theme::fonts::apply_sizes(ui, preferences.typography);
             self.workspace.has_companion = preferences.pet.companion != app_preferences::Companion::None;
-            let drop_blocked = project.root().is_some()
+            let drop_blocked = self.mode == Mode::Zen
+                || project.root().is_some()
                 || project.status() == app_project::OpenStatus::Opening
                 || self.project_input_blocked(ui.ctx())
                 || triggers.settings.is_some()
@@ -272,7 +278,9 @@ impl Ide {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
                 _ => shortcut.or_else(|| action.map(Clicked::Project)),
             };
-            workspace::companion(ui, bounds, &preferences.pet, motion);
+            if self.mode == Mode::Code {
+                workspace::companion(ui, bounds, &preferences.pet, motion);
+            }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
             if let Some(hidden) = self.workspace.take_minimap_change() {
@@ -360,6 +368,17 @@ impl Ide {
             || self.status_bar.radar_menu_open()
     }
 
+    fn select_mode(&mut self, ctx: &egui::Context, mode: Mode) {
+        if self.mode != mode {
+            if mode == Mode::Zen {
+                self.workspace.hide_editor(ctx);
+            }
+            self.panels.switch_mode();
+            self.mode = mode;
+            ctx.request_repaint();
+        }
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
         if self.shortcuts_blocked() || self.workspace.editor_composing(ctx) {
             return;
@@ -377,7 +396,13 @@ impl Ide {
         let tools_open = self.title_bar.tools_open();
         if let Some(triggered) = shortcuts::pressed(ctx, controls, tools_open || self.status_bar.start_menu_open()) {
             match triggered.binding {
-                Binding::ToggleMode => self.title_bar.toggle_mode(),
+                Binding::ToggleMode => {
+                    let target = match self.mode {
+                        Mode::Code => Mode::Zen,
+                        Mode::Zen => Mode::Code,
+                    };
+                    self.select_mode(ctx, target);
+                }
                 Binding::Explorer(tab) => self.panels.select_explorer(tab),
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                 Binding::StartMenu => {
@@ -520,17 +545,20 @@ impl Ide {
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, project.tree(), &mut self.file_icons)
-            .filter(|action| self.title_bar.in_code() || !matches!(action, ProjectAction::OpenFile(..)));
-        let editor = if self.title_bar.in_code() {
-            EditorView {
-                blocked: editor.blocked
-                    || self.workspace_blocked(ui.ctx())
-                    || (ui.ctx().text_edit_focused() && !self.workspace.find_focused(ui.ctx())),
-                ..editor
-            }
-        } else {
-            EditorView::default()
+            .show(ui, language, self.mode, project.tree(), &mut self.file_icons)
+            .filter(|action| self.mode == Mode::Code || !matches!(action, ProjectAction::OpenFile(..)));
+        if self.mode == Mode::Zen {
+            let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
+                self.panels.show_zen(ui, language);
+                None
+            });
+            return (bounds, action.or(panel_action));
+        }
+        let editor = EditorView {
+            blocked: editor.blocked
+                || self.workspace_blocked(ui.ctx())
+                || (ui.ctx().text_edit_focused() && !self.workspace.find_focused(ui.ctx())),
+            ..editor
         };
         let (bounds, action) = self.workspace.show(ui, language, project, editor, &mut self.file_icons);
         if let Some(path) = self.workspace.take_reveal() {

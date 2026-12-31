@@ -4,18 +4,20 @@ mod panel_explorer;
 mod sizing;
 
 use app_i18n::{Language, Text};
-use app_preferences::{ExplorerSide, PanelSizes};
+use app_preferences::{ExplorerSide, Mode, PanelSizes};
 use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
 // Keep the original egui IDs so each panel carries its width across a swap.
 const AGENTS_ID: &str = "left_panel";
+const SIDEBAR_ID: &str = "zen_sidebar";
 const EXPLORER_ID: &str = "right_panel";
 
 pub(super) struct Visibility {
     pub(super) left: bool,
     pub(super) bottom: bool,
     pub(super) right: bool,
+    inactive_agents: bool,
 }
 
 impl Default for Visibility {
@@ -24,6 +26,7 @@ impl Default for Visibility {
             left: true,
             bottom: false,
             right: true,
+            inactive_agents: true,
         }
     }
 }
@@ -35,11 +38,25 @@ pub(super) struct Panels {
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
+    sidebar_width: Option<u16>,
     agents: panel_agents::AgentsPanel,
     pub(super) explorer: panel_explorer::Explorer,
 }
 
 impl Panels {
+    // Edge controls always operate on the visible mode, even after a side swap.
+    pub(super) fn switch_mode(&mut self) {
+        let active = match self.explorer_side {
+            ExplorerSide::Left => &mut self.visibility.right,
+            ExplorerSide::Right => &mut self.visibility.left,
+        };
+        std::mem::swap(active, &mut self.visibility.inactive_agents);
+    }
+
+    pub(super) fn show_zen(&self, ui: &mut egui::Ui, language: Language) {
+        self.agents.show_zen(ui, language);
+    }
+
     fn show_explorer(&mut self) {
         match self.explorer_side {
             ExplorerSide::Left => self.visibility.left = true,
@@ -73,9 +90,13 @@ impl Panels {
         &mut self,
         ui: &mut egui::Ui,
         language: Language,
+        mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
     ) -> Option<super::ProjectAction> {
+        if mode == Mode::Zen {
+            self.agents.track_project(tree.map(app_project::Tree::root_path));
+        }
         let (agents, explorer) = match self.explorer_side {
             ExplorerSide::Right => (Side::Left, Side::Right),
             ExplorerSide::Left => (Side::Right, Side::Left),
@@ -91,10 +112,14 @@ impl Panels {
         if agents.visible(&self.visibility) {
             // At minimum width, make room for the aligned explorer before
             // reducing the central workspace. Keep each default independent of drags.
+            let (id, width, saved) = match mode {
+                Mode::Code => (AGENTS_ID, 240., &mut self.sizes.agents_width),
+                Mode::Zen => (SIDEBAR_ID, 180., &mut self.sidebar_width),
+            };
             let default = if explorer.visible(&self.visibility) {
-                (budget - default_width).min(240.)
+                (budget - default_width).min(width)
             } else {
-                240.
+                width
             };
             let reserved = if explorer.visible(&self.visibility) {
                 explorer_width.min(budget / 2.)
@@ -102,20 +127,15 @@ impl Panels {
                 0.
             };
             Size {
-                id: AGENTS_ID,
+                id,
                 default,
                 min: SIDE_MIN,
                 max: budget - reserved,
             }
-            .show(
-                ui,
-                Some(agents),
-                self.animate_grips,
-                &mut self.sizes.agents_width,
-                |ui| {
-                    self.agents.show(ui, agents.heading(language));
-                },
-            );
+            .show(ui, Some(agents), self.animate_grips, saved, |ui| match mode {
+                Mode::Code => self.agents.show(ui, agents.heading(language)),
+                Mode::Zen => self.agents.sidebar(ui, language),
+            });
         }
 
         self.explorer.track_project(tree);

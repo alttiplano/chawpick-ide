@@ -89,43 +89,63 @@ impl Workspace {
         if !has_document || open_status != OpenStatus::Idle {
             self.reader.hide_minimap();
         }
-        let panel = egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(action) = session_notice(ui, language, project.save_status()) {
-                return Some(action);
+        central(ui, language, project, open_status, |ui| {
+            let Some(root) = project.root() else {
+                return self.welcome(ui, language, project);
+            };
+            let action = code_editor::notice(ui, language, &editor);
+            if has_document {
+                let tab = self.reader.panel(ui, language, editor, root, icons);
+                action.or(tab)
+            } else {
+                self.empty.show(ui, language, self.has_companion);
+                action
             }
-            match open_status {
-                OpenStatus::Idle if project.root().is_none() => self.welcome(ui, language, project),
-                OpenStatus::Idle => {
-                    let action = code_editor::notice(ui, language, &editor);
-                    if has_document {
-                        let tab = self.reader.panel(ui, language, editor, project.root()?, icons);
-                        action.or(tab)
-                    } else {
-                        self.empty.show(ui, language, self.has_companion);
-                        action
-                    }
-                }
-                OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
-                OpenStatus::Failed { error, retry } => {
-                    let message = match error {
-                        OpenError::ChooseOneFolder => Text::ChooseOneFolder,
-                        OpenError::NotFound => Text::FolderNotFound,
-                        OpenError::PermissionDenied => Text::FolderAccessDenied,
-                        OpenError::Unavailable => Text::FolderOpenFailed,
-                        OpenError::DamagedState => Text::ProjectSessionDamaged,
-                        OpenError::StateUnavailable => Text::ProjectSessionFailed,
-                    };
-                    let action = status(ui, language, message, retry);
-                    if project.root().is_none() {
-                        action.or_else(|| self.welcome(ui, language, project))
-                    } else {
-                        action
-                    }
-                }
-            }
-        });
-        (panel.response.rect, panel.inner)
+        })
     }
+
+    pub(super) fn hide_editor(&mut self, ctx: &egui::Context) {
+        if self.editor_focused(ctx) || self.find_focused(ctx) {
+            ctx.memory_mut(|m| m.stop_text_input());
+        }
+        self.reader.hide_minimap();
+    }
+}
+
+// Project recovery and cancellation remain available on either central surface.
+pub(super) fn central(
+    ui: &mut egui::Ui,
+    language: Language,
+    project: &Session,
+    open_status: OpenStatus<'_>,
+    contents: impl FnOnce(&mut egui::Ui) -> Option<ProjectAction>,
+) -> (egui::Rect, Option<ProjectAction>) {
+    let panel = egui::CentralPanel::default().show(ui, |ui| {
+        if let Some(action) = session_notice(ui, language, project.save_status()) {
+            return Some(action);
+        }
+        match open_status {
+            OpenStatus::Idle => contents(ui),
+            OpenStatus::Opening => status(ui, language, Text::OpeningFolder, None),
+            OpenStatus::Failed { error, retry } => {
+                let message = match error {
+                    OpenError::ChooseOneFolder => Text::ChooseOneFolder,
+                    OpenError::NotFound => Text::FolderNotFound,
+                    OpenError::PermissionDenied => Text::FolderAccessDenied,
+                    OpenError::Unavailable => Text::FolderOpenFailed,
+                    OpenError::DamagedState => Text::ProjectSessionDamaged,
+                    OpenError::StateUnavailable => Text::ProjectSessionFailed,
+                };
+                let action = status(ui, language, message, retry);
+                if project.root().is_none() {
+                    action.or_else(|| contents(ui))
+                } else {
+                    action
+                }
+            }
+        }
+    });
+    (panel.response.rect, panel.inner)
 }
 
 fn session_notice(ui: &mut egui::Ui, language: Language, save: SessionSave) -> Option<ProjectAction> {

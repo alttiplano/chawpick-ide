@@ -27,6 +27,7 @@ fn separator(ui: &mut Ui, existing_gap: f32) {
 
 #[derive(Default)]
 pub(super) struct Triggers {
+    pub(super) mode: Option<Mode>,
     pub(super) avatar: Option<Response>,
     pub(super) panel_left: Option<f32>,
     pub(super) settings: Option<egui::Id>,
@@ -46,6 +47,7 @@ pub(super) struct MenuSelection<'a> {
 }
 
 pub(super) struct PanelControls<'a> {
+    pub mode: Mode,
     pub visibility: &'a mut Visibility,
     pub shortcuts: &'a Controls,
 }
@@ -58,14 +60,6 @@ pub(super) struct TitleBar {
 }
 
 impl TitleBar {
-    pub(super) fn in_code(&self) -> bool {
-        self.left.mode == Mode::Code
-    }
-
-    pub(super) fn toggle_mode(&mut self) {
-        self.left.mode = if self.in_code() { Mode::Zen } else { Mode::Code };
-    }
-
     pub(super) fn radar_open(&self) -> bool {
         self.left.tools.radar.is_open()
     }
@@ -103,6 +97,8 @@ impl TitleBar {
             }
             // Reserve the right side before sizing the mode selector.
             let toggle_mode = panels.shortcuts.toggle_mode;
+            let current = panels.mode;
+            let mut selected = current;
             if let Some((avatar, left)) = self
                 .right
                 .show(ui, session, updates.as_deref_mut(), language, motion, panels)
@@ -111,7 +107,7 @@ impl TitleBar {
                 triggers.panel_left = Some(left);
             }
             if session.is_some()
-                && let Some(tool) = self.left.show(ui, language, motion, toggle_mode)
+                && let Some(tool) = self.left.show(ui, language, motion, toggle_mode, &mut selected)
             {
                 if let Some(updates) = updates {
                     updates.dismiss();
@@ -120,6 +116,7 @@ impl TitleBar {
                     triggers.settings = Some(id);
                 }
             }
+            triggers.mode = (current != selected).then_some(selected);
             self.mid.show(ui, center);
         };
         if frame::NATIVE_TITLE_BAR {

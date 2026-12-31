@@ -1,3 +1,5 @@
+mod zen;
+
 use super::*;
 use crate::test_support::{Window, find, project_tempdir};
 use egui::{Event, Key, Modifiers, PointerButton, Theme};
@@ -76,6 +78,36 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
 }
 
 #[test]
+fn mode_changes_are_idempotent_and_obey_custom_and_disabled_shortcuts() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut controls = Controls::default();
+    assert_eq!(ide.mode, Mode::Code);
+    controls.set_shortcut(
+        Binding::ToggleMode,
+        app_settings::shortcut(Key::B, None, Modifiers::ALT),
+    );
+    let mut press = |controls: &Controls, repeat| {
+        let event = Event::Key {
+            key: Key::B,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::ALT,
+        };
+        window.frame(vec![event], |ui| {
+            ide.handle_shortcuts(ui.ctx(), controls, &mut Default::default());
+            ide.select_mode(ui.ctx(), ide.mode);
+        });
+        ide.mode
+    };
+    assert_eq!(press(&controls, false), Mode::Zen);
+    assert_eq!(press(&controls, true), Mode::Zen);
+    controls.set_shortcut(Binding::ToggleMode, None);
+    assert_eq!(press(&controls, false), Mode::Zen);
+}
+
+#[test]
 fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
     use app_preferences::ExplorerSide;
     use app_window::test_support::PRIMARY_MODIFIER;
@@ -99,7 +131,7 @@ fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
                 ide.handle_shortcuts(ui.ctx(), &controls, &mut status_bar::MenuShortcut::default());
                 ide.show_workspace(ui, Language::English, &project, Default::default());
             });
-            (ide.title_bar.in_code(), widgets)
+            (ide.mode == Mode::Code, widgets)
         };
         assert!(!press(Key::Pipe, PRIMARY_MODIFIER).0);
         for (key, title) in [

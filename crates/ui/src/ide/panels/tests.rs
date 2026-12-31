@@ -7,7 +7,13 @@ use egui::{Event, Rect, vec2};
 fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
     let mut center = Rect::NOTHING;
     window.frame(events, |ui| {
-        panels.show(ui, Language::English, None, &mut Default::default());
+        panels.show(
+            ui,
+            Language::English,
+            app_preferences::Mode::Code,
+            None,
+            &mut Default::default(),
+        );
         center = ui.available_rect_before_wrap();
     });
     center
@@ -115,7 +121,13 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
             window.set_theme(theme);
             let mut center = Rect::NOTHING;
             let output = window.run(vec![], |ui| {
-                panels.show(ui, Language::English, None, &mut Default::default());
+                panels.show(
+                    ui,
+                    Language::English,
+                    app_preferences::Mode::Code,
+                    None,
+                    &mut Default::default(),
+                );
                 center = ui.available_rect_before_wrap();
             });
             let left = center.left();
@@ -179,7 +191,13 @@ fn splitter_light_tapers_symmetrically_and_only_appears_during_interaction() {
         ] {
             let mut frame = |events, expected| {
                 let out = window.run(events, |ui| {
-                    panels.show(ui, Language::English, None, &mut Default::default());
+                    panels.show(
+                        ui,
+                        Language::English,
+                        app_preferences::Mode::Code,
+                        None,
+                        &mut Default::default(),
+                    );
                 });
                 let highlight = out.shapes.iter().find_map(|item| {
                     let egui::Shape::Mesh(mesh) = &item.shape else {

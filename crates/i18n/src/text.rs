@@ -22,6 +22,9 @@ texts! {
     // Workspace modes and panels
     CodeMode,
     ZenMode,
+    ZenPlanning,
+    ZenThread,
+    ZenNewChat,
     HideLeftPanel,
     ShowLeftPanel,
     BottomPanel,
