@@ -2,7 +2,7 @@ mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
 mod sizing;
-pub(crate) use panel_agents::{AgentAction, Code};
+pub(crate) use panel_agents::{AgentAction, CliAction, Code};
 pub(crate) use panel_bottom::TerminalAction;
 
 use app_i18n::Language;

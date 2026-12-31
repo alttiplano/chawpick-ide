@@ -1,3 +1,5 @@
+pub mod updates;
+
 use app_preferences::Agent;
 use std::env;
 use std::ffi::OsString;
@@ -129,7 +131,10 @@ impl Detector {
 
     pub fn agent(&self, agent: Agent) -> Result<Launch, Unavailable> {
         let (name, args) = command(agent).ok_or(Unavailable::Unverified)?;
-        self.resolve(name, args)
+        match self.resolve(name, args) {
+            Err(Unavailable::Missing) => updates::managed(self, agent),
+            result => result,
+        }
     }
 
     pub fn custom(&self, name: &Custom) -> Result<Launch, Unavailable> {

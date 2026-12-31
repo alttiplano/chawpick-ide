@@ -1,4 +1,5 @@
 mod agents;
+mod cli_updates;
 mod closing;
 use crate::ide::{TerminalAction, TerminalView};
 use app_project::{NodeId, Session};

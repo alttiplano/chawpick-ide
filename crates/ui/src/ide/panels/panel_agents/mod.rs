@@ -1,3 +1,5 @@
+mod cli_updates;
+pub(crate) use cli_updates::CliAction;
 mod code;
 mod sidebar;
 mod zen;

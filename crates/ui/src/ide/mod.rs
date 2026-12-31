@@ -15,7 +15,7 @@ use eframe::egui;
 
 pub use components::terminal_surface::TerminalSurface;
 pub(crate) use components::terminal_surface::{Tab, Tabs};
-pub(crate) use panels::{AgentAction, Code as AgentView, TerminalAction, TerminalView};
+pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalView};
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]

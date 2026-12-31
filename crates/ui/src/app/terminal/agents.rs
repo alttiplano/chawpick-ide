@@ -14,6 +14,7 @@ struct Pending {
 }
 
 pub(super) struct Agents {
+    updates: super::cli_updates::Updates,
     launch: app_tasks::Group,
     pending: Option<Pending>,
     jobs: app_tasks::Group,
@@ -24,6 +25,7 @@ pub(super) struct Agents {
 impl Agents {
     pub fn new(executor: &app_tasks::Executor) -> Self {
         Self {
+            updates: super::cli_updates::Updates::new(executor),
             launch: executor.group(app_tasks::Priority::Interactive, 1),
             pending: None,
             jobs: executor.group(app_tasks::Priority::Background, 1),
@@ -33,6 +35,7 @@ impl Agents {
     }
 
     pub fn reset(&mut self, project: Option<PathBuf>) {
+        self.updates.reset();
         self.launch.cancel();
         self.pending = None;
         self.jobs.cancel();
@@ -63,6 +66,7 @@ impl Agents {
 
     pub fn poll(&mut self, view: &mut AgentView, sessions: &mut Sessions) {
         self.poll_inventory(view);
+        self.updates.poll(view);
         let Some(job) = &self.pending else { return };
         let result = match job.result.try_recv() {
             Err(mpsc::TryRecvError::Empty) => return,
@@ -112,6 +116,13 @@ impl Agents {
         if self.pending.is_some() || action == AgentAction::Folder {
             return;
         }
+        if let AgentAction::Known(agent) = action
+            && self.updates.installing(agent)
+        {
+            view.sessions.error = Some(Text::CliDownloading);
+            view.retry = Some(action);
+            return;
+        }
         let (tx, result) = mpsc::channel();
         let wake = ctx.clone();
         let request = action.clone();
@@ -147,6 +158,7 @@ impl Agents {
         if let Some(action) = view.action.take() {
             self.start(ctx, view, action);
         }
+        self.updates.dispatch(ctx, view, self.project.as_deref());
         if !std::mem::take(&mut view.visible) || !view.availability.is_empty() || self.scan.is_some() {
             return;
         }

@@ -153,6 +153,8 @@ mod tests {
             );
             id
         });
+        assert!(view.busy(Agent::Codex));
+        assert!(!view.busy(Agent::Qwen));
         let window = Window::new(vec2(310., 480.), 1., 1.);
         let draw = |view: &mut Code, events| {
             window.frame(events, |ui| {

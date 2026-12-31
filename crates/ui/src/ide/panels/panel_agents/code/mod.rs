@@ -19,6 +19,7 @@ pub(crate) enum AgentAction {
 #[derive(Default)]
 pub(crate) struct Code {
     pub visible: bool,
+    pub updates: super::cli_updates::Control,
     pub availability: BTreeMap<Agent, Result<(), Unavailable>>,
     pub action: Option<AgentAction>,
     pub sessions: Tabs,
@@ -49,6 +50,15 @@ impl Code {
         self.retry = None;
     }
 
+    pub fn busy(&self, agent: Agent) -> bool {
+        self.starting
+            || self.sessions.tabs.iter().any(|tab| {
+                tab.closing
+                    || (self.sources.get(&tab.update.id) == Some(&AgentAction::Known(agent))
+                        && !matches!(tab.update.state, State::Exited(_) | State::Failed(_)))
+            })
+    }
+
     pub fn close(&mut self, id: SessionId) {
         self.sessions.close(id);
         self.sources.remove(&id);
@@ -72,6 +82,9 @@ impl Code {
                 ui.strong(lang.text(Text::MenuAgents));
             } else {
                 session_bar::show(ui, lang, self);
+            }
+            if self.sessions.selected.is_none() {
+                self.updates.show(ui, lang);
             }
             ui.separator();
             if self.starting {
