@@ -35,7 +35,9 @@ IDE/
 │   │       └── vendor/smithay-clipboard/        # Wayland clipboard and URI drops.
 │   │
 │   ├── features/                                # IDE capabilities.
-│   │   ├── agents/chat/                         # Planned conversation state and agent sessions.
+│   │   ├── agents/
+│   │   │   ├── chat/                            # Planned conversations and agent sessions.
+│   │   │   └── cli/                             # Planned CLI discovery, installation and updates.
 │   │   ├── development/                         # UI-independent development engines.
 │   │   │   ├── project/src/                     # Local project engine (app-project).
 │   │   │   │   ├── lib.rs                       # Public session, tree and file operation APIs.
@@ -57,9 +59,7 @@ IDE/
 │   │   │   │   └── persistence/                 # Local sessions and recovery drafts.
 │   │   │   ├── search/                          # Planned project queries and incremental results.
 │   │   │   └── git/                             # Planned repository operations and change notifications.
-│   │   ├── terminal/                            # Planned terminal support.
-│   │   │   ├── engine/                          # Planned PTY processes and sessions.
-│   │   │   └── ui/                              # Planned terminal rendering, input and tabs.
+│   │   ├── terminal/                            # Planned PTY sessions, shells and terminal emulation.
 │   │   └── toolbox/
 │   │       ├── action_wheel/                    # Workspace radial menu (app-action-wheel).
 │   │       └── mini_apps/                       # Independent Mini Apps.
@@ -97,7 +97,8 @@ IDE/
 │               │   ├── file_icons/              # Icon lookup, contrast and caching for the tree and tabs.
 │               │   ├── radar/                   # Metric labels, values, icons and popup frame for both bars.
 │               │   ├── slanted_tab/             # Tab geometry and accent shared by the bars and editor.
-│               │   └── svg/                     # Monochrome IDE artwork and icon painting.
+│               │   ├── svg/                     # Monochrome IDE artwork and icon painting.
+│               │   └── terminal_surface/        # Planned terminal rendering, input and selection.
 │               ├── title_bar/                   # Compose the three regions and coordinate overlays.
 │               │   ├── left/
 │               │   │   ├── tools/               # Radar, settings and quick menu.
@@ -118,8 +119,13 @@ IDE/
 │               │   ├── radar_pin/               # Pinned readings, unpin menu and overflow summary.
 │               │   └── start_menu/              # Mini Apps catalog, pins, recent apps and modal.
 │               ├── panels/                      # Visibility, sizing and interchangeable side panels.
-│               │   ├── panel_agents/            # Placeholder selection list, left by default.
-│               │   │   └── sidebar/             # Planned navigation and panel switching.
+│               │   ├── panel_agents/            # Agent panel and mode-specific views.
+│               │   │   ├── code/                # Planned CLI controls in CODE.
+│               │   │   │   ├── agent_launcher/  # Planned agent buttons and custom CLI entry.
+│               │   │   │   └── session_bar/     # Planned agent session selector and actions.
+│               │   │   ├── cli_updates/         # Planned CLI update count and progress.
+│               │   │   ├── sidebar/             # ZEN thread creation and selection.
+│               │   │   └── zen/                 # Central ZEN thread placeholder.
 │               │   ├── panel_explorer/          # Explorer view selection and headings, on the right by default.
 │               │   │   ├── activity_bar/        # Files, Source Control and Search tabs with shortcut hints.
 │               │   │   ├── project_view/        # Virtualized file tree and project actions.
@@ -133,6 +139,10 @@ IDE/
 │               │   │   ├── search_view/         # Planned search controls and results.
 │               │   │   └── git_view/            # Planned Git status and repository actions.
 │               │   └── panel_bottom/            # Resizable area below the central workspace.
+│               │       └── terminal_view/       # Planned shell session layout.
+│               │           ├── terminal_bar/    # Planned terminal actions.
+│               │           ├── session_list/    # Planned shell session selection and closing.
+│               │           └── shell_picker/    # Planned selector for installed shells.
 │               └── workspace/                   # Central view, opening status and recovery actions.
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.
 │                   ├── empty/                   # Open project with no document selected.
