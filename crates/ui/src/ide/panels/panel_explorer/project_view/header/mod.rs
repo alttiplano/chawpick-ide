@@ -56,14 +56,14 @@ pub(super) fn show(
         let popup = Popup::default_response_id(&trigger);
         let color = if trigger.has_focus() {
             Accent::of(ui.ctx())
-        } else if enabled && trigger.hovered() {
+        } else if enabled && (trigger.hovered() || Popup::is_id_open(ui.ctx(), popup)) {
             palette.foreground
         } else {
             palette.muted
         };
         for x in [-5., 0., 5.] {
             ui.painter()
-                .circle_filled(trigger.rect.center() + vec2(x, 0.), 1.3, color);
+                .circle_filled(trigger.rect.center() + vec2(x, 0.), 1.5, color);
         }
         if !enabled {
             Popup::close_id(ui.ctx(), popup);
@@ -192,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_hovered_header_icon_leaves_muted_gray() {
+    fn header_icons_highlight_on_hover_and_while_the_menu_is_open() {
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             let window = Window::new(vec2(240., 320.), 1., 1.);
             window.set_theme(theme);
@@ -206,7 +206,10 @@ mod tests {
                     .iter()
                     .filter_map(|item| match &item.shape {
                         egui::Shape::Mesh(mesh) => Some((mesh.calc_bounds().center(), mesh.vertices[0].color)),
-                        egui::Shape::Circle(dot) => Some((dot.center, dot.fill)),
+                        egui::Shape::Circle(dot) => {
+                            assert_eq!(dot.radius, 1.5);
+                            Some((dot.center, dot.fill))
+                        }
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -226,6 +229,11 @@ mod tests {
                 assert!(hovered.iter().map(|entry| entry.1).eq(expected));
             }
             assert_eq!(draw(pointer(egui::pos2(10., 100.), None)), idle);
+            draw(pointer(idle[3].0, Some(true)));
+            draw(pointer(idle[3].0, Some(false)));
+            let open = draw(pointer(egui::pos2(10., 100.), None));
+            assert!(Popup::is_any_open(window.context()));
+            assert!(open[2..5].iter().all(|(_, color)| *color == palette.foreground));
         }
     }
 
