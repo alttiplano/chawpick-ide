@@ -46,6 +46,24 @@ fn contrast(a: Color32, b: Color32) -> f32 {
 }
 
 #[test]
+fn dark_accents_keep_keywords_prominent_and_comments_secondary() {
+    for accent in Accent::ALL {
+        let palette = Syntax::get(Theme::Dark, accent);
+        let ink = |key| palette.ink("typescript", key);
+        assert_eq!(ink("variable").color, palette.text);
+        assert!(ink("keyword").bold);
+        for role in ["function", "function.method", "type", "type.builtin", "variable"] {
+            assert!(!ink(role).bold, "{accent:?} {role}");
+        }
+        for role in ["comment", "comment.documentation"] {
+            let comment = ink(role);
+            assert!(comment.italic && !comment.bold);
+            assert!(contrast(comment.color, palette.canvas) < contrast(palette.text, palette.canvas));
+        }
+    }
+}
+
+#[test]
 fn controls_gutter_and_tabs_keep_contrast() {
     for theme in [Theme::Light, Theme::Dark] {
         for accent in Accent::ALL {

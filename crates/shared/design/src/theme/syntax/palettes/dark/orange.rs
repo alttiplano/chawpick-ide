@@ -1,16 +1,17 @@
-use crate::theme::syntax::{Syntax, bold, both, italic, plain, rgb, rgba, roles::Styles};
+use super::Swatches;
+use crate::theme::syntax::{Syntax, rgb, rgba};
 use egui::Theme;
 
 pub(super) static PALETTE: Syntax = Syntax {
     theme: Theme::Dark,
     canvas: super::BACKGROUND,
-    text: rgb(0xF5F7FF),
+    text: super::TEXT.color,
     line_number: rgb(0x898681),
     active_number: rgb(0xFF9354),
     line_fill: rgba(0xFFFFFF05),
     caret: rgb(0xFF9354),
-    selection: rgba(0xFF935432),
-    inactive_selection: rgba(0xFF935424),
+    selection: rgba(0xFF93542A),
+    inactive_selection: rgba(0xFF93541B),
     tab: super::BACKGROUND,
     tab_text: rgb(0xFFFFFF),
     other_tab: super::INACTIVE_TAB,
@@ -22,59 +23,16 @@ pub(super) static PALETTE: Syntax = Syntax {
     trail_text: rgb(0xA1A1A1),
     dirty: rgb(0xFFFFFF),
 
-    styles: Styles {
-        rust_builtin_type: bold(0x35E2CB),
-        rust_macro: both(0xFFAC44),
-        rust_attribute: bold(0xA9D5FF),
-        rust_lifetime: italic(0xCC91FF),
-        rust_trait: both(0xFFAC44),
-
-        json_key: plain(0x5CC5FF),
-        yaml_key: plain(0x76E984),
-        toml_property: plain(0xA9D5FF),
-        toml_boolean: italic(0xCC91FF),
-        toml_type: plain(0xFFD363),
-        css_property: plain(0xA9D5FF),
-        css_tag: plain(0x76E984),
-
-        regex: plain(0xFF86C2),
-        string_key: plain(0xA9D5FF),
-        component: bold(0xFFAC44),
-        tag: plain(0x76E984),
-        tag_attribute: italic(0xA9D5FF),
-
-        heading: bold(0xFFAC44),
-        strong: bold(0x35E2CB),
-        emphasis: italic(0xFF86C2),
-        literal: plain(0xFF86C2),
-        link: plain(0x5CC5FF),
-
-        attribute: bold(0xA9D5FF),
-        boolean: plain(0xCC91FF),
-        comment: italic(0xA1A7B0),
-        documentation: both(0xC5C9D1),
-        constant: bold(0xFFAC44),
-        number: plain(0xFFD363),
-        type_name: bold(0x35E2CB),
-        imported: plain(0x35E2CB),
-        variable: plain(0xF5F7FF),
-        escape: plain(0x76E984),
-
-        function: bold(0x5CC5FF),
-        function_macro: both(0xFFAC44),
-        method: bold(0x5CC5FF),
-        keyword: bold(0xFF8738),
-        operator: plain(0xACAFB8),
-        label: plain(0xFFD363),
-        namespace: italic(0x35E2CB),
-        parameter: italic(0xFF86C2),
-        property: plain(0xA9D5FF),
-
-        punctuation: plain(0xACAFB8),
-        bracket: plain(0xACAFB8),
-        string: plain(0xFF86C2),
-        builtin_type: bold(0xFFD363),
-        type_parameter: italic(0xCC91FF),
-        builtin_variable: italic(0x35E2CB),
-    },
+    styles: Swatches {
+        keyword: 0xE9955C,
+        type_name: 0x56C7B9,
+        string: 0xDF8EAE,
+        function: 0x72B6E0,
+        component: 0xE6AB66,
+        tag: 0x8ACB8D,
+        property: 0xA2C4DF,
+        boolean: 0xBF99DF,
+        number: 0xE3BF72,
+    }
+    .styles(),
 };

@@ -8,10 +8,10 @@ use egui::{
 // Keyword, import, string, function, component, tag, attribute, boolean, number and punctuation.
 #[rustfmt::skip]
 const SWATCHES: [(Theme, Accent, [u32; 10]); 8] = [
-    (Dark,  Accent::Orange,  [0xFF8738, 0x35E2CB, 0xFF86C2, 0x5CC5FF, 0xFFAC44, 0x76E984, 0xA9D5FF, 0xCC91FF, 0xFFD363, 0xACAFB8]),
-    (Dark,  Accent::Green,   [0x35D68A, 0x60CBFF, 0xFF97C8, 0x44EBCD, 0x53EEA5, 0xFFD05C, 0xB4D8FF, 0xD3A4FF, 0xFFAC4E, 0xB8BEC8]),
-    (Dark,  Accent::Blue,    [0x47B5FF, 0x48E7C9, 0xFF91C5, 0xFFD466, 0x62C9FF, 0x78EF93, 0xBCD2FF, 0xD9A3FF, 0xFFAC53, 0xB8BEC8]),
-    (Dark,  Accent::Fuchsia, [0xFF659E, 0x60D6FF, 0x53E9B7, 0xFFD164, 0xFF85C5, 0x64D6FF, 0xD7C0FF, 0xFFA955, 0xC398FF, 0xB8BEC8]),
+    (Dark,  Accent::Orange,  [0xE9955C, 0x56C7B9, 0xDF8EAE, 0x72B6E0, 0xE6AB66, 0x8ACB8D, 0xA2C4DF, 0xBF99DF, 0xE3BF72, 0x979EA9]),
+    (Dark,  Accent::Green,   [0x59C791, 0x79B9E4, 0xE293AD, 0x63C9BC, 0x83D4A2, 0xE1BD73, 0xACC6DF, 0xBF9CE2, 0xE6A06A, 0x979EA9]),
+    (Dark,  Accent::Blue,    [0x68AFF0, 0x61C7B3, 0xDF93B1, 0xE1C178, 0x8AC5E6, 0x8FCB9C, 0xA9C2E1, 0xC09BE2, 0xE7A26A, 0x979EA9]),
+    (Dark,  Accent::Fuchsia, [0xED7DAA, 0x77BCE3, 0x71CAA9, 0xE2C078, 0xE99AC3, 0x87C5E5, 0xC3B2E3, 0xE5A678, 0xB89AE8, 0x979EA9]),
     (Light, Accent::Orange,  [0x903007, 0x00595F, 0x9B195E, 0x004AA3, 0x863900, 0x1F571B, 0x244A81, 0x70229E, 0x704400, 0x554F50]),
     (Light, Accent::Green,   [0x005835, 0x004D9B, 0x9A1359, 0x005050, 0x00613C, 0x804609, 0x2A4680, 0x69229E, 0x8C3800, 0x454947]),
     (Light, Accent::Blue,    [0x004FAD, 0x005B58, 0x97185C, 0x744203, 0x005797, 0x20590D, 0x294B82, 0x6924A3, 0x873D02, 0x454947]),
@@ -56,7 +56,9 @@ fn check_sample(path: &str, source: &str) {
                 "keyword" => (keyword, true, false),
                 "variable.import" => (imported, false, false),
                 "string" => (string, false, false),
-                "function" => (function, true, false),
+                "function" | "function.method" => (function, theme == Light, false),
+                "type" => (imported, theme == Light, false),
+                "comment" => (palette.ink("typescript", "comment").color, false, true),
                 "function.macro" => (component, true, true),
                 "tag.component" => (component, true, false),
                 "tag" => (tag, false, false),
@@ -108,6 +110,11 @@ fn check_sample(path: &str, source: &str) {
 #[test]
 fn rust_sample_matches_all_eight_palettes_without_reparsing() {
     check_sample("mod.rs", r#"fn main() { let n = 320; println!("ok"); }"#);
+}
+
+#[test]
+fn typescript_separates_keywords_from_types_and_method_calls() {
+    check_sample("sample.ts", "// Fresh response\nconst reply = Response.json(true);");
 }
 
 #[test]
