@@ -5,6 +5,7 @@ mod editor;
 pub(super) mod profile;
 mod project;
 mod restart;
+mod terminal;
 pub(super) mod voice;
 
 use app_design::motion::MotionPreference;
@@ -25,6 +26,7 @@ pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    terminals: terminal::Terminals,
     editor: editor::Editor,
     expired: bool,
     update_restart_allowed: bool,
@@ -80,6 +82,7 @@ impl App {
             launch,
             ide: Ide::default(),
             project: app_project::Session::with_executor(&executor, wake()),
+            terminals: terminal::Terminals::new(&executor, wake()),
             expired: false,
             update_restart_allowed: false,
             restart: restart::Restart::new(relaunch, confirm),
@@ -256,6 +259,7 @@ impl App {
             project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
         }
         project::poll(&mut self.project, &mut self.editor, &self.repaint);
+        self.terminals.sync(&self.project);
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
 
         self.editor.analyze_visible();

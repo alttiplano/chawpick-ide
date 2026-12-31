@@ -24,6 +24,7 @@ app-preferences.workspace = true
 app-editor.workspace = true
 app-tasks.workspace = true
 app-project.workspace = true
+app-terminal.workspace = true
 app-action-wheel.workspace = true
 app-notes.workspace = true
 app-radar.workspace = true

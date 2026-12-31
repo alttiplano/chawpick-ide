@@ -10,6 +10,7 @@ use eframe::egui;
 const ICON_PNG: &[u8] = app_assets::app_icon!("app-icon.png");
 
 fn main() -> eframe::Result {
+    app_terminal::run_pty_child();
     let format = package::current();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
         println!(
