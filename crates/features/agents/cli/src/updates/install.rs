@@ -60,7 +60,7 @@ fn native(
         }
         let d = Detector::new(project).map_err(|_| Error::Changed)?;
         let path = d.resolve(bin, args).map_err(|_| Error::Changed)?.executable;
-        Installed::inspect(&d, local.agent, path, cancel)
+        Installed::inspect(&d, local.agent, path, true, cancel)
     };
     local.apply(version, inspect, |path, method| {
         let mut cmd = Command::new(path);

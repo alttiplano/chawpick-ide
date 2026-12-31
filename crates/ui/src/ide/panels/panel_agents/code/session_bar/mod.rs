@@ -20,7 +20,9 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut Code) {
             }
         }
         let title = active.map_or(lang.text(Text::AgentSessions), |t| &t.name);
-        let width = (ui.available_width() - view.updates.width() - if active.is_some() { 30. } else { 0. }).max(32.);
+        let updates = view.updates.width(ui, lang);
+        let gap = if updates > 0. { ui.spacing().item_spacing.x } else { 0. };
+        let width = (ui.available_width() - updates - gap - if active.is_some() { 30. } else { 0. }).max(32.);
         let selector = ui.add_sized(vec2(width, 26.), egui::Button::new(title).truncate().right_text("▾"));
         selector.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, selector.enabled(), title));
         selector
@@ -34,6 +36,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut Code) {
         let mut select = None;
         let mut close = None;
         egui::Popup::menu(&selector).width(224.).show(|ui| {
+            ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
             ui.set_width(224.);
             escape = ui.input(|i| i.key_pressed(Key::Escape));
             egui::ScrollArea::vertical().max_height(260.).show(ui, |ui| {

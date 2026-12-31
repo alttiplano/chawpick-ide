@@ -6,7 +6,12 @@ use app_agents_cli::{
 use app_i18n::Text;
 use app_preferences::Agent;
 use eframe::egui;
-use std::{collections::BTreeSet, path::Path, sync::mpsc, time::Instant};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::{Arc, Mutex, OnceLock, mpsc},
+    time::{Duration, Instant},
+};
 
 struct Job {
     agent: Agent,
@@ -21,7 +26,10 @@ enum Event {
 
 type Scanned = (Agent, Result<(), Unavailable>, Option<Report>);
 
+const SCAN_WORKERS: usize = 3;
+
 struct Scan {
+    pending: Vec<Scanned>,
     rx: mpsc::Receiver<Scanned>,
     // A user action during discovery supersedes the background result for that agent.
     skip: BTreeSet<Agent>,
@@ -52,7 +60,7 @@ impl Updates {
     pub fn new(executor: &app_tasks::Executor) -> Self {
         Self {
             // A slow provider must leave both shared workers available to the editor.
-            background: app_tasks::Executor::new(1).group(app_tasks::Priority::Background, 1),
+            background: app_tasks::Executor::new(SCAN_WORKERS).group(app_tasks::Priority::Background, SCAN_WORKERS),
             scan: None,
             next: None,
             receipts: executor.group(app_tasks::Priority::Background, 4),
@@ -85,8 +93,6 @@ impl Updates {
             return;
         }
         let (send, rx) = mpsc::channel();
-        let root = project.map(Path::to_owned);
-        let wake = ctx.clone();
         let mut skip = BTreeSet::new();
         if let Some(job) = &self.active {
             skip.insert(job.agent);
@@ -94,66 +100,83 @@ impl Updates {
         if let Some(offer) = &self.deferred {
             skip.insert(offer.agent());
         }
-        let ignored = skip.clone();
-        let refresh = self.next.is_some();
-        let result = self.background.submit(move |token| {
-            if let Ok(d) = Detector::new(root.as_deref()) {
-                for (agent, _, _) in app_settings::AGENTS {
-                    if token.cancelled() {
-                        break;
+        let agents = app_settings::AGENTS
+            .into_iter()
+            .map(|(a, _, _)| a)
+            .filter(|a| updates::supported(*a) && !skip.contains(a))
+            .collect::<Vec<_>>();
+        let queue = Arc::new(Mutex::new(agents.into_iter()));
+        let detector = Arc::new(OnceLock::new());
+        let mut started = false;
+        for _ in 0..SCAN_WORKERS {
+            let root = project.map(Path::to_owned);
+            let (wake, send) = (ctx.clone(), send.clone());
+            let (queue, detector) = (queue.clone(), detector.clone());
+            let result = self.background.submit(move |token| {
+                if let Ok(d) = detector.get_or_init(|| Detector::new(root.as_deref())) {
+                    while !token.cancelled() {
+                        let Some(agent) = queue.lock().unwrap().next() else {
+                            break;
+                        };
+                        let status = d.agent(agent).map(|_| ());
+                        let report = if status.is_ok() {
+                            updates::check(d, agent, false, &|| token.cancelled())
+                        } else {
+                            None
+                        };
+                        if token.cancelled() || send.send((agent, status, report)).is_err() {
+                            break;
+                        }
                     }
-                    if !updates::supported(agent) || ignored.contains(&agent) {
-                        continue;
-                    }
-                    let status = d.agent(agent).map(|_| ());
-                    let report = if status.is_ok() {
-                        updates::check(&d, agent, refresh, &|| token.cancelled())
-                    } else {
-                        None
-                    };
-                    if token.cancelled() || send.send((agent, status, report)).is_err() {
-                        break;
-                    }
-                    wake.request_repaint();
                 }
-            }
-            drop(send);
-            wake.request_repaint();
-        });
-        if result.is_ok() {
-            self.scan = Some(Scan { rx, skip });
+                drop(send);
+                wake.request_repaint();
+            });
+            started |= result.is_ok();
         }
-        let delay = if result.is_ok() {
+        let delay = if started {
+            self.scan = Some(Scan {
+                rx,
+                skip,
+                pending: Vec::new(),
+            });
             updates::INTERVAL
         } else {
-            std::time::Duration::from_secs(60)
+            Duration::from_secs(60)
         };
         self.next = Some(now + delay);
         ctx.request_repaint_after(delay);
     }
 
     fn poll_scan(&mut self, view: &mut AgentView) {
-        let Some(scan) = &self.scan else { return };
+        let Some(scan) = &mut self.scan else { return };
+        // Publish the whole inventory together so the count never ticks through partial results.
         loop {
             match scan.rx.try_recv() {
-                Ok((agent, status, report)) => {
-                    if scan.skip.contains(&agent) {
-                        continue;
-                    }
-                    view.availability.insert(agent, status);
-                    if let Some(report) = report {
-                        view.updates.reports.insert(agent, report);
-                    } else {
-                        view.updates.reports.remove(&agent);
-                    }
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.scan = None;
-                    break;
-                }
+                Ok(result) => scan.pending.push(result),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => break,
             }
         }
+        let mut delay = updates::INTERVAL;
+        for (agent, status, report) in scan.pending.drain(..) {
+            if scan.skip.contains(&agent) {
+                continue;
+            }
+            view.availability.insert(agent, status);
+            if let Some(report) = report {
+                if let Some(age) = report.checked.and_then(|time| time.elapsed().ok())
+                    && age < updates::INTERVAL
+                {
+                    delay = delay.min(updates::INTERVAL - age);
+                }
+                view.updates.reports.insert(agent, report);
+            } else {
+                view.updates.reports.remove(&agent);
+            }
+        }
+        self.next = Some(Instant::now() + delay + Duration::from_secs(10));
+        self.scan = None;
     }
 
     pub fn poll(&mut self, view: &mut AgentView) {
@@ -305,6 +328,7 @@ mod tests {
         let mut view = AgentView::default();
         let (tx, rx) = mpsc::channel();
         owner.scan = Some(Scan {
+            pending: Vec::new(),
             rx,
             skip: BTreeSet::from([Agent::Qwen]),
         });
@@ -315,9 +339,24 @@ mod tests {
         tx.send((Agent::Codex, Ok(()), Some(updates::simulated_update())))
             .unwrap();
         owner.poll(&mut view);
-        assert_eq!(view.updates.reports.len(), 1);
+        assert!(view.updates.reports.is_empty());
+        assert!(view.updates.scanning);
+        let mut old = updates::simulated_update();
+        old.checked = Some(std::time::SystemTime::now() - Duration::from_secs(1800));
+        tx.send((Agent::Cursor, Ok(()), Some(old))).unwrap();
+        drop(tx);
+        owner.poll(&mut view);
+        assert!(!view.updates.scanning);
+        assert_eq!(view.updates.reports.len(), 2);
+        assert!(owner.next.unwrap() < Instant::now() + Duration::from_secs(1820));
         assert!(view.updates.reports[&Agent::Codex].update());
         assert!(!view.visible);
+        let (tx, rx) = mpsc::channel();
+        owner.scan = Some(Scan {
+            rx,
+            skip: BTreeSet::new(),
+            pending: Vec::new(),
+        });
         owner.reset();
         assert!(tx.send((Agent::Codex, Ok(()), None)).is_err());
         assert!(owner.next.is_none());

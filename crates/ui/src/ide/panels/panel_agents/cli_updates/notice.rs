@@ -53,6 +53,7 @@ impl Control {
             .fade_in(false)
             .anchor(Align2::RIGHT_TOP, vec2(-16., WINDOW_BAR_HEIGHT + 12.))
             .show(ctx, |ui| {
+                ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
                 sizing = ui.is_sizing_pass();
                 Frame::popup(ui.style())
                     .inner_margin(12.)

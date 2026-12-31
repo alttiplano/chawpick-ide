@@ -82,21 +82,11 @@ impl Code {
         let mut content = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
         content.shrink_clip_rect(bounds);
         content.add_enabled_ui(enabled, |ui| {
-            if self.sources.is_empty() {
-                ui.horizontal(|ui| {
-                    let width = (ui.available_width() - self.updates.width()).max(24.);
-                    ui.add_sized(
-                        egui::vec2(width, 24.),
-                        egui::Label::new(egui::RichText::new(lang.text(Text::MenuAgents)).strong())
-                            .truncate()
-                            .halign(egui::Align::Min),
-                    );
-                    self.updates.show(ui, lang, &mut self.logos);
-                });
-            } else {
+            ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
+            if !self.sources.is_empty() {
                 session_bar::show(ui, lang, self);
+                ui.separator();
             }
-            ui.separator();
             if self.starting {
                 ui.label(lang.text(Text::AgentBusy));
             }
@@ -158,6 +148,9 @@ impl Code {
                         self.action = Some(action);
                     }
                 });
+                if self.sources.is_empty() {
+                    self.updates.overlay(ui, bounds, lang, &mut self.logos);
+                }
             }
         });
     }
@@ -193,6 +186,58 @@ impl Logos {
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
                 egui::Color32::WHITE,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Window, find};
+    use app_agents_cli::updates::simulated_update;
+    use app_window::test_support::pointer;
+
+    #[test]
+    fn floating_updates_preserve_launcher_positions_and_use_a_pointer() {
+        let mut window = Window::new(egui::vec2(472., 640.), 1., 1.);
+        for (lang, theme, width, scale) in [
+            (Language::English, egui::Theme::Dark, 472., 1.),
+            (Language::Spanish, egui::Theme::Light, 240., 1.5),
+            (Language::SimplifiedChinese, egui::Theme::Dark, 240., 1.),
+        ] {
+            window.resize(egui::vec2(width, 480.) * scale, scale, 1.);
+            window.set_theme(theme);
+            let mut code = Code::default();
+            code.availability.insert(Agent::Codex, Ok(()));
+            let draw = |code: &mut Code, events| {
+                window.run(events, |ui| {
+                    code.show(ui, lang, true, true, Default::default());
+                })
+            };
+            draw(&mut code, vec![]);
+            let before = draw(&mut code, vec![]);
+            let codex = find(&before.widgets, "Codex").rect;
+            for (agent, _, _) in app_settings::AGENTS.into_iter().take(10) {
+                code.updates.reports.insert(agent, simulated_update());
+            }
+            let label = lang.text_with(Text::CliCount, &[("count", "10")]);
+            let after = draw(&mut code, vec![]);
+            let button = find(&after.widgets, &label).rect;
+            assert_eq!(find(&after.widgets, "Codex").rect, codex);
+            assert!(!after.widgets.iter().any(|w| w.text == lang.text(Text::MenuAgents)));
+            assert!((button.right() - window.screen().right() + 8.).abs() < 1.);
+            assert!((button.top() - window.screen().top() - 14.).abs() < 1.);
+            for pos in [codex.center(), button.center()] {
+                let hover = draw(&mut code, pointer(pos, None));
+                assert_eq!(hover.cursor, egui::CursorIcon::PointingHand);
+            }
+            for down in [true, false] {
+                draw(&mut code, pointer(button.center(), Some(down)));
+            }
+            assert!(egui::Popup::is_any_open(window.context()));
+            code.updates.reports.clear();
+            draw(&mut code, vec![]);
+            assert!(!egui::Popup::is_any_open(window.context()));
         }
     }
 }

@@ -95,7 +95,7 @@ pub(super) fn save(path: &Path, info: &Value) -> Result<()> {
     Ok(())
 }
 
-fn cached(path: &Path, name: &str) -> Option<(Version, SystemTime)> {
+pub(super) fn cached(path: &Path, name: &str) -> Option<(Version, SystemTime)> {
     let value = json(path).ok()?;
     if value["name"] != name {
         return None;
@@ -103,6 +103,18 @@ fn cached(path: &Path, name: &str) -> Option<(Version, SystemTime)> {
     let time = UNIX_EPOCH.checked_add(Duration::from_secs(value["checked"].as_u64()?))?;
     time.elapsed().ok()?;
     Some((stable(value["version"].as_str()?).ok()?, time))
+}
+
+pub(super) fn save_version(path: &Path, name: &str, version: &Version, now: SystemTime) {
+    let info = serde_json::json!({
+        "name":name, "version":version.to_string(),
+        "checked":now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    });
+    if let Some(root) = path.parent()
+        && fs::create_dir_all(root).is_ok()
+    {
+        let _ = save(path, &info);
+    }
 }
 
 pub(super) fn lookup(
@@ -155,10 +167,7 @@ fn query(
     match result {
         Ok(version) => {
             let now = SystemTime::now();
-            let info = serde_json::json!({"name":name,"version":version.to_string(),"checked":now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()});
-            if fs::create_dir_all(root).is_ok() {
-                let _ = save(&path, &info);
-            }
+            save_version(&path, name, &version, now);
             report.latest = Some(version);
             report.checked = Some(now);
         }
@@ -197,7 +206,7 @@ pub fn remember(detector: &Detector, agent: Agent, version: &Version) -> Result<
 fn inspect(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() -> bool) -> Result<Option<Report>> {
     let (bin, args) = command(agent).ok_or(Error::Unsupported)?;
     if let Ok(launch) = detector.resolve(bin, args) {
-        let local = Installed::inspect(detector, agent, launch.executable, cancel)?;
+        let local = Installed::inspect(detector, agent, launch.executable, explicit, cancel)?;
         let source = Source::for_agent(agent, &local.version, local.package)?;
         let root = data_root()?.join(bin).join("external");
         check_path(&root, detector)?;

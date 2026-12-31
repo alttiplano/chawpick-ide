@@ -52,8 +52,22 @@ impl Control {
         self.reports.values().filter(|r| r.update()).count()
     }
 
-    pub(super) fn width(&self) -> f32 {
-        if self.count() == 0 { 0. } else { 56. }
+    pub(super) fn width(&self, ui: &Ui, lang: Language) -> f32 {
+        if self.count() == 0 {
+            return 0.;
+        }
+        let font = egui::FontId::proportional(13.);
+        let text = ui
+            .painter()
+            .layout_no_wrap(lang.text(Text::Update).into(), font, Palette::of(ui.ctx()).muted);
+        text.size().x.ceil() + 44.
+    }
+
+    pub(super) fn overlay(&mut self, ui: &mut Ui, bounds: egui::Rect, lang: Language, logos: &mut Logos) {
+        let size = egui::vec2(self.width(ui, lang), 26.);
+        let rect = egui::Align2::RIGHT_TOP.anchor_size(bounds.right_top() + egui::vec2(-8., 14.), size);
+        let mut overlay = ui.new_child(egui::UiBuilder::new().id_salt("updates_overlay").max_rect(rect));
+        self.show(&mut overlay, lang, logos);
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, lang: Language, logos: &mut Logos) {
@@ -66,15 +80,45 @@ impl Control {
             return;
         }
         let label = lang.text_with(Text::CliCount, &[("count", &count.to_string())]);
-        let accent = Accent::of(ui.ctx());
-        let trigger = ui
-            .add_sized(
-                egui::vec2(48., 24.),
-                egui::Button::new(egui::RichText::new(format!("↓  {count}")).strong().color(accent))
-                    .fill(accent.gamma_multiply(0.09))
-                    .corner_radius(6.),
-            )
+        let size = egui::vec2(self.width(ui, lang), 26.);
+        let (rect, trigger) = ui.allocate_exact_size(size, egui::Sense::click());
+        let trigger = trigger
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(&label);
+        let palette = Palette::of(ui.ctx());
+        let active = trigger.hovered() || trigger.has_focus();
+        let ink = if active { palette.foreground } else { palette.muted };
+        let border = if trigger.has_focus() {
+            Accent::of(ui.ctx())
+        } else if active {
+            palette.muted
+        } else {
+            palette.muted.gamma_multiply(0.36)
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 6., palette.background);
+        if trigger.is_pointer_button_down_on() {
+            painter.rect_filled(rect, 6., palette.control_pressed);
+        } else if active {
+            painter.rect_filled(rect, 6., palette.control_hover);
+        }
+        painter.rect_stroke(rect, 6., (1., border), egui::StrokeKind::Inside);
+        let center = rect.left_center() + egui::vec2(18., 0.);
+        painter.circle_stroke(center, 8.5, (1., ink));
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            count.to_string(),
+            egui::FontId::proportional(if count < 10 { 12. } else { 10. }),
+            ink,
+        );
+        painter.text(
+            center + egui::vec2(15., 0.),
+            egui::Align2::LEFT_CENTER,
+            lang.text(Text::Update),
+            egui::FontId::proportional(13.),
+            ink,
+        );
         trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, trigger.enabled(), &label));
         if clicked(&trigger) {
             self.focus_first = !trigger.clicked_by(PointerButton::Primary);
@@ -88,6 +132,7 @@ impl Control {
             .width(width)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
+                ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
                 ui.set_width(width);
                 ui.strong(&label);
                 ui.separator();
@@ -154,6 +199,7 @@ impl Control {
             .width(width)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
+                ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
                 ui.set_width(width);
                 ui.strong(AgentAction::Known(agent).name());
                 ui.separator();
