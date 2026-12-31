@@ -12,7 +12,15 @@ struct CopiedSelection {
     document: app_editor::DocumentId,
     revision: u64,
     range: std::ops::Range<usize>,
+    first: usize,
+    last: usize,
     started: f64,
+}
+
+pub(super) struct CopyProgress {
+    pub(super) first: usize,
+    pub(super) last: usize,
+    pub(super) fraction: f32,
 }
 
 #[derive(Default)]
@@ -29,9 +37,9 @@ impl Input {
         doc: &Document,
         selection: Selection,
         animate: bool,
-    ) -> Option<f32> {
-        const DURATION: f64 = 0.45;
+    ) -> Option<CopyProgress> {
         let copied = self.copied.as_ref()?;
+        let duration = if copied.first == copied.last { 0.23 } else { 0.30 };
         let elapsed = ui.input(|i| i.time) - copied.started;
         if !animate
             || !ui.is_visible()
@@ -39,13 +47,17 @@ impl Input {
             || copied.document != doc.id()
             || copied.revision != doc.revision()
             || copied.range != selection.range()
-            || elapsed >= DURATION
+            || elapsed >= duration
         {
             self.copied = None;
             return None;
         }
         ui.ctx().request_repaint();
-        Some((elapsed / DURATION) as f32)
+        Some(CopyProgress {
+            first: copied.first,
+            last: copied.last,
+            fraction: (elapsed / duration) as f32,
+        })
     }
 
     fn request_save(&mut self, document: &Document, as_new: bool) {

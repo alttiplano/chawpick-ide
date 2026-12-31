@@ -522,7 +522,8 @@ fn copy_wave_moves_down_the_selection_and_stops() {
         let mut draw = |time, events, animate| {
             reader.animate_overlays = animate;
             let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
-            let peak = app_design::theme::Accent::of(window.context()).gamma_multiply(0.30);
+            let base = app_design::theme::syntax::Syntax::of(window.context()).selection;
+            let peak = base.lerp_to_gamma(app_design::theme::Accent::of(window.context()), 0.24);
             frame.shapes.iter().find_map(|item| match &item.shape {
                 egui::Shape::Rect(r) if r.fill == peak => Some(r.rect.center().y),
                 _ => None,
@@ -531,18 +532,58 @@ fn copy_wave_moves_down_the_selection_and_stops() {
         draw(0., vec![], true);
         draw(0.1, modified(Key::A, PRIMARY_MODIFIER), true);
         draw(0.2, modified(Key::C, PRIMARY_MODIFIER), true);
-        let first = draw(0.2945, vec![], true).unwrap();
-        let middle = draw(0.425, vec![], true).unwrap();
-        let last = draw(0.5555, vec![], true).unwrap();
+        let first = draw(0.266, vec![], true).unwrap();
+        let middle = draw(0.371, vec![], true).unwrap();
+        let last = draw(0.434, vec![], true).unwrap();
         assert!(first < middle && middle < last);
-        assert_eq!(draw(0.66, vec![], true), None);
+        assert_eq!(draw(0.51, vec![], true), None);
         draw(0.7, vec![egui::Event::Copy], true);
-        assert_eq!(draw(0.7945, vec![], true), Some(first));
+        assert_eq!(draw(0.766, vec![], true), Some(first));
         draw(0.8, press(Key::ArrowLeft), true);
-        assert_eq!(draw(0.925, vec![], true), None);
+        assert_eq!(draw(0.871, vec![], true), None);
         draw(1., modified(Key::A, PRIMARY_MODIFIER), false);
         draw(1.1, vec![egui::Event::Copy], false);
-        assert_eq!(draw(1.1945, vec![], false), None);
+        assert_eq!(draw(1.166, vec![], false), None);
         assert_eq!(reader.selection.range(), 0..doc.char_count());
+    }
+}
+
+#[test]
+fn copy_reuses_visible_fills_and_returns_to_idle_for_one_line_and_large_files() {
+    for (lines, duration) in [(1, 0.23), (100_000, 0.30)] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut docs = session(&"abc\n".repeat(lines));
+        let doc = docs.active_mut().unwrap();
+        let mut reader = Reader {
+            focus: true,
+            minimap_hidden: true,
+            animate_overlays: true,
+            ..Default::default()
+        };
+        let mut draw = |time, events| {
+            let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
+            let rects = frame
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Rect(r) => Some((r.rect, r.fill)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (rects, frame.repaint_delay)
+        };
+        draw(0., vec![]);
+        draw(0.1, modified(Key::A, PRIMARY_MODIFIER));
+        let (base, _) = draw(0.2, vec![]);
+        draw(1., vec![egui::Event::Copy]);
+        let (active, _) = draw(1. + duration / 2., vec![]);
+        assert!(base.len() < 200);
+        assert_ne!(active, base);
+        assert!(active.iter().map(|r| r.0).eq(base.iter().map(|r| r.0)));
+        assert_eq!(draw(1. + duration + 0.001, vec![]).0, base);
+        for i in 1..=4 {
+            draw(1. + duration + i as f64 * 0.01, vec![]);
+        }
+        assert_eq!(draw(1. + duration + 0.05, vec![]).1, Duration::MAX);
     }
 }

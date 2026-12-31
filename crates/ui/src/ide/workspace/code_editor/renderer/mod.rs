@@ -15,7 +15,7 @@ pub(super) struct Highlight {
     pub(super) caret: usize,
     pub(super) range: Range<usize>,
     pub(super) active_match: bool,
-    pub(super) copy_progress: Option<f32>,
+    pub(super) copy_progress: Option<super::input::CopyProgress>,
 }
 
 pub(super) struct Layout {
@@ -106,13 +106,18 @@ impl Layout {
         } else {
             None
         };
+        let selection_fill = if selection.active_match {
+            MATCH_FILL
+        } else if focus {
+            self.syntax.selection
+        } else {
+            self.syntax.inactive_selection
+        };
         // Fit the entire wave to the visible selection, even when copying a large file.
-        let wave = selection.copy_progress.and_then(|progress| {
-            let start = document.char_to_line(selected.start)?.max(top.floor() as usize);
-            let last = document
-                .char_to_line(selected.end.checked_sub(1)?)?
-                .min(end.saturating_sub(1));
-            (start <= last).then_some((start, last, progress))
+        let wave = selection.copy_progress.map(|progress| {
+            let start = progress.first.max(top.floor() as usize);
+            let last = progress.last.min(end.saturating_sub(1));
+            (start, last, progress.fraction)
         });
         for index in visible {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
@@ -139,28 +144,21 @@ impl Layout {
                         0.
                     };
                 let rect = Rect::from_x_y_ranges(a..=b, row.y_range());
-                code.rect_filled(
-                    rect,
-                    0.,
-                    if selection.active_match {
-                        MATCH_FILL
-                    } else if focus {
-                        self.syntax.selection
-                    } else {
-                        self.syntax.inactive_selection
-                    },
-                );
+                let mut fill = selection_fill;
                 if let Some((start, last, progress)) = wave
                     && (start..=last).contains(&index)
                 {
                     let position = (index - start) as f32 / (last - start).max(1) as f32;
-                    let travel = if start == last { 0. } else { 0.58 };
-                    let phase = (progress - travel * position) / (1. - travel);
+                    let travel = if start == last { 0. } else { 0.56 };
+                    // Shorter delays between successive rows gently accelerate the wave.
+                    let delay = travel * position * (1.5 - 0.5 * position);
+                    let phase = (progress - delay) / (1. - travel);
                     if (0.0..1.0).contains(&phase) {
                         let strength = (phase * std::f32::consts::PI).sin().powi(2);
-                        code.rect_filled(rect, 0., accent.gamma_multiply(0.30 * strength));
+                        fill = fill.lerp_to_gamma(accent, 0.24 * strength);
                     }
                 }
+                code.rect_filled(rect, 0., fill);
             }
             if let Some(pair) = pair {
                 for at in pair {

@@ -90,6 +90,9 @@ impl Command {
                     state.copied = Some(super::CopiedSelection {
                         document: doc.id(),
                         revision: doc.revision(),
+                        // A trailing newline belongs to the preceding selected row.
+                        first: doc.char_to_line(range.start).unwrap_or(0),
+                        last: doc.char_to_line(range.end - 1).unwrap_or(0),
                         range,
                         started: ui.input(|i| i.time),
                     });
