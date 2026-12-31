@@ -153,7 +153,7 @@ impl Panels {
                         Side::Left => bounds.right() - 0.5,
                         Side::Right => bounds.left() + 0.5,
                     };
-                    let color = super::components::divider_color(ui.ctx()).gamma_multiply(1.5);
+                    let color = super::components::divider_color(ui.ctx()).gamma_multiply(1.25);
                     ui.painter().vline(x, bounds.y_range(), (1., color));
                 }
             }

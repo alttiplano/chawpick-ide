@@ -145,7 +145,7 @@ fn zen_sidebar_has_a_fixed_divider_on_either_edge() {
                 panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
             });
             assert_ne!(output.cursor, egui::CursorIcon::ResizeHorizontal);
-            let color = crate::ide::components::divider_color(window.context()).gamma_multiply(1.5);
+            let color = crate::ide::components::divider_color(window.context()).gamma_multiply(1.25);
             assert!(output.shapes.iter().any(|item| matches!(
                 &item.shape,
                 egui::Shape::LineSegment { points, stroke }
