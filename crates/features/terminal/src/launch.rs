@@ -12,7 +12,8 @@ const CHILD: &str = "--chawpick-pty-child";
 const IDENTITY: &str = "CHAWPICK_PTY_DIRECTORY_ID";
 
 /// A native executable with literal arguments and environment overrides.
-/// The project directory is supplied by the session owner.
+/// Use an absolute path or a single name on PATH. The default selects the
+/// preferred available shell. The session owner supplies the project directory.
 #[derive(Default)]
 pub struct Program {
     executable: Option<PathBuf>,
@@ -46,8 +47,7 @@ fn executable(path: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
+        rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
     }
     #[cfg(windows)]
     {
@@ -249,7 +249,35 @@ mod tests {
         std::fs::rename(&project, parent.path().join("moved")).unwrap();
         std::fs::create_dir(&project).unwrap();
         assert_ne!(original, identity(&open_dir(&project).unwrap()).unwrap());
+        assert!(matches!(
+            super::prepare(&project, launch.directory, Program::new(env::current_exe().unwrap())),
+            Err(Error::Directory)
+        ));
         assert!(verify(&project, OsStr::new(&original)).is_err());
+    }
+
+    #[test]
+    fn both_the_effective_directory_and_the_project_path_must_still_match() {
+        let cwd = env::current_dir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let original = identity(&open_dir(project.path()).unwrap()).unwrap();
+        let effective = identity(&open_dir(&cwd).unwrap()).unwrap();
+        verify(&cwd, OsStr::new(&effective)).unwrap();
+        assert!(verify(project.path(), OsStr::new(&original)).is_err());
+        assert!(verify(project.path(), OsStr::new(&effective)).is_err());
+    }
+
+    #[test]
+    fn default_uses_the_first_distinct_executable_shell() {
+        let root = tempfile::tempdir().unwrap();
+        let choices = shells();
+        let mut seen = std::collections::HashSet::new();
+        for path in &choices {
+            assert!(path.is_absolute() && executable(path));
+            assert!(seen.insert(path.canonicalize().unwrap()));
+        }
+        let launch = prepare(root.path(), Program::default()).unwrap();
+        assert_eq!(launch.command.get_argv()[3], choices[0].as_os_str());
     }
 
     #[test]

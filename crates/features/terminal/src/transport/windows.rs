@@ -103,7 +103,7 @@ impl Process {
             Err(TrySendError::Disconnected(_)) => Err(Error::Transport),
         }
     }
-    pub fn wait(&self, receiver: &mut Receiver, _writing: bool) -> Result<(), Error> {
+    pub fn wait(&self, receiver: &mut Receiver, _reading: bool, _writing: bool) -> Result<(), Error> {
         let _ = receiver.rx.recv_timeout(Duration::from_millis(250));
         Ok(())
     }

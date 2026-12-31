@@ -6,6 +6,7 @@ use ghostty_vt::{
     style::StyleColor,
     terminal::{ClipboardWritePolicy, Event, Mode, Options, Point, PointCoordinate, ScrollViewport},
 };
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +42,8 @@ pub struct Cell {
 }
 
 /// Immutable viewport. Unmodified rows are shared across consecutive frames.
-/// Coordinates are zero-based (column, row).
+/// Coordinates are zero-based (column, row). Ghostty keeps a 16 MiB scrollback
+/// budget and a 10,000-line target, pruning at page boundaries.
 pub struct Screen {
     pub size: Size,
     pub rows: Vec<Arc<[Cell]>>,
@@ -99,7 +101,7 @@ impl Emulator {
         self.term.scroll_viewport(ScrollViewport::Delta(lines));
     }
 
-    pub fn feed(&mut self, data: &[u8], replies: &mut Vec<u8>) -> Result<(), Error> {
+    pub fn feed(&mut self, data: &[u8], mut replies: Option<&mut VecDeque<u8>>) -> Result<(), Error> {
         self.term.vt_write(data);
         if self.term.has_vt_processing_error()? {
             return Err(Error::Emulator);
@@ -107,11 +109,10 @@ impl Emulator {
         // Only terminal query responses cross back to the child. OSC must
         // never change the host clipboard, project, or desktop notifications.
         for event in self.term.events() {
-            if let Event::PtyWrite(bytes) = event {
-                if replies.len() + bytes.len() > 64 * 1024 {
-                    return Err(Error::Busy);
-                }
-                replies.extend_from_slice(&bytes);
+            if let Event::PtyWrite(bytes) = event
+                && let Some(queue) = &mut replies
+            {
+                queue.extend(bytes);
             }
         }
         Ok(())

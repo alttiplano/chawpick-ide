@@ -3,7 +3,7 @@ use crate::{Error, Exit, Size, launch::Launch};
 use filedescriptor::FileDescriptor;
 use portable_pty::{Child, MasterPty, native_pty_system};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::process::{Pid, Signal as UnixSignal, getsid, kill_process_group};
+use rustix::process::{Pid, Signal as UnixSignal, WaitId, WaitIdOptions, getsid, kill_process_group, waitid};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::OwnedFd;
@@ -92,8 +92,11 @@ impl Process {
         }
     }
 
-    pub fn wait(&self, receiver: &mut Receiver, writing: bool) -> Result<(), Error> {
-        let mut events = PollFlags::IN;
+    pub fn wait(&self, receiver: &mut Receiver, reading: bool, writing: bool) -> Result<(), Error> {
+        let mut events = PollFlags::empty();
+        if reading {
+            events |= PollFlags::IN;
+        }
         if writing {
             events |= PollFlags::OUT;
         }
@@ -127,30 +130,38 @@ impl Process {
         Ok(())
     }
 
-    pub fn exited(&mut self) -> Result<bool, Error> {
-        self.result = self.child.try_wait()?.map(status);
-        Ok(self.result.is_some())
+    pub fn exited(&self) -> Result<bool, Error> {
+        // Observe the exit without reaping. A surviving group member could
+        // otherwise keep the PTY open after its leader's PID becomes reusable.
+        let leader = pid(self.child.as_ref()).ok_or(Error::Transport)?;
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        match waitid(WaitId::Pid(leader), options) {
+            Ok(Some(_)) => {
+                self.stop_groups(leader);
+                Ok(true)
+            }
+            Ok(None) | Err(rustix::io::Errno::INTR) => Ok(false),
+            Err(_) => Err(Error::Transport),
+        }
     }
 
     pub fn terminate(&mut self) {
-        if self.result.is_some() {
-            return;
+        if self.result.is_none() && !pid(self.child.as_ref()).is_some_and(|leader| self.stop_groups(leader)) {
+            let _ = self.child.kill();
         }
+    }
+
+    fn stop_groups(&self, leader: Pid) -> bool {
         // portable-pty creates a new session. Only signal groups in that
         // session, before reaping the leader (its PID cannot be reused yet).
-        if let Some(leader) = pid(self.child.as_ref()) {
-            if let Some(fg) = self.master.process_group_leader().and_then(Pid::from_raw)
-                && fg != leader
-                && fg != Pid::INIT
-                && getsid(Some(fg)) == Ok(leader)
-            {
-                let _ = kill_process_group(fg, UnixSignal::KILL);
-            }
-            if getsid(Some(leader)) == Ok(leader) && kill_process_group(leader, UnixSignal::KILL).is_ok() {
-                return;
-            }
+        if let Some(fg) = self.master.process_group_leader().and_then(Pid::from_raw)
+            && fg != leader
+            && fg != Pid::INIT
+            && getsid(Some(fg)) == Ok(leader)
+        {
+            let _ = kill_process_group(fg, UnixSignal::KILL);
         }
-        let _ = self.child.kill();
+        getsid(Some(leader)) == Ok(leader) && kill_process_group(leader, UnixSignal::KILL).is_ok()
     }
 
     pub fn finish(&mut self) -> Result<Exit, Error> {

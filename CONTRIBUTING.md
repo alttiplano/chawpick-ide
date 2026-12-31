@@ -30,7 +30,7 @@ Opening a PR doesn't guarantee it gets merged. Confirming the idea first gives y
 
 ## Getting started
 
-Install Rust with [rustup](https://rustup.rs). This project follows the stable channel with
+Install Rust 1.96 or later with [rustup](https://rustup.rs). This project follows the stable channel with
 rustfmt and Clippy. See [rust-toolchain.toml](rust-toolchain.toml).
 
 If you don't have Rust installed yet, run this on Linux or macOS:
@@ -52,6 +52,13 @@ git remote add upstream https://github.com/alttiplano/chawpick-ide.git
 git fetch upstream
 git checkout -b my-change upstream/dev
 ```
+
+On Linux and Windows MSVC, builds that include `app-terminal` need
+[Zig 0.17.x](https://ziglang.org/download/) to compile libghostty-vt. CI uses 0.17.1.
+Put `zig` on `PATH` or set `ZIG` to the absolute path of the executable before running Cargo.
+macOS uses the pinned prebuilt library. For offline builds, set `GHOSTTY_RELEASE_DIR` to
+the directory containing the release archives listed in the pinned `ghostty-vt-sys`
+crate's `GHOSTTY.lock`. Running the built IDE requires neither Zig nor a Ghostty installation.
 
 ### Check a change without signing in
 

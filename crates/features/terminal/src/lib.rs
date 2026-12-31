@@ -1,3 +1,12 @@
+//! Headless PTY sessions for the desktop application. Install [`run_pty_child`]
+//! before normal startup. Bind [`Sessions`] to the open project's directory
+//! handle, then [open](Sessions::open) only on an explicit user action.
+//!
+//! The wake callback schedules a frame. Drain [`Sessions::take_update`] for
+//! each live ID in that frame, including hidden sessions. Each update replaces
+//! the previous snapshot. The engine never persists or logs the byte stream.
+//! [`Sessions::reset`] invalidates the whole project or profile generation.
+
 mod launch;
 mod screen;
 mod session;
@@ -25,6 +34,8 @@ pub enum Error {
     InputTooLarge,
 }
 
+/// 2–512 columns and 1–256 rows, up to 65,536 cells. Pixel dimensions
+/// (cell size times grid size) must be nonzero and fit in a PTY's u16 fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub columns: u16,
@@ -102,6 +113,8 @@ impl State {
     }
 }
 
+/// Coalesced state and latest viewport. A wake can also mean a previously
+/// full control queue has room to retry. Inspect [`State`] for the outcome.
 #[derive(Clone)]
 pub struct Update {
     pub id: SessionId,
@@ -146,13 +159,11 @@ impl Sessions {
         self.tasks.cancel();
     }
 
-    /// Schedule an explicit launch. Preparation failures arrive as a terminal update.
+    /// Schedule an explicit launch. Only queued preparations are limited to 32.
+    /// Preparation failures arrive as a terminal update.
     pub fn open(&mut self, target: Target, program: Program, size: Size) -> Result<SessionId, Error> {
         size.validate()?;
         let (root, directory) = self.project.clone().ok_or(Error::Directory)?;
-        if self.sessions.len() >= 32 {
-            return Err(Error::Busy);
-        }
         self.serial += 1;
         let id = SessionId {
             generation: self.generation,
@@ -187,7 +198,8 @@ impl Sessions {
         self.sessions.get(&id)?.screen()
     }
 
-    /// All or nothing. Retry the same bytes after Busy. Split large pastes at 16 KiB.
+    /// All or nothing. Split large pastes at 16 KiB. At most 32 controls can
+    /// wait per session. After [`Error::Busy`], retry the same bytes on update.
     pub fn write(&self, id: SessionId, bytes: &[u8]) -> Result<(), Error> {
         if bytes.len() > 16 * 1024 {
             return Err(Error::InputTooLarge);

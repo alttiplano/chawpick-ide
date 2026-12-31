@@ -13,6 +13,10 @@ const LITERAL: &str = "argument with spaces; $HOME && *";
 // The test binary doubles as a native interactive program. It uses the same
 // pre-window dispatch as the IDE, without loading a profile or a real agent.
 fn main() {
+    // Simulate the PTY selecting a fallback even though the requested path exists.
+    if let Some(fallback) = env::var_os("CHAWPICK_TEST_PTY_FALLBACK") {
+        env::set_current_dir(fallback).unwrap();
+    }
     app_terminal::run_pty_child();
     if let Some(action) = env::args().nth(1).filter(|a| a.starts_with("fixture-")) {
         fixture(&action);
@@ -37,12 +41,24 @@ fn main() {
     });
     sessions.bind_project(project.path(), dir.clone());
     let handles = fd_count();
+    wrong_working_directory(&mut sessions);
+    #[cfg(unix)]
+    native_shell(&mut sessions);
+    #[cfg(unix)]
+    {
+        let id = open(&mut sessions, "fixture-queries");
+        wait_exit(&sessions, id, Exit::Code(7));
+        assert!(sessions.remove(id));
+    }
     parallel(&mut sessions, &executor);
     burst(&mut sessions, &wakes);
     cancellation(&mut sessions, &executor);
-    failure_and_retry(&mut sessions);
     #[cfg(target_os = "linux")]
-    descendants(&mut sessions);
+    {
+        descendants(&mut sessions, false);
+        descendants(&mut sessions, true);
+    }
+    failure_and_retry(&mut sessions, handles);
     let old = open(&mut sessions, "fixture-interactive");
     wait_text(&sessions, old, "READY");
     sessions.reset();
@@ -96,25 +112,55 @@ fn fixture(action: &str) {
                 println!("line {n}");
             }
         }
+        #[cfg(unix)]
+        "fixture-queries" => {
+            use std::io::Read;
+            let raw = process::Command::new("stty").args(["raw", "-echo"]).status().unwrap();
+            assert!(raw.success());
+            // Generate more replies than the PTY can buffer. Start reading
+            // independently so a paused producer can resume.
+            let producer = std::thread::spawn(|| {
+                io::stdout().write_all(&b"\x1b[6n".repeat(16_384)).unwrap();
+                io::stdout().flush().unwrap();
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            let expected = b"\x1b[1;1R".repeat(16_384);
+            let mut actual = vec![0; expected.len()];
+            io::stdin().read_exact(&mut actual).unwrap();
+            assert!(actual == expected);
+            producer.join().unwrap();
+        }
         "fixture-fast" => (),
         "fixture-blocked" => {
             println!("BLOCKED");
             std::thread::sleep(LIMIT * 2);
-        }
-        #[cfg(target_os = "linux")]
-        "fixture-parent" => {
-            let mut child = process::Command::new(env::current_exe().unwrap())
-                .arg("fixture-blocked")
-                .spawn()
-                .unwrap();
-            println!("PID-{}", child.id());
-            child.wait().unwrap();
         }
         _ => unreachable!(),
     }
     print!("FINAL");
     io::stdout().flush().unwrap();
     process::exit(7);
+}
+
+fn wrong_working_directory(sessions: &mut Sessions) {
+    let fallback = tempfile::tempdir().unwrap();
+    let program = Program::new(env::current_exe().unwrap())
+        .arg("fixture-fast")
+        .env("CHAWPICK_TEST_PTY_FALLBACK", fallback.path());
+    let id = sessions.open(Target::Agent, program, Size::default()).unwrap();
+    wait_exit(sessions, id, Exit::Code(126));
+    assert!(!contents(sessions, id).contains("FINAL"));
+    assert!(sessions.remove(id));
+}
+
+#[cfg(unix)]
+fn native_shell(sessions: &mut Sessions) {
+    let program = Program::new("sh")
+        .arg("-c")
+        .arg(r#"test -t 0 && test "$TERM" = xterm-256color && printf 'FINAL' && exit 7"#);
+    let id = sessions.open(Target::Shell, program, Size::default()).unwrap();
+    wait_exit(sessions, id, Exit::Code(7));
+    assert!(sessions.remove(id));
 }
 
 fn fd_count() -> usize {
@@ -176,8 +222,8 @@ fn wait_exit(sessions: &Sessions, id: SessionId, exit: Exit) {
 }
 
 fn parallel(sessions: &mut Sessions, executor: &Executor) {
-    let a = open(sessions, "fixture-interactive");
     let b = open(sessions, "fixture-interactive");
+    let a = open(sessions, "fixture-interactive");
     wait_text(sessions, a, "READY");
     wait_text(sessions, b, "READY");
     let group = executor.group(Priority::Normal, 1);
@@ -207,9 +253,10 @@ fn parallel(sessions: &mut Sessions, executor: &Executor) {
     assert!(contents(sessions, a).contains("23 82"));
     assert!(!contents(sessions, b).contains("alpha"));
     assert_eq!(sessions.state(b), Some(State::Running(Activity::Unknown)));
-    sessions.close(b);
-    sessions.close(b);
-    wait_exit(sessions, b, Exit::Cancelled);
+    sessions.write(b, b"beta\r").unwrap();
+    wait_exit(sessions, b, Exit::Code(7));
+    assert!(contents(sessions, b).contains("RECEIVED-beta"));
+    assert!(!contents(sessions, a).contains("beta"));
     assert!(sessions.remove(a) && sessions.remove(b));
 }
 
@@ -248,29 +295,41 @@ fn cancellation(sessions: &mut Sessions, executor: &Executor) {
     let bytes = [b'x'; 16 * 1024];
     assert!((0..256).any(|_| sessions.write(id, &bytes) == Err(Error::Busy)));
     sessions.close(id);
+    sessions.close(id);
     wait_exit(sessions, id, Exit::Cancelled);
     assert!(sessions.remove(id));
 }
 
-fn failure_and_retry(sessions: &mut Sessions) {
-    let id = sessions
-        .open(Target::Shell, Program::new("./missing"), Size::default())
-        .unwrap();
-    wait(|| sessions.state(id).unwrap().finished());
-    let event = sessions.take_update(id).unwrap();
-    assert_eq!(event.target, Target::Shell);
-    assert_eq!(event.state, State::Failed(Error::Program));
-    assert!(sessions.remove(id));
+fn failure_and_retry(sessions: &mut Sessions, handles: usize) {
+    // Retained outcomes must not hold pipes or exhaust the preparation queue.
+    let mut failed = Vec::new();
+    for _ in 0..33 {
+        let id = sessions
+            .open(Target::Shell, Program::new("./missing"), Size::default())
+            .unwrap();
+        wait(|| sessions.state(id).unwrap().finished());
+        failed.push(id);
+    }
     let id = open(sessions, "fixture-fast");
     wait_exit(sessions, id, Exit::Code(7));
+    wait(|| fd_count() <= handles);
+    for failed_id in failed {
+        let event = sessions.take_update(failed_id).unwrap();
+        assert_eq!(event.target, Target::Shell);
+        assert_eq!(event.state, State::Failed(Error::Program));
+        assert!(sessions.remove(failed_id));
+    }
     assert!(sessions.remove(id));
 }
 
 #[cfg(target_os = "linux")]
-fn descendants(sessions: &mut Sessions) {
-    let id = open(sessions, "fixture-parent");
-    wait_text(sessions, id, "BLOCKED");
-    wait_text(sessions, id, "PID-");
+fn descendants(sessions: &mut Sessions, natural_exit: bool) {
+    // The same-group child ignores a hangup and would outlive the session.
+    let program = Program::new("sh")
+        .arg("-c")
+        .arg("trap '' HUP; sleep 15 & echo PID-$! READY; read line; printf FINAL; exit 7");
+    let id = sessions.open(Target::Shell, program, Size::default()).unwrap();
+    wait_text(sessions, id, "READY");
     let text = contents(sessions, id);
     let pid: u32 = text
         .split("PID-")
@@ -281,8 +340,13 @@ fn descendants(sessions: &mut Sessions) {
         .unwrap()
         .parse()
         .unwrap();
-    sessions.close(id);
-    wait_exit(sessions, id, Exit::Cancelled);
+    if natural_exit {
+        sessions.write(id, b"exit\r").unwrap();
+        wait_exit(sessions, id, Exit::Code(7));
+    } else {
+        sessions.close(id);
+        wait_exit(sessions, id, Exit::Cancelled);
+    }
     wait(|| std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| stat.contains(") Z ")));
     assert!(sessions.remove(id));
 }

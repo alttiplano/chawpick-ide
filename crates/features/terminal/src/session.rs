@@ -8,6 +8,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+// Pause PTY reads at this threshold. Only the current 16 KiB read can add
+// replies beyond it. A slow child must not lose output or terminate on Busy.
+const REPLY_HIGH_WATER: usize = 64 * 1024;
+const CONTROL_CAPACITY: usize = 32;
+
 pub(super) enum Control {
     Write(Vec<u8>),
     Resize(Size),
@@ -18,10 +23,19 @@ pub(super) enum Control {
 
 struct Mailbox {
     update: Update,
+    signal: Option<transport::Signal>,
     pending: bool,
     detached: bool,
     input: VecDeque<Control>,
     blocked: bool,
+}
+
+impl Mailbox {
+    fn notify(&self) {
+        if let Some(signal) = &self.signal {
+            signal.notify();
+        }
+    }
 }
 
 struct Shared {
@@ -46,7 +60,7 @@ impl Shared {
             }
             state = State::Exited(Exit::Cancelled);
         }
-        let writable = mailbox.blocked && mailbox.input.len() < 32;
+        let writable = mailbox.blocked && mailbox.input.len() < CONTROL_CAPACITY;
         if screen.is_none() && state == mailbox.update.state && !writable {
             return;
         }
@@ -56,7 +70,8 @@ impl Shared {
             mailbox.update.screen = Some(screen);
         }
         if state.finished() {
-            mailbox.input.clear();
+            mailbox.signal = None;
+            mailbox.input = VecDeque::new();
         }
         if !mailbox.pending {
             mailbox.pending = true;
@@ -68,7 +83,6 @@ impl Shared {
 
 pub(super) struct Handle {
     shared: Arc<Shared>,
-    signal: transport::Signal,
 }
 
 impl Handle {
@@ -77,6 +91,7 @@ impl Handle {
         let shared = Arc::new(Shared {
             wake,
             mailbox: Mutex::new(Mailbox {
+                signal: Some(signal),
                 update: Update {
                     id,
                     target,
@@ -89,13 +104,7 @@ impl Handle {
                 blocked: false,
             }),
         });
-        Ok((
-            Self {
-                shared: shared.clone(),
-                signal,
-            },
-            Worker { shared, receiver },
-        ))
+        Ok((Self { shared: shared.clone() }, Worker { shared, receiver }))
     }
 
     pub fn state(&self) -> State {
@@ -112,12 +121,8 @@ impl Handle {
             return None;
         }
         mailbox.pending = false;
-        let event = mailbox.update.clone();
-        drop(mailbox);
-        if !event.state.finished() {
-            self.signal.notify();
-        }
-        Some(event)
+        mailbox.notify();
+        Some(mailbox.update.clone())
     }
 
     pub fn send(&self, control: Control) -> Result<(), Error> {
@@ -131,30 +136,29 @@ impl Handle {
             *last = *next;
             return Ok(());
         }
-        if mailbox.input.len() >= 32 {
+        if mailbox.input.len() >= CONTROL_CAPACITY {
             mailbox.blocked = true;
             return Err(Error::Busy);
         }
         mailbox.input.push_back(control);
-        drop(mailbox);
-        self.signal.notify();
+        mailbox.notify();
         Ok(())
     }
 
     pub fn close(&self) {
         let mut mailbox = self.shared.mailbox.lock().unwrap();
-        if !mailbox.update.state.finished() {
+        if !mailbox.update.state.finished() && mailbox.update.state != State::Closing {
             mailbox.update.state = State::Closing;
-            drop(mailbox);
-            self.signal.notify();
+            mailbox.notify();
         }
     }
 }
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        self.shared.mailbox.lock().unwrap().detached = true;
-        self.signal.notify();
+        let mut mailbox = self.shared.mailbox.lock().unwrap();
+        mailbox.detached = true;
+        mailbox.notify();
     }
 }
 
@@ -197,8 +201,7 @@ impl Worker {
             activity: Activity::Unknown,
             dirty: true,
             visible: true,
-            write: Vec::new(),
-            offset: 0,
+            write: VecDeque::new(),
         };
         let mut buf = [0; 16 * 1024];
         loop {
@@ -207,9 +210,9 @@ impl Worker {
                 break;
             }
             let mut progress = active.control(&self.shared, &mut pty)?;
-            let read = pty.read(&mut buf)?;
-            if read > 0 {
-                active.vt.feed(&buf[..read], &mut active.write)?;
+            let reading = active.write.len() < REPLY_HIGH_WATER;
+            if reading && let read @ 1.. = pty.read(&mut buf)? {
+                active.vt.feed(&buf[..read], Some(&mut active.write))?;
                 active.dirty = true;
                 active.activity = Activity::Active;
                 progress = true;
@@ -217,24 +220,20 @@ impl Worker {
             if pty.exited()? {
                 break;
             }
-            if active.offset < active.write.len() {
-                let n = pty.write(&active.write[active.offset..])?;
-                active.offset += n;
+            if !active.write.is_empty() {
+                let n = pty.write(active.write.as_slices().0)?;
+                active.write.drain(..n);
                 progress |= n > 0;
-                if active.offset == active.write.len() {
-                    active.write.clear();
-                    active.offset = 0;
-                }
             }
             active.publish(&self.shared)?;
             if !progress {
-                pty.wait(&mut self.receiver, !active.write.is_empty())?;
+                pty.wait(&mut self.receiver, reading, !active.write.is_empty())?;
             }
         }
         let exit = pty.finish()?;
         // Drain bytes already accepted by the PTY even if the exit arrived first.
         while let n @ 1..=usize::MAX = pty.read(&mut buf)? {
-            active.vt.feed(&buf[..n], &mut Vec::new())?;
+            active.vt.feed(&buf[..n], None)?;
         }
         Ok((exit, Some(active.vt.screen()?)))
     }
@@ -245,8 +244,7 @@ struct Active {
     activity: Activity,
     dirty: bool,
     visible: bool,
-    write: Vec<u8>,
-    offset: usize,
+    write: VecDeque<u8>,
 }
 
 impl Active {
@@ -259,7 +257,7 @@ impl Active {
         };
         match command {
             Control::Write(bytes) => {
-                self.write = bytes;
+                self.write = bytes.into();
                 self.activity = Activity::Active;
             }
             Control::Resize(size) => {

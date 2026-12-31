@@ -44,6 +44,22 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    fn open(project: &mut Session, path: &std::path::Path) {
+        let (tx, rx) = mpsc::channel();
+        project.open(&[path.to_owned()], move || tx.send(()).unwrap());
+        rx.recv_timeout(TIMEOUT).unwrap();
+        project.poll();
+    }
+
+    fn refresh(project: &mut Session) {
+        let (tx, ready) = mpsc::channel();
+        project.refresh(move || tx.send(()).unwrap());
+        ready.recv_timeout(TIMEOUT).unwrap();
+        project.poll();
+    }
+
     #[test]
     fn only_a_new_project_or_profile_revokes_terminal_ids() {
         let root = tempfile::tempdir().unwrap();
@@ -51,14 +67,7 @@ mod tests {
         let mut project = Session::with_executor(&executor, || {});
         let (tx, rx) = mpsc::channel();
         let mut terminals = Terminals::new(&executor, move || tx.send(()).unwrap());
-        let timeout = Duration::from_secs(5);
-        let open = |project: &mut Session| {
-            let (tx, rx) = mpsc::channel();
-            project.open(&[root.path().to_owned()], move || tx.send(()).unwrap());
-            rx.recv_timeout(timeout).unwrap();
-            project.poll();
-        };
-        open(&mut project);
+        open(&mut project, root.path());
         terminals.sync(&project);
         assert!(rx.try_recv().is_err());
         let attempt = |owner: &mut Terminals| {
@@ -67,18 +76,41 @@ mod tests {
                 .open(Target::Agent, Program::new("./missing"), Size::default())
         };
         let id = attempt(&mut terminals).unwrap();
-        rx.recv_timeout(timeout).unwrap();
-        let (tx, ready) = mpsc::channel();
-        project.refresh(move || tx.send(()).unwrap());
-        ready.recv_timeout(timeout).unwrap();
-        project.poll();
+        rx.recv_timeout(TIMEOUT).unwrap();
+        refresh(&mut project);
+        terminals.sync(&project);
+        assert_eq!(terminals.sessions.state(id), Some(State::Failed(Error::Program)));
+        open(&mut project, &root.path().join("missing"));
         terminals.sync(&project);
         assert_eq!(terminals.sessions.state(id), Some(State::Failed(Error::Program)));
         project.close();
-        open(&mut project);
+        open(&mut project, root.path());
         terminals.sync(&project);
         assert_eq!(terminals.sessions.state(id), None);
         terminals.reset();
         assert_eq!(attempt(&mut terminals), Err(Error::Directory));
+    }
+
+    #[test]
+    fn refreshing_a_replaced_folder_preserves_the_original_launch_guard() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let executor = app_tasks::Executor::default();
+        let mut project = Session::with_executor(&executor, || {});
+        let (tx, rx) = mpsc::channel();
+        let mut terminals = Terminals::new(&executor, move || tx.send(()).unwrap());
+        open(&mut project, &root);
+        terminals.sync(&project);
+        std::fs::rename(&root, parent.path().join("moved")).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        refresh(&mut project);
+        terminals.sync(&project);
+        let id = terminals
+            .sessions
+            .open(Target::Agent, Program::new("./missing"), Size::default())
+            .unwrap();
+        rx.recv_timeout(TIMEOUT).unwrap();
+        assert_eq!(terminals.sessions.state(id), Some(State::Failed(Error::Directory)));
     }
 }

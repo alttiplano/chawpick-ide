@@ -39,9 +39,9 @@ fn dimensions_must_fit_the_pty_and_the_screen_budget() {
 #[test]
 fn fragmented_vt_and_unicode_preserve_styles_spacers_and_unchanged_rows() {
     let mut vt = Emulator::new(Size::default()).unwrap();
-    let mut replies = Vec::new();
+    let mut replies = std::collections::VecDeque::new();
     for b in "\x1b[31m界e\u{301}🙂\x1b[0m".as_bytes() {
-        vt.feed(&[*b], &mut replies).unwrap();
+        vt.feed(&[*b], Some(&mut replies)).unwrap();
     }
     let first = vt.screen().unwrap();
     assert_eq!(first.cursor, Some((5, 0)));
@@ -49,8 +49,8 @@ fn fragmented_vt_and_unicode_preserve_styles_spacers_and_unchanged_rows() {
     assert_eq!(first.rows[0][0].width, 2);
     assert_eq!(first.rows[0][1].width, 0);
     assert_eq!(first.rows[0][2].text, "e\u{301}");
-    vt.feed(b"z\x1b[6n", &mut replies).unwrap();
-    assert_eq!(replies, b"\x1b[1;7R");
+    vt.feed(b"z\x1b[6n", Some(&mut replies)).unwrap();
+    assert_eq!(replies.make_contiguous(), b"\x1b[1;7R");
     let second = vt.screen().unwrap();
     assert_eq!(second.rows[0][5].text, "z");
     assert!(Arc::ptr_eq(&first.rows[2], &second.rows[2]));
@@ -64,17 +64,16 @@ fn alternate_buffer_and_scroll_are_reversible() {
         ..Size::default()
     })
     .unwrap();
-    let mut replies = Vec::new();
-    vt.feed(b"a\r\nb\r\nc\r\nd", &mut replies).unwrap();
+    vt.feed(b"a\r\nb\r\nc\r\nd", None).unwrap();
     assert_eq!(vt.screen().unwrap().history_rows, 1);
     vt.scroll(-1);
     assert_eq!(vt.screen().unwrap().rows[0][0].text, "a");
     vt.scroll(1);
     assert_eq!(vt.screen().unwrap().rows[0][0].text, "b");
-    vt.feed(b"\x1b[?1049h\x1b[?2004h\x1b[Halt", &mut replies).unwrap();
+    vt.feed(b"\x1b[?1049h\x1b[?2004h\x1b[Halt", None).unwrap();
     let screen = vt.screen().unwrap();
     assert!(screen.alternate && screen.bracketed_paste);
-    vt.feed(b"\x1b[?1049l", &mut replies).unwrap();
+    vt.feed(b"\x1b[?1049l", None).unwrap();
     let screen = vt.screen().unwrap();
     assert!(!screen.alternate);
     assert_eq!(screen.rows[2][0].text, "d");
