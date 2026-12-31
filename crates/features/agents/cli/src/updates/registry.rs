@@ -9,6 +9,13 @@ use super::{
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Check {
+    Cached,
+    Background,
+    Explicit,
+}
+
 pub const INTERVAL: Duration = Duration::from_secs(3600);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,7 +185,8 @@ fn query(
 
 /// A passive check never contacts the registry for an absent CLI.
 pub fn check(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() -> bool) -> Option<Report> {
-    let mut report = match inspect(detector, agent, explicit, cancel) {
+    let mode = if explicit { Check::Explicit } else { Check::Background };
+    let mut report = match data_root().and_then(|base| inspect(detector, agent, mode, &base, cancel)) {
         Ok(report) => report?,
         Err(error) => Report::failed(error),
     };
@@ -203,13 +211,42 @@ pub fn remember(detector: &Detector, agent: Agent, version: &Version) -> Result<
     save(&file, &serde_json::json!({"version":version.to_string()}))
 }
 
-fn inspect(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() -> bool) -> Result<Option<Report>> {
+/// Reconstruct the last known versions without running commands, contacting providers or authorizing updates.
+pub fn restore(detector: &Detector, agent: Agent) -> Option<Report> {
+    inspect(detector, agent, Check::Cached, &data_root().ok()?, &|| false)
+        .ok()
+        .flatten()
+}
+
+fn snapshot(root: &Path, name: &str, current: Version) -> Option<Report> {
+    let (latest, checked) = cached(&root.join("latest.json"), name)?;
+    Some(Report {
+        current: Some(current),
+        latest: Some(latest),
+        checked: Some(checked),
+        announced: true,
+        offer: None,
+        error: None,
+    })
+}
+
+pub(super) fn inspect(
+    detector: &Detector,
+    agent: Agent,
+    mode: Check,
+    base: &Path,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Option<Report>> {
+    let explicit = mode == Check::Explicit;
     let (bin, args) = command(agent).ok_or(Error::Unsupported)?;
     if let Ok(launch) = detector.resolve(bin, args) {
-        let local = Installed::inspect(detector, agent, launch.executable, explicit, cancel)?;
+        let local = Installed::inspect(detector, agent, launch.executable, mode, cancel)?;
         let source = Source::for_agent(agent, &local.version, local.package)?;
-        let root = data_root()?.join(bin).join("external");
+        let root = base.join(bin).join("external");
         check_path(&root, detector)?;
+        if mode == Check::Cached {
+            return Ok(snapshot(&root, &source.url(), local.version));
+        }
         let mut report = query(
             &root,
             &source.url(),
@@ -230,7 +267,12 @@ fn inspect(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() 
         }
         return Ok(Some(report));
     }
-    let target = Target::inspect(detector, agent, &data_root()?)?;
+    let target = Target::inspect(detector, agent, base)?;
+    if mode == Check::Cached {
+        return Ok(target
+            .current
+            .and_then(|(version, _)| snapshot(&target.root, target.package.name, version)));
+    }
     if !explicit && target.current.is_none() {
         return Ok(None);
     }

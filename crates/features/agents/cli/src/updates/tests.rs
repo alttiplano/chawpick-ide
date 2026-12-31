@@ -162,3 +162,36 @@ fn require_known_release_layout_and_platform_before_offering_action() {
         assert_eq!(p.release(&m), Err(Error::Invalid));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn restore_uses_local_receipts_without_an_offer_even_when_offline() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let detector = Detector::from_dirs(None, vec![]).unwrap();
+    let inspect = || Target::inspect(&detector, Agent::Qwen, &base);
+    let target = inspect().unwrap();
+    install::publish(&target, &stable("1.0.0").unwrap(), &|| false, inspect, |dir| {
+        fixture(dir, "1.0.0")
+    })
+    .unwrap();
+    let restart = || {
+        let d = Detector::from_dirs(None, vec![]).unwrap();
+        registry::inspect(&d, Agent::Qwen, registry::Check::Cached, &base, &|| unreachable!()).unwrap()
+    };
+    assert!(restart().is_none());
+    let path = target.root.join("latest.json");
+    let version = stable("2.0.0").unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    registry::save_version(&path, "other", &version, old);
+    assert!(restart().is_none());
+    registry::save_version(&path, target.package.name, &version, old);
+    let restored = restart().unwrap();
+    assert!(restored.update() && restored.expired() && restored.announced);
+    assert!(restored.offer.is_none());
+    let offline = registry::lookup(&inspect().unwrap(), false, &|| false, |_| Err(Error::Network));
+    assert!(offline.update() && offline.offer.is_none());
+    assert_eq!(offline.checked, restored.checked);
+    fs::write(&path, "broken").unwrap();
+    assert!(restart().is_none());
+}

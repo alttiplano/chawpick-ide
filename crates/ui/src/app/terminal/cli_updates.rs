@@ -28,9 +28,14 @@ type Scanned = (Agent, Result<(), Unavailable>, Option<Report>);
 
 const SCAN_WORKERS: usize = 3;
 
+enum ScanEvent {
+    Restored(Vec<(Agent, Report)>),
+    Checked(Vec<Scanned>),
+}
+
 struct Scan {
     pending: Vec<Scanned>,
-    rx: mpsc::Receiver<Scanned>,
+    rx: mpsc::Receiver<ScanEvent>,
     // A user action during discovery supersedes the background result for that agent.
     skip: BTreeSet<Agent>,
 }
@@ -105,28 +110,48 @@ impl Updates {
             .map(|(a, _, _)| a)
             .filter(|a| updates::supported(*a) && !skip.contains(a))
             .collect::<Vec<_>>();
-        let queue = Arc::new(Mutex::new(agents.into_iter()));
+        let restore = self.next.is_none();
+        let agents = Arc::new(agents);
+        let queue = Arc::new(Mutex::new(0..agents.len()));
         let detector = Arc::new(OnceLock::new());
         let mut started = false;
         for _ in 0..SCAN_WORKERS {
             let root = project.map(Path::to_owned);
             let (wake, send) = (ctx.clone(), send.clone());
-            let (queue, detector) = (queue.clone(), detector.clone());
+            let (queue, detector, agents) = (queue.clone(), detector.clone(), agents.clone());
             let result = self.background.submit(move |token| {
-                if let Ok(d) = detector.get_or_init(|| Detector::new(root.as_deref())) {
+                let detector = detector.get_or_init(|| {
+                    let d = Detector::new(root.as_deref())?;
+                    if restore {
+                        let reports = agents
+                            .iter()
+                            .copied()
+                            .take_while(|_| !token.cancelled())
+                            .filter_map(|a| updates::restore(&d, a).map(|r| (a, r)))
+                            .collect::<Vec<_>>();
+                        if !reports.is_empty() && send.send(ScanEvent::Restored(reports)).is_ok() {
+                            wake.request_repaint();
+                        }
+                    }
+                    Ok::<_, Unavailable>(d)
+                });
+                if let Ok(d) = detector {
+                    let mut checked = Vec::new();
                     while !token.cancelled() {
-                        let Some(agent) = queue.lock().unwrap().next() else {
+                        let Some(index) = queue.lock().unwrap().next() else {
                             break;
                         };
+                        let agent = agents[index];
                         let status = d.agent(agent).map(|_| ());
                         let report = if status.is_ok() {
                             updates::check(d, agent, false, &|| token.cancelled())
                         } else {
                             None
                         };
-                        if token.cancelled() || send.send((agent, status, report)).is_err() {
-                            break;
-                        }
+                        checked.push((agent, status, report));
+                    }
+                    if !token.cancelled() && !checked.is_empty() {
+                        let _ = send.send(ScanEvent::Checked(checked));
                     }
                 }
                 drop(send);
@@ -153,7 +178,14 @@ impl Updates {
         // Publish the whole inventory together so the count never ticks through partial results.
         loop {
             match scan.rx.try_recv() {
-                Ok(result) => scan.pending.push(result),
+                Ok(ScanEvent::Restored(reports)) => {
+                    for (agent, report) in reports {
+                        if !scan.skip.contains(&agent) {
+                            view.updates.reports.entry(agent).or_insert(report);
+                        }
+                    }
+                }
+                Ok(ScanEvent::Checked(result)) => scan.pending.extend(result),
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => break,
             }
@@ -322,6 +354,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restart_shows_cached_count_before_slow_checks_and_replaces_it_atomically() {
+        let mut owner = Updates::new(&app_tasks::Executor::default());
+        let mut view = AgentView::default();
+        let (tx, rx) = mpsc::channel();
+        owner.scan = Some(Scan {
+            pending: Vec::new(),
+            rx,
+            skip: BTreeSet::from([Agent::Qwen]),
+        });
+        let mut cached = updates::simulated_update();
+        cached.offer = None;
+        cached.announced = true;
+        tx.send(ScanEvent::Restored(vec![
+            (Agent::Codex, cached.clone()),
+            (Agent::Cursor, cached.clone()),
+            (Agent::Qwen, cached.clone()),
+        ]))
+        .unwrap();
+        tx.send(ScanEvent::Checked(vec![(
+            Agent::Cursor,
+            Err(Unavailable::Missing),
+            None,
+        )]))
+        .unwrap();
+        owner.poll(&mut view);
+        assert!(view.updates.scanning);
+        assert_eq!(view.updates.reports.len(), 2);
+        assert!(view.updates.reports.values().all(Report::update));
+        assert!(!view.updates.reports.contains_key(&Agent::Qwen));
+        cached.error = Some(Error::Network);
+        tx.send(ScanEvent::Checked(vec![(Agent::Codex, Ok(()), Some(cached))]))
+            .unwrap();
+        drop(tx);
+        owner.poll(&mut view);
+        assert!(!view.updates.scanning);
+        assert_eq!(view.updates.reports.len(), 1);
+        let offline = &view.updates.reports[&Agent::Codex];
+        assert!(offline.update() && offline.offer.is_none());
+        assert_eq!(offline.error, Some(Error::Network));
+    }
+
+    #[test]
     fn background_results_do_not_overwrite_manual_work_or_reach_a_new_profile() {
         let mut owner = Updates::new(&app_tasks::Executor::default());
         let ctx = egui::Context::default();
@@ -334,16 +408,25 @@ mod tests {
         });
         owner.next = Some(Instant::now() + updates::INTERVAL);
         owner.schedule(&ctx, None);
-        tx.send((Agent::Qwen, Ok(()), Some(updates::simulated_update())))
-            .unwrap();
-        tx.send((Agent::Codex, Ok(()), Some(updates::simulated_update())))
-            .unwrap();
+        tx.send(ScanEvent::Checked(vec![(
+            Agent::Qwen,
+            Ok(()),
+            Some(updates::simulated_update()),
+        )]))
+        .unwrap();
+        tx.send(ScanEvent::Checked(vec![(
+            Agent::Codex,
+            Ok(()),
+            Some(updates::simulated_update()),
+        )]))
+        .unwrap();
         owner.poll(&mut view);
         assert!(view.updates.reports.is_empty());
         assert!(view.updates.scanning);
         let mut old = updates::simulated_update();
         old.checked = Some(std::time::SystemTime::now() - Duration::from_secs(1800));
-        tx.send((Agent::Cursor, Ok(()), Some(old))).unwrap();
+        tx.send(ScanEvent::Checked(vec![(Agent::Cursor, Ok(()), Some(old))]))
+            .unwrap();
         drop(tx);
         owner.poll(&mut view);
         assert!(!view.updates.scanning);
@@ -358,7 +441,7 @@ mod tests {
             pending: Vec::new(),
         });
         owner.reset();
-        assert!(tx.send((Agent::Codex, Ok(()), None)).is_err());
+        assert!(tx.send(ScanEvent::Checked(vec![(Agent::Codex, Ok(()), None)])).is_err());
         assert!(owner.next.is_none());
     }
 

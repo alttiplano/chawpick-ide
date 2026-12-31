@@ -141,7 +141,7 @@ fn side_buttons_release_space_independently_and_keep_the_empty_workspace() {
             ] {
                 let (widgets, space) = click(pos);
                 let has = |text| widgets.iter().any(|w| w.text == text);
-                assert_eq!(has("Agents"), show_left);
+                assert_eq!(has("Claude Code"), show_left);
                 assert_eq!(has("Explorer"), show_right);
                 assert!(has("Open Folder"));
                 assert_eq!(space.left(), if show_left { both.left() } else { 0. });

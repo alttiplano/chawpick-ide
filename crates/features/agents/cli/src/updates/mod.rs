@@ -6,7 +6,7 @@ mod releases;
 mod runtime;
 use super::{Detector, Launch, Unavailable, command, executable, inside};
 use app_preferences::Agent;
-pub use registry::{INTERVAL, Offer, Report, check, remember};
+pub use registry::{INTERVAL, Offer, Report, check, remember, restore};
 pub use semver::Version;
 use serde_json::Value;
 use std::{

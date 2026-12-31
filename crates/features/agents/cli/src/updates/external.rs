@@ -1,3 +1,4 @@
+use super::registry::Check;
 use super::{
     Agent, Detector, Error, INTERVAL, Path, PathBuf, Read, Result, Version, check_path, command, data_root, env, fs,
     inside, json, registry, runtime, stable,
@@ -178,7 +179,7 @@ fn native_binary(real: &Path) -> bool {
 fn local_version(
     receipt: &Path,
     meta: &fs::Metadata,
-    force: bool,
+    mode: Check,
     read: impl FnOnce() -> Result<Version>,
 ) -> Result<Version> {
     #[cfg(unix)]
@@ -195,11 +196,14 @@ fn local_version(
     };
     #[cfg(not(unix))]
     let key = format!("{}:{:?}", meta.len(), meta.modified());
-    if !force
+    if mode != Check::Explicit
         && let Some((version, time)) = registry::cached(receipt, &key)
-        && time.elapsed().is_ok_and(|age| age < INTERVAL)
+        && (mode == Check::Cached || time.elapsed().is_ok_and(|age| age < INTERVAL))
     {
         return Ok(version);
+    }
+    if mode == Check::Cached {
+        return Err(Error::Changed);
     }
     let version = read()?;
     registry::save_version(receipt, &key, &version, SystemTime::now());
@@ -229,7 +233,7 @@ impl Installed {
         Ok(actual.version)
     }
 
-    pub fn inspect(d: &Detector, agent: Agent, path: PathBuf, force: bool, cancel: &dyn Fn() -> bool) -> Result<Self> {
+    pub fn inspect(d: &Detector, agent: Agent, path: PathBuf, mode: Check, cancel: &dyn Fn() -> bool) -> Result<Self> {
         let real = path.canonicalize().map_err(|_| Error::Changed)?;
         if inside(&d.root, &real) {
             return Err(Error::Changed);
@@ -276,7 +280,7 @@ impl Installed {
                 .join(command(agent).ok_or(Error::Unsupported)?.0)
                 .join("external");
             check_path(&root, d)?;
-            let v = local_version(&root.join("installed.json"), &meta, force, || {
+            let v = local_version(&root.join("installed.json"), &meta, mode, || {
                 probe(agent, &real, cancel)
             })?;
             if user {
@@ -309,19 +313,20 @@ mod tests {
         let receipt = dir.path().join("installed.json");
         let exe = dir.path().join("fixture");
         fs::write(&exe, "first").unwrap();
-        let load =
-            |force, read: fn() -> Result<Version>| local_version(&receipt, &exe.metadata().unwrap(), force, read);
-        assert_eq!(load(false, || stable("1.0.0")), stable("1.0.0"));
-        assert_eq!(load(false, || unreachable!()), stable("1.0.0"));
+        let load = |mode, read: fn() -> Result<Version>| local_version(&receipt, &exe.metadata().unwrap(), mode, read);
+        assert_eq!(load(Check::Background, || stable("1.0.0")), stable("1.0.0"));
+        assert_eq!(load(Check::Background, || unreachable!()), stable("1.0.0"));
         fs::write(&exe, "replacement").unwrap();
-        assert_eq!(load(false, || stable("2.0.0")), stable("2.0.0"));
-        assert_eq!(load(true, || stable("2.1.0")), stable("2.1.0"));
+        assert_eq!(load(Check::Cached, || unreachable!()), Err(Error::Changed));
+        assert_eq!(load(Check::Background, || stable("2.0.0")), stable("2.0.0"));
+        assert_eq!(load(Check::Explicit, || stable("2.1.0")), stable("2.1.0"));
         let mut stale = json(&receipt).unwrap();
         stale["checked"] = 1.into();
         registry::save(&receipt, &stale).unwrap();
-        assert_eq!(load(false, || stable("2.2.0")), stable("2.2.0"));
+        assert_eq!(load(Check::Cached, || unreachable!()), stable("2.1.0"));
+        assert_eq!(load(Check::Background, || stable("2.2.0")), stable("2.2.0"));
         fs::write(&receipt, "bad").unwrap();
-        assert_eq!(load(false, || stable("2.3.0")), stable("2.3.0"));
+        assert_eq!(load(Check::Background, || stable("2.3.0")), stable("2.3.0"));
     }
 
     #[test]
