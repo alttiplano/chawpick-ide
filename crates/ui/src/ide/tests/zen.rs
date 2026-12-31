@@ -117,11 +117,16 @@ fn sidebar_has_independent_visibility_and_width_on_either_edge() {
     assert_eq!(zen.right(), code.right());
     assert_eq!(code.bottom() - zen.bottom(), 266.);
     let start = zen.left_center();
-    let end = start + egui::vec2(90., 0.);
-    draw(&mut ide, &window, Mode::Zen, pointer(start, Some(true)));
-    draw(&mut ide, &window, Mode::Zen, pointer(end, None));
-    let resized = draw(&mut ide, &window, Mode::Zen, pointer(end, Some(false)));
-    assert_eq!(resized.left(), 366.);
+    let drag = |ide: &mut Ide, start, delta| {
+        let end = start + egui::vec2(delta, 0.);
+        draw(ide, &window, Mode::Zen, pointer(start, Some(true)));
+        let during = draw(ide, &window, Mode::Zen, pointer(end, None));
+        let after = draw(ide, &window, Mode::Zen, pointer(end, Some(false)));
+        assert_eq!(during, after);
+        after
+    };
+    assert_eq!(drag(&mut ide, start, 90.), zen);
+    assert_eq!(drag(&mut ide, start, -60.), zen);
     assert_eq!(ide.panels.sizes.agents_width, Some(310));
     window.resize(crate::MIN_SIZE * 1.5, 1.5, 1.);
     let small = draw(&mut ide, &window, Mode::Zen, vec![]);
@@ -131,7 +136,7 @@ fn sidebar_has_independent_visibility_and_width_on_either_edge() {
     window.resize(crate::INITIAL_SIZE, 1., 1.);
     ide.panels.set_explorer_side(ExplorerSide::Left);
     let mirrored = draw(&mut ide, &window, Mode::Zen, vec![]);
-    assert_eq!(mirrored.width(), resized.width());
+    assert_eq!(mirrored.width(), zen.width());
     let hidden = draw(&mut ide, &window, Mode::Code, vec![]);
     assert_eq!(hidden.right(), window.screen().right());
     assert_eq!(hidden.bottom(), zen.bottom());

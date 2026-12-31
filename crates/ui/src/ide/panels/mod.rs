@@ -38,7 +38,6 @@ pub(super) struct Panels {
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
-    sidebar_width: Option<u16>,
     agents: panel_agents::AgentsPanel,
     pub(super) explorer: panel_explorer::Explorer,
 }
@@ -112,12 +111,9 @@ impl Panels {
         if agents.visible(&self.visibility) {
             // At minimum width, make room for the aligned explorer before
             // reducing the central workspace. Keep each default independent of drags.
-            let (id, width, saved) = match mode {
-                Mode::Code => {
-                    let width = (area.width() * 0.246).round().clamp(240., 472.);
-                    (AGENTS_ID, width, &mut self.sizes.agents_width)
-                }
-                Mode::Zen => (SIDEBAR_ID, 276., &mut self.sidebar_width),
+            let width = match mode {
+                Mode::Code => (area.width() * 0.246).round().clamp(240., 472.),
+                Mode::Zen => 276.,
             };
             let default = if explorer.visible(&self.visibility) {
                 (budget - default_width).min(width)
@@ -129,16 +125,38 @@ impl Panels {
             } else {
                 0.
             };
-            Size {
-                id,
-                default,
-                min: SIDE_MIN,
-                max: budget - reserved,
+            let max = budget - reserved;
+            match mode {
+                Mode::Code => Size {
+                    id: AGENTS_ID,
+                    default,
+                    min: SIDE_MIN,
+                    max,
+                }
+                .show(
+                    ui,
+                    Some(agents),
+                    self.animate_grips,
+                    &mut self.sizes.agents_width,
+                    |ui| self.agents.show(ui, agents.heading(language)),
+                ),
+                Mode::Zen => {
+                    let bounds = agents
+                        .panel(SIDEBAR_ID)
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .exact_size(default.max(SIDE_MIN).min(max))
+                        .show(ui, |ui| self.agents.sidebar(ui, language))
+                        .response
+                        .rect;
+                    let x = match agents {
+                        Side::Left => bounds.right() - 0.5,
+                        Side::Right => bounds.left() + 0.5,
+                    };
+                    ui.painter()
+                        .vline(x, bounds.y_range(), (1., super::components::divider_color(ui.ctx())));
+                }
             }
-            .show(ui, Some(agents), self.animate_grips, saved, |ui| match mode {
-                Mode::Code => self.agents.show(ui, agents.heading(language)),
-                Mode::Zen => self.agents.sidebar(ui, language),
-            });
         }
 
         self.explorer.track_project(tree);

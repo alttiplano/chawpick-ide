@@ -131,6 +131,32 @@ fn temporary_limits_and_profile_changes_do_not_leak_cached_dimensions() {
 }
 
 #[test]
+fn zen_sidebar_has_a_fixed_divider_on_either_edge() {
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut panels = Panels::default();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        window.set_theme(theme);
+        for (side, x) in [
+            (ExplorerSide::Right, 275.5),
+            (ExplorerSide::Left, window.screen().right() - 275.5),
+        ] {
+            panels.set_explorer_side(side);
+            let output = window.run(pointer(egui::pos2(x, 200.), None), |ui| {
+                panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            });
+            assert_ne!(output.cursor, egui::CursorIcon::ResizeHorizontal);
+            let color = crate::ide::components::divider_color(window.context());
+            assert!(output.shapes.iter().any(|item| matches!(
+                &item.shape,
+                egui::Shape::LineSegment { points, stroke }
+                    if points[0] == egui::pos2(x, 0.) && points[1] == egui::pos2(x, window.screen().bottom())
+                        && *stroke == egui::Stroke::new(1., color)
+            )));
+        }
+    }
+}
+
+#[test]
 fn visible_panels_cast_soft_shadows_into_the_workspace() {
     for (size, scale) in [(crate::MIN_SIZE, 1.), (crate::INITIAL_SIZE, 1.5)] {
         let window = Window::new(size * scale, scale, 1.);
