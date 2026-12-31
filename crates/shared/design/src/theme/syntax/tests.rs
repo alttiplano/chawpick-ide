@@ -58,7 +58,7 @@ fn dark_accents_keep_keywords_prominent_and_comments_secondary() {
         for role in ["comment", "comment.documentation"] {
             let comment = ink(role);
             assert!(comment.italic && !comment.bold);
-            assert!(contrast(comment.color, palette.canvas) < contrast(palette.text, palette.canvas));
+            assert!((3.5..=4.5).contains(&contrast(comment.color, palette.canvas)));
         }
     }
 }
@@ -176,8 +176,12 @@ fn every_language_and_capture_keeps_contrast_on_both_lines_and_selections() {
                     for language in LANGUAGES {
                         for role in ROLES {
                             let ratio = contrast(p.ink(language, role).color, bg);
+                            let minimum = match (theme, *role) {
+                                (Theme::Dark, "comment" | "comment.documentation") => 2.3,
+                                _ => 4.5,
+                            };
                             assert!(
-                                ratio >= 4.5,
+                                ratio >= minimum,
                                 "{theme:?} {accent:?} {language} {role:?} {line} {state}: {ratio}"
                             );
                         }

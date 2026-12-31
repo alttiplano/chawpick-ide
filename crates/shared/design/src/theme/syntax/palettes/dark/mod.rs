@@ -13,8 +13,8 @@ const INACTIVE_TAB: Color32 = Color32::from_rgb(0x10, 0x10, 0x0F);
 
 // Neutral text keeps its hierarchy when switching accents.
 const TEXT: Ink = plain(0xD8DADF);
-const COMMENT: Ink = italic(0x999999);
-const DOCUMENTATION: Ink = italic(0xA5A5A5);
+const COMMENT: Ink = italic(0x6F6F6F);
+const DOCUMENTATION: Ink = italic(0x797979);
 const PUNCTUATION: Ink = plain(0x979EA9);
 
 pub(super) fn get(accent: Accent) -> &'static Syntax {
