@@ -42,11 +42,11 @@ impl App {
 impl Terminals {
     pub(in crate::app) fn protected(&self) -> bool {
         self.prompting()
+            || self.view.code.starting
             || self.discovery.as_ref().is_some_and(|job| job.launch)
             || self
                 .view
-                .tabs
-                .iter()
+                .tabs()
                 .any(|tab| !tab.closing && self.sessions.state(tab.update.id).is_some_and(at_risk))
     }
 
@@ -60,6 +60,7 @@ impl Terminals {
         {
             return None;
         }
+        self.agents.cancel_launch(&mut self.view.code);
         if let Some(job) = &mut self.discovery {
             job.launch = false;
         }
@@ -86,7 +87,8 @@ impl Terminals {
 
     fn finish_close(&mut self, id: SessionId) {
         self.sessions.close(id);
-        self.view.close(id);
+        self.view.bottom.sessions.close(id);
+        self.view.code.close(id);
     }
 
     fn ask(&mut self, scope: Scope, ctx: &egui::Context) {
@@ -104,7 +106,7 @@ impl Terminals {
     }
 
     pub(in crate::app) fn review(&mut self, ctx: &egui::Context, lang: Language) -> Option<Exit> {
-        let prompt = self.prompt.as_mut()?;
+        let prompt = self.prompt.as_ref()?;
         let affected = |id: SessionId| {
             let included = match prompt.scope {
                 Scope::One(target) => id == target,
@@ -112,25 +114,30 @@ impl Terminals {
             };
             included && self.sessions.state(id).is_some_and(at_risk)
         };
-        if !self.view.tabs.iter().any(|tab| affected(tab.update.id)) {
+        if !self.view.tabs().any(|tab| affected(tab.update.id)) {
             return self.resolve(true, false, ctx);
         }
+        let mut opened = prompt.opened;
         let modal = egui::Modal::new(egui::Id::unique("terminal-close")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 48.).clamp(100., 380.));
             ui.heading(lang.text(Text::TerminalConfirmTitle));
             ui.label(lang.text(Text::TerminalConfirmBody));
             egui::ScrollArea::vertical().max_height(160.).show(ui, |ui| {
-                for tab in &self.view.tabs {
+                for tab in self.view.tabs() {
                     if affected(tab.update.id) {
-                        ui.monospace(&tab.name);
+                        if tab.update.target == app_terminal::Target::Agent {
+                            ui.monospace(lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)]));
+                        } else {
+                            ui.monospace(&tab.name);
+                        }
                     }
                 }
             });
             ui.add_space(8.);
             ui.horizontal_wrapped(|ui| {
                 let cancel = ui.button(lang.text(Text::Cancel));
-                if !prompt.opened && !ui.is_sizing_pass() {
-                    prompt.opened = true;
+                if !opened && !ui.is_sizing_pass() {
+                    opened = true;
                     if prompt.restore.is_some() {
                         cancel.request_focus();
                     }
@@ -145,6 +152,7 @@ impl Terminals {
             })
             .inner
         });
+        self.prompt.as_mut()?.opened = opened;
         let (confirm, pointer) = if modal.should_close() {
             (false, modal.backdrop_response.clicked_by(PointerButton::Primary))
         } else {
@@ -208,11 +216,28 @@ mod tests {
         .unwrap();
         let mut terminals = Terminals::new(&executor, || {});
         terminals.sync(&project);
-        terminals.view.shells.push("./missing".into());
+        terminals.view.bottom.shells.push("./missing".into());
         terminals.open(0);
         terminals.open(0);
-        let a = terminals.view.tabs[0].update.id;
-        let b = terminals.view.tabs[1].update.id;
+        let agent = terminals
+            .sessions
+            .open(
+                app_terminal::Target::Agent,
+                app_terminal::Program::new("./missing"),
+                Default::default(),
+            )
+            .unwrap();
+        terminals.view.code.add(
+            app_terminal::Update {
+                id: agent,
+                target: app_terminal::Target::Agent,
+                state: State::Starting,
+                screen: None,
+            },
+            crate::ide::AgentAction::Known(app_preferences::Agent::Codex),
+        );
+        let a = terminals.view.bottom.sessions.tabs[0].update.id;
+        let b = terminals.view.bottom.sessions.tabs[1].update.id;
         for (lang, theme) in Language::ALL
             .into_iter()
             .zip([egui::Theme::Light, egui::Theme::Dark, egui::Theme::Light])
@@ -233,6 +258,7 @@ mod tests {
             let widgets = draw(vec![]);
             find(&widgets, "missing");
             find(&widgets, "missing 2");
+            find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")]));
             draw(press(egui::Key::Escape));
             assert!(matches!(result, Some(Exit::CancelRestart)));
             assert!(terminals.request_exit(Exit::Window, ctx).is_none());
@@ -278,11 +304,19 @@ mod tests {
             assert!(editor.protected());
             assert!(editor.can_request_exit(&Exit::Window));
             assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
-            for id in [a, b] {
+            for id in [a, b, agent] {
                 assert_eq!(terminals.sessions.state(id), Some(State::Starting));
             }
         }
         let ctx = egui::Context::default();
+        terminals.request_close(agent, &ctx);
+        terminals.resolve(false, true, &ctx);
+        assert_eq!(terminals.view.code.sessions.selected, Some(agent));
+        terminals.request_close(agent, &ctx);
+        terminals.resolve(true, true, &ctx);
+        assert_eq!(terminals.sessions.state(agent), Some(State::Closing));
+        assert!(terminals.view.code.sessions.selected.is_none());
+        assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
         terminals.request_close(a, &ctx);
         terminals.resolve(false, true, &ctx);
         assert_eq!(terminals.sessions.state(a), Some(State::Starting));
@@ -290,7 +324,7 @@ mod tests {
         terminals.resolve(true, true, &ctx);
         assert_eq!(terminals.sessions.state(a), Some(State::Closing));
         assert_eq!(terminals.sessions.state(b), Some(State::Starting));
-        assert_eq!(terminals.view.selected, Some(b));
+        assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
         drop(release);
         terminals.shutdown();
     }

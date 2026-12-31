@@ -31,10 +31,10 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project
             if !project {
                 return;
             }
-            if compact && view.selected.is_some() {
+            if compact && view.sessions.selected.is_some() {
                 let trigger = button(ui, lang, Text::TerminalSessions);
                 if let Some(action) = view.compact.show(&trigger, |ui, focus| {
-                    session_list::show(ui, lang, &view.tabs, view.selected, Some(focus))
+                    session_list::show(ui, lang, &view.sessions.tabs, view.sessions.selected, Some(focus))
                 }) {
                     view.action = Some(action);
                 }

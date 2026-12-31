@@ -52,6 +52,8 @@ fn main() {
         wait_exit(&sessions, id, Exit::Code(7));
         assert!(sessions.remove(id));
     }
+    #[cfg(unix)]
+    agents_and_shell(&mut sessions);
     parallel(&mut sessions, &executor);
     burst(&mut sessions, &wakes);
     cancellation(&mut sessions, &executor);
@@ -90,7 +92,7 @@ fn main() {
 
 fn fixture(action: &str) {
     match action {
-        "fixture-interactive" => {
+        "fixture-interactive" | "fixture-other" => {
             assert_eq!(env::args().nth(2).as_deref(), Some(LITERAL));
             assert_eq!(env::var("TEST_LITERAL").as_deref(), Ok(LITERAL));
             assert!(
@@ -299,6 +301,41 @@ fn wait_exit(sessions: &Sessions, id: SessionId, exit: Exit) {
     assert_eq!(sessions.write(id, b"late"), Err(Error::Closed));
     if exit == Exit::Code(7) {
         assert!(contents(sessions, id).contains("FINAL"));
+    }
+}
+
+#[cfg(unix)]
+fn agents_and_shell(sessions: &mut Sessions) {
+    let shell = Program::new("sh")
+        .arg("-c")
+        .arg(r#"echo READY; read -r line; echo "RECEIVED-$line"; echo FINAL; exit 7"#);
+    let ids = [
+        open(sessions, "fixture-interactive"),
+        open(sessions, "fixture-interactive"),
+        open(sessions, "fixture-other"),
+        sessions.open(Target::Shell, shell, Size::default()).unwrap(),
+    ];
+    for id in ids {
+        wait_text(sessions, id, "READY");
+    }
+    let lines = ["one", "two", "other", "shell"];
+    for i in [2, 0, 3, 1] {
+        let id = ids[i];
+        let size = Size {
+            columns: 83 + i as u16,
+            ..Size::default()
+        };
+        sessions.resize(id, size).unwrap();
+        sessions.write(id, format!("{}\r", lines[i]).as_bytes()).unwrap();
+    }
+    for (i, id) in ids.into_iter().enumerate() {
+        wait_exit(sessions, id, Exit::Code(7));
+        let output = contents(sessions, id);
+        assert_eq!(sessions.screen(id).unwrap().size.columns, 83 + i as u16);
+        for (j, line) in lines.iter().enumerate() {
+            assert_eq!(output.contains(&format!("RECEIVED-{line}")), i == j);
+        }
+        assert!(sessions.remove(id));
     }
 }
 

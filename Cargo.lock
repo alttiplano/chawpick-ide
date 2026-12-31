@@ -264,6 +264,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-agents-cli"
+version = "0.0.4"
+dependencies = [
+ "app-preferences",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "app-assets"
 version = "0.0.4"
 
@@ -429,6 +438,7 @@ version = "0.0.4"
 dependencies = [
  "app-account",
  "app-action-wheel",
+ "app-agents-cli",
  "app-assets",
  "app-audio",
  "app-brand",

@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 fn main() {
     app_terminal::run_pty_child();
-    if std::env::args().nth(1).as_deref() == Some("fixture") {
+    let action = std::env::args_os().nth(1);
+    if action.as_deref() == Some(std::ffi::OsStr::new("fixture")) || std::env::var_os("CHAWPICK_TEST_AGENT").is_some() {
         println!("\x1b[31m界e\u{301}🙂\x1b[0m");
         println!("READY");
         let mut line = String::new();
@@ -29,6 +30,17 @@ fn main() {
         }
         return;
     }
+    // Give the resolver a controlled PATH without mutating the test runner's environment.
+    #[cfg(unix)]
+    if action.as_deref() != Some(std::ffi::OsStr::new("pair")) {
+        use std::{env, process::Command};
+        let bin = tempfile::tempdir().unwrap();
+        let exe = env::current_exe().unwrap();
+        std::os::unix::fs::symlink(&exe, bin.path().join("fixture-agent")).unwrap();
+        let status = Command::new(exe).arg("pair").env("PATH", bin.path()).status().unwrap();
+        assert!(status.success());
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let mut options = std::fs::File::options();
     #[cfg(windows)]
@@ -39,17 +51,27 @@ fn main() {
     let executor = app_tasks::Executor::default();
     let mut sessions = Sessions::new(&executor, || {});
     sessions.bind_project(dir.path(), Arc::new(options.read(true).open(dir.path()).unwrap()));
-    let mut open = || {
-        sessions
-            .open(
-                Target::Shell,
-                Program::new(std::env::current_exe().unwrap()).arg("fixture"),
-                Size::default(),
-            )
+    let fixture = || Program::new(std::env::current_exe().unwrap()).arg("fixture");
+    #[cfg(unix)]
+    let agent = {
+        use app_agents_cli::{Custom, Detector};
+        let launch = Detector::new(Some(dir.path()))
             .unwrap()
+            .custom(&Custom::parse("fixture-agent").unwrap())
+            .unwrap();
+        assert_eq!(
+            launch.executable.canonicalize().unwrap(),
+            std::env::current_exe().unwrap()
+        );
+        assert!(launch.args.is_empty());
+        Program::new(launch.executable)
+            .env("PATH", launch.search_path)
+            .env("CHAWPICK_TEST_AGENT", "1")
     };
-    let a = open();
-    let b = open();
+    #[cfg(not(unix))]
+    let agent = fixture();
+    let a = sessions.open(Target::Agent, agent, Size::default()).unwrap();
+    let b = sessions.open(Target::Shell, fixture(), Size::default()).unwrap();
     let ready = |id| {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {

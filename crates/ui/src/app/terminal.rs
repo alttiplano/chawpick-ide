@@ -1,3 +1,4 @@
+mod agents;
 mod closing;
 use crate::ide::{TerminalAction, TerminalView};
 use app_project::{NodeId, Session};
@@ -12,6 +13,7 @@ struct Discovery {
 
 pub(super) struct Terminals {
     root: Option<NodeId>,
+    agents: agents::Agents,
     prompt: Option<closing::Prompt>,
     sessions: Sessions,
     jobs: app_tasks::Group,
@@ -23,6 +25,7 @@ impl Terminals {
     pub(super) fn new(executor: &app_tasks::Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             root: None,
+            agents: agents::Agents::new(executor),
             prompt: None,
             view: Default::default(),
             jobs: executor.group(app_tasks::Priority::Interactive, 1),
@@ -42,6 +45,7 @@ impl Terminals {
         self.jobs.cancel();
         self.discovery = None;
         self.view = Default::default();
+        self.agents.reset(tree.map(|t| t.root_path().to_owned()));
         self.root = next;
         if let Some(tree) = tree
             && let Some(directory) = tree.root_directory()
@@ -53,56 +57,66 @@ impl Terminals {
     }
 
     pub(super) fn poll(&mut self) {
+        self.agents.poll(&mut self.view.code, &mut self.sessions);
         if let Some(job) = &self.discovery {
             let launch = job.launch;
             match job.result.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => (),
                 result => {
                     self.discovery = None;
-                    self.view.searching = false;
-                    self.view.shells = result.unwrap_or_default();
-                    if self.view.shells.is_empty() {
-                        self.view.error = Some(app_i18n::Text::TerminalFailed);
+                    self.view.bottom.searching = false;
+                    self.view.bottom.shells = result.unwrap_or_default();
+                    if self.view.bottom.shells.is_empty() {
+                        self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed);
                     } else if launch {
                         self.open(0);
                     }
                 }
             }
         }
-        let sessions = &mut self.sessions;
-        self.view
-            .tabs
-            .retain(|tab| !(tab.closing && sessions.remove(tab.update.id)));
-        for tab in &mut self.view.tabs {
-            if let Some(update) = self.sessions.take_update(tab.update.id) {
-                tab.update = update;
+        for panel in self.view.panels_mut() {
+            panel
+                .tabs
+                .retain(|tab| !(tab.closing && self.sessions.remove(tab.update.id)));
+            for tab in &mut panel.tabs {
+                if let Some(update) = self.sessions.take_update(tab.update.id) {
+                    tab.update = update;
+                }
             }
         }
     }
 
     pub(super) fn dispatch(&mut self, ctx: &egui::Context) {
-        for tab in &mut self.view.tabs {
-            let shown = std::mem::take(&mut tab.shown);
-            if !shown && tab.visible {
-                tab.surface.hide(ctx);
-            }
-            match tab.surface.flush(&self.sessions) {
-                Err(Error::Busy) => continue,
-                Err(Error::InputTooLarge) => self.view.error = Some(app_i18n::Text::TerminalOverflow),
-                _ => {}
-            }
-            if shown != tab.visible && self.sessions.set_visible(tab.update.id, shown) != Err(Error::Busy) {
-                tab.visible = shown;
+        if let Some(id) = self.view.code.close_request.take() {
+            self.request_close(id, ctx);
+        }
+        self.agents.dispatch(ctx, &mut self.view.code);
+        for panel in self.view.panels_mut() {
+            for tab in &mut panel.tabs {
+                let shown = std::mem::take(&mut tab.shown);
+                if !shown && tab.visible {
+                    tab.surface.hide(ctx);
+                }
+                match tab.surface.flush(&self.sessions) {
+                    Err(Error::Busy) => continue,
+                    Err(Error::InputTooLarge) => panel.error = Some(app_i18n::Text::TerminalOverflow),
+                    _ => {}
+                }
+                if shown != tab.visible && self.sessions.set_visible(tab.update.id, shown) != Err(Error::Busy) {
+                    tab.visible = shown;
+                }
             }
         }
-        let Some(action) = self.view.action.take() else { return };
+        let Some(action) = self.view.bottom.action.take() else {
+            return;
+        };
         match action {
-            TerminalAction::New if !self.view.shells.is_empty() => self.open(0),
+            TerminalAction::New if !self.view.bottom.shells.is_empty() => self.open(0),
             TerminalAction::New => self.discover(ctx, true),
             TerminalAction::Discover => self.discover(ctx, false),
             TerminalAction::Shell(index) => self.open(index),
             TerminalAction::Close(id) => self.request_close(id, ctx),
-            TerminalAction::Select(id) => self.view.select(id),
+            TerminalAction::Select(id) => self.view.bottom.sessions.select(id),
             TerminalAction::Hide | TerminalAction::Folder => return,
         }
         ctx.request_repaint();
@@ -115,7 +129,7 @@ impl Terminals {
         }
         let (send, result) = mpsc::channel();
         let wake = ctx.clone();
-        self.view.error = None;
+        self.view.bottom.sessions.error = None;
         if self
             .jobs
             .submit(move |token| {
@@ -126,19 +140,19 @@ impl Terminals {
             .is_ok()
         {
             self.discovery = Some(Discovery { result, launch });
-            self.view.searching = true;
+            self.view.bottom.searching = true;
         } else {
-            self.view.error = Some(app_i18n::Text::TerminalFailed);
+            self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed);
         }
     }
 
     fn open(&mut self, index: usize) {
-        let Some(path) = self.view.shells.get(index) else {
+        let Some(path) = self.view.bottom.shells.get(index) else {
             return;
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match self.sessions.open(Target::Shell, Program::new(path), Size::default()) {
-            Ok(id) => self.view.add(
+            Ok(id) => self.view.bottom.sessions.add(
                 Update {
                     id,
                     target: Target::Shell,
@@ -147,7 +161,7 @@ impl Terminals {
                 },
                 name,
             ),
-            Err(_) => self.view.error = Some(app_i18n::Text::TerminalFailed),
+            Err(_) => self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed),
         }
     }
 
@@ -160,6 +174,7 @@ impl Terminals {
         self.jobs.cancel();
         self.discovery = None;
         self.view = Default::default();
+        self.agents.reset(None);
         self.root = None;
         self.sessions.reset();
     }
@@ -231,28 +246,28 @@ mod tests {
             let _ = send.send(());
         });
         terminals.sync(&project);
-        terminals.view.shells.push("./missing".into());
+        terminals.view.bottom.shells.push("./missing".into());
         terminals.open(0);
         rx.recv_timeout(TIMEOUT).unwrap();
         terminals.poll();
-        let selected = terminals.view.selected.unwrap();
+        let selected = terminals.view.bottom.sessions.selected.unwrap();
         open(&mut project, &root.path().join("missing"));
         terminals.sync(&project);
-        assert_eq!(terminals.view.selected, Some(selected));
+        assert_eq!(terminals.view.bottom.sessions.selected, Some(selected));
         assert!(!terminals.protected());
         terminals.discover(&egui::Context::default(), true);
         open(&mut project, other.path());
         terminals.sync(&project);
         terminals.poll();
-        assert!(terminals.view.selected.is_none() && terminals.view.tabs.is_empty());
+        assert!(terminals.view.bottom.sessions.selected.is_none() && terminals.view.bottom.sessions.tabs.is_empty());
         assert!(terminals.sessions.take_update(selected).is_none());
         assert!(terminals.discovery.is_none());
-        terminals.view.shells.push("./missing".into());
+        terminals.view.bottom.shells.push("./missing".into());
         terminals.open(0);
         terminals.reset();
         terminals.poll();
-        assert!(terminals.view.tabs.is_empty());
-        assert!(terminals.view.shells.is_empty());
+        assert!(terminals.view.bottom.sessions.tabs.is_empty());
+        assert!(terminals.view.bottom.shells.is_empty());
     }
 
     #[test]

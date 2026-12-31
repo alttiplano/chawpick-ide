@@ -2,6 +2,8 @@ mod grid;
 mod input;
 mod paint;
 mod selection;
+mod tabs;
+pub(crate) use tabs::{Tab, Tabs};
 
 use app_terminal::{Error, Screen, SessionId, Sessions, Update};
 use eframe::egui::{self, Id, Response, Sense, Ui};

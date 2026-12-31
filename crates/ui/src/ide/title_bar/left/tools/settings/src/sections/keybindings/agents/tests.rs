@@ -253,3 +253,18 @@ fn selecting_an_agent_slot_and_recording_a_panel_shortcut_are_exclusive() {
     assert_eq!(keys.agents.selected_slot, Some(1));
     assert!(!keys.recorder.is_recording());
 }
+
+#[test]
+fn launcher_grayscale_preserves_each_logo_and_does_not_mutate_the_catalog() {
+    for ink in [egui::Color32::WHITE, egui::Color32::BLACK] {
+        for (agent, _, source) in AGENTS {
+            let gray = agent_logo(agent, 48, ink, false).unwrap();
+            assert!(gray.pixels().iter().all(|c| c.r() == c.g() && c.g() == c.b()));
+            assert!(gray.pixels().iter().any(|c| c.a() > 0));
+            assert_eq!(
+                agent_logo(agent, 48, ink, true).unwrap().pixels(),
+                logo::render(source, 48, ink).unwrap().pixels()
+            );
+        }
+    }
+}

@@ -53,7 +53,7 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
     let initial = window.frame(vec![], |ui| {
         ide.show_workspace(ui, Language::English, &project, Default::default());
     });
-    let pos = find(&initial, "Second item").rect.center();
+    let pos = find(&initial, "Claude Code").rect.center();
     window.frame(vec![Event::PointerMoved(pos)], |ui| {
         ide.show_workspace(ui, Language::English, &project, Default::default());
     });
@@ -73,7 +73,7 @@ fn agent_selection_leaves_the_project_and_workspace_unchanged_on_resize() {
         let widgets = window.frame(vec![], |ui| {
             ide.show_workspace(ui, Language::English, &project, Default::default());
         });
-        let left = find(&widgets, "Second item").rect;
+        let left = find(&widgets, "Claude Code").rect;
         let center = find(&widgets, "No file open").rect;
         let right = find(&widgets, "example").rect;
         assert!(left.right() <= center.left() && center.right() <= right.left());
@@ -189,7 +189,7 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
         draw(Right, pointer(end, None));
         let (resized, before) = draw(Right, pointer(end, Some(false)));
         assert!(before.left() < original.left());
-        let item = find(&resized, "Second item").rect.center();
+        let item = find(&resized, "Claude Code").rect.center();
         draw(Right, pointer(item, Some(true)));
         draw(Right, pointer(item, Some(false)));
 
@@ -197,12 +197,12 @@ fn swapping_panels_keeps_widths_selection_and_visibility_but_shortcuts_follow_th
         assert!((after.left() - (size.x - before.right())).abs() < 1.);
         assert!((size.x - after.right() - before.left()).abs() < 1.);
         assert!(find(&swapped, "example").rect.right() <= after.left());
-        assert!(find(&swapped, "Second item").rect.left() >= after.right());
+        assert!(find(&swapped, "Claude Code").rect.left() >= after.right());
         find(&swapped, "No file open");
 
         let (widgets, hidden) = draw(Left, alt_press(Key::Q));
         assert_eq!(hidden.left(), 0.);
-        find(&widgets, "Second item");
+        find(&widgets, "Claude Code");
         let (widgets, restored) = draw(Right, vec![]);
         assert_eq!(restored.right(), size.x);
         assert_eq!(restored.left(), before.left());

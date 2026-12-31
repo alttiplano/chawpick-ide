@@ -14,7 +14,8 @@ use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
 pub use components::terminal_surface::TerminalSurface;
-pub(crate) use panels::{TerminalAction, TerminalView};
+pub(crate) use components::terminal_surface::{Tab, Tabs};
+pub(crate) use panels::{AgentAction, Code as AgentView, TerminalAction, TerminalView};
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]
@@ -278,11 +279,14 @@ impl Ide {
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
-            terminal.typography = preferences.typography;
-            terminal.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
+            terminal.bottom.typography = preferences.typography;
+            terminal.bottom.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
             let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);
-            if matches!(terminal.action, Some(TerminalAction::Folder)) {
-                terminal.action = None;
+            if matches!(terminal.bottom.action, Some(TerminalAction::Folder))
+                || matches!(terminal.code.action, Some(AgentAction::Folder))
+            {
+                terminal.code.action = None;
+                terminal.bottom.action = None;
                 self.workspace.welcome.pick(ui.ctx(), language);
             }
             shortcut = match shortcut {
