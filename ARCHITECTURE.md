@@ -37,7 +37,7 @@ IDE/
 │   ├── features/                                # IDE capabilities.
 │   │   ├── agents/
 │   │   │   ├── chat/                            # Planned conversations and agent sessions.
-│   │   │   └── cli/                             # Planned CLI discovery, installation and updates.
+│   │   │   └── cli/                             # CLI discovery, installs and updates (app-agents-cli).
 │   │   ├── development/                         # UI-independent development engines.
 │   │   │   ├── project/src/                     # Local project engine (app-project).
 │   │   │   │   ├── lib.rs                       # Public session, tree and file operation APIs.
@@ -59,7 +59,7 @@ IDE/
 │   │   │   │   └── persistence/                 # Local sessions and recovery drafts.
 │   │   │   ├── search/                          # Planned project queries and incremental results.
 │   │   │   └── git/                             # Planned repository operations and change notifications.
-│   │   ├── terminal/                            # Planned PTY sessions, shells and terminal emulation.
+│   │   ├── terminal/                            # PTY sessions, shells and emulation (app-terminal).
 │   │   └── toolbox/
 │   │       ├── action_wheel/                    # Workspace radial menu (app-action-wheel).
 │   │       └── mini_apps/                       # Independent Mini Apps.
@@ -78,6 +78,8 @@ IDE/
 │           │   ├── connectivity.rs              # Connectivity tracking and recovery events per account.
 │           │   ├── profile.rs                   # Profile loading, workspace preparation and sign-out.
 │           │   ├── project.rs                   # Project action dispatch and restart readiness.
+│           │   ├── terminal.rs                  # Project-bound terminal sessions and panel actions.
+│           │   ├── terminal/                    # Agent launches, CLI update jobs and close confirmation.
 │           │   ├── editor.rs                    # Open documents and coordinate editor requests.
 │           │   ├── editor/                      # Analysis, saves, external changes, recovery and closing.
 │           │   ├── voice.rs                     # Voice errors and background recovery.
@@ -98,7 +100,7 @@ IDE/
 │               │   ├── radar/                   # Metric labels, values, icons and popup frame for both bars.
 │               │   ├── slanted_tab/             # Tab geometry and accent shared by the bars and editor.
 │               │   ├── svg/                     # Monochrome IDE artwork and icon painting.
-│               │   └── terminal_surface/        # Planned terminal rendering, input and selection.
+│               │   └── terminal_surface/        # Shared terminal rendering, input and selection.
 │               ├── title_bar/                   # Compose the three regions and coordinate overlays.
 │               │   ├── left/
 │               │   │   ├── tools/               # Radar, settings and quick menu.
@@ -120,10 +122,10 @@ IDE/
 │               │   └── start_menu/              # Mini Apps catalog, pins, recent apps and modal.
 │               ├── panels/                      # Visibility, sizing and interchangeable side panels.
 │               │   ├── panel_agents/            # Agent panel and mode-specific views.
-│               │   │   ├── code/                # Planned CLI controls in CODE.
-│               │   │   │   ├── agent_launcher/  # Planned agent buttons and custom CLI entry.
-│               │   │   │   └── session_bar/     # Planned agent session selector and actions.
-│               │   │   ├── cli_updates/         # Planned CLI update count and progress.
+│               │   │   ├── code/                # Agent launcher and active CLI session in CODE.
+│               │   │   │   ├── agent_launcher/  # Agent buttons and custom CLI entry.
+│               │   │   │   └── session_bar/     # Agent session selector and actions.
+│               │   │   ├── cli_updates/         # CLI update notices, count and progress.
 │               │   │   ├── sidebar/             # ZEN thread creation and selection.
 │               │   │   └── zen/                 # Central ZEN thread placeholder.
 │               │   ├── panel_explorer/          # Explorer view selection and headings, on the right by default.
@@ -139,10 +141,10 @@ IDE/
 │               │   │   ├── search_view/         # Planned search controls and results.
 │               │   │   └── git_view/            # Planned Git status and repository actions.
 │               │   └── panel_bottom/            # Resizable area below the central workspace.
-│               │       └── terminal_view/       # Planned shell session layout.
-│               │           ├── terminal_bar/    # Planned terminal actions.
-│               │           ├── session_list/    # Planned shell session selection and closing.
-│               │           └── shell_picker/    # Planned selector for installed shells.
+│               │       └── terminal_view/       # Shell session layout and active terminal.
+│               │           ├── terminal_bar/    # Terminal controls and session actions.
+│               │           ├── session_list/    # Shell session selection and closing.
+│               │           └── shell_picker/    # Installed shell selector.
 │               └── workspace/                   # Central view, opening status and recovery actions.
 │                   ├── welcome/                 # Folder picker, drop target and recent projects.
 │                   ├── empty/                   # Open project with no document selected.
