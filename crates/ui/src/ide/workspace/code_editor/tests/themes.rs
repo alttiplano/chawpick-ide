@@ -149,6 +149,7 @@ fn search_match_uses_its_own_fill_and_readable_ink_on_both_lines() {
                         caret: doc.char_count(),
                         range: 0..doc.char_count(),
                         active_match: true,
+                        copy_progress: None,
                     },
                     false,
                 );

@@ -15,6 +15,7 @@ pub(super) struct Highlight {
     pub(super) caret: usize,
     pub(super) range: Range<usize>,
     pub(super) active_match: bool,
+    pub(super) copy_progress: Option<f32>,
 }
 
 pub(super) struct Layout {
@@ -94,17 +95,25 @@ impl Layout {
         };
         let top = viewport.top() as f64 / self.stride as f64;
         let first = (top.floor() as usize).saturating_sub(1);
-        let end = (viewport.bottom() / self.stride).ceil() as usize + 1;
+        let end = (viewport.bottom() / self.stride).ceil() as usize;
         let start_col = (viewport.left() / self.advance) as usize;
         let columns = start_col..start_col + (viewport.width() / self.advance).ceil() as usize + 2;
         self.divider(painter, left, clip);
-        let visible = first..end.min(document.line_count());
+        let visible = first..(end + 1).min(document.line_count());
         let x = left - viewport.left();
         let mut guide = if focus && selected.is_empty() {
             self.active_guide(document, selection.caret, visible.clone())
         } else {
             None
         };
+        // Fit the entire wave to the visible selection, even when copying a large file.
+        let wave = selection.copy_progress.and_then(|progress| {
+            let start = document.char_to_line(selected.start)?.max(top.floor() as usize);
+            let last = document
+                .char_to_line(selected.end.checked_sub(1)?)?
+                .min(end.saturating_sub(1));
+            (start <= last).then_some((start, last, progress))
+        });
         for index in visible {
             let y = origin.y + ((index as f64 - top) * self.stride as f64) as f32 + self.stride * 0.5;
             let row = Rect::from_min_size(pos2(left, y - self.stride / 2.), vec2(clip.width(), self.stride));
@@ -129,8 +138,9 @@ impl Layout {
                     } else {
                         0.
                     };
+                let rect = Rect::from_x_y_ranges(a..=b, row.y_range());
                 code.rect_filled(
-                    Rect::from_x_y_ranges(a..=b, row.y_range()),
+                    rect,
                     0.,
                     if selection.active_match {
                         MATCH_FILL
@@ -140,6 +150,17 @@ impl Layout {
                         self.syntax.inactive_selection
                     },
                 );
+                if let Some((start, last, progress)) = wave
+                    && (start..=last).contains(&index)
+                {
+                    let position = (index - start) as f32 / (last - start).max(1) as f32;
+                    let travel = if start == last { 0. } else { 0.58 };
+                    let phase = (progress - travel * position) / (1. - travel);
+                    if (0.0..1.0).contains(&phase) {
+                        let strength = (phase * std::f32::consts::PI).sin().powi(2);
+                        code.rect_filled(rect, 0., accent.gamma_multiply(0.30 * strength));
+                    }
+                }
             }
             if let Some(pair) = pair {
                 for at in pair {

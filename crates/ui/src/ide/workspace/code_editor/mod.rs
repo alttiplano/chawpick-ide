@@ -254,6 +254,12 @@ impl Reader {
                 caret: self.selection.caret,
                 range: self.selection.range(),
                 active_match,
+                copy_progress: self.input.copy_progress(
+                    ui,
+                    document,
+                    self.selection,
+                    self.animate_overlays && !self.blocked,
+                ),
             };
             let caret = layout.paint(ui, document, area.min, viewport, highlight, response.has_focus());
             self.caret.paint(

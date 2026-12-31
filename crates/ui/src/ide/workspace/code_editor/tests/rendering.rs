@@ -479,6 +479,7 @@ fn active_pair_guide_bridges_empty_rows_and_follows_the_caret() {
                     caret,
                     range: caret..caret,
                     active_match: false,
+                    copy_progress: None,
                 },
                 focus,
             );
@@ -504,4 +505,44 @@ fn active_pair_guide_bridges_empty_rows_and_follows_the_caret() {
     let outer = guides(&draw(1, true), 0);
     assert_eq!(outer.len(), 2);
     assert!(outer[1][0].x < inner[1][0].x);
+}
+
+#[test]
+fn copy_wave_moves_down_the_selection_and_stops() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        window.set_theme(theme);
+        let mut docs = session("one\ntwo\nthree");
+        let doc = docs.active_mut().unwrap();
+        let mut reader = Reader {
+            focus: true,
+            minimap_hidden: true,
+            ..Default::default()
+        };
+        let mut draw = |time, events, animate| {
+            reader.animate_overlays = animate;
+            let frame = window.run_at(time, events, |ui| reader.show(ui, Language::English, doc, 14));
+            let peak = app_design::theme::Accent::of(window.context()).gamma_multiply(0.30);
+            frame.shapes.iter().find_map(|item| match &item.shape {
+                egui::Shape::Rect(r) if r.fill == peak => Some(r.rect.center().y),
+                _ => None,
+            })
+        };
+        draw(0., vec![], true);
+        draw(0.1, modified(Key::A, PRIMARY_MODIFIER), true);
+        draw(0.2, modified(Key::C, PRIMARY_MODIFIER), true);
+        let first = draw(0.2945, vec![], true).unwrap();
+        let middle = draw(0.425, vec![], true).unwrap();
+        let last = draw(0.5555, vec![], true).unwrap();
+        assert!(first < middle && middle < last);
+        assert_eq!(draw(0.66, vec![], true), None);
+        draw(0.7, vec![egui::Event::Copy], true);
+        assert_eq!(draw(0.7945, vec![], true), Some(first));
+        draw(0.8, press(Key::ArrowLeft), true);
+        assert_eq!(draw(0.925, vec![], true), None);
+        draw(1., modified(Key::A, PRIMARY_MODIFIER), false);
+        draw(1.1, vec![egui::Event::Copy], false);
+        assert_eq!(draw(1.1945, vec![], false), None);
+        assert_eq!(reader.selection.range(), 0..doc.char_count());
+    }
 }

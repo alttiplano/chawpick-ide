@@ -87,6 +87,12 @@ impl Command {
                 };
                 ui.ctx().copy_text(text);
                 if matches!(self, Copy) {
+                    state.copied = Some(super::CopiedSelection {
+                        document: doc.id(),
+                        revision: doc.revision(),
+                        range,
+                        started: ui.input(|i| i.time),
+                    });
                     return false;
                 }
                 doc.replace(range, "")
