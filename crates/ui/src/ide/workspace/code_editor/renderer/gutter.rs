@@ -19,7 +19,7 @@ impl Layout {
             index + 1,
             self.font.clone(),
             if current {
-                self.secondary_accent
+                self.syntax.active_number.lerp_to_gamma(self.secondary_accent, 0.5)
             } else {
                 self.syntax.line_number
             },

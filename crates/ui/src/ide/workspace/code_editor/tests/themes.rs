@@ -141,7 +141,7 @@ fn active_number_tracks_the_caret_with_a_quieter_accent() {
         window.set_theme(theme);
         accent.apply(window.context());
         let syntax = Syntax::of(window.context());
-        let active = secondary_accent(syntax);
+        let active = accent.color(theme).lerp_to_gamma(secondary_accent(syntax), 0.5);
         assert_ne!(active, syntax.line_number);
         assert_ne!(active, syntax.caret);
         let channel_range = |color: Color32| {
