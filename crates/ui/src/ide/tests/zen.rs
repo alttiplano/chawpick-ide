@@ -113,7 +113,7 @@ fn sidebar_has_independent_visibility_and_width_on_either_edge() {
     ide.panels.visibility.toggle(Panel::Left);
     ide.panels.visibility.toggle(Panel::Bottom);
     let zen = draw(&mut ide, &window, Mode::Zen, vec![]);
-    assert_eq!(zen.left(), 180.);
+    assert_eq!(zen.left(), 276.);
     assert_eq!(zen.right(), code.right());
     assert_eq!(code.bottom() - zen.bottom(), 251.);
     let start = zen.left_center();
@@ -121,7 +121,7 @@ fn sidebar_has_independent_visibility_and_width_on_either_edge() {
     draw(&mut ide, &window, Mode::Zen, pointer(start, Some(true)));
     draw(&mut ide, &window, Mode::Zen, pointer(end, None));
     let resized = draw(&mut ide, &window, Mode::Zen, pointer(end, Some(false)));
-    assert_eq!(resized.left(), 270.);
+    assert_eq!(resized.left(), 366.);
     assert_eq!(ide.panels.sizes.agents_width, Some(310));
     window.resize(crate::MIN_SIZE * 1.5, 1.5, 1.);
     let small = draw(&mut ide, &window, Mode::Zen, vec![]);

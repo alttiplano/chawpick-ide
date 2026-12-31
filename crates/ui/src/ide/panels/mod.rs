@@ -117,7 +117,7 @@ impl Panels {
                     let width = (area.width() * 0.246).round().clamp(240., 472.);
                     (AGENTS_ID, width, &mut self.sizes.agents_width)
                 }
-                Mode::Zen => (SIDEBAR_ID, 180., &mut self.sidebar_width),
+                Mode::Zen => (SIDEBAR_ID, 276., &mut self.sidebar_width),
             };
             let default = if explorer.visible(&self.visibility) {
                 (budget - default_width).min(width)

@@ -31,7 +31,7 @@ fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
         window.frame(vec![], |ui| {
             panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
             let zen = ui.available_rect_before_wrap();
-            assert_eq!(zen.left(), 180.);
+            assert_eq!(zen.left(), 276.);
             assert_eq!(zen.right(), center.right());
         });
         assert_eq!(panels.sizes, PanelSizes::default());
