@@ -17,6 +17,7 @@ pub(super) struct Styles {
 
     pub(super) regex: Ink,
     pub(super) string_key: Ink,
+    pub(super) component: Ink,
     pub(super) tag: Ink,
     pub(super) tag_attribute: Ink,
 
@@ -33,6 +34,7 @@ pub(super) struct Styles {
     pub(super) constant: Ink,
     pub(super) number: Ink,
     pub(super) type_name: Ink,
+    pub(super) imported: Ink,
     pub(super) variable: Ink,
     pub(super) escape: Ink,
 
@@ -84,6 +86,7 @@ impl Styles {
 
             (_, "string.regex" | "string.regexp") => self.regex,
             (_, "string.special.key") => self.string_key,
+            (_, "tag.component") => self.component,
             (_, "tag") => self.tag,
             (_, "tag.attribute") => self.tag_attribute,
 
@@ -100,6 +103,7 @@ impl Styles {
             (_, "constant") => self.constant,
             (_, "constant.numeric" | "number") => self.number,
             (_, "constructor" | "type") => self.type_name,
+            (_, "variable.import") => self.imported,
             (_, "embedded" | "variable") => self.variable,
             (_, "escape" | "string.escape") => self.escape,
 

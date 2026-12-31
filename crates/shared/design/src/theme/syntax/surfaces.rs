@@ -1,4 +1,4 @@
-use super::{rgba, roles::Styles};
+use super::{rgb, rgba, roles::Styles};
 use egui::{Color32, Theme};
 
 pub struct Syntax {
@@ -41,6 +41,10 @@ impl Syntax {
     }
 
     pub fn whitespace(&self) -> Color32 {
-        self.line_number.gamma_multiply(0.32)
+        let color = match self.theme {
+            Theme::Dark => rgb(0x969BA9),
+            Theme::Light => rgb(0x62706E),
+        };
+        color.gamma_multiply(0.32)
     }
 }

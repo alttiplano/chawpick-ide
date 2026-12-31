@@ -1,7 +1,7 @@
 use super::{Layout, Rect, egui, pos2};
 
 const NUMBER_PADDING: f32 = 12.;
-const CODE_INSET: f32 = 26.;
+const CODE_INSET: f32 = 16.;
 
 pub(super) fn width(lines: usize, advance: f32) -> f32 {
     (lines.ilog10() + 1) as f32 * advance + 2. * NUMBER_PADDING + CODE_INSET
@@ -19,7 +19,7 @@ impl Layout {
             index + 1,
             self.font.clone(),
             if current {
-                self.syntax.active_number
+                self.syntax.active_number.lerp_to_gamma(self.secondary_accent, 0.5)
             } else {
                 self.syntax.line_number
             },

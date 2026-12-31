@@ -54,6 +54,15 @@ const LIGHT: Palette = Palette {
 };
 
 impl Palette {
+    pub fn surface_gradient(theme: Theme) -> [Color32; 2] {
+        let bg = Self::for_theme(theme).background;
+        let dark = theme == Theme::Dark;
+        [
+            bg.lerp_to_gamma(Color32::WHITE, if dark { 0.05 } else { 0.85 }),
+            bg.lerp_to_gamma(Color32::BLACK, if dark { 0.12 } else { 0.055 }),
+        ]
+    }
+
     pub fn danger_colors(&self, pressed: bool) -> (Color32, Color32) {
         let ink = if pressed { self.danger_pressed } else { self.danger };
         (ink, ink.gamma_multiply(if pressed { 0.14 } else { 0.08 }))

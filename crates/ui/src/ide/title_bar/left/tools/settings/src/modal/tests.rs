@@ -717,12 +717,24 @@ fn subgroup_click_keeps_its_selection_at_the_bottom_and_search_jumps_by_label() 
     let pos = pos2(106., 125.);
     h.draw(pointer(pos, Some(true)));
     h.draw(pointer(pos, Some(false)));
-    h.draw(vec![Event::Text("orange".to_owned())]);
+    h.draw(vec![Event::Text("fuchsia".to_owned())]);
     h.press(egui::Key::Enter, egui::Modifiers::NONE);
     h.draw(vec![]);
     assert_eq!(h.dialog.nav.group, Text::AccentColor);
-    h.click("Blue");
-    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Blue);
+    h.click("Fuchsia");
+    assert_eq!(h.store.preferences().accent, app_preferences::AccentChoice::Fuchsia);
+    let output = h.window.run(vec![], |ui| {
+        h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+    });
+    let button = find(&output.widgets, "Fuchsia").rect;
+    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+        egui::Shape::Rect(r) if r.rect == button && !r.stroke.is_empty())));
+    let path = h._folder.path().join("settings.json");
+    drop(h.store);
+    assert_eq!(
+        PreferenceStore::load_from(path).preferences().accent,
+        app_preferences::AccentChoice::Fuchsia
+    );
 }
 
 #[test]
@@ -974,12 +986,56 @@ fn theme_cards_preview_without_selecting_and_arrows_require_focus() {
 }
 
 #[test]
+fn theme_and_typography_samples_follow_live_accent_changes() {
+    use app_design::theme::{Accent, syntax::Syntax};
+    let mut h = Harness::new();
+    h.store.set_reduce_motion(true);
+    h.click("Appearance");
+    for (theme, label) in [(Theme::Dark, "Dark"), (Theme::Light, "Light")] {
+        h.window.set_theme(theme);
+        let card = find(&h.draw(vec![]), label).rect;
+        for accent in Accent::ALL {
+            accent.apply(h.window.context());
+            let out = h.window.run(pointer(card.center(), None), |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, Language::English));
+            });
+            let syntax = Syntax::get(theme, accent);
+            for sample in ["dbg!", "println!"] {
+                let job = out
+                    .shapes
+                    .iter()
+                    .find_map(|item| match &item.shape {
+                        Shape::Text(t) if t.galley.text().contains(sample) => Some(&t.galley.job),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing {sample} preview"));
+                for (token, role) in [
+                    ("fn", "keyword"),
+                    ("main", "function"),
+                    ("7", "number"),
+                    (sample, "function.macro"),
+                ] {
+                    let at = job.text.find(token).unwrap();
+                    let section = job
+                        .sections
+                        .iter()
+                        .find(|s| s.byte_range.start.0 <= at && at < s.byte_range.end.0)
+                        .unwrap();
+                    assert_eq!(section.format.color, syntax.ink("rust", role).color);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
     use app_preferences::AccentChoice;
     let mut h = Harness::new();
     h.click("Appearance");
     for (theme, label, choice, offset) in [
         (Theme::Light, "Blue", AccentChoice::Blue, 19.),
+        (Theme::Light, "Fuchsia", AccentChoice::Fuchsia, 5.),
         (Theme::Dark, "Green", AccentChoice::Green, 5.),
     ] {
         h.window.set_theme(theme);
@@ -1001,6 +1057,8 @@ fn accent_button_includes_dot_and_padding_and_keeps_pet_color_separate() {
     h.click("Pixel");
     h.click("Orange");
     assert_eq!(h.store.preferences().pet.color, AccentChoice::Orange);
+    h.click("Fuchsia");
+    assert_eq!(h.store.preferences().pet.color, AccentChoice::Fuchsia);
     assert_eq!(h.store.preferences().accent, AccentChoice::Green);
 }
 

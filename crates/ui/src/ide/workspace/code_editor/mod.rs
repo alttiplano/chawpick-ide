@@ -2,7 +2,7 @@ mod components;
 mod input;
 mod renderer;
 use super::{EditorView, ProjectAction};
-use app_design::theme::Palette;
+use app_design::theme::{Palette, syntax::Syntax};
 use app_editor::{Document, DocumentId};
 use app_i18n::{Language, Text};
 use app_project::ReadError;
@@ -10,6 +10,11 @@ use components::{find, menu, minimap, tabs};
 use eframe::egui::{self, FontId, Key, Rect, Ui, Vec2, pos2, vec2};
 use input::{Input, Selection};
 use renderer::Layout;
+
+// Keep location cues closer to the code palette than to the full-strength caret.
+fn secondary_accent(syntax: &Syntax) -> egui::Color32 {
+    syntax.ink("", "keyword").color.lerp_to_gamma(syntax.line_number, 0.35)
+}
 
 pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> Option<ProjectAction> {
     let (message, color, retry) = if let Some((file, error, mode)) = view.failure {
@@ -254,6 +259,12 @@ impl Reader {
                 caret: self.selection.caret,
                 range: self.selection.range(),
                 active_match,
+                copy_progress: self.input.copy_progress(
+                    ui,
+                    document,
+                    self.selection,
+                    self.animate_overlays && !self.blocked,
+                ),
             };
             let caret = layout.paint(ui, document, area.min, viewport, highlight, response.has_focus());
             self.caret.paint(
@@ -282,7 +293,8 @@ impl Reader {
         });
         self.offset = output.state.clamped_offset();
         if let (Some(rect), Some(track)) = (map, track) {
-            self.minimap.paint(ui, rect, area.bottom(), document, &self.executor);
+            self.minimap
+                .paint(ui, rect, area.bottom(), document, &self.executor, &layout);
             track.overlay(ui, self.offset.y, self.animate_overlays);
             if let Some(find) = &self.find {
                 find.paint_markers(ui, rect);

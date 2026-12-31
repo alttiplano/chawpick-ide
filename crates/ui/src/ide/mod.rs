@@ -260,6 +260,7 @@ impl Ide {
                 .welcome
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
+            self.panels.animate_grips = motion == MotionPreference::Normal;
             let editor = EditorView {
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor

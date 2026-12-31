@@ -56,14 +56,8 @@ pub(super) fn background(ui: &Ui) {
         pos2(screen.center().x, mid),
         vec2(screen.width(), theme::WINDOW_BAR_HEIGHT),
     );
-    let palette = Palette::of(ui.ctx());
     let dark = ui.ctx().theme() == Theme::Dark;
-    let top = palette
-        .background
-        .lerp_to_gamma(Color32::WHITE, if dark { 0.05 } else { 0.85 });
-    let bottom = palette
-        .background
-        .lerp_to_gamma(Color32::BLACK, if dark { 0.12 } else { 0.055 });
+    let [top, bottom] = Palette::surface_gradient(ui.ctx().theme());
     gradient(painter, corners(bar), top, bottom);
     painter.rect_filled(
         bar.with_max_y(bar.top() + 1.),

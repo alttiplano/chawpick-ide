@@ -35,7 +35,7 @@ pub(super) fn show(
         0.
     };
     let mut job =
-        egui::text::LayoutJob::simple_singleline(name.to_string_lossy().into_owned(), font.clone(), syntax.tab_text);
+        egui::text::LayoutJob::simple_singleline(name.to_string_lossy().into_owned(), font.clone(), syntax.text);
     job.wrap = egui::text::TextWrapping::truncate_at_width((free - icon - 6.).max(1.));
     let text = painter.layout_job(job);
     let width = text.size().x + icon + 6.;
@@ -88,10 +88,10 @@ pub(super) fn show(
         let target = Rect::from_center_size(rect.left_center() + vec2(3. + SIZE / 2., 0.), egui::Vec2::splat(SIZE));
         icons.paint(ui, Kind::File, name, Some(relative), target);
     }
-    painter.galley(
+    painter.galley_with_override_text_color(
         rect.left_center() + vec2(3. + icon, -text.size().y / 2.),
         text,
-        if focused { Accent::of(ui.ctx()) } else { syntax.tab_text },
+        if focused { Accent::of(ui.ctx()) } else { syntax.text },
     );
     x += width;
     let mut jump = None;
@@ -124,6 +124,8 @@ pub(super) fn show(
         }
         let color = if response.has_focus() {
             Accent::of(ui.ctx())
+        } else if response.hovered() {
+            syntax.tab_hover_text
         } else {
             syntax.trail_text
         };

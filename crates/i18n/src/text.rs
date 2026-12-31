@@ -263,6 +263,7 @@ texts! {
     AccentBlue,
     AccentOrange,
     AccentGreen,
+    AccentFuchsia,
     LanguageAndVoice,
     Voice,
     VoiceNone,

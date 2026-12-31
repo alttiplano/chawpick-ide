@@ -1,4 +1,4 @@
-use super::super::{EditorView, ProjectAction};
+use super::super::{EditorView, ProjectAction, secondary_accent};
 use crate::ide::file_icons::{Icons, Kind, SIZE};
 use crate::ide::slanted_tab;
 use app_design::theme::{Accent, Palette};
@@ -171,6 +171,8 @@ impl Tabs {
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
+        let active_text = syntax.tab_text.lerp_to_gamma(syntax.text, 0.5);
+        let modified = secondary_accent(syntax);
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
         let mut action = if view.blocked { None } else { self.shortcut(ui, active) };
@@ -193,17 +195,13 @@ impl Tabs {
                         let relative = &tab.path;
                         let path = relative.to_string_lossy();
                         let name = relative.file_name().unwrap_or_default();
-                        let color = if selected {
-                            syntax.tab_text
-                        } else {
-                            syntax.other_tab_text
-                        };
+                        let color = if selected { active_text } else { syntax.other_tab_text };
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             tab.label.clone(),
                             egui::TextStyle::Body.resolve(ui.style()),
                             color,
                         );
-                        job.sections[0].format.italics = !tab.dirty && view.preview == Some(id);
+                        job.sections[0].format.italics = selected || (!tab.dirty && view.preview == Some(id));
                         job.wrap = egui::text::TextWrapping::truncate_at_width(186.);
                         let text = ui.painter().layout_job(job);
                         let (_, rect) = ui.allocate_space(vec2((text.size().x + 68.).max(102.), HEIGHT));
@@ -295,18 +293,24 @@ impl Tabs {
                             text,
                             label_color,
                         );
-                        if x.hovered() || x.has_focus() {
+                        let close_active = x.hovered() || x.has_focus();
+                        if close_active {
                             ui.painter().rect_filled(close, 4., palette.control_pressed);
                         }
-                        if tab.dirty && !x.hovered() && !x.has_focus() {
-                            ui.painter().circle_filled(close.center(), 3.5, syntax.dirty);
-                        } else {
+                        if tab.dirty && !close_active {
+                            ui.painter().circle_filled(close.center(), 3.5, modified);
+                        } else if selected || button.hovered() || close_active {
+                            let close_color = if x.has_focus() {
+                                accent
+                            } else if x.hovered() {
+                                syntax.tab_text
+                            } else {
+                                syntax.other_tab_text
+                            };
                             for dy in [3.5, -3.5] {
                                 let d = vec2(3.5, dy);
-                                ui.painter().line_segment(
-                                    [close.center() - d, close.center() + d],
-                                    (1.4, if x.has_focus() { accent } else { color }),
-                                );
+                                ui.painter()
+                                    .line_segment([close.center() - d, close.center() + d], (1.4, close_color));
                             }
                         }
                         button.on_hover_text(path.as_ref());

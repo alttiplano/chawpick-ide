@@ -224,7 +224,7 @@ fn javascript_family_composes_types_templates_and_tags() {
         &mut a,
         "app.jsx",
         "const a = <Panel size={1+2}/>;",
-        &[("Panel", "tag"), ("size", "tag.attribute"), ("2", "number")],
+        &[("Panel", "tag.component"), ("size", "tag.attribute"), ("2", "number")],
     );
     check_sample(
         &mut a,
@@ -237,7 +237,7 @@ fn javascript_family_composes_types_templates_and_tags() {
         "app.TSX",
         "const a = <Panel<T> size={user.width}/>;",
         &[
-            ("Panel", "tag"),
+            ("Panel", "tag.component"),
             ("T", "type"),
             ("size", "tag.attribute"),
             ("width", "property"),
@@ -246,6 +246,94 @@ fn javascript_family_composes_types_templates_and_tags() {
     for path in ["app.js", "app.ts", "app.jsx", "app.tsx"] {
         check_sample(&mut a, path, "const a = <Panel size={", &[("const", "keyword")]);
     }
+}
+
+#[test]
+fn jsx_and_tsx_distinguish_imports_components_and_native_elements() {
+    let mut analyzer = Analyzer::default();
+    let source = r#"import { Panel, Item as Card } from "./ui";
+export default function Example() {
+  return <main id="demo" tabIndex={-1}>
+    <Panel visible={false} title={user.name} />
+    <UI.Card size={2} />
+    <Card /><my-button />
+  </main>;
+}"#;
+    for path in ["demo.jsx", "demo.tsx"] {
+        check_sample(
+            &mut analyzer,
+            path,
+            source,
+            &[
+                ("import", "keyword"),
+                ("as", "keyword"),
+                ("from", "keyword"),
+                ("export", "keyword"),
+                ("default", "keyword"),
+                ("function", "keyword"),
+                ("return", "keyword"),
+                ("Panel", "variable.import"),
+                ("Item", "variable.import"),
+                ("Card", "variable.import"),
+                ("Example", "function"),
+                ("\"./ui\"", "string"),
+                ("\"demo\"", "string"),
+                ("main", "tag"),
+                ("my-button", "tag"),
+                ("Panel", "tag.component"),
+                ("UI", "tag.component"),
+                ("Card", "tag.component"),
+                ("id", "tag.attribute"),
+                ("tabIndex", "tag.attribute"),
+                ("visible", "tag.attribute"),
+                ("title", "tag.attribute"),
+                ("size", "tag.attribute"),
+                ("false", "constant.builtin"),
+                ("1", "number"),
+                ("2", "number"),
+                ("user", "variable"),
+                (".", "punctuation.delimiter"),
+                ("name", "property"),
+            ],
+        );
+        check_sample(
+            &mut analyzer,
+            path,
+            r#"import Root, * as UI from "ui"; const a = <><Root><Árbol /><X-card /></Root></>; const b = a < Panel.width;"#,
+            &[
+                ("Root", "variable.import"),
+                ("UI", "variable.import"),
+                ("Root", "tag.component"),
+                ("Árbol", "tag.component"),
+                ("X-card", "tag"),
+                ("width", "property"),
+                ("<", "operator"),
+            ],
+        );
+        check_sample(
+            &mut analyzer,
+            path,
+            "const x = <UI.Forms.Card></UI.Forms.Card>;",
+            &[
+                ("UI", "tag.component"),
+                ("Forms", "tag.component"),
+                ("Card", "tag.component"),
+                (".", "punctuation.delimiter"),
+            ],
+        );
+    }
+    check_sample(
+        &mut analyzer,
+        "example.md",
+        "中文 💡\n```tsx\nconst x = <UI.Forms.Árbol<T> />;\n```\n",
+        &[
+            ("UI", "tag.component"),
+            ("Forms", "tag.component"),
+            ("Árbol", "tag.component"),
+            ("T", "type"),
+            (".", "punctuation.delimiter"),
+        ],
+    );
 }
 
 #[test]

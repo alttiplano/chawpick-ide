@@ -330,7 +330,13 @@ impl ProjectView {
             );
             label = label.with_min_x(icon.right());
         }
+        let dark = ui.visuals().dark_mode;
         if node.kind() == NodeKind::Folder {
+            let chevron = if dark {
+                egui::Color32::from_rgb(232, 230, 227)
+            } else {
+                palette.foreground
+            };
             let center = start + vec2(8., 0.);
             let points = if open {
                 [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
@@ -339,13 +345,23 @@ impl ProjectView {
             };
             ui.painter().add(egui::Shape::line(
                 points.map(|p| center + p).to_vec(),
-                egui::Stroke::new(1.3, palette.foreground),
+                egui::Stroke::new(1.3, chevron),
             ));
         }
         let color = if node.is_ignored() {
-            palette.muted
+            if dark && !selected && !response.hovered() {
+                egui::Color32::from_gray(128)
+            } else {
+                palette.muted
+            }
         } else if is_root || self.edit.as_ref().map(|e| e.slot.parent).or(self.parent) == Some(index) {
-            accent
+            if dark {
+                accent.lerp_to_gamma(palette.muted, 0.15)
+            } else {
+                accent
+            }
+        } else if dark {
+            egui::Color32::from_rgb(223, 220, 217)
         } else {
             palette.foreground
         };

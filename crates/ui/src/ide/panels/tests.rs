@@ -151,3 +151,77 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
         }
     }
 }
+
+#[test]
+fn splitter_light_tapers_symmetrically_and_only_appears_during_interaction() {
+    use app_design::theme::{Accent, Palette};
+    for (theme, size, scale) in [
+        (egui::Theme::Dark, crate::INITIAL_SIZE, 1.),
+        (egui::Theme::Light, crate::MIN_SIZE, 1.5),
+    ] {
+        let window = Window::new(size * scale, scale, 1.);
+        window.set_theme(theme);
+        let mut panels = Panels::default();
+        panels.visibility.bottom = true;
+        let center = draw(&window, &mut panels, vec![]);
+        for (point, axis, span) in [
+            (
+                egui::pos2(center.left() + 1.5, window.screen().center().y),
+                1,
+                window.screen().height(),
+            ),
+            (
+                egui::pos2(center.right() - 1.5, window.screen().center().y),
+                1,
+                window.screen().height(),
+            ),
+            (center.center_bottom() - vec2(0., 1.5), 0, center.width()),
+        ] {
+            let mut frame = |events, expected| {
+                let out = window.run(events, |ui| {
+                    panels.show(ui, Language::English, None, &mut Default::default());
+                });
+                let highlight = out.shapes.iter().find_map(|item| {
+                    let egui::Shape::Mesh(mesh) = &item.shape else {
+                        return None;
+                    };
+                    let bounds = mesh.calc_bounds();
+                    if bounds.center().distance(point) > 0.01 || (bounds.size()[axis] - span * 0.9).abs() > 0.01 {
+                        return None;
+                    }
+                    let (rows, remainder) = mesh.vertices.as_chunks::<4>();
+                    assert!(remainder.is_empty());
+                    let mid = rows.len() / 2;
+                    let width = |i: usize| rows[i][0].pos.distance(rows[i][3].pos);
+                    for i in 0..mid {
+                        let opposite = rows.len() - i - 1;
+                        assert_eq!(rows[i][1].color, rows[opposite][1].color);
+                        assert!((width(i) - width(opposite)).abs() < 0.01);
+                        assert!(width(i) < width(i + 1));
+                        assert!(rows[i][1].color.a() < rows[i + 1][1].color.a());
+                    }
+                    assert!(
+                        rows[0]
+                            .iter()
+                            .chain(rows.last().unwrap().iter())
+                            .all(|v| v.color.a() == 0)
+                    );
+                    Some(rows[mid][1].color)
+                });
+                assert_eq!(highlight, expected, "{theme:?} {point:?}");
+            };
+            // At minimum height the bottom splitter meets both side midpoints.
+            let target = if axis == 1 {
+                point - vec2(0., span * 0.25)
+            } else {
+                point
+            };
+            let away = pointer(center.center(), None);
+            frame(away.clone(), None);
+            frame(pointer(target, None), Some(Palette::for_theme(theme).muted));
+            frame(pointer(target, Some(true)), Some(Accent::of(window.context())));
+            frame(pointer(target, Some(false)), Some(Palette::for_theme(theme).muted));
+            frame(away, None);
+        }
+    }
+}

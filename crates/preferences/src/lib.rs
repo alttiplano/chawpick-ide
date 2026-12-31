@@ -339,7 +339,7 @@ mod tests {
         let lock = folder.file().with_extension("lock");
         fs::create_dir_all(&lock).unwrap();
         store.set_theme(ThemeChoice::Dark);
-        store.set_accent(AccentChoice::Green);
+        store.set_accent(AccentChoice::Fuchsia);
         store.set_voice("es-1");
         assert_eq!(settle(&store), SaveState::Failed);
 
@@ -348,7 +348,7 @@ mod tests {
         store.set_voice("es-2");
         assert_eq!(settle(&store), SaveState::Saved);
         let disk = folder.open();
-        assert_eq!(disk.preferences().accent, AccentChoice::Green);
+        assert_eq!(disk.preferences().accent, AccentChoice::Fuchsia);
         assert_eq!(disk.preferences().theme, ThemeChoice::Dark);
         assert_eq!(disk.preferences().voice.as_deref(), Some("es-2"));
         assert_eq!(disk.preferences().language, Some(Language::Spanish));

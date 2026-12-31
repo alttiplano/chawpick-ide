@@ -12,10 +12,6 @@ use sizing::{CENTER_MIN, SIDE_MIN, Size};
 const AGENTS_ID: &str = "left_panel";
 const EXPLORER_ID: &str = "right_panel";
 
-pub(super) fn right_shadow(theme: egui::Theme, bounds: egui::Rect) -> egui::Mesh {
-    sizing::shadow(theme, bounds, Some(Side::Right))
-}
-
 pub(super) struct Visibility {
     pub(super) left: bool,
     pub(super) bottom: bool,
@@ -37,6 +33,7 @@ pub(super) struct Panels {
     pub(super) visibility: Visibility,
     pub(super) sizes: PanelSizes,
     pub(super) explorer_anchor: Option<f32>,
+    pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
     agents: panel_agents::AgentsPanel,
     pub(super) explorer: panel_explorer::Explorer,
@@ -110,9 +107,15 @@ impl Panels {
                 min: SIDE_MIN,
                 max: budget - reserved,
             }
-            .show(ui, Some(agents), &mut self.sizes.agents_width, |ui| {
-                self.agents.show(ui, agents.heading(language));
-            });
+            .show(
+                ui,
+                Some(agents),
+                self.animate_grips,
+                &mut self.sizes.agents_width,
+                |ui| {
+                    self.agents.show(ui, agents.heading(language));
+                },
+            );
         }
 
         self.explorer.track_project(tree);
@@ -124,13 +127,17 @@ impl Panels {
                 min: SIDE_MIN,
                 max: (ui.available_width() - CENTER_MIN).max(0.),
             }
-            .show(ui, Some(explorer), &mut self.sizes.explorer_width, |ui| {
-                self.explorer.show(ui, language, tree, icons)
-            });
+            .show(
+                ui,
+                Some(explorer),
+                self.animate_grips,
+                &mut self.sizes.explorer_width,
+                |ui| self.explorer.show(ui, language, tree, icons),
+            );
         }
 
         if self.visibility.bottom {
-            panel_bottom::show(ui, language, &mut self.sizes.bottom_height);
+            panel_bottom::show(ui, language, self.animate_grips, &mut self.sizes.bottom_height);
         }
         panel_action
     }

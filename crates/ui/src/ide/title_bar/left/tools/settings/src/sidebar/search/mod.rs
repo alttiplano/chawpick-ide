@@ -48,7 +48,12 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
         ],
         Text::SendMessage => &[Text::Shortcuts, Text::ChatShortcutHint, Text::Customize],
         Text::SetupTheme => &[Text::SystemTheme, Text::LightTheme, Text::DarkTheme],
-        Text::AccentColor => &[Text::AccentBlue, Text::AccentOrange, Text::AccentGreen],
+        Text::AccentColor => &[
+            Text::AccentOrange,
+            Text::AccentGreen,
+            Text::AccentBlue,
+            Text::AccentFuchsia,
+        ],
         Text::SetupSession => &[Text::SignOut],
         Text::Startup => &[Text::StartBottom],
         Text::Motion => &[Text::ReduceMotion],

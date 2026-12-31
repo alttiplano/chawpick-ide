@@ -351,7 +351,7 @@ fn bell_indicator_formats_zero_dot_digits_and_nine_plus_with_selected_accent() {
 
     for theme in [Theme::Dark, Theme::Light] {
         window.set_theme(theme);
-        for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+        for accent in Accent::ALL {
             let expected_fill = accent.color(theme);
             let mut bar = StatusBar::default();
             bar.notifications.store_mut().sync_owner(Some("user-1"));
@@ -670,7 +670,7 @@ fn changing_accent_updates_bell_indicator_immediately_and_panel_escape_or_outsid
     );
 
     // Changing accent on the same StatusBar immediately updates the badge fill.
-    for accent in [Accent::Blue, Accent::Orange, Accent::Green] {
+    for accent in Accent::ALL {
         let out = window.run(vec![], |ui| {
             accent.apply(ui.ctx());
             let _ = bar.show(ui, Some("user-1"), Language::English, None, Default::default());

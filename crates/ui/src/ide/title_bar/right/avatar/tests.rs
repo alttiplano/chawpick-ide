@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::Window;
 #[cfg(not(target_os = "macos"))]
 use app_design::motion::MotionPreference;
-use eframe::egui::{Align, Layout};
+use eframe::egui::{Align, Layout, Theme};
 
 #[cfg(not(target_os = "macos"))]
 #[test]
@@ -130,7 +130,7 @@ fn avatar_fits_between_wordmark_and_window_controls() {
 }
 
 #[test]
-fn texture_follows_the_account_photo_theme_and_scale() {
+fn texture_follows_account_photo_and_scale_across_themes() {
     let mut window = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut avatar = Avatar::default();
     let rgba = vec![255; PHOTO_SIDE * PHOTO_SIDE * 4];
@@ -143,11 +143,11 @@ fn texture_follows_the_account_photo_theme_and_scale() {
         avatar.cached.as_ref().unwrap().texture.id()
     };
     window.set_theme(Theme::Dark);
-    let dots = draw(&window, "a", None);
-    assert_eq!(draw(&window, "a", None), dots);
+    let contours = draw(&window, "a", None);
+    assert_eq!(draw(&window, "a", None), contours);
     window.set_theme(Theme::Light);
     let light = draw(&window, "a", None);
-    assert_ne!(dots, light);
+    assert_eq!(contours, light);
     window.resize(crate::INITIAL_SIZE * 1.5, 1.5, 1.);
     let scaled = draw(&window, "a", None);
     assert_ne!(light, scaled);
