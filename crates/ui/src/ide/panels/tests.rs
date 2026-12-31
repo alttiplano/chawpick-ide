@@ -20,6 +20,25 @@ fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
 }
 
 #[test]
+fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut panels = Panels::default();
+    for (width, expected) in [(1920., 472.), (2560., 472.), (900., 240.), (1200., 295.)] {
+        window.resize(vec2(width, 760.) * 1.5, 1.5, 1.);
+        let center = draw(&window, &mut panels, vec![]);
+        assert_eq!(center.left(), expected);
+        assert_eq!(width - center.right(), 294.);
+        window.frame(vec![], |ui| {
+            panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            let zen = ui.available_rect_before_wrap();
+            assert_eq!(zen.left(), 180.);
+            assert_eq!(zen.right(), center.right());
+        });
+        assert_eq!(panels.sizes, PanelSizes::default());
+    }
+}
+
+#[test]
 fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("preferences.json");
@@ -48,7 +67,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     assert_eq!(
         panels.sizes,
         PanelSizes {
-            agents_width: Some(278),
+            agents_width: Some(333),
             explorer_width: Some(341),
             bottom_height: Some(296)
         }
@@ -66,7 +85,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     panels.set_explorer_side(ExplorerSide::Left);
     let swapped = draw(&window, &mut panels, vec![]);
     assert_eq!(swapped.left(), 341.);
-    assert_eq!(swapped.right(), crate::INITIAL_SIZE.x - 278.);
+    assert_eq!(swapped.right(), crate::INITIAL_SIZE.x - 333.);
     assert_eq!(swapped.bottom(), center.bottom());
     panels.visibility.left = false;
     panels.visibility.bottom = false;
@@ -104,7 +123,7 @@ fn temporary_limits_and_profile_changes_do_not_leak_cached_dimensions() {
     let mut next = Panels::default();
     next.visibility.bottom = true;
     let defaults = draw(&window, &mut next, vec![]);
-    assert_eq!(defaults.left(), 240.);
+    assert_eq!(defaults.left(), 295.);
     assert_eq!(defaults.right(), crate::INITIAL_SIZE.x - 294.);
     assert_eq!(defaults.bottom(), crate::INITIAL_SIZE.y - 251.);
     assert_eq!(next.sizes, PanelSizes::default());

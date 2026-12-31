@@ -113,7 +113,10 @@ impl Panels {
             // At minimum width, make room for the aligned explorer before
             // reducing the central workspace. Keep each default independent of drags.
             let (id, width, saved) = match mode {
-                Mode::Code => (AGENTS_ID, 240., &mut self.sizes.agents_width),
+                Mode::Code => {
+                    let width = (area.width() * 0.246).round().clamp(240., 472.);
+                    (AGENTS_ID, width, &mut self.sizes.agents_width)
+                }
                 Mode::Zen => (SIDEBAR_ID, 180., &mut self.sidebar_width),
             };
             let default = if explorer.visible(&self.visibility) {
