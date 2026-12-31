@@ -70,13 +70,14 @@ impl Launcher {
                         let icon =
                             egui::Rect::from_center_size(r.rect.center(), egui::Vec2::splat((side * 0.52).min(30.)));
                         logos.paint(ui, agent, icon, available);
-                        let color = match status {
-                            Some(Ok(())) => palette.info,
-                            Some(Err(Unavailable::InspectionFailed)) => palette.danger,
-                            _ => palette.muted,
-                        };
-                        ui.painter()
-                            .circle_filled(r.rect.right_bottom() - vec2(7., 7.), 2.3, color);
+                        if !available {
+                            let color = match status {
+                                Some(Err(Unavailable::InspectionFailed)) => palette.danger,
+                                _ => palette.muted,
+                            };
+                            ui.painter()
+                                .circle_filled(r.rect.right_bottom() - vec2(7., 7.), 2.3, color);
+                        }
                         if r.clicked() {
                             if r.clicked_by(PointerButton::Primary) {
                                 r.surrender_focus();
