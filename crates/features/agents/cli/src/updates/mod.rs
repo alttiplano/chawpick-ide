@@ -1,11 +1,13 @@
+mod external;
 mod install;
 pub use install::{Stage, install};
 mod registry;
+mod releases;
 mod runtime;
 use super::{Detector, Launch, Unavailable, command, executable, inside};
 use app_preferences::Agent;
-pub use registry::{Offer, Report, check};
-use semver::Version;
+pub use registry::{INTERVAL, Offer, Report, check, remember};
+pub use semver::Version;
 use serde_json::Value;
 use std::{
     env, fs,
@@ -222,12 +224,12 @@ pub fn documentation(agent: Agent) -> &'static str {
         Agent::DeepSeek => "https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md",
         Agent::KiloCode => "https://kilo.ai/docs/code-with-ai/platforms/cli",
         Agent::Qwen => "https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/",
-        Agent::Kimi => "https://moonshotai.github.io/kimi-cli/en/guides/getting-started.html",
+        Agent::Kimi => "https://moonshotai.github.io/kimi-code/en/reference/kimi-command.html",
     }
 }
 
 pub fn supported(agent: Agent) -> bool {
-    Package::for_agent(agent).is_ok()
+    command(agent).is_some()
 }
 
 #[cfg(feature = "test-support")]
@@ -235,24 +237,27 @@ pub fn simulated_update() -> Report {
     let version = Version::new(2, 0, 0);
     let current = Version::new(1, 0, 0);
     let offer = Offer {
-        target: Target {
-            package: Package {
-                agent: Agent::Codex,
-                name: "@fixture/cli",
-                bin: "fixture",
-                entry: "fixture.js",
+        method: registry::Method::Private {
+            target: Target {
+                package: Package {
+                    agent: Agent::Codex,
+                    name: "@fixture/cli",
+                    bin: "fixture",
+                    entry: "fixture.js",
+                },
+                root: PathBuf::new(),
+                current: Some((current.clone(), PathBuf::new())),
             },
-            root: PathBuf::new(),
-            current: Some((current.clone(), PathBuf::new())),
-        },
-        runtime: runtime::Runtime {
-            node: PathBuf::new(),
-            npm: PathBuf::new(),
-            version: Version::new(22, 0, 0),
+            runtime: runtime::Runtime {
+                node: PathBuf::new(),
+                npm: PathBuf::new(),
+                version: Version::new(22, 0, 0),
+            },
         },
         version: version.clone(),
     };
     Report {
+        announced: false,
         current: Some(current),
         latest: Some(version),
         checked: Some(std::time::SystemTime::now()),

@@ -184,6 +184,8 @@ fn user_bins(home: &Path) -> Vec<PathBuf> {
         home.join(".bun/bin"),
         home.join(".cargo/bin"),
         home.join(".opencode/bin"),
+        home.join(".kilo/bin"),
+        home.join(".kimi-code/bin"),
     ];
     #[cfg(unix)]
     dirs.push(home.join(".npm-global/bin"));

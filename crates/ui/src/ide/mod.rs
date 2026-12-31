@@ -295,6 +295,15 @@ impl Ide {
             };
             if drawn_mode == Mode::Code {
                 workspace::companion(ui, bounds, &preferences.pet, motion);
+                let blocked = !terminal.bottom.enabled
+                    || self.settings.is_some()
+                    || self.title_bar.tools_open()
+                    || self.status_bar.start_menu_open()
+                    || self.notifications_open()
+                    || self.status_bar.floating_blocked;
+                if !blocked {
+                    terminal.code.show_update_notice(ui.ctx(), language);
+                }
             }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;

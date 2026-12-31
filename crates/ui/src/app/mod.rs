@@ -293,6 +293,9 @@ impl App {
         project::poll(&mut self.project, &mut self.editor, &self.repaint);
         self.terminals.sync(&self.project);
         self.terminals.poll();
+        if self.account.session().is_some() {
+            self.terminals.schedule_cli_checks(ui.ctx());
+        }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
         self.terminals.dispatch(ui.ctx());
 

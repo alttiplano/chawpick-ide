@@ -2,23 +2,45 @@ use super::{
     Agent, Detector, Error, Package, Path, Result, Target, Value, Version, data_root, fs, json, runtime::Runtime,
     stable,
 };
+use super::{
+    check_path, command,
+    external::Installed,
+    releases::{self, Source},
+};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const TTL: Duration = Duration::from_secs(6 * 3600);
+pub const INTERVAL: Duration = Duration::from_secs(3600);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
-    pub(super) target: Target,
-    pub(super) runtime: Runtime,
+    pub(super) method: Method,
     pub(super) version: Version,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Method {
+    Private { target: Target, runtime: Runtime },
+    Native(Installed),
 }
 
 impl Offer {
     pub fn package(&self) -> &'static str {
-        self.target.package.name
+        match &self.method {
+            Method::Private { target, .. } => target.package.name,
+            Method::Native(local) => command(local.agent).unwrap().0,
+        }
+    }
+    pub fn native_command(&self) -> Option<String> {
+        match &self.method {
+            Method::Private { .. } => None,
+            Method::Native(local) => Some(format!("{} {}", self.package(), local.method?)),
+        }
     }
     pub fn agent(&self) -> Agent {
-        self.target.package.agent
+        match &self.method {
+            Method::Private { target, .. } => target.package.agent,
+            Method::Native(local) => local.agent,
+        }
     }
     pub fn version(&self) -> &Version {
         &self.version
@@ -27,6 +49,7 @@ impl Offer {
 
 #[derive(Clone, Debug)]
 pub struct Report {
+    pub announced: bool,
     pub current: Option<Version>,
     pub latest: Option<Version>,
     pub checked: Option<SystemTime>,
@@ -37,6 +60,7 @@ pub struct Report {
 impl Report {
     pub fn failed(error: Error) -> Self {
         Self {
+            announced: false,
             current: None,
             latest: None,
             checked: None,
@@ -45,7 +69,9 @@ impl Report {
         }
     }
     pub fn expired(&self) -> bool {
-        self.checked.and_then(|t| t.elapsed().ok()).is_none_or(|age| age >= TTL)
+        self.checked
+            .and_then(|t| t.elapsed().ok())
+            .is_none_or(|age| age >= INTERVAL)
     }
     pub fn update(&self) -> bool {
         self.current
@@ -56,27 +82,8 @@ impl Report {
 }
 
 pub(super) fn latest(package: &Package) -> Result<Version> {
-    let timeout = Some(Duration::from_secs(8));
-    let client: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .max_redirects(0)
-        .timeout_global(timeout)
-        .timeout_resolve(timeout)
-        .timeout_connect(timeout)
-        .timeout_per_read(timeout)
-        .build()
-        .into();
-    let url = format!("https://registry.npmjs.org/{}/latest", package.name.replace('/', "%2f"));
-    let mut response = client.get(&url).call().map_err(|_| Error::Network)?;
-    if response.status() != 200 {
-        return Err(Error::Invalid);
-    }
-    let manifest: Value = response
-        .body_mut()
-        .with_config()
-        .limit(256 * 1024)
-        .read_json()
-        .map_err(|_| Error::Invalid)?;
+    let body = releases::read(&Source::Npm(package.name).url())?;
+    let manifest: Value = serde_json::from_str(&body).map_err(|_| Error::Invalid)?;
     package.release(&manifest)
 }
 
@@ -88,9 +95,9 @@ pub(super) fn save(path: &Path, info: &Value) -> Result<()> {
     Ok(())
 }
 
-fn cached(path: &Path, p: &Package) -> Option<(Version, SystemTime)> {
+fn cached(path: &Path, name: &str) -> Option<(Version, SystemTime)> {
     let value = json(path).ok()?;
-    if value["name"] != p.name {
+    if value["name"] != name {
         return None;
     }
     let time = UNIX_EPOCH.checked_add(Duration::from_secs(value["checked"].as_u64()?))?;
@@ -104,15 +111,34 @@ pub(super) fn lookup(
     cancel: &dyn Fn() -> bool,
     fetch: impl FnOnce(&Package) -> Result<Version>,
 ) -> Report {
-    let path = target.root.join("latest.json");
+    query(
+        &target.root,
+        target.package.name,
+        target.current.as_ref().map(|i| i.0.clone()),
+        force,
+        cancel,
+        || fetch(&target.package),
+    )
+}
+
+fn query(
+    root: &Path,
+    name: &str,
+    current: Option<Version>,
+    force: bool,
+    cancel: &dyn Fn() -> bool,
+    fetch: impl FnOnce() -> Result<Version>,
+) -> Report {
+    let path = root.join("latest.json");
     let mut report = Report {
-        current: target.current.as_ref().map(|i| i.0.clone()),
+        current,
         latest: None,
         checked: None,
-        offer: None,
         error: None,
+        offer: None,
+        announced: false,
     };
-    if let Some((version, time)) = cached(&path, &target.package) {
+    if let Some((version, time)) = cached(&path, name) {
         report.latest = Some(version);
         report.checked = Some(time);
         if !force && !report.expired() {
@@ -122,15 +148,15 @@ pub(super) fn lookup(
     if cancel() {
         return Report::failed(Error::Cancelled);
     }
-    let result = fetch(&target.package);
+    let result = fetch();
     if cancel() {
         return Report::failed(Error::Cancelled);
     }
     match result {
         Ok(version) => {
             let now = SystemTime::now();
-            let info = serde_json::json!({"name":target.package.name,"version":version.to_string(),"checked":now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()});
-            if fs::create_dir_all(&target.root).is_ok() {
+            let info = serde_json::json!({"name":name,"version":version.to_string(),"checked":now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()});
+            if fs::create_dir_all(root).is_ok() {
                 let _ = save(&path, &info);
             }
             report.latest = Some(version);
@@ -143,25 +169,73 @@ pub(super) fn lookup(
 
 /// A passive check never contacts the registry for an absent CLI.
 pub fn check(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() -> bool) -> Option<Report> {
-    let target = match data_root().and_then(|base| Target::inspect(detector, agent, &base)) {
-        Ok(t) => t,
-        Err(e) => return Some(Report::failed(e)),
+    let mut report = match inspect(detector, agent, explicit, cancel) {
+        Ok(report) => report?,
+        Err(error) => Report::failed(error),
     };
+    if report.update()
+        && let Ok(file) = notice_path(detector, agent)
+        && let Ok(info) = json(&file)
+    {
+        report.announced = report.latest.as_ref().is_some_and(|v| info["version"] == v.to_string());
+    }
+    Some(report)
+}
+
+fn notice_path(detector: &Detector, agent: Agent) -> Result<std::path::PathBuf> {
+    let root = data_root()?.join(command(agent).ok_or(Error::Unsupported)?.0);
+    check_path(&root, detector)?;
+    Ok(root.join("announced.json"))
+}
+
+pub fn remember(detector: &Detector, agent: Agent, version: &Version) -> Result<()> {
+    let file = notice_path(detector, agent)?;
+    fs::create_dir_all(file.parent().unwrap()).map_err(|_| Error::Storage)?;
+    save(&file, &serde_json::json!({"version":version.to_string()}))
+}
+
+fn inspect(detector: &Detector, agent: Agent, explicit: bool, cancel: &dyn Fn() -> bool) -> Result<Option<Report>> {
+    let (bin, args) = command(agent).ok_or(Error::Unsupported)?;
+    if let Ok(launch) = detector.resolve(bin, args) {
+        let local = Installed::inspect(detector, agent, launch.executable, cancel)?;
+        let source = Source::for_agent(agent, &local.version, local.package)?;
+        let root = data_root()?.join(bin).join("external");
+        check_path(&root, detector)?;
+        let mut report = query(
+            &root,
+            &source.url(),
+            Some(local.version.clone()),
+            explicit,
+            cancel,
+            || source.fetch(),
+        );
+        if report.update() && report.error.is_none() {
+            if local.method.is_some() {
+                report.offer = Some(Offer {
+                    version: report.latest.clone().unwrap(),
+                    method: Method::Native(local),
+                });
+            } else {
+                report.error = Some(Error::External);
+            }
+        }
+        return Ok(Some(report));
+    }
+    let target = Target::inspect(detector, agent, &data_root()?)?;
     if !explicit && target.current.is_none() {
-        return None;
+        return Ok(None);
     }
     let mut report = lookup(&target, explicit, cancel, latest);
     if report.error.is_none() && (report.current.is_none() || report.update()) {
         match Runtime::detect(detector, cancel) {
             Ok(runtime) => {
                 report.offer = Some(Offer {
-                    target,
-                    runtime,
+                    method: Method::Private { target, runtime },
                     version: report.latest.clone().unwrap(),
                 })
             }
             Err(e) => report.error = Some(e),
         }
     }
-    Some(report)
+    Ok(Some(report))
 }

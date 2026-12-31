@@ -57,6 +57,10 @@ impl Terminals {
         }
     }
 
+    pub(super) fn schedule_cli_checks(&mut self, ctx: &egui::Context) {
+        self.agents.schedule(ctx);
+    }
+
     pub(super) fn poll(&mut self) {
         self.agents.poll(&mut self.view.code, &mut self.sessions);
         if let Some(job) = &self.discovery {

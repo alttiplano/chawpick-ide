@@ -154,12 +154,19 @@ impl Agents {
         ctx.request_repaint();
     }
 
+    pub fn schedule(&mut self, ctx: &egui::Context) {
+        self.updates.schedule(ctx, self.project.as_deref());
+    }
+
     pub fn dispatch(&mut self, ctx: &egui::Context, view: &mut AgentView) {
         if let Some(action) = view.action.take() {
             self.start(ctx, view, action);
         }
         self.updates.dispatch(ctx, view, self.project.as_deref());
-        if !std::mem::take(&mut view.visible) || !view.availability.is_empty() || self.scan.is_some() {
+        if !std::mem::take(&mut view.visible)
+            || view.availability.len() == app_settings::AGENTS.len()
+            || self.scan.is_some()
+        {
             return;
         }
         let root = self.project.clone();

@@ -20,7 +20,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut Code) {
             }
         }
         let title = active.map_or(lang.text(Text::AgentSessions), |t| &t.name);
-        let width = (ui.available_width() - if active.is_some() { 30. } else { 0. }).max(32.);
+        let width = (ui.available_width() - view.updates.width() - if active.is_some() { 30. } else { 0. }).max(32.);
         let selector = ui.add_sized(vec2(width, 26.), egui::Button::new(title).truncate().right_text("▾"));
         selector.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, selector.enabled(), title));
         selector
@@ -90,6 +90,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut Code) {
             view.sessions.error = None;
             view.retry = None;
         }
+        view.updates.show(ui, lang, &mut view.logos);
         if view.sessions.selected.is_some() {
             let label = lang.text(Text::AgentNew);
             let add = ui

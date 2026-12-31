@@ -1,4 +1,7 @@
+mod notice;
+use super::code::{AgentAction, Logos};
 use app_agents_cli::updates::{Error, Offer, Report};
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::Agent;
 use eframe::egui::{self, Key, PointerButton, Ui};
@@ -12,11 +15,16 @@ pub(crate) enum CliAction {
 
 #[derive(Default)]
 pub(crate) struct Control {
+    pub scanning: bool,
+    pub shown: Vec<(Agent, app_agents_cli::updates::Version)>,
+    notice: Option<notice::Card>,
     pub reports: BTreeMap<Agent, Report>,
     pub action: Option<CliAction>,
     pub progress: Option<(Agent, Text)>,
     confirm: Option<Offer>,
     focus_first: bool,
+    popup: Option<egui::Id>,
+    installation: Option<Agent>,
 }
 
 fn message(e: Error) -> Text {
@@ -44,92 +52,189 @@ impl Control {
         self.reports.values().filter(|r| r.update()).count()
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, lang: Language) {
+    pub(super) fn width(&self) -> f32 {
+        if self.count() == 0 { 0. } else { 56. }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut Ui, lang: Language, logos: &mut Logos) {
         let count = self.count();
-        let label = if count == 0 {
-            lang.text(Text::CliManage).to_owned()
-        } else {
-            lang.text_with(Text::CliCount, &[("count", &count.to_string())])
-        };
-        let trigger = ui.add(egui::Button::new(&label).truncate()).on_hover_text(&label);
+        if count == 0 {
+            if let Some(id) = self.popup.take() {
+                egui::Popup::close_id(ui.ctx(), id);
+                self.confirm = None;
+            }
+            return;
+        }
+        let label = lang.text_with(Text::CliCount, &[("count", &count.to_string())]);
+        let accent = Accent::of(ui.ctx());
+        let trigger = ui
+            .add_sized(
+                egui::vec2(48., 24.),
+                egui::Button::new(egui::RichText::new(format!("↓  {count}")).strong().color(accent))
+                    .fill(accent.gamma_multiply(0.09))
+                    .corner_radius(6.),
+            )
+            .on_hover_text(&label);
+        trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, trigger.enabled(), &label));
         if clicked(&trigger) {
             self.focus_first = !trigger.clicked_by(PointerButton::Primary);
+            self.notice = None;
+            self.confirm = None;
         }
-        let width = 310_f32.min(ui.ctx().content_rect().width() - 32.);
+        let width = 324_f32.min(ui.ctx().content_rect().width() - 32.);
+        let id = ui.make_persistent_id("cli_updates");
         let popup = egui::Popup::menu(&trigger)
+            .id(id)
             .width(width)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(width);
+                ui.strong(&label);
+                ui.separator();
                 let height = 360_f32.min(ui.ctx().content_rect().height() * 0.62);
-                egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
-                    for (agent, name, _) in app_settings::AGENTS {
-                        ui.push_id(agent, |ui| {
-                            ui.strong(name);
-                            self.row(ui, lang, agent);
-                            ui.separator();
-                        });
-                    }
-                });
+                // A confirmation can be taller than the popup measured on the previous frame.
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(height)
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        let mut first = true;
+                        for (agent, name, _) in app_settings::AGENTS {
+                            if !self.reports.get(&agent).is_some_and(Report::update) {
+                                continue;
+                            }
+                            if !ui.is_sizing_pass() && !self.reports[&agent].announced {
+                                let version = self.reports[&agent].latest.clone().unwrap();
+                                self.acknowledge(agent, &version);
+                            }
+                            if !first {
+                                ui.separator();
+                            }
+                            first = false;
+                            ui.push_id(agent, |ui| {
+                                ui.horizontal(|ui| {
+                                    let (_, rect) = ui.allocate_space(egui::vec2(20., 20.));
+                                    logos.paint(ui, agent, rect, true);
+                                    ui.strong(name);
+                                });
+                                self.row(ui, lang, agent);
+                            });
+                        }
+                    });
             });
         if popup.is_none() {
+            if self.popup.take().is_some() {
+                self.confirm = None;
+            }
+        } else {
+            self.popup = Some(id);
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                trigger.request_focus();
+                self.confirm = None;
+            } else if ui.input(|i| i.pointer.any_click()) {
+                trigger.surrender_focus();
+            }
+        }
+    }
+
+    pub(super) fn installation(&mut self, trigger: &egui::Response, lang: Language, agent: Agent) {
+        let ctx = &trigger.ctx;
+        let popup = egui::Popup::menu(trigger);
+        let supported = app_agents_cli::updates::supported(agent);
+        let opening = clicked(trigger) && !popup.is_open();
+        if opening {
+            self.notice = None;
+            self.focus_first = !trigger.clicked_by(PointerButton::Primary);
             self.confirm = None;
-        } else if ui.input(|i| i.key_pressed(Key::Escape)) {
-            trigger.request_focus();
+            if supported && self.progress.is_none() {
+                self.action = Some(CliAction::Check(agent));
+            }
+        }
+        let width = 300_f32.min(ctx.content_rect().width() - 32.);
+        let shown = popup
+            .width(width)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(width);
+                ui.strong(AgentAction::Known(agent).name());
+                ui.separator();
+                if !supported {
+                    ui.label(lang.text_with(Text::AgentUnknown, &[("name", AgentAction::Known(agent).name())]));
+                    let guide = ui.hyperlink_to(
+                        lang.text(Text::DocsAndTutorials),
+                        app_agents_cli::updates::documentation(agent),
+                    );
+                    if self.focus_first && !ui.is_sizing_pass() {
+                        self.focus_first = false;
+                        guide.request_focus();
+                    }
+                } else if let Some((other, _)) = self.progress
+                    && other != agent
+                {
+                    ui.label(lang.text_with(Text::CliBusy, &[("name", AgentAction::Known(other).name())]));
+                } else if opening && self.progress.is_none() {
+                    ui.label(lang.text(Text::CliChecking));
+                } else if self.progress.is_none() && !self.reports.contains_key(&agent) {
+                    if Self::action_button(&mut self.focus_first, ui, lang.text(Text::TryAgain)) {
+                        self.action = Some(CliAction::Check(agent));
+                    }
+                } else {
+                    self.row(ui, lang, agent);
+                }
+            });
+        if shown.is_some() {
+            self.installation = Some(agent);
+            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                trigger.request_focus();
+                self.confirm = None;
+            } else if ctx.input(|i| i.pointer.any_click()) {
+                trigger.surrender_focus();
+            }
+        } else if self.installation == Some(agent) {
+            self.installation = None;
             self.confirm = None;
-        } else if ui.input(|i| i.pointer.any_click()) {
-            trigger.surrender_focus();
         }
     }
 
     fn row(&mut self, ui: &mut Ui, lang: Language, agent: Agent) {
         let report = self.reports.get(&agent);
-        if let Some(r) = report {
-            for (key, v) in [(Text::CliCurrent, &r.current), (Text::CliLatest, &r.latest)] {
-                if let Some(version) = v {
-                    ui.label(lang.text_with(key, &[("version", &version.to_string())]));
-                }
-            }
-            if let Some(age) = r.checked.and_then(|time| time.elapsed().ok()) {
-                ui.small(lang.text_with(Text::CliAge, &[("minutes", &(age.as_secs() / 60).to_string())]));
-            }
-            if let Some(error) = r.error {
-                ui.label(lang.text(message(error)));
-                if matches!(error, Error::External | Error::Unsupported | Error::Runtime) {
-                    ui.hyperlink_to(
-                        lang.text(Text::DocsAndTutorials),
-                        app_agents_cli::updates::documentation(agent),
-                    );
-                }
-            }
+        let updating = report.is_some_and(Report::update);
+        if updating {
+            ui.small(self.transition(agent));
+        } else if let Some(v) = report.and_then(|r| r.latest.as_ref()) {
+            ui.small(lang.text_with(Text::CliLatest, &[("version", &v.to_string())]));
         }
         if let Some((id, key)) = self.progress
             && id == agent
         {
-            ui.label(lang.text(key));
-            let cancel = ui.button(lang.text(Text::Cancel));
-            if self.focus_first && !ui.is_sizing_pass() {
-                self.focus_first = false;
-                cancel.request_focus();
-            }
-            if clicked(&cancel) {
-                self.action = Some(CliAction::Cancel);
-            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(lang.text(key));
+                if clicked(&ui.button(lang.text(Text::Cancel))) {
+                    self.action = Some(CliAction::Cancel);
+                }
+            });
             return;
         }
-        let check = if report.is_some_and(|r| r.error.is_some()) {
-            Text::TryAgain
-        } else {
-            Text::CliCheck
-        };
-        let r = ui.add_enabled(self.progress.is_none(), egui::Button::new(lang.text(check)));
-        if self.focus_first && r.enabled() && !ui.is_sizing_pass() {
-            self.focus_first = false;
-            r.request_focus();
-        }
-        if clicked(&r) {
-            self.confirm = None;
-            self.action = Some(CliAction::Check(agent));
+        if let Some(r) = report
+            && let Some(error) = r.error
+        {
+            ui.colored_label(Palette::of(ui.ctx()).muted, lang.text(message(error)));
+            if let Some(age) = r.checked.and_then(|time| time.elapsed().ok()) {
+                ui.small(lang.text_with(Text::CliAge, &[("minutes", &(age.as_secs() / 60).to_string())]));
+            }
+            if matches!(
+                error,
+                Error::External | Error::Unsupported | Error::Runtime | Error::Install
+            ) {
+                ui.hyperlink_to(
+                    lang.text(Text::DocsAndTutorials),
+                    app_agents_cli::updates::documentation(agent),
+                );
+            }
+            if self.progress.is_none() && Self::action_button(&mut self.focus_first, ui, lang.text(Text::TryAgain)) {
+                self.confirm = None;
+                self.action = Some(CliAction::Check(agent));
+            }
+            return;
         }
         let Some(offer) = report
             .and_then(|r| r.offer.as_ref())
@@ -137,16 +242,20 @@ impl Control {
         else {
             return;
         };
-        let key = if report.is_some_and(Report::update) {
-            Text::Update
-        } else {
-            Text::CliInstall
-        };
+        let key = if updating { Text::Update } else { Text::CliInstall };
         if self.confirm.as_ref() == Some(offer) {
-            let package = format!("{}@{}", offer.package(), offer.version());
-            ui.label(lang.text_with(Text::CliConfirm, &[("package", &package)]));
+            let question = if let Some(command) = offer.native_command() {
+                lang.text_with(
+                    Text::CliNativeConfirm,
+                    &[("command", &command), ("name", AgentAction::Known(agent).name())],
+                )
+            } else {
+                let package = format!("{}@{}", offer.package(), offer.version());
+                lang.text_with(Text::CliConfirm, &[("package", &package)])
+            };
+            ui.label(question);
             ui.horizontal_wrapped(|ui| {
-                if clicked(&ui.button(lang.text(Text::CliAccept))) {
+                if Self::action_button(&mut self.focus_first, ui, lang.text(Text::CliAccept)) {
                     self.action = Some(CliAction::Apply(Box::new(offer.clone())));
                     self.confirm = None;
                 }
@@ -154,9 +263,18 @@ impl Control {
                     self.confirm = None;
                 }
             });
-        } else if clicked(&ui.button(lang.text(key))) {
+        } else if Self::action_button(&mut self.focus_first, ui, lang.text(key)) {
             self.confirm = Some(offer.clone());
         }
+    }
+
+    fn action_button(focus_first: &mut bool, ui: &mut Ui, label: &str) -> bool {
+        let r = ui.add(egui::Button::new(egui::RichText::new(label).color(Accent::of(ui.ctx()))).corner_radius(5.));
+        if *focus_first && !ui.is_sizing_pass() {
+            *focus_first = false;
+            r.request_focus();
+        }
+        clicked(&r)
     }
 }
 
@@ -167,13 +285,44 @@ mod tests {
     use app_window::test_support::pointer;
 
     #[test]
+    fn missing_agent_requires_a_separate_install_confirmation() {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let draw = |control: &mut Control, events| {
+            window.frame(events, |ui| {
+                let trigger = ui.button("Codex");
+                control.installation(&trigger, Language::English, Agent::Codex);
+            })
+        };
+        let click = |control: &mut Control, label: &str| {
+            draw(control, vec![]);
+            let pos = find(&draw(control, vec![]), label).rect.center();
+            for down in [true, false] {
+                draw(control, pointer(pos, Some(down)));
+            }
+        };
+        let mut c = Control::default();
+        click(&mut c, "Codex");
+        assert!(matches!(c.action.take(), Some(CliAction::Check(Agent::Codex))));
+        let mut offer = app_agents_cli::updates::simulated_update();
+        offer.current = None;
+        c.reports.insert(Agent::Codex, offer);
+        assert_eq!(c.count(), 0);
+        click(&mut c, "Install");
+        assert!(c.action.is_none());
+        click(&mut c, "Confirm");
+        assert!(matches!(c.action, Some(CliAction::Apply(ref o)) if o.agent() == Agent::Codex));
+    }
+
+    #[test]
     fn update_requires_individual_confirmation_and_dismissal_forgets_it() {
         let mut control = Control::default();
         control
             .reports
             .insert(Agent::Codex, app_agents_cli::updates::simulated_update());
         let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
-        let draw = |control: &mut Control, events| window.frame(events, |ui| control.show(ui, Language::English));
+        let draw = |control: &mut Control, events| {
+            window.frame(events, |ui| control.show(ui, Language::English, &mut Logos::default()))
+        };
         let click = |control: &mut Control, label: &str| {
             draw(control, vec![]);
             let pos = find(&draw(control, vec![]), label).rect.center();
@@ -207,12 +356,13 @@ mod tests {
         ] {
             window.resize(size * scale, scale, 1.);
             window.set_theme(theme);
-            let draw = |c: &mut Control, events| window.frame(events, |ui| c.show(ui, lang));
+            let draw = |c: &mut Control, events| window.frame(events, |ui| c.show(ui, lang, &mut Logos::default()));
             control.reports.clear();
             control.progress = None;
             let widgets = draw(&mut control, vec![]);
-            find(&widgets, lang.text(Text::CliManage));
+            assert!(widgets.iter().all(|w| !w.text.contains("CLI")));
             assert_eq!(control.count(), 0);
+            control.reports.insert(Agent::Grok, Report::failed(Error::Network));
             for agent in [Agent::Codex, Agent::Qwen] {
                 let mut r = Report::failed(Error::Network);
                 r.current = Some("1.0.0".parse().unwrap());
@@ -228,6 +378,7 @@ mod tests {
                 }
                 let widgets = draw(&mut control, vec![]);
                 find(&widgets, lang.text(Text::CliDownloading));
+                assert!(widgets.iter().all(|w| w.text != "Grok"));
                 for down in [true, false] {
                     draw(
                         &mut control,

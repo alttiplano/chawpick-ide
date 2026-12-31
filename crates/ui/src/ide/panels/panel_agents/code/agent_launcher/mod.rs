@@ -1,3 +1,4 @@
+use super::super::cli_updates::Control;
 use super::{AgentAction, Logos};
 use app_agents_cli::{Custom, Unavailable};
 use app_design::theme::{Accent, Palette};
@@ -31,6 +32,7 @@ impl Launcher {
         logos: &mut Logos,
         availability: &BTreeMap<Agent, Result<(), Unavailable>>,
         project: bool,
+        updates: &mut Control,
     ) -> Option<AgentAction> {
         let mut action = None;
         let height = ui.available_height();
@@ -50,7 +52,7 @@ impl Launcher {
                     for &(agent, name, _) in row {
                         let status = availability.get(&agent);
                         let available = matches!(status, Some(Ok(())));
-                        let enabled = !matches!(status, Some(Err(Unavailable::Unverified)));
+                        let enabled = status.is_some();
                         let hint = lang.text_with(description(status), &[("name", name)]);
                         let palette = Palette::of(ui.ctx());
                         let r = ui.add_enabled(
@@ -78,7 +80,9 @@ impl Launcher {
                             ui.painter()
                                 .circle_filled(r.rect.right_bottom() - vec2(7., 7.), 2.3, color);
                         }
-                        if r.clicked() {
+                        if !available && enabled {
+                            updates.installation(&r, lang, agent);
+                        } else if available && r.clicked() {
                             if r.clicked_by(PointerButton::Primary) {
                                 r.surrender_focus();
                             }
@@ -161,10 +165,44 @@ mod tests {
     use app_window::test_support::pointer;
 
     #[test]
+    fn missing_cli_checks_on_click_without_opening_a_project_or_starting_a_session() {
+        use super::super::super::cli_updates::CliAction;
+        let window = Window::new(vec2(380., 500.), 1., 1.);
+        let mut launcher = Launcher::default();
+        let mut logos = Logos::default();
+        let mut updates = Control::default();
+        let states = BTreeMap::from([(Agent::Qwen, Err(Unavailable::Missing))]);
+        let mut draw = |updates: &mut Control, events| {
+            window.frame(events, |ui| {
+                assert_eq!(
+                    launcher.show(ui, Language::English, &mut logos, &states, false, updates),
+                    None
+                );
+            })
+        };
+        let pos = find(&draw(&mut updates, vec![]), "Qwen").rect.center();
+        for down in [true, false] {
+            draw(&mut updates, pointer(pos, Some(down)));
+        }
+        assert!(matches!(updates.action.take(), Some(CliAction::Check(Agent::Qwen))));
+        updates.reports.insert(
+            Agent::Qwen,
+            app_agents_cli::updates::Report::failed(app_agents_cli::updates::Error::Runtime),
+        );
+        let widgets = draw(&mut updates, vec![]);
+        find(&widgets, Language::English.text(Text::DocsAndTutorials));
+        draw(&mut updates, press(Key::Escape));
+        draw(&mut updates, vec![]);
+        assert!(!egui::Popup::is_any_open(window.context()));
+        assert!(updates.action.is_none());
+    }
+
+    #[test]
     fn launcher_describes_each_state_and_only_returns_explicit_actions() {
         let lang = Language::English;
         let window = Window::new(vec2(380., 500.), 1., 1.);
         let mut launcher = Launcher::default();
+        let mut updates = Control::default();
         let mut logos = Logos::default();
         let states = BTreeMap::from([
             (Agent::Codex, Ok(())),
@@ -175,7 +213,9 @@ mod tests {
         let mut draw = |events, project| {
             let mut action = None;
             let widgets = window.frame(events, |ui| {
-                action = launcher.show(ui, lang, &mut logos, &states, project).or(action.take());
+                action = launcher
+                    .show(ui, lang, &mut logos, &states, project, &mut updates)
+                    .or(action.take());
             });
             (widgets, action)
         };
@@ -195,6 +235,11 @@ mod tests {
             let pos = find(&widgets, name).rect.center();
             draw(pointer(pos, Some(true)), project);
             assert_eq!(draw(pointer(pos, Some(false)), project).1, expected);
+            if name == "DeepSeek" {
+                find(&draw(vec![], project).0, lang.text(Text::DocsAndTutorials));
+                draw(press(Key::Escape), project);
+                draw(vec![], project);
+            }
         }
         let pos = find(&widgets, lang.text(Text::AgentCustom)).rect.center();
         for down in [true, false] {

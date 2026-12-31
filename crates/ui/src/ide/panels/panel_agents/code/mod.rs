@@ -43,6 +43,10 @@ impl AgentAction {
 }
 
 impl Code {
+    pub(in crate::ide) fn show_update_notice(&mut self, ctx: &egui::Context, lang: Language) {
+        self.updates.notice(ctx, lang, &mut self.logos);
+    }
+
     pub fn add(&mut self, update: Update, source: AgentAction) {
         let id = update.id;
         self.sessions.add(update, source.name().to_owned());
@@ -79,12 +83,18 @@ impl Code {
         content.shrink_clip_rect(bounds);
         content.add_enabled_ui(enabled, |ui| {
             if self.sources.is_empty() {
-                ui.strong(lang.text(Text::MenuAgents));
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - self.updates.width()).max(24.);
+                    ui.add_sized(
+                        egui::vec2(width, 24.),
+                        egui::Label::new(egui::RichText::new(lang.text(Text::MenuAgents)).strong())
+                            .truncate()
+                            .halign(egui::Align::Min),
+                    );
+                    self.updates.show(ui, lang, &mut self.logos);
+                });
             } else {
                 session_bar::show(ui, lang, self);
-            }
-            if self.sessions.selected.is_none() {
-                self.updates.show(ui, lang);
             }
             ui.separator();
             if self.starting {
@@ -137,10 +147,14 @@ impl Code {
                 tab.show(ui, lang, typography);
             } else {
                 ui.add_enabled_ui(!self.starting, |ui| {
-                    if let Some(action) = self
-                        .launcher
-                        .show(ui, lang, &mut self.logos, &self.availability, project)
-                    {
+                    if let Some(action) = self.launcher.show(
+                        ui,
+                        lang,
+                        &mut self.logos,
+                        &self.availability,
+                        project,
+                        &mut self.updates,
+                    ) {
                         self.action = Some(action);
                     }
                 });
@@ -150,13 +164,13 @@ impl Code {
 }
 
 #[derive(Default)]
-struct Logos {
+pub(super) struct Logos {
     cache: BTreeMap<Agent, (bool, egui::TextureHandle)>,
     scale: Option<(u16, egui::Color32)>,
 }
 
 impl Logos {
-    fn paint(&mut self, ui: &Ui, agent: Agent, rect: egui::Rect, available: bool) {
+    pub(super) fn paint(&mut self, ui: &Ui, agent: Agent, rect: egui::Rect, available: bool) {
         if !ui.is_rect_visible(rect) {
             return;
         }

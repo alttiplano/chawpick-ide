@@ -48,6 +48,8 @@ pub(super) fn run(cmd: &mut Command, timeout: Duration, cancel: &dyn Fn() -> boo
     if cancel() {
         return Err(Error::Cancelled);
     }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
     let mut child = cmd
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -56,16 +58,31 @@ pub(super) fn run(cmd: &mut Command, timeout: Duration, cancel: &dyn Fn() -> boo
     let start = Instant::now();
     loop {
         let cancelled = cancel();
-        match child.try_wait() {
+        let status = child.try_wait();
+        match status {
             Ok(Some(status)) if status.success() && !cancelled => {
                 let mut bytes = Vec::new();
                 if let Some(out) = child.stdout.take() {
-                    out.take(128).read_to_end(&mut bytes).map_err(|_| Error::Runtime)?;
+                    // A provider helper can inherit the pipe and outlive the version command.
+                    #[cfg(unix)]
+                    rustix::fs::fcntl_setfl(&out, rustix::fs::OFlags::NONBLOCK).map_err(|_| Error::Runtime)?;
+                    if let Err(err) = out.take(128).read_to_end(&mut bytes)
+                        && (bytes.is_empty() || err.kind() != std::io::ErrorKind::WouldBlock)
+                    {
+                        return Err(Error::Runtime);
+                    }
                 }
                 return Ok(bytes);
             }
             Ok(None) if !cancelled && start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(40)),
+            Ok(Some(_)) => return Err(if cancelled { Error::Cancelled } else { Error::Install }),
             _ => {
+                #[cfg(unix)]
+                if matches!(status, Ok(None))
+                    && let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32)
+                {
+                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(if cancelled { Error::Cancelled } else { Error::Install });
