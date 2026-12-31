@@ -2,7 +2,7 @@ mod identicon;
 mod menu;
 
 use app_account::{PHOTO_SIDE, Session};
-use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Theme, Ui, Vec2};
+use eframe::egui::{self, ColorImage, Image, Rect, TextureHandle, TextureOptions, Ui, Vec2};
 
 use crate::ide::title_bar::surface;
 
@@ -19,7 +19,7 @@ pub(in crate::ide::title_bar) struct Avatar {
 struct Cached {
     id: String,
     photo_key: Option<String>,
-    pattern: Option<(Theme, u16)>,
+    pattern_side: Option<u16>,
     texture: TextureHandle,
 }
 
@@ -42,26 +42,23 @@ impl Avatar {
         name: &str,
         username: &str,
     ) -> egui::Response {
-        let theme = ui.ctx().theme();
         let side = (DIAMETER * ui.pixels_per_point()).round().clamp(1., 256.) as u16;
-        let pattern = photo.is_none().then_some((theme, side));
+        let pattern_side = photo.is_none().then_some(side);
         let photo_key = photo.map(|(key, _)| key);
-        if self
-            .cached
-            .as_ref()
-            .is_some_and(|item| item.id != id || item.photo_key.as_deref() != photo_key || item.pattern != pattern)
-        {
+        if self.cached.as_ref().is_some_and(|item| {
+            item.id != id || item.photo_key.as_deref() != photo_key || item.pattern_side != pattern_side
+        }) {
             self.cached = None;
         }
         let cached = self.cached.get_or_insert_with(|| {
             let image = match photo {
                 Some((_, rgba)) => ColorImage::from_rgba_unmultiplied([PHOTO_SIDE; 2], rgba),
-                None => identicon::render(id, theme, side),
+                None => identicon::render(id, side),
             };
             Cached {
                 id: id.to_owned(),
                 photo_key: photo_key.map(str::to_owned),
-                pattern,
+                pattern_side,
                 texture: ui.ctx().load_texture("account-avatar", image, TextureOptions::LINEAR),
             }
         });
