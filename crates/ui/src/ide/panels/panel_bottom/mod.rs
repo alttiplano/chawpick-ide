@@ -6,7 +6,7 @@ pub(super) fn show(ui: &mut egui::Ui, language: Language, animate: bool, saved: 
     let height = ui.available_height();
     let size = Size {
         id: "bottom_panel",
-        default: (height * 0.33).round(),
+        default: (height * 0.35).round(),
         min: 80.,
         max: (height - 120.).max(0.),
     };
