@@ -1,5 +1,5 @@
 use super::{ProjectAction, ProjectView};
-use app_design::theme::{self, Palette};
+use app_design::{components::confirmation, theme::Palette};
 use app_i18n::{Language, Text};
 use app_project::{EditError, EditKind, NodeId, NodeKind, Transfer, TransferError, Tree};
 use eframe::egui::{self, Key, Modifiers, Ui};
@@ -189,11 +189,7 @@ impl ProjectView {
             prompt.show_focus = true;
         }
         let palette = Palette::of(ctx);
-        let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
-            .inner_margin(20)
-            .corner_radius(12)
-            .fill(palette.background)
-            .stroke((1., palette.control_pressed));
+        let frame = confirmation::frame(ctx);
         let modal = egui::Modal::new(focus.id.with("trash")).frame(frame).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 72.).clamp(200., 344.));
             let name = node.name().to_string_lossy();
@@ -203,58 +199,21 @@ impl ProjectView {
                 trash_icon(ui, palette);
                 ui.add(egui::Label::new(egui::RichText::new(question).heading().color(palette.foreground)).wrap());
             });
-            ui.add_space(20.);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::BUTTON_GAP;
-                let font = egui::TextStyle::Button.resolve(ui.style());
-                let width = |key| {
-                    ui.painter()
-                        .layout_no_wrap(language.text(key).into(), font.clone(), palette.foreground)
-                        .size()
-                        .x
-                        .ceil()
-                        + 2. * theme::BUTTON_PADDING
-                };
-                let cancel_width = width(Text::Cancel);
-                let confirm_width = width(Text::MoveToTrash);
-                ui.add_space((ui.available_width() - cancel_width - confirm_width - theme::BUTTON_GAP - 1.).max(0.));
-                let cancel = ui.add(
-                    egui::Button::new(egui::RichText::new(language.text(Text::Cancel)).color(palette.foreground))
-                        .min_size(egui::vec2(cancel_width, theme::BUTTON_HEIGHT))
-                        .stroke(egui::Stroke::NONE)
-                        .corner_radius(theme::BUTTON_RADIUS),
-                );
-                if prompt.opening && prompt.keyboard {
-                    cancel.request_focus();
+            let [cancel, confirm] =
+                confirmation::actions(ui, language.text(Text::Cancel), language.text(Text::MoveToTrash));
+            if prompt.opening && prompt.keyboard {
+                cancel.request_focus();
+            }
+            for (button, accepted) in [(cancel, false), (confirm, true)] {
+                if prompt.show_focus {
+                    confirmation::focus_ring(ui, &button);
                 }
-                let widgets = &mut ui.visuals_mut().widgets;
-                widgets.inactive.weak_bg_fill = palette.danger;
-                widgets.hovered.weak_bg_fill = palette.danger_pressed;
-                widgets.active.weak_bg_fill = palette.danger_pressed;
-                let confirm = ui.add(
-                    egui::Button::new(egui::RichText::new(language.text(Text::MoveToTrash)).color(palette.background))
-                        .min_size(egui::vec2(confirm_width, theme::BUTTON_HEIGHT))
-                        .stroke(egui::Stroke::NONE)
-                        .corner_radius(theme::BUTTON_RADIUS),
-                );
-                for (button, accepted) in [(cancel, false), (confirm, true)] {
-                    let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if prompt.show_focus && button.has_focus() && !button.clicked_by(egui::PointerButton::Primary) {
-                        ui.painter().rect_stroke(
-                            button.rect.expand(theme::FOCUS_RING_OFFSET),
-                            theme::BUTTON_RADIUS,
-                            (theme::FOCUS_RING, palette.foreground),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if button.clicked() {
-                        button.surrender_focus();
-                        return Some((accepted, !button.clicked_by(egui::PointerButton::Primary)));
-                    }
+                if button.clicked() {
+                    button.surrender_focus();
+                    return Some((accepted, !button.clicked_by(egui::PointerButton::Primary)));
                 }
-                None
-            })
-            .inner
+            }
+            None
         });
         prompt.opening = false;
         let choice = if modal.should_close() {

@@ -1,5 +1,6 @@
 use super::Terminals;
 use crate::app::{App, Exit};
+use app_design::{components::confirmation, theme::Palette};
 use app_i18n::{Language, Text};
 use app_terminal::{Activity, SessionId, State};
 use eframe::egui::{self, PointerButton};
@@ -118,40 +119,66 @@ impl Terminals {
             return self.resolve(true, false, ctx);
         }
         let mut opened = prompt.opened;
-        let modal = egui::Modal::new(egui::Id::unique("terminal-close")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 48.).clamp(100., 380.));
-            ui.heading(lang.text(Text::TerminalConfirmTitle));
-            ui.label(lang.text(Text::TerminalConfirmBody));
-            egui::ScrollArea::vertical().max_height(160.).show(ui, |ui| {
-                for tab in self.view.tabs() {
-                    if affected(tab.update.id) {
-                        if tab.update.target == app_terminal::Target::Agent {
-                            ui.monospace(lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)]));
-                        } else {
-                            ui.monospace(&tab.name);
-                        }
-                    }
-                }
-            });
-            ui.add_space(8.);
-            ui.horizontal_wrapped(|ui| {
-                let cancel = ui.button(lang.text(Text::Cancel));
+        let palette = Palette::of(ctx);
+        let modal = egui::Modal::new(egui::Id::unique("terminal-close"))
+            .frame(confirmation::frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 72.).clamp(200., 344.));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    terminal_icon(ui, palette);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(lang.text(Text::TerminalConfirmTitle))
+                                .heading()
+                                .color(palette.foreground),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.add_space(8.);
+                ui.colored_label(palette.muted, lang.text(Text::TerminalConfirmBody));
+                ui.add_space(6.);
+                egui::Frame::new()
+                    .fill(palette.control_hover)
+                    .corner_radius(6)
+                    .inner_margin(10)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        egui::ScrollArea::vertical()
+                            .max_height((ctx.content_rect().height() - 260.).clamp(40., 160.))
+                            .show(ui, |ui| {
+                                for tab in self.view.tabs().filter(|tab| affected(tab.update.id)) {
+                                    let name = if tab.update.target == app_terminal::Target::Agent {
+                                        lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)])
+                                    } else {
+                                        tab.name.clone()
+                                    };
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(name).monospace().color(palette.foreground),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            });
+                    });
+                let [cancel, confirm] =
+                    confirmation::actions(ui, lang.text(Text::Cancel), lang.text(Text::TerminalConfirm));
                 if !opened && !ui.is_sizing_pass() {
                     opened = true;
                     if prompt.restore.is_some() {
                         cancel.request_focus();
                     }
                 }
-                if cancel.clicked() {
-                    return Some((false, cancel.clicked_by(PointerButton::Primary)));
+                for (button, accepted) in [(cancel, false), (confirm, true)] {
+                    confirmation::focus_ring(ui, &button);
+                    if button.clicked() {
+                        return Some((accepted, button.clicked_by(PointerButton::Primary)));
+                    }
                 }
-                let confirm = ui.button(lang.text(Text::TerminalConfirm));
-                confirm
-                    .clicked()
-                    .then(|| (true, confirm.clicked_by(PointerButton::Primary)))
-            })
-            .inner
-        });
+                None
+            });
         self.prompt.as_mut()?.opened = opened;
         let (confirm, pointer) = if modal.should_close() {
             (false, modal.backdrop_response.clicked_by(PointerButton::Primary))
@@ -180,6 +207,17 @@ impl Terminals {
             _ => None,
         }
     }
+}
+
+fn terminal_icon(ui: &mut egui::Ui, palette: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.), egui::Sense::hover());
+    let painter = ui.painter();
+    let at = |x, y| rect.center() + egui::vec2(x, y);
+    let stroke = egui::Stroke::new(1.6, palette.danger);
+    painter.circle_filled(rect.center(), 18., palette.danger_colors(false).1);
+    painter.rect_stroke(rect.shrink2(egui::vec2(9., 11.)), 2., stroke, egui::StrokeKind::Middle);
+    painter.add(egui::Shape::line(vec![at(-5., -3.), at(-2., 0.), at(-5., 3.)], stroke));
+    painter.line_segment([at(0., 3.), at(5., 3.)], stroke);
 }
 
 #[cfg(test)]
@@ -274,6 +312,12 @@ mod tests {
             draw(vec![]);
             let widgets = draw(vec![]);
             let confirm = find(&widgets, lang.text(Text::TerminalConfirm)).rect;
+            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+            let last = find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")])).rect;
+            assert!(last.bottom() < cancel.top());
+            assert!(cancel.right() < confirm.left());
+            assert_eq!(cancel.height(), app_design::theme::BUTTON_HEIGHT);
+            assert_eq!(cancel.y_range(), confirm.y_range());
             assert!(window.screen().contains_rect(confirm));
             for down in [true, false] {
                 draw(pointer(confirm.center(), Some(down)));
