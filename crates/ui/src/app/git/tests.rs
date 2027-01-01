@@ -30,6 +30,7 @@ fn switching_roots_and_profiles_disconnects_old_workers() {
         c.bind(&mut view, next.and_then(|p| p.tree()));
         assert!(
             tx.send(Reading {
+                tracking: Vec::new(),
                 branches: None,
                 status: Err(Error::Failed),
                 monitor: None
@@ -53,6 +54,7 @@ fn partial_coverage_allows_manual_retry_and_hidden_frames_do_nothing() {
     let (tx, rx) = mpsc::sync_channel(1);
     c.pending = Some(rx);
     tx.send(Reading {
+        tracking: Vec::new(),
         branches: None,
         status: Err(Error::Failed),
         monitor: None,
@@ -147,6 +149,8 @@ fn closing_the_panel_keeps_the_write_and_reports_its_result() {
         c.update(&ctx, &mut view, project.tree());
         assert!(c.writing.is_some() && c.monitor.is_none());
         tx.send(Completion {
+            publish: None,
+            remote: None,
             commit: true,
             outcome,
             status: Err(Error::NoRepository),
@@ -190,6 +194,8 @@ fn checkout_completion_reconciles_only_the_original_project() {
         c.switching = true;
         view.busy = true;
         tx.send(Completion {
+            publish: None,
+            remote: None,
             commit: false,
             outcome: Ok(()),
             status: Ok(checkout(a.path(), "next")),
@@ -253,4 +259,46 @@ fn unsaved_document_vetoes_a_switch_from_the_footer_before_dispatch() {
         "!original"
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "original");
+}
+
+#[test]
+fn commit_and_push_can_only_open_options_once_and_never_replays_a_failed_send() {
+    use app_git::{
+        Action,
+        remotes::{Job, Operation},
+    };
+    let dir = project_tempdir();
+    let project = open(dir.path());
+    let mut c = Coordinator::new(&Executor::default(), || {});
+    let mut view = GitView::default();
+    c.bind(&mut view, project.tree());
+    let (tx, rx) = mpsc::sync_channel(1);
+    c.writing = Some(rx);
+    tx.send(Completion {
+        publish: Some("topic".into()),
+        remote: None,
+        commit: true,
+        outcome: Ok(()),
+        status: Ok(checkout(dir.path(), "topic")),
+    })
+    .unwrap();
+    c.bind(&mut view, project.tree());
+    assert_eq!(view.notice, Some(Text::GitCommitted));
+    let Some(Action::Remote(job)) = view.take_action(|_| false) else {
+        panic!("missing review")
+    };
+    assert!(matches!(*job,Job::Options(target) if target.operation==Operation::Push));
+    view.picker.remote.finish(Err(Error::Failed));
+    let mut actions = Vec::new();
+    for turn in 0..8 {
+        if turn == 5 {
+            c.reset()
+        }
+        c.bind(&mut view, project.tree());
+        view.visible = turn % 2 == 0;
+        view.footer = true;
+        view.replace(Ok(checkout(dir.path(), "topic")));
+        actions.extend(view.take_action(|_| false));
+    }
+    assert!(actions.is_empty());
 }

@@ -1,4 +1,5 @@
 mod branches;
+pub mod remotes;
 pub use branches::{Branch, Switch, branches};
 mod changes;
 mod commits;
@@ -14,6 +15,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    Diverged,
+    Destination,
+    Protected,
+    PartialDelete,
+    Tracking,
     Identity,
     InvalidBranch,
     BranchExists,

@@ -3,6 +3,7 @@ use std::path::Path;
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
+    Remote(Box<crate::remotes::Job>),
     Switch(crate::Switch),
     Commit(String),
     Stage(usize),
@@ -73,7 +74,7 @@ type IndexCommand<'a> = (&'static [&'static str], Vec<&'a Path>);
 
 fn index_command<'a>(review: &'a Snapshot, current: &Snapshot, action: Action) -> Result<IndexCommand<'a>> {
     let (slot, stage) = match action {
-        Action::Switch(_) | Action::Commit(_) => return Err(Error::Changed),
+        Action::Remote(_) | Action::Switch(_) | Action::Commit(_) => return Err(Error::Changed),
         Action::Stage(i) => (i, true),
         Action::Unstage(i) => (i, false),
     };

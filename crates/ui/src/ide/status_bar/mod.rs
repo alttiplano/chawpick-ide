@@ -79,10 +79,10 @@ impl StatusBar {
                 surface::shadow(ui, bar);
                 let branch = git.and_then(|view| {
                     view.footer = true;
-                    let data = view.status.as_ref()?.as_ref().ok()?;
+                    let data = view.status.as_ref().and_then(|s| s.as_ref().ok());
                     let rect = egui::Rect::from_min_size(
                         bar.min + egui::vec2(31., 0.),
-                        egui::vec2((bar.width() * 0.28).min(192.), bar.height()),
+                        egui::vec2((bar.width() * 0.28).min(192.) + 94., bar.height()),
                     );
                     let mut left = ui.new_child(
                         egui::UiBuilder::new()
@@ -90,7 +90,18 @@ impl StatusBar {
                             .max_rect(rect)
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
-                    view.refresh |= view.picker.trigger(&mut left, language, data, true);
+                    if let Some(data) = data {
+                        let width = left.available_width() - 94.;
+                        left.scope(|ui| {
+                            ui.set_max_width(width);
+                            view.refresh |= view.picker.trigger(ui, language, data, true);
+                        });
+                    }
+                    view.picker
+                        .remote
+                        .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
+                    view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
+                    data?;
                     Some(rect)
                 });
                 let action = ui

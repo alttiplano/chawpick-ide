@@ -212,3 +212,56 @@ fn branch_header_and_footer_share_the_updated_name_across_themes_and_sides() {
         }
     }
 }
+
+#[test]
+fn network_recovery_panel_reopen_and_external_changes_do_not_issue_git_actions() {
+    use app_window::OsConnectivity;
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut log = Vec::new();
+    for (step, connection) in [
+        OsConnectivity::Offline,
+        OsConnectivity::Offline,
+        OsConnectivity::Online,
+        OsConnectivity::Online,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step == 3 {
+            ide = Ide::default()
+        }
+        ide.panels.select_explorer(ExplorerTab::SourceControl);
+        // A terminal or agent can update the checkout while the view is hidden.
+        ide.git().hide();
+        ide.git().replace(Ok(Snapshot {
+            repository: Repository {
+                root: root.into(),
+                git_dir: root.join(".git"),
+                common_dir: root.join(".git"),
+            },
+            branch: Some("topic".into()),
+            head: Some(format!("abc{step}")),
+            operation_pending: false,
+            upstream: Some("team/topic".into()),
+            ahead_behind: Some((1, 0)),
+            changes: vec![],
+        }));
+        window.run_at(10. * step as f64, vec![], |ui| {
+            ide.update_connectivity_and_alerts(ui, Some("test"), false, connection, false);
+            ide.status_bar.show_with_git(
+                ui,
+                None,
+                Language::English,
+                None,
+                Default::default(),
+                Some(&mut ide.panels.explorer.git),
+            );
+            ide.show_workspace(ui, Language::English, &project, Default::default());
+        });
+        log.extend(ide.git().take_action(|_| false));
+    }
+    assert!(log.is_empty());
+}

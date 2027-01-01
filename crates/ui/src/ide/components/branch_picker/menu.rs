@@ -1,18 +1,24 @@
 use super::matches_query;
 use app_design::theme::{Accent, Palette};
+use app_git::remotes::{Operation, Scope, Target};
 use app_git::{Branch, Snapshot, Switch};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Button, Key, Label, PointerButton, Popup, Rect, RectAlign, ScrollArea, TextEdit, Ui, vec2};
 
 #[derive(Default)]
 pub(super) struct Menu {
+    pub(super) tracking: Vec<app_git::remotes::Tracking>,
     query: String,
     composing: bool,
     cursor: usize,
     highlight: bool,
     submenu: Option<Branch>,
+    item: usize,
+    trash: Option<egui::TextureHandle>,
     form: Option<Form>,
     pub(super) focus: bool,
+    pub(super) publish: bool,
+    pub(super) remote: Option<app_git::remotes::Target>,
     pub(super) request: Option<Switch>,
     pub(super) close: bool,
     pub(super) notice: Option<Text>,
@@ -113,14 +119,14 @@ impl Menu {
         let end = filtered.len();
         self.cursor = self.cursor.min(end);
         let mut scroll = false;
-        if let Some(base) = self.submenu.as_ref() {
+        if let Some(base) = self.submenu.clone() {
             match key {
                 Some(Key::ArrowLeft) => {
                     self.back();
                 }
-                Some(Key::Enter) => {
-                    self.create(Some(base.name.clone()), base.oid.clone());
-                }
+                Some(Key::ArrowUp) => self.item = (self.item + 3) % 4,
+                Some(Key::ArrowDown) => self.item = (self.item + 1) % 4,
+                Some(Key::Enter) => self.select(self.item, base, current),
                 _ => {}
             }
         } else if let Some(key) = key {
@@ -134,7 +140,10 @@ impl Menu {
                     self.cursor = (self.cursor + end) % (end + 1);
                     scroll = true;
                 }
-                Key::ArrowRight if self.cursor < end => self.submenu = Some(rows[filtered[self.cursor]].clone()),
+                Key::ArrowRight if self.cursor < end => {
+                    self.item = 2;
+                    self.submenu = Some(rows[filtered[self.cursor]].clone())
+                }
                 Key::Enter if self.cursor < end => self.choose(&rows[filtered[self.cursor]], current),
                 Key::Enter if let Some(oid) = &data.head => self.create(data.branch.clone(), oid.clone()),
                 _ => {}
@@ -183,12 +192,50 @@ impl Menu {
             .align_alternatives(&[RectAlign::LEFT_START, RectAlign::RIGHT_END, RectAlign::LEFT_END])
             .width(210.)
             .show(|ui| {
-                let item = ui.button(lang.text(Text::GitNewFrom));
-                if item.clicked() {
-                    if item.clicked_by(PointerButton::Primary) {
-                        item.surrender_focus();
+                ui.set_width(206.);
+                let active = current == Some(&base.name);
+                let pull = if active { Text::GitPull } else { Text::GitSwitchPull };
+                for (index, key) in [pull, Text::GitPush, Text::GitNewFrom, Text::GitDelete]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let delete = index == 3;
+                    if delete {
+                        ui.separator();
                     }
-                    self.create(Some(base.name), base.oid);
+                    let color = Palette::of(ui.ctx());
+                    let caption =
+                        egui::RichText::new(lang.text(key)).color(if delete { color.danger } else { color.foreground });
+                    let item = ui
+                        .add_enabled(
+                            Self::enabled(index, &base, current),
+                            Button::new(caption)
+                                .selected(keyboard && self.item == index)
+                                .frame(false)
+                                .min_size(vec2(ui.available_width(), 26.)),
+                        )
+                        .on_disabled_hover_text(lang.text(if delete {
+                            Text::GitProtected
+                        } else {
+                            Text::GitBranchBusy
+                        }));
+                    if delete {
+                        let rect = Rect::from_center_size(item.rect.left_center() + vec2(12., 0.), vec2(15., 15.));
+                        crate::ide::svg::paint_icon(
+                            ui,
+                            &mut self.trash,
+                            app_assets::icon!("layout/panels/bottom/trash.svg"),
+                            16.,
+                            rect,
+                            color.danger,
+                        );
+                    }
+                    if item.clicked_by(PointerButton::Primary) {
+                        item.surrender_focus()
+                    }
+                    if item.clicked() {
+                        self.select(index, base.clone(), current)
+                    }
                 }
             });
             if let Some(side) = side
@@ -204,6 +251,31 @@ impl Menu {
         } else {
             self.submenu = None;
         }
+    }
+
+    fn enabled(index: usize, base: &Branch, current: Option<&str>) -> bool {
+        let active = current == Some(&base.name);
+        match index {
+            0 => active || !base.occupied,
+            3 => !active && !base.occupied && !matches!(base.name.as_str(), "main" | "master" | "trunk"),
+            _ => true,
+        }
+    }
+    fn select(&mut self, index: usize, base: Branch, current: Option<&str>) {
+        if !Self::enabled(index, &base, current) {
+            return;
+        }
+        let operation = match index {
+            0 => Operation::Pull,
+            1 => Operation::Push,
+            2 => return self.create(Some(base.name), base.oid),
+            _ => Operation::Delete(Scope::Local),
+        };
+        self.remote = Some(Target {
+            operation,
+            source: base,
+        });
+        self.close = true;
     }
 
     fn row(&mut self, ui: &mut Ui, lang: Language, branch: &Branch, current: Option<&str>, pos: usize) -> Option<Rect> {
@@ -275,6 +347,7 @@ impl Menu {
             if arrow.clicked_by(PointerButton::Primary) {
                 arrow.surrender_focus();
             }
+            self.item = 2;
             self.cursor = pos;
             self.submenu = if self.submenu.as_ref() == Some(branch) {
                 None
@@ -315,6 +388,21 @@ impl Menu {
                 Text::GitCreateSwitch
             })),
         );
+        if existing.is_none() {
+            for row in self.tracking.iter().filter(|row| row.name == form.name) {
+                if ui
+                    .button(lang.text_with(Text::GitTrackBranch, &[("branch", &row.reference)]))
+                    .clicked()
+                {
+                    self.request = Some(Switch::Track(row.clone()));
+                    return;
+                }
+            }
+        }
+        let publish = existing.is_none()
+            && ui
+                .add_enabled(allowed, Button::new(lang.text(Text::GitCreatePublish)))
+                .clicked();
         let cancel = ui.button(lang.text(Text::Cancel));
         if cancel.clicked_by(PointerButton::Primary) {
             cancel.surrender_focus();
@@ -326,7 +414,8 @@ impl Menu {
         if submit.clicked_by(PointerButton::Primary) {
             submit.surrender_focus();
         }
-        if allowed && !self.composing && (enter || submit.clicked()) {
+        if allowed && !self.composing && (enter || submit.clicked() || publish) {
+            self.publish = publish;
             if let Some(row) = existing {
                 self.choose(row, data.branch.as_deref());
             } else {

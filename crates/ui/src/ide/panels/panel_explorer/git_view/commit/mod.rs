@@ -11,6 +11,8 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct Composer {
     shortcut: shortcut::Shortcut,
+    pub(super) publish: bool,
+    pub(super) review: bool,
     drafts: HashMap<Id, String>,
     active: Option<Id>,
     smile: Option<egui::TextureHandle>,
@@ -32,6 +34,8 @@ impl Composer {
     pub(super) fn show(&mut self, ui: &mut Ui, lang: Language, id: Id, allowed: bool) -> Option<String> {
         self.active = Some(id);
         let submit = self.shortcut.pressed(ui, id);
+        self.review = self.shortcut.review;
+        self.publish = false;
         let message = self.drafts.entry(id).or_default();
         ui.horizontal_top(|ui| {
             let width = (ui.available_width() - 32. - ui.spacing().item_spacing.x).max(20.);
@@ -120,18 +124,54 @@ impl Composer {
                 .color(accent.on_color(theme)),
         )
         .fill(accent.color(theme))
-        .min_size(vec2(ui.available_width(), 28.));
+        .min_size(vec2((ui.available_width() - 32.).max(20.), 28.));
         let ready = allowed && !message.trim().is_empty() && !message.contains('\0');
         let hint = if cfg!(target_os = "macos") {
             "⌥Enter"
         } else {
             "Alt+Enter"
         };
-        let r = ui.add_enabled(ready, button).on_hover_text(hint);
-        if r.clicked_by(PointerButton::Primary) {
-            r.surrender_focus();
-        }
-        (ready && (submit || (r.clicked() && !r.double_clicked() && !r.triple_clicked()))).then(|| message.clone())
+        let mut local = submit;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.;
+            let r = ui.add_enabled(ready, button).on_hover_text(hint);
+            if r.clicked_by(PointerButton::Primary) {
+                r.surrender_focus()
+            }
+            local |= r.clicked() && !r.double_clicked() && !r.triple_clicked();
+            let arrow = ui.add_enabled(
+                ready,
+                Button::new(RichText::new("⌄").color(accent.on_color(theme)))
+                    .fill(accent.color(theme))
+                    .min_size(vec2(28., 28.)),
+            );
+            let pointer = arrow.clicked_by(PointerButton::Primary);
+            if pointer {
+                arrow.surrender_focus()
+            }
+            let mut escape = false;
+            Popup::menu(&arrow).align(egui::RectAlign::TOP_END).show(|ui| {
+                for key in [Text::GitCommit, Text::GitCommitPush] {
+                    let item = ui.button(lang.text(key));
+                    if key == Text::GitCommit && arrow.clicked() && !pointer {
+                        item.request_focus()
+                    }
+                    if item.clicked() {
+                        if item.clicked_by(PointerButton::Primary) {
+                            item.surrender_focus()
+                        }
+                        self.publish = key == Text::GitCommitPush;
+                        local = true;
+                        ui.close()
+                    }
+                    escape |= (item.has_focus() || item.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape));
+                }
+            });
+            if escape {
+                arrow.request_focus()
+            }
+        });
+        (ready && local).then(|| message.clone())
     }
 }
 

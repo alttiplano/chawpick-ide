@@ -206,6 +206,7 @@ fn create_from_current_and_offer_switch_only_after_reviewing_duplicate() {
         assert!(menu.request.is_none());
         draw(&mut menu, stroke(Key::Enter));
         match menu.request.unwrap() {
+            app_git::Switch::Track(_) => panic!("No cached remote was selected"),
             app_git::Switch::Existing(branch) => assert!(exists && branch.name == name),
             app_git::Switch::Create { name: new, base, oid } => {
                 assert!(!exists);
@@ -216,4 +217,44 @@ fn create_from_current_and_offer_switch_only_after_reviewing_duplicate() {
             }
         }
     }
+}
+
+#[test]
+fn branch_actions_open_only_a_destination_and_protect_current() {
+    use app_git::remotes::{Operation, Scope};
+    for (moves, expected) in [
+        (1, Operation::Delete(Scope::Local)),
+        (2, Operation::Pull),
+        (3, Operation::Push),
+    ] {
+        let window = Window::new(vec2(620., 420.), 1., 1.);
+        let mut menu = menu::Menu::default();
+        let data = snapshot();
+        let refs = rows();
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                ui.set_width(245.);
+                menu.show(ui, Language::English, &data, &refs, true);
+            })
+        };
+        draw(vec![]);
+        draw(stroke(Key::ArrowDown));
+        draw(stroke(Key::ArrowRight));
+        for _ in 0..moves {
+            draw(stroke(Key::ArrowDown));
+        }
+        draw(stroke(Key::Enter));
+        let target = menu.remote.unwrap();
+        assert_eq!(target.operation, expected);
+        assert_eq!(target.source.name, "dev");
+        assert!(menu.request.is_none());
+    }
+    let mut menu = menu::Menu::default();
+    let window = Window::new(vec2(620., 420.), 1., 1.);
+    for key in [Key::ArrowRight, Key::ArrowDown, Key::Enter] {
+        window.frame(stroke(key), |ui| {
+            menu.show(ui, Language::English, &snapshot(), &rows(), true)
+        });
+    }
+    assert!(menu.remote.is_none());
 }

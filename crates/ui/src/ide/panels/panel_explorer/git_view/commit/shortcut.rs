@@ -3,10 +3,12 @@ use eframe::egui::{Event, Id, ImeEvent, Key, Modifiers, Popup, Ui};
 #[derive(Default)]
 pub(super) struct Shortcut {
     composing: bool,
+    pub(super) review: bool,
 }
 
 impl Shortcut {
     pub(super) fn pressed(&mut self, ui: &Ui, id: Id) -> bool {
+        self.review = false;
         if !ui.is_enabled()
             || !ui.memory(|m| m.has_focus(id) && m.top_modal_layer().is_none())
             || Popup::is_any_open(ui.ctx())
@@ -34,10 +36,20 @@ impl Shortcut {
                     repeat,
                     ..
                 } = event
-                    && *modifiers == Modifiers::ALT
                 {
-                    submit |= !*repeat;
-                    return false;
+                    if *modifiers == Modifiers::ALT {
+                        submit |= !*repeat;
+                        return false;
+                    }
+                    let primary = if cfg!(target_os = "macos") {
+                        modifiers.mac_cmd && !modifiers.ctrl
+                    } else {
+                        modifiers.ctrl && !modifiers.mac_cmd
+                    };
+                    if primary && modifiers.alt && !modifiers.shift {
+                        self.review |= !*repeat;
+                        return false;
+                    }
                 }
                 true
             });
@@ -106,5 +118,43 @@ mod tests {
         };
         frame(vec![release], true);
         assert!(frame(vec![key(Modifiers::ALT, false)], true));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn push_chord_only_reviews_once_inside_the_message() {
+    use crate::test_support::Window;
+    let w = Window::new(eframe::egui::vec2(320., 220.), 1., 1.);
+    let id = Id::unique("commit-push");
+    let mut shortcut = Shortcut::default();
+    let mods = Modifiers::ALT
+        | Modifiers::COMMAND
+        | if cfg!(target_os = "macos") {
+            Modifiers::MAC_CMD
+        } else {
+            Modifiers::CTRL
+        };
+    for (focused, pressed, expected) in [
+        (false, true, false),
+        (false, false, false),
+        (true, true, true),
+        (true, true, false),
+    ] {
+        let event = Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: mods,
+        };
+        w.frame(vec![event], |ui| {
+            if focused {
+                ui.memory_mut(|m| m.request_focus(id))
+            }
+            assert!(!shortcut.pressed(ui, id));
+            ui.add(eframe::egui::TextEdit::singleline(&mut String::new()).id(id));
+        });
+        assert_eq!(shortcut.review, expected);
     }
 }

@@ -16,12 +16,15 @@ use std::{
 const BATCH: Duration = Duration::from_millis(150);
 
 struct Reading {
+    tracking: Vec<app_git::remotes::Tracking>,
     branches: Option<Result<Vec<app_git::Branch>, Error>>,
     status: Result<Snapshot, Error>,
     monitor: Option<Monitor>,
 }
 
 struct Completion {
+    remote: Option<Result<app_git::remotes::Reply, Error>>,
+    publish: Option<String>,
     commit: bool,
     outcome: Result<(), Error>,
     status: Result<Snapshot, Error>,
@@ -96,6 +99,8 @@ impl Coordinator {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => Completion {
+                    publish: None,
+                    remote: None,
                     commit: false,
                     outcome: Err(Error::Cancelled),
                     status: Err(Error::Failed),
@@ -105,6 +110,21 @@ impl Coordinator {
             view.replace(result.status);
             view.busy = false;
             view.picker.busy = false;
+            if let Some(name) = result.publish
+                && result.outcome.is_ok()
+                && let Some(Ok(data)) = &view.status
+                && data.branch.as_ref() == Some(&name)
+                && let Some(target) = app_git::remotes::Target::active(data, app_git::remotes::Operation::Push)
+            {
+                view.picker.remote.begin(target);
+                view.picker.remote.committed = result.commit;
+            }
+            if let Some(reply) = result.remote {
+                view.picker.remote.finish(reply);
+                self.reconcile = std::mem::take(&mut self.switching);
+                view.refresh = true;
+                return;
+            }
             if std::mem::take(&mut self.switching) {
                 self.reconcile = true;
                 let error = result.outcome.err().map(|error| match error {
@@ -141,6 +161,7 @@ impl Coordinator {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => Reading {
+                    tracking: Vec::new(),
                     branches: None,
                     status: Err(Error::Failed),
                     monitor: None,
@@ -150,6 +171,7 @@ impl Coordinator {
             self.monitor = result.monitor;
             if let Some(rows) = result.branches {
                 view.picker.rows = Some(rows);
+                view.picker.set_tracking(result.tracking);
             }
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);
             view.replace(result.status);
@@ -172,6 +194,7 @@ impl Coordinator {
         else {
             return;
         };
+        let publish = view.publish_after.take();
         let (Some(tree), Some(Ok(review))) = (project.tree(), &view.status) else {
             return;
         };
@@ -181,7 +204,9 @@ impl Coordinator {
         {
             return;
         }
-        let switching = matches!(action, app_git::Action::Switch(_));
+        let remote = matches!(action, app_git::Action::Remote(_));
+        let switching = matches!(action, app_git::Action::Switch(_))
+            || matches!(&action,app_git::Action::Remote(job) if matches!(**job,app_git::remotes::Job::Pull(_)));
         if switching {
             let blocked = if editor.documents.iter().any(|doc| !doc.is_saved()) {
                 Some(Text::GitBranchSave)
@@ -197,6 +222,9 @@ impl Coordinator {
                 None
             };
             if let Some(reason) = blocked {
+                if remote {
+                    view.picker.remote.block(reason);
+                }
                 view.picker.error = Some(reason);
                 ctx.request_repaint();
                 return;
@@ -217,12 +245,18 @@ impl Coordinator {
             .writes
             .submit(move |token| {
                 let cancelled = || token.cancelled();
-                let outcome = app_git::apply(&path, &review, action, &|| {
-                    cancelled() || cancel.load(Ordering::Acquire)
-                });
+                let stop = || cancelled() || cancel.load(Ordering::Acquire);
+                let (outcome, remote) = match action {
+                    app_git::Action::Remote(job) => {
+                        (Ok(()), Some(app_git::remotes::execute(&path, &review, *job, &stop)))
+                    }
+                    local => (app_git::apply(&path, &review, local, &stop), None),
+                };
                 let status = app_git::inspect(&path, &cancelled, |_| {});
                 if tx
                     .send(Completion {
+                        publish,
+                        remote,
                         commit,
                         outcome,
                         status,
@@ -239,6 +273,9 @@ impl Coordinator {
             self.writing = Some(rx);
             view.busy = true;
         } else {
+            if remote {
+                view.picker.remote.block(Text::GitRemoteError);
+            }
             view.notice = Some(if switching {
                 view.picker.error = Some(Text::GitBranchFailed);
                 Text::GitBranchFailed
@@ -328,6 +365,15 @@ impl Coordinator {
                     };
                 }
             });
+            let tracking = if list {
+                status
+                    .as_ref()
+                    .ok()
+                    .and_then(|s| app_git::remotes::tracking(&path, s, &cancelled).ok())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let branches = if list {
                 status
                     .as_ref()
@@ -338,6 +384,7 @@ impl Coordinator {
             };
             if tx
                 .send(Reading {
+                    tracking,
                     status,
                     monitor,
                     branches,

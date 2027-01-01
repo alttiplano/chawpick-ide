@@ -14,7 +14,7 @@ pub fn branches(project: &Path, repo: &Repository, cancelled: &dyn Fn() -> bool)
     list(&git, &repo.root)
 }
 
-fn list(git: &impl ReadGit, root: &Path) -> Result<Vec<Branch>> {
+pub(super) fn list(git: &impl ReadGit, root: &Path) -> Result<Vec<Branch>> {
     let bytes = git.read(
         root,
         &[
@@ -75,6 +75,7 @@ mod tests {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Switch {
+    Track(crate::remotes::Tracking),
     Existing(Branch),
     Create {
         name: String,
@@ -90,16 +91,22 @@ pub(super) fn apply(git: &Git<'_>, review: &crate::Snapshot, current: &crate::Sn
     let root = &current.repository.root;
     let name = match &request {
         Switch::Existing(row) => &row.name,
+        Switch::Track(row) => &row.name,
         Switch::Create { name, .. } => name,
     };
     validate(git, root, name)?;
+    if let Switch::Track(row) = &request
+        && !crate::remotes::cached(git, root)?.contains(row)
+    {
+        return Err(Error::Changed);
+    }
     let refs = list(git, root)?;
     switch(current, &refs, &request, |args| {
         git.run(root, args, &[], None).map(drop)
     })
 }
 
-fn validate(git: &impl ReadGit, root: &Path, name: &str) -> Result<()> {
+pub(super) fn validate(git: &impl ReadGit, root: &Path, name: &str) -> Result<()> {
     if name.is_empty() || name.starts_with('-') || name == "@" || name.contains(['\0', '\n', '\r']) {
         return Err(Error::InvalidBranch);
     }
@@ -124,6 +131,14 @@ fn switch(
         "--no-recurse-submodules",
     ];
     match request {
+        Switch::Track(row) => {
+            if find(&row.name).is_some() {
+                return Err(Error::BranchExists);
+            }
+            let reference = format!("refs/remotes/{}", row.reference);
+            args.extend(["--track", "-c", &row.name, &reference]);
+            return write(&args);
+        }
         Switch::Existing(target) => {
             let branch = find(&target.name).ok_or(Error::Changed)?;
             if branch.oid != target.oid || current.branch.as_ref() == Some(&target.name) {

@@ -2,7 +2,10 @@ mod changes;
 mod commit;
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
-use app_git::{Action, Error, Snapshot};
+use app_git::{
+    Action, Error, Snapshot,
+    remotes::{Operation, Target},
+};
 use app_i18n::{Language, Text};
 use app_project::Tree;
 use eframe::egui::{Align, Label, Layout, Ui};
@@ -14,6 +17,7 @@ pub(crate) struct GitView {
     changes: changes::Changes,
     composer: commit::Composer,
     commit: Option<String>,
+    pub publish_after: Option<String>,
     pub visible: bool,
     pub footer: bool,
     pub picker: Picker,
@@ -59,7 +63,15 @@ impl GitView {
     }
 
     pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+        if let Some(job) = self.picker.remote.job.take() {
+            return Some(Action::Remote(Box::new(job)));
+        }
         if let Some(request) = self.picker.action.take() {
+            if std::mem::take(&mut self.picker.publish)
+                && let app_git::Switch::Create { name, .. } = &request
+            {
+                self.publish_after = Some(name.clone())
+            }
             return Some(Action::Switch(request));
         }
         if let Some(message) = self.commit.take() {
@@ -113,7 +125,12 @@ impl GitView {
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,
-                    Error::BranchExists
+                    Error::Diverged
+                    | Error::Destination
+                    | Error::Protected
+                    | Error::PartialDelete
+                    | Error::Tracking
+                    | Error::BranchExists
                     | Error::BranchOccupied
                     | Error::InvalidBranch
                     | Error::Identity
@@ -189,6 +206,15 @@ impl GitView {
                             && !self.changes.conflicts,
                     ) {
                         self.commit = Some(message);
+                        self.publish_after = if self.composer.publish {
+                            data.branch.clone()
+                        } else {
+                            None
+                        };
+                    } else if self.composer.review
+                        && let Some(target) = Target::active(data, Operation::Push)
+                    {
+                        self.picker.remote.begin(target);
                     }
                 });
             }

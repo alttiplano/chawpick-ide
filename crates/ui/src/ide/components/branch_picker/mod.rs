@@ -1,4 +1,5 @@
 mod menu;
+mod remote;
 use crate::ide::svg::paint_icon;
 use app_design::theme::Accent;
 use app_git::{Branch, Error, Snapshot};
@@ -9,6 +10,8 @@ const ICON: &str = app_assets::icon!("layout/panels/explorer/source-control.svg"
 
 #[derive(Default)]
 pub(crate) struct Picker {
+    pub publish: bool,
+    pub remote: remote::Remote,
     active: Option<Id>,
     texture: Option<egui::TextureHandle>,
     menu: menu::Menu,
@@ -20,6 +23,9 @@ pub(crate) struct Picker {
 }
 
 impl Picker {
+    pub fn set_tracking(&mut self, rows: Vec<app_git::remotes::Tracking>) {
+        self.menu.tracking = rows;
+    }
     pub(crate) fn finish(&mut self, error: Option<Text>) {
         self.error = error;
         self.rows = None;
@@ -158,8 +164,12 @@ impl Picker {
                         Some(Ok(rows)) => self.menu.show(ui, lang, data, rows, self.keyboard && !opening),
                     }
                 });
+            if let Some(target) = self.menu.remote.take() {
+                self.remote.begin(target);
+            }
             if let Some(action) = self.menu.request.take() {
                 self.action = Some(action);
+                self.publish = std::mem::take(&mut self.menu.publish);
                 self.error = None;
             }
             if self.menu.close {
@@ -168,6 +178,7 @@ impl Picker {
             if !Popup::is_id_open(ui.ctx(), popup) {
                 self.rows = None;
                 self.active = None;
+                self.menu.tracking = Vec::new();
                 if (escape || self.menu.close) && self.keyboard {
                     button.request_focus();
                 }
