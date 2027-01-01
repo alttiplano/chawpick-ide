@@ -93,3 +93,11 @@ fn linked_unborn_checkout_reports_files_outside_subfolder() {
     assert_eq!(data.branch.as_deref(), Some("dev"));
     assert!(data.changes.iter().any(|f| f.path == Path::new("ejemplo 中文.txt")));
 }
+
+#[test]
+fn recreated_deletion_is_a_single_partial_path() {
+    let data =
+        status(b"# branch.oid ab\0# branch.head dev\x001 D. N... 100644 000000 000000 abc 000 x\0? x\0").unwrap();
+    assert_eq!(data.changes.len(), 1);
+    assert!(data.changes[0].partial());
+}

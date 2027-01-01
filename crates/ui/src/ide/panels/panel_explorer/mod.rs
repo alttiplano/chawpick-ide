@@ -79,7 +79,7 @@ impl Explorer {
                 View::Search.title()
             }
             View::SourceControl => {
-                self.git.show(ui, language, tree);
+                self.git.show(ui, language, tree, icons);
                 return None;
             }
         };

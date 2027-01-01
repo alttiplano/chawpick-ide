@@ -1,3 +1,6 @@
+mod changes;
+mod commits;
+pub use changes::{Action, apply};
 mod process;
 mod repository;
 mod watch;
@@ -9,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    Identity,
+    Changed,
     MissingGit,
     NoRepository,
     Failed,

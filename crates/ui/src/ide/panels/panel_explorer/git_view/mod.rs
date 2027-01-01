@@ -1,20 +1,79 @@
-use app_design::theme::{Accent, Palette};
-use app_git::{Change, Error, Snapshot};
+mod changes;
+mod commit;
+use crate::ide::file_icons;
+use app_design::theme::Accent;
+use app_git::{Action, Error, Snapshot};
 use app_i18n::{Language, Text};
 use app_project::Tree;
-use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
+use eframe::egui::{Align, Label, Layout, RichText, Ui};
+use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
 #[derive(Default)]
 pub(crate) struct GitView {
+    changes: changes::Changes,
+    composer: commit::Composer,
+    commit: Option<String>,
     pub visible: bool,
     pub refresh: bool,
     pub partial_watch: bool,
-    pub status: Option<Result<Snapshot, Error>>,
+    pub status: Option<Result<Arc<Snapshot>, Error>>,
+    pub busy: bool,
+    pub cancel: bool,
+    pub notice: Option<Text>,
+    disk: Option<usize>,
+    approved: bool,
+    previous: Option<Arc<Snapshot>>,
 }
 
 impl GitView {
-    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>) {
+    pub(crate) fn committed(&mut self) {
+        self.composer.clear();
+    }
+
+    pub(crate) fn hide(&mut self) {
+        if let Some(Ok(data)) = self.status.take()
+            && self.composer.has_message()
+        {
+            self.previous = Some(data);
+        }
+        self.changes.invalidate();
+    }
+
+    pub(crate) fn replace(&mut self, status: Result<Snapshot, Error>) {
+        let old = self.status.take().and_then(Result::ok).or_else(|| self.previous.take());
+        if let (Some(old), Ok(new)) = (old, &status)
+            && self.composer.has_message()
+            && !old.matches_review(new)
+            && !self.busy
+        {
+            self.notice = Some(Text::GitChanged);
+        }
+        self.changes.invalidate();
+        self.changes.prompt = None;
+        self.disk = None;
+        self.approved = false;
+        self.status = Some(status.map(Arc::new));
+    }
+
+    pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+        if let Some(message) = self.commit.take() {
+            return Some(Action::Commit(message));
+        }
+        let action = self.changes.intent.take()?;
+        if let Action::Stage(i) = action
+            && !std::mem::take(&mut self.approved)
+        {
+            let data = self.status.as_ref()?.as_ref().ok()?;
+            if unsaved(&data.repository.root.join(&data.changes[i].path)) {
+                self.disk = Some(i);
+                return None;
+            }
+        }
+        Some(action)
+    }
+
+    pub(super) fn show(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>, icons: &mut file_icons::Icons) {
         self.visible = true;
         let snapshot = self.status.as_ref().and_then(|result| result.as_ref().ok());
         ui.horizontal(|ui| {
@@ -62,7 +121,9 @@ impl GitView {
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,
-                    Error::Cancelled | Error::Failed | Error::InvalidOutput => Text::GitFailed,
+                    Error::Identity | Error::Changed | Error::Cancelled | Error::Failed | Error::InvalidOutput => {
+                        Text::GitFailed
+                    }
                 };
                 ui.label(language.text(text));
                 self.refresh |= ui.button(language.text(Text::GitRetry)).clicked();
@@ -70,32 +131,69 @@ impl GitView {
             Some(Ok(data)) => {
                 if tree.root_path() != data.repository.root {
                     let label = language.text_with(Text::GitRoot, &[("path", &display_path(&data.repository.root))]);
-                    ui.add(Label::new(label).truncate());
+                    ui.add(Label::new(label.clone()).truncate()).on_hover_text(label);
                 }
                 if data.head.is_none() {
                     ui.label(language.text(Text::GitUnborn));
                 }
-                ui.horizontal(|ui| {
-                    ui.strong(language.text_with(Text::GitChanges, &[("count", &data.changes.len().to_string())]));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        self.refresh |= ui.button(language.text(Text::RefreshExplorer)).clicked();
+                if self.busy {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(language.text(Text::GitBusy));
+                        self.cancel |= ui.button(language.text(Text::Cancel)).clicked();
                     });
-                });
-                if self.partial_watch {
-                    ui.label(language.text(Text::GitWatchPartial));
-                }
-                if data.changes.is_empty() {
-                    ui.label(language.text(Text::GitClean));
-                    return;
-                }
-                let height = ui.spacing().interact_size.y;
-                ScrollArea::vertical()
-                    .id_salt(("git-changes", tree.root().id()))
-                    .show_rows(ui, height, data.changes.len(), |ui, range| {
-                        for change in &data.changes[range] {
-                            row(ui, language, change);
+                } else if let Some(text) = self.notice {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(language.text(text));
+                        if matches!(text, Text::GitChanged | Text::GitUnknown)
+                            && ui.button(language.text(Text::Continue)).clicked()
+                        {
+                            self.notice = None;
                         }
                     });
+                }
+                let prompt = self.disk.or(self.changes.prompt);
+                if let Some(i) = prompt {
+                    let disk = self.disk.is_some();
+                    ui.label(language.text(if disk { Text::GitDisk } else { Text::GitPartial }));
+                    ui.add(Label::new(display_path(&data.changes[i].path).into_owned()).truncate());
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(language.text(Text::GitStage)).clicked() {
+                            self.approved = disk;
+                            self.changes.intent = Some(Action::Stage(i));
+                        }
+                        if !disk && ui.button(language.text(Text::GitUnstage)).clicked() {
+                            self.changes.intent = Some(Action::Unstage(i));
+                        }
+                        if ui.button(language.text(Text::Cancel)).clicked()
+                            || ui.input(|i| i.key_pressed(eframe::egui::Key::Escape))
+                            || self.changes.intent.is_some()
+                        {
+                            self.disk = None;
+                            self.changes.prompt = None;
+                        }
+                    });
+                }
+                ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
+                    self.refresh |= self.changes.show(ui, language, data, icons, self.partial_watch);
+                    let id = eframe::egui::Id::unique((
+                        "git-message",
+                        tree.root().id(),
+                        &data.repository.git_dir,
+                        &data.branch,
+                        data.branch.is_none().then_some(&data.head),
+                    ));
+                    if let Some(message) = self.composer.show(
+                        ui,
+                        language,
+                        id,
+                        !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
+                            && !data.operation_pending
+                            && self.changes.staged > 0
+                            && !self.changes.conflicts,
+                    ) {
+                        self.commit = Some(message);
+                    }
+                });
             }
         }
     }
@@ -114,48 +212,4 @@ fn display_path(path: &Path) -> Cow<'_, str> {
         }));
     }
     text
-}
-
-fn row(ui: &mut Ui, language: Language, change: &Change) {
-    let palette = Palette::of(ui.ctx());
-    let color = if change.conflict || change.index == 'D' || change.worktree == 'D' {
-        palette.danger
-    } else if change.index == 'A' || change.worktree == '?' {
-        palette.success
-    } else {
-        palette.muted
-    };
-    let codes = if change.conflict {
-        "!".to_owned()
-    } else if change.worktree == '?' {
-        "U".to_owned()
-    } else {
-        format!("{}{}", change.index, change.worktree)
-    };
-    let path = display_path(&change.path);
-    let path = match &change.original {
-        Some(old) => format!("{} → {path}", display_path(old)),
-        None => path.into_owned(),
-    };
-    ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let status = ui.label(RichText::new(codes).monospace().color(color));
-            status.on_hover_text(if change.conflict {
-                language.text(Text::GitConflict).to_owned()
-            } else if change.worktree == '?' {
-                language.text(Text::GitUntracked).to_owned()
-            } else {
-                language.text_with(
-                    Text::GitStatusCodes,
-                    &[
-                        ("index", &change.index.to_string()),
-                        ("worktree", &change.worktree.to_string()),
-                    ],
-                )
-            });
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(Label::new(path).truncate());
-            });
-        });
-    });
 }

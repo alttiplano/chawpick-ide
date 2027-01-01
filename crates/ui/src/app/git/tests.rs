@@ -122,3 +122,37 @@ fn status_follows_external_changes_without_an_idle_timer() {
             .any(|f| f.path == std::path::Path::new("hidden/nested/sample"))
     );
 }
+
+#[test]
+fn closing_the_panel_keeps_the_write_and_reports_its_result() {
+    let dir = project_tempdir();
+    let project = open(dir.path());
+    let mut c = Coordinator::new(&Executor::default(), || {});
+    let mut view = GitView::default();
+    let ctx = egui::Context::default();
+    for (outcome, notice) in [
+        (Err(Error::Failed), Text::GitCommitError),
+        (Err(Error::Identity), Text::GitIdentity),
+        (Err(Error::Changed), Text::GitChanged),
+        (Err(Error::TimedOut), Text::GitUnknown),
+        (Ok(()), Text::GitCommitted),
+    ] {
+        c.bind(&mut view, project.tree());
+        let (tx, rx) = mpsc::sync_channel(1);
+        c.writing = Some(rx);
+        c.visible = true;
+        view.busy = true;
+        c.update(&ctx, &mut view, project.tree());
+        assert!(c.writing.is_some() && c.monitor.is_none());
+        tx.send(Completion {
+            commit: true,
+            outcome,
+            status: Err(Error::NoRepository),
+        })
+        .unwrap();
+        c.bind(&mut view, project.tree());
+        assert!(c.writing.is_none() && !view.busy);
+        assert_eq!(view.notice, Some(notice));
+        assert!(matches!(view.status, Some(Err(Error::NoRepository))));
+    }
+}

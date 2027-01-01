@@ -131,7 +131,20 @@ fn classify(repo: &Repository, event: &Event) -> u8 {
             } else if relative.starts_with("refs")
                 || matches!(
                     relative.to_str(),
-                    Some("HEAD" | "index" | "packed-refs" | "config" | "config.worktree")
+                    Some(
+                        "MERGE_HEAD"
+                            | "REBASE_HEAD"
+                            | "CHERRY_PICK_HEAD"
+                            | "REVERT_HEAD"
+                            | "rebase-apply"
+                            | "rebase-merge"
+                            | "sequencer"
+                            | "HEAD"
+                            | "index"
+                            | "packed-refs"
+                            | "config"
+                            | "config.worktree"
+                    )
                 )
             {
                 bits |= DIRTY;

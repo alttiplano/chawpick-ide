@@ -1,7 +1,7 @@
 use crate::{Error, ReadGit, Result};
 use std::{
     env,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -54,6 +54,12 @@ impl<'a> Git<'a> {
 
 impl ReadGit for Git<'_> {
     fn read(&self, dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        self.run(dir, args, &[], None)
+    }
+}
+
+impl Git<'_> {
+    pub(super) fn run(&self, dir: &Path, args: &[&str], paths: &[&Path], message: Option<String>) -> Result<Vec<u8>> {
         if (self.cancelled)() {
             return Err(Error::Cancelled);
         }
@@ -75,7 +81,12 @@ impl ReadGit for Git<'_> {
                 "core.fsmonitor=false",
             ])
             .args(args)
-            .stdin(Stdio::null())
+            .args(paths)
+            .stdin(if message.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(unix)]
@@ -84,24 +95,48 @@ impl ReadGit for Git<'_> {
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
         let mut child = cmd.spawn().map_err(|_| Error::Failed)?;
         let start = Instant::now();
-        let stdout = drain(child.stdout.take().unwrap(), LIMIT);
-        let stderr = drain(child.stderr.take().unwrap(), 4096);
+        // A long message must not block the supervisor or either output pipe.
+        let committing = message.is_some();
+        let input = message.map(|message| {
+            let mut pipe = child.stdin.take().unwrap();
+            thread::Builder::new()
+                .name("git-message".into())
+                .spawn(move || pipe.write_all(message.as_bytes()))
+        });
+        let stdout = drain(child.stdout.take().unwrap(), LIMIT, committing);
+        let stderr = drain(child.stderr.take().unwrap(), 4096, true);
         loop {
             let status = child.try_wait();
             let error = if (self.cancelled)() {
                 Error::Cancelled
-            } else if start.elapsed() >= TIMEOUT {
+            } else if start.elapsed() >= if committing { Duration::from_secs(120) } else { TIMEOUT } {
                 Error::TimedOut
-            } else if stdout.is_err() || stderr.is_err() || status.is_err() {
+            } else if input.as_ref().is_some_and(|job| job.is_err())
+                || stdout.is_err()
+                || stderr.is_err()
+                || status.is_err()
+            {
                 Error::Failed
             } else if let Ok(Some(status)) = status
+                && input
+                    .as_ref()
+                    .is_none_or(|job| job.as_ref().is_ok_and(thread::JoinHandle::is_finished))
                 && stdout.as_ref().is_ok_and(thread::JoinHandle::is_finished)
                 && stderr.as_ref().is_ok_and(thread::JoinHandle::is_finished)
             {
                 let out = stdout?.join().map_err(|_| Error::Failed)??;
                 let err = stderr?.join().map_err(|_| Error::Failed)??;
                 return if status.success() {
+                    if let Some(Ok(job)) = input {
+                        job.join().map_err(|_| Error::Failed)?.map_err(|_| Error::Failed)?;
+                    }
                     Ok(out)
+                } else if committing
+                    && (err.starts_with(b"Author identity unknown")
+                        || err.starts_with(b"Committer identity unknown")
+                        || err.starts_with(b"fatal: unable to auto-detect email address"))
+                {
+                    Err(Error::Identity)
                 } else if err.starts_with(b"fatal: not a git repository")
                     || err.starts_with(b"fatal: this operation must be run in a work tree")
                 {
@@ -127,12 +162,24 @@ impl ReadGit for Git<'_> {
 }
 
 // Drain both pipes concurrently. Never expose raw stderr or truncate a status record.
-fn drain(pipe: impl Read + Send + 'static, limit: u64) -> Result<thread::JoinHandle<Result<Vec<u8>>>> {
+fn drain(
+    mut pipe: impl Read + Send + 'static,
+    limit: u64,
+    discard_excess: bool,
+) -> Result<thread::JoinHandle<Result<Vec<u8>>>> {
     thread::Builder::new()
         .name("git-pipe".into())
         .spawn(move || {
             let mut data = Vec::new();
-            pipe.take(limit + 1).read_to_end(&mut data).map_err(|_| Error::Failed)?;
+            pipe.by_ref()
+                .take(limit + 1)
+                .read_to_end(&mut data)
+                .map_err(|_| Error::Failed)?;
+            if discard_excess && data.len() as u64 > limit {
+                // A verbose hook must not receive a broken pipe or turn success into a retry.
+                data.truncate(limit as usize);
+                std::io::copy(&mut pipe, &mut std::io::sink()).map_err(|_| Error::Failed)?;
+            }
             if data.len() as u64 > limit {
                 Err(Error::TooLarge)
             } else {
@@ -178,5 +225,38 @@ mod tests {
             Err(Error::MissingGit)
         );
         assert!(matches!(Git::new(dir.path(), &|| true), Err(Error::Cancelled)));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod write_tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn synthetic_commit_respects_stdin_hook_result_and_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("stand-in");
+        let git = Git {
+            executable: executable.clone(),
+            cancelled: &|| false,
+        };
+        for (script, expected) in [
+            (
+                "cat >/dev/null; echo 'Author identity unknown' >&2; exit 128",
+                Err(Error::Identity),
+            ),
+            ("cat >/dev/null; exit 1", Err(Error::Failed)),
+            ("cat; head -c 8192 /dev/zero >&2", Ok(())),
+        ] {
+            fs::write(&executable, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+            let text = "🌱 中文\n".repeat(10000);
+            let result = git.run(dir.path(), &["commit", "-F", "-"], &[], Some(text.clone()));
+            if let Ok(out) = &result {
+                assert!(out == text.as_bytes());
+            }
+            assert_eq!(result.map(drop), expected);
+        }
     }
 }

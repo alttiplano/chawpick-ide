@@ -323,6 +323,13 @@ impl App {
         self.search.sync_project(self.ide.search(), &self.project);
         self.git.bind(self.ide.git(), self.project.tree());
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.git
+            .dispatch(ui.ctx(), self.ide.git(), self.project.tree(), |path| {
+                self.editor
+                    .documents
+                    .iter()
+                    .any(|doc| doc.path() == path && !doc.is_saved())
+            });
         self.git.update(ui.ctx(), self.ide.git(), self.project.tree());
         self.search.update(
             ui.ctx(),

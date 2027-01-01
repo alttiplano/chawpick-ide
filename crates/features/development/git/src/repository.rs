@@ -10,6 +10,7 @@ pub struct Repository {
 
 #[derive(Debug)]
 pub struct Snapshot {
+    pub operation_pending: bool,
     pub repository: Repository,
     /// Absent on an unborn branch.
     pub head: Option<String>,
@@ -20,12 +21,13 @@ pub struct Snapshot {
     pub changes: Vec<Change>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
     pub original: Option<PathBuf>,
     /// Git porcelain v2 XY codes, including '.' for an unchanged side.
     pub index: char,
+    pub index_entry: Vec<u8>,
     pub worktree: char,
     pub conflict: bool,
 }
@@ -44,7 +46,20 @@ pub fn inspect(
         &repo.root,
         &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
     )?;
-    parse(repo, &bytes)
+    let mut snapshot = parse(repo, &bytes)?;
+    snapshot.operation_pending = [
+        "MERGE_HEAD",
+        "REBASE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-apply",
+        "rebase-merge",
+        "sequencer",
+        "index.lock",
+    ]
+    .iter()
+    .any(|name| snapshot.repository.git_dir.join(name).try_exists().unwrap_or(true));
+    Ok(snapshot)
 }
 
 pub(super) fn locate(git: &impl ReadGit, project: &Path) -> Result<Repository> {
@@ -95,6 +110,7 @@ fn parse(repository: Repository, bytes: &[u8]) -> Result<Snapshot> {
                 path: native_path(path)?,
                 original: None,
                 index: '.',
+                index_entry: Vec::new(),
                 worktree: '?',
                 conflict: false,
             });
@@ -112,7 +128,16 @@ fn parse(repository: Repository, bytes: &[u8]) -> Result<Snapshot> {
         let Some(&[index, worktree]) = fields.next() else {
             return Err(Error::InvalidOutput);
         };
-        let path = native_path(fields.nth(columns - 3).ok_or(Error::InvalidOutput)?)?;
+        // A staged blob or mode can change without a change to the XY codes.
+        let mut index_entry = Vec::new();
+        for column in 2..columns - 1 {
+            let value = fields.next().ok_or(Error::InvalidOutput)?;
+            if matches!(column, 4 | 7) && index != b'.' {
+                index_entry.extend_from_slice(value);
+                index_entry.push(0);
+            }
+        }
+        let path = native_path(fields.next().ok_or(Error::InvalidOutput)?)?;
         let original = if kind == b"2" {
             Some(native_path(records.next().ok_or(Error::InvalidOutput)?)?)
         } else {
@@ -122,13 +147,30 @@ fn parse(repository: Repository, bytes: &[u8]) -> Result<Snapshot> {
             path,
             original,
             index: index.into(),
+            index_entry,
             worktree: worktree.into(),
             conflict: kind == b"u",
         });
     }
+    // A staged deletion followed by recreation is also listed as untracked.
+    let deleted: std::collections::HashSet<_> = changes
+        .iter()
+        .filter(|c| c.index == 'D')
+        .map(|c| c.path.clone())
+        .collect();
+    if !deleted.is_empty() {
+        let mut recreated = std::collections::HashSet::new();
+        changes.retain(|c| !(c.worktree == '?' && deleted.contains(&c.path) && recreated.insert(c.path.clone())));
+        for c in &mut changes {
+            if recreated.contains(&c.path) {
+                c.worktree = 'M';
+            }
+        }
+    }
     let name = name.ok_or(Error::InvalidOutput)?;
     let oid = oid.ok_or(Error::InvalidOutput)?;
     Ok(Snapshot {
+        operation_pending: false,
         repository,
         head: (oid != "(initial)").then_some(oid),
         branch: (name != "(detached)").then_some(name),

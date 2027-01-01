@@ -1,8 +1,10 @@
 use crate::ide::GitView;
 use app_git::{Error, Monitor, Snapshot};
+use app_i18n::Text;
 use app_project::{DirectoryId, NodeId, Tree};
 use app_tasks::{Executor, Group, Priority};
 use eframe::egui;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     sync::{
         Arc,
@@ -18,8 +20,17 @@ struct Reading {
     monitor: Option<Monitor>,
 }
 
+struct Completion {
+    commit: bool,
+    outcome: Result<(), Error>,
+    status: Result<Snapshot, Error>,
+}
+
 pub(super) struct Coordinator {
     group: Group,
+    writes: Group,
+    cancel: Arc<AtomicBool>,
+    writing: Option<Receiver<Completion>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     root: Option<(NodeId, Option<DirectoryId>)>,
     pending: Option<Receiver<Reading>>,
@@ -33,6 +44,9 @@ pub(super) struct Coordinator {
 impl Coordinator {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            writes: executor.group(Priority::Interactive, 1),
+            writing: None,
+            cancel: Arc::default(),
             group: executor.group(Priority::Normal, 1),
             wake: Arc::new(wake),
             root: None,
@@ -46,6 +60,8 @@ impl Coordinator {
     }
 
     pub(super) fn reset(&mut self) {
+        self.writes.cancel();
+        self.writing = None;
         self.group.cancel();
         self.pending = None;
         self.monitor = None;
@@ -65,6 +81,35 @@ impl Coordinator {
             *view = GitView::default();
         }
         view.visible = false;
+        if let Some(rx) = &self.writing {
+            let result = match rx.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => Completion {
+                    commit: false,
+                    outcome: Err(Error::Cancelled),
+                    status: Err(Error::Failed),
+                },
+            };
+            self.writing = None;
+            view.replace(result.status);
+            view.busy = false;
+            view.notice = match result.outcome {
+                Ok(()) if result.commit => {
+                    view.committed();
+                    Some(Text::GitCommitted)
+                }
+                Ok(()) => None,
+                Err(Error::Identity) => Some(Text::GitIdentity),
+                Err(Error::Changed) => Some(Text::GitChanged),
+                Err(Error::TimedOut | Error::Cancelled) => Some(Text::GitUnknown),
+                Err(_) if result.commit => Some(Text::GitCommitError),
+                Err(_) => Some(Text::GitIndexError),
+            };
+            if self.monitor.is_none() {
+                view.refresh = true;
+            }
+        }
         if let Some(rx) = &self.pending {
             let result = match rx.try_recv() {
                 Ok(result) => result,
@@ -77,18 +122,89 @@ impl Coordinator {
             self.pending = None;
             self.monitor = result.monitor;
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);
-            view.status = Some(result.status);
+            view.replace(result.status);
         }
+    }
+
+    pub(super) fn dispatch(
+        &mut self,
+        ctx: &egui::Context,
+        view: &mut GitView,
+        tree: Option<&Tree>,
+        unsaved: impl FnOnce(&std::path::Path) -> bool,
+    ) {
+        if std::mem::take(&mut view.cancel) {
+            self.cancel.store(true, Ordering::Release);
+        }
+        let Some(action) = view.take_action(unsaved) else {
+            return;
+        };
+        let (Some(tree), Some(Ok(review))) = (tree, &view.status) else {
+            return;
+        };
+        if self.writing.is_some() || !view.visible || self.root != Some((tree.root().id(), tree.directory_id())) {
+            return;
+        }
+        self.cancel = Arc::default();
+        let cancel = self.cancel.clone();
+        let commit = matches!(action, app_git::Action::Commit(_));
+        let review = review.clone();
+        let path = tree.root_path().to_owned();
+        let wake = self.wake.clone();
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.group.cancel();
+        self.pending = None;
+        self.deadline = None;
+        view.notice = None;
+        if self
+            .writes
+            .submit(move |token| {
+                let cancelled = || token.cancelled();
+                let outcome = app_git::apply(&path, &review, action, &|| {
+                    cancelled() || cancel.load(Ordering::Acquire)
+                });
+                let status = app_git::inspect(&path, &cancelled, |_| {});
+                if tx
+                    .send(Completion {
+                        commit,
+                        outcome,
+                        status,
+                    })
+                    .is_ok()
+                {
+                    wake();
+                }
+            })
+            .is_ok()
+        {
+            self.writing = Some(rx);
+            view.busy = true;
+        } else {
+            view.notice = Some(if commit {
+                Text::GitCommitError
+            } else {
+                Text::GitIndexError
+            });
+            view.refresh = true;
+        }
+        ctx.request_repaint();
     }
 
     pub(super) fn update(&mut self, ctx: &egui::Context, view: &mut GitView, tree: Option<&Tree>) {
         let Some(tree) = tree.filter(|_| view.visible && self.root.is_some()) else {
             if self.visible {
-                self.reset();
-                *view = GitView::default();
+                self.group.cancel();
+                self.pending = None;
+                self.deadline = None;
+                self.monitor = None;
+                self.visible = false;
+                view.hide();
             }
             return;
         };
+        if self.writing.is_some() {
+            return;
+        }
         let focused = ctx.input(|i| i.focused);
         let manual = std::mem::take(&mut view.refresh);
         let immediate = manual || !self.visible || (focused && !self.focused);
