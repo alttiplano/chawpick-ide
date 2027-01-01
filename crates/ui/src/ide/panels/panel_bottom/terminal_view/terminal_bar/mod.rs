@@ -69,7 +69,7 @@ pub(super) fn show(
             ui.painter().vline(divider.center().x, divider.y_range(), (1., color));
             if compact && multiple {
                 let trigger = button(ui, lang, Text::TerminalSessions);
-                if let Some(action) = view.compact.show(&trigger, |ui, focus| {
+                if let Some(action) = view.compact.show(&trigger, egui::RectAlign::TOP_END, |ui, focus| {
                     session_list::show(ui, lang, &view.sessions.tabs, view.sessions.selected, Some(focus))
                 }) {
                     view.action = Some(action);
@@ -86,7 +86,7 @@ pub(super) fn show(
             if trigger.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger)) {
                 view.action = Some(TerminalAction::Discover);
             }
-            if let Some(action) = view.picker.show(&trigger, |ui, focus| {
+            if let Some(action) = view.picker.show(&trigger, egui::RectAlign::BOTTOM_END, |ui, focus| {
                 let choice = shell_picker::choices(ui, lang, &view.shells, view.searching, focus);
                 if !multiple && let Some(id) = view.sessions.selected {
                     ui.separator();
@@ -154,6 +154,19 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
                 ui.painter()
                     .line_segment([point, c + vec2(x * corner, y * end)], stroke);
             }
+        }
+        Text::TerminalClose => {
+            let stroke = (1.2, ink);
+            let segment = |a, b, x, y| ui.painter().line_segment([c + vec2(a, b), c + vec2(x, y)], stroke);
+            segment(-6., -4., 6., -4.);
+            segment(-2., -4., -2., -6.);
+            segment(-2., -6., 2., -6.);
+            segment(2., -6., 2., -4.);
+            for side in [-1., 1.] {
+                segment(side * 4.5, -4., side * 3.8, 6.);
+                segment(side * 1.5, -1.5, side * 1.5, 3.5);
+            }
+            segment(-3.8, 6., 3.8, 6.);
         }
         Text::TerminalSessions => {
             for y in [-4., 0., 4.] {

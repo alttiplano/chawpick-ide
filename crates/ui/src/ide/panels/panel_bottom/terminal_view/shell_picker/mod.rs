@@ -59,6 +59,7 @@ impl Picker {
     pub fn show(
         &mut self,
         trigger: &Response,
+        align: egui::RectAlign,
         contents: impl FnOnce(&mut Ui, &mut bool) -> Option<TerminalAction>,
     ) -> Option<TerminalAction> {
         let pointer = trigger.clicked_by(PointerButton::Primary);
@@ -67,7 +68,7 @@ impl Picker {
         }
         let mut escape = false;
         let action = Popup::menu(trigger)
-            .align(egui::RectAlign::TOP_END)
+            .align(align)
             .width(196.)
             .show(|ui| {
                 ui.set_width(196.);

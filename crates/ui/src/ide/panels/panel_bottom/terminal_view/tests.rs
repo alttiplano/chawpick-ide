@@ -231,6 +231,7 @@ fn session_list_only_appears_with_two_open_shells() {
         assert!(matches!(view.action.take(), Some(TerminalAction::Discover)));
         view.shells.push("fish".into());
         let widgets = draw(&mut view, vec![]);
+        assert!(find(&widgets, "fish (Default)").rect.top() >= picker.rect.bottom());
         let close = find(&widgets, lang.text(Text::TerminalClose)).rect.center();
         for down in [true, false] {
             draw(&mut view, pointer(close, Some(down)));
@@ -251,7 +252,7 @@ fn shell_menu_separates_pointer_and_keyboard_focus() {
         let mut action = None;
         window.frame(events, |ui| {
             let trigger = shell_picker::trigger(ui, lang, Some("fish"), ui.available_width());
-            action = picker.show(&trigger, |ui, focus| {
+            action = picker.show(&trigger, egui::RectAlign::BOTTOM_END, |ui, focus| {
                 shell_picker::choices(ui, lang, &shells, false, focus)
             });
             button = Some(trigger);
