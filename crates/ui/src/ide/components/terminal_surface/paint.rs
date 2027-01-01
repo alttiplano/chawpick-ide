@@ -176,19 +176,17 @@ impl Rows {
         }
         if let Some((x, y)) = screen.cursor {
             let rect = Rect::from_min_size(grid.position(x.into(), y.into()), grid.cell);
-            let blue = Accent::Blue.color(theme);
+            let accent = Accent::current(ui.ctx());
             if focus {
-                painter.rect_filled(rect, 0., blue);
+                painter.rect_filled(rect, 0., accent.color(theme));
                 // Reuse the shaped run so the block never covers the character under it.
                 if let Some((pos, text)) = cursor_text {
-                    painter.with_clip_rect(rect).galley_with_override_text_color(
-                        pos,
-                        text,
-                        Accent::Blue.on_color(theme),
-                    );
+                    painter
+                        .with_clip_rect(rect)
+                        .galley_with_override_text_color(pos, text, accent.on_color(theme));
                 }
             } else {
-                painter.rect_stroke(rect, 0., Stroke::new(1., blue), StrokeKind::Inside);
+                painter.rect_stroke(rect, 0., Stroke::new(1., accent.color(theme)), StrokeKind::Inside);
             }
         }
     }

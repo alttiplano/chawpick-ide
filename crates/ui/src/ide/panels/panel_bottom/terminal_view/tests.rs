@@ -384,18 +384,19 @@ fn cursor_and_session_rows_distinguish_focus_from_hover() {
         window.set_theme(theme);
         let mut view = running_shell();
         let mut draw = |events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
-        let blue = Accent::Blue.color(theme);
+        Accent::Green.apply(window.context());
+        let color = Accent::Green.color(theme);
         let inactive = draw(vec![]);
         let outline = inactive
             .shapes
             .iter()
             .find_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.stroke.color == blue && r.fill == egui::Color32::TRANSPARENT => Some(r.rect),
+                egui::Shape::Rect(r) if r.stroke.color == color && r.fill == egui::Color32::TRANSPARENT => Some(r.rect),
                 _ => None,
             })
             .unwrap();
         assert!(draw(vec![]).shapes.iter().any(|s| matches!(&s.shape,
-            egui::Shape::Rect(r) if r.rect == outline && r.fill == blue)));
+            egui::Shape::Rect(r) if r.rect == outline && r.fill == color)));
         let mut view = shell_view(&["fish", "bash"]);
         let mut draw = |events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
         let widgets = draw(vec![]).widgets;
