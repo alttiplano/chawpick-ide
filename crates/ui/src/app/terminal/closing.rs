@@ -87,7 +87,7 @@ impl Terminals {
 
     fn finish_close(&mut self, id: SessionId) {
         self.sessions.close(id);
-        self.view.bottom.sessions.close(id);
+        self.view.bottom.close(id);
         self.view.code.close(id);
     }
 
@@ -315,6 +315,7 @@ mod tests {
         terminals.request_close(agent, &ctx);
         terminals.resolve(true, true, &ctx);
         assert_eq!(terminals.sessions.state(agent), Some(State::Closing));
+        assert!(terminals.view.bottom.action.is_none());
         assert!(terminals.view.code.sessions.selected.is_none());
         assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
         terminals.request_close(a, &ctx);
@@ -325,6 +326,18 @@ mod tests {
         assert_eq!(terminals.sessions.state(a), Some(State::Closing));
         assert_eq!(terminals.sessions.state(b), Some(State::Starting));
         assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
+        assert!(terminals.view.bottom.action.is_none());
+        terminals.request_close(b, &ctx);
+        terminals.resolve(false, true, &ctx);
+        assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
+        assert!(terminals.view.bottom.action.is_none());
+        terminals.request_close(b, &ctx);
+        terminals.resolve(true, true, &ctx);
+        assert!(terminals.view.bottom.sessions.selected.is_none());
+        assert!(matches!(
+            terminals.view.bottom.action,
+            Some(crate::ide::TerminalAction::Hide)
+        ));
         drop(release);
         terminals.shutdown();
     }

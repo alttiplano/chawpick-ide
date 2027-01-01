@@ -21,6 +21,57 @@ fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
 }
 
 #[test]
+fn bottom_panel_requests_one_shell_per_opening_only_when_ready() {
+    let (_dir, project) = crate::ide::tests::active_project();
+    let mut panels = Panels::default();
+    let mut terminal = TerminalPanels::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (theme, size) in [
+        (egui::Theme::Light, crate::INITIAL_SIZE),
+        (egui::Theme::Dark, crate::MIN_SIZE),
+    ] {
+        window.set_theme(theme);
+        window.resize(size, 1., 1.);
+        let draw = |panels: &mut Panels, terminal: &mut TerminalPanels, tree| {
+            window.frame(vec![], |ui| {
+                panels.show(
+                    ui,
+                    Language::English,
+                    Mode::Code,
+                    tree,
+                    &mut Default::default(),
+                    terminal,
+                );
+            });
+            terminal.bottom.action.take()
+        };
+        terminal.bottom.enabled = true;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        panels.visibility.toggle(app_preferences::Panel::Bottom);
+        assert!(draw(&mut panels, &mut terminal, None).is_none());
+        terminal.bottom.enabled = false;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        terminal.bottom.enabled = true;
+        assert!(matches!(
+            draw(&mut panels, &mut terminal, project.tree()),
+            Some(TerminalAction::New)
+        ));
+        for _ in 0..3 {
+            assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        }
+        terminal.bottom.searching = true;
+        panels.visibility.bottom = false;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        panels.visibility.bottom = true;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        terminal.bottom.searching = false;
+        terminal.bottom.action = Some(TerminalAction::Hide);
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        assert!(!panels.visibility.bottom);
+    }
+}
+
+#[test]
 fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
     let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
     let mut panels = Panels::default();

@@ -2,8 +2,9 @@ use super::*;
 use crate::test_support::{Window, find};
 use app_terminal::Update;
 use app_window::test_support::pointer;
+
 #[test]
-fn layout_never_launches_and_folder_selection_precedes_a_shell() {
+fn toolbar_adds_shells_and_empty_projects_offer_folder_selection() {
     let window = Window::new(egui::vec2(360., 120.), 1., 1.);
     for project in [false, true] {
         let mut view = TerminalView {
@@ -13,6 +14,11 @@ fn layout_never_launches_and_folder_selection_precedes_a_shell() {
         let lang = Language::Spanish;
         let widgets = window.frame(vec![], |ui| view.show(ui, lang, project));
         assert!(view.action.is_none());
+        let new = lang.text(Text::TerminalNew);
+        assert_eq!(
+            widgets.iter().filter(|widget| widget.text == new).count(),
+            usize::from(project)
+        );
         let button = find(
             &widgets,
             lang.text(if project { Text::TerminalNew } else { Text::OpenFolder }),
@@ -30,7 +36,32 @@ fn layout_never_launches_and_folder_selection_precedes_a_shell() {
 }
 
 #[test]
-fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layout() {
+fn failed_discovery_waits_for_manual_retry() {
+    let window = Window::new(egui::vec2(360., 120.), 1., 1.);
+    let lang = Language::English;
+    let mut view = TerminalView {
+        enabled: true,
+        ..Default::default()
+    };
+    view.set_visible(true);
+    assert!(matches!(view.action.take(), Some(TerminalAction::New)));
+    view.sessions.error = Some(Text::TerminalFailed);
+    let draw = |view: &mut TerminalView, events| {
+        window.frame(events, |ui| {
+            view.set_visible(true);
+            view.show(ui, lang, true);
+        })
+    };
+    let widgets = draw(&mut view, vec![]);
+    assert!(view.action.is_none());
+    let retry = find(&widgets, lang.text(Text::TryAgain)).rect.center();
+    for down in [true, false] {
+        draw(&mut view, pointer(retry, Some(down)));
+    }
+    assert!(matches!(view.action, Some(TerminalAction::New)));
+}
+
+fn shell_view(names: &[&str]) -> TerminalView {
     use app_terminal::{Program, Sessions, Target};
     let executor = app_tasks::Executor::default();
     let mut sessions = Sessions::new(&executor, || {});
@@ -49,7 +80,7 @@ fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layo
         enabled: true,
         ..Default::default()
     };
-    for name in ["bash", "bash", "sh"] {
+    for &name in names {
         let id = sessions
             .open(Target::Shell, Program::new("./missing"), Default::default())
             .unwrap();
@@ -63,11 +94,58 @@ fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layo
             name.into(),
         );
     }
+    view
+}
+
+#[test]
+fn opening_focuses_the_selected_shell_once_and_accepts_typing_without_a_click() {
+    let window = Window::new(egui::vec2(540., 200.), 1., 1.);
+    let mut view = shell_view(&["shell"]);
+    let tab = &mut view.sessions.tabs[0];
+    tab.update.state = State::Running(app_terminal::Activity::Unknown);
+    tab.update.screen = Some(std::sync::Arc::new(app_terminal::Screen {
+        size: app_terminal::Size {
+            rows: 1,
+            ..Default::default()
+        },
+        rows: vec![Default::default()],
+        wrapped: vec![false],
+        cursor: Some((0, 0)),
+        history_rows: 0,
+        alternate: false,
+        bracketed_paste: false,
+        mouse_tracking: false,
+        focus_reporting: false,
+        application_cursor: false,
+        keyboard_flags: 0,
+    }));
+    for _ in 0..2 {
+        let draw = |view: &mut TerminalView, events| {
+            let mut consumed = false;
+            window.frame(events, |ui| {
+                view.set_visible(true);
+                view.show(ui, Language::English, true);
+                consumed = ui.input(|i| !i.events.iter().any(|e| matches!(e, egui::Event::Text(_))));
+            });
+            consumed
+        };
+        draw(&mut view, vec![]);
+        assert!(draw(&mut view, vec![egui::Event::Text("a".into())]));
+        view.sessions.tabs[0].surface.hide(window.context());
+        assert!(!draw(&mut view, vec![egui::Event::Text("b".into())]));
+        assert!(view.action.is_none());
+        view.set_visible(false);
+    }
+}
+
+#[test]
+fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layout() {
+    let mut view = shell_view(&["bash", "bash", "sh"]);
     let [a, b, c] = std::array::from_fn(|i| view.sessions.tabs[i].update.id);
     assert_eq!(view.sessions.tabs[1].name, "bash 2");
     assert_eq!(view.sessions.selected, Some(c));
     view.sessions.select(b);
-    view.sessions.close(a);
+    view.close(a);
     assert_eq!(view.sessions.selected, Some(b));
     let mut window = Window::new(egui::vec2(540., 200.), 1., 1.);
     for lang in Language::ALL {
@@ -85,9 +163,14 @@ fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layo
             }
         }
     }
-    view.sessions.close(b);
+    view.close(b);
     assert_eq!(view.sessions.selected, Some(c));
-    view.sessions.close(c);
+    assert!(view.action.is_none());
+    view.close(c);
+    assert!(matches!(view.action.take(), Some(TerminalAction::Hide)));
+    view.set_visible(false);
+    view.set_visible(true);
+    assert!(matches!(view.action.take(), Some(TerminalAction::New)));
     assert_eq!(view.sessions.selected, None);
 }
 

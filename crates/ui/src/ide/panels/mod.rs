@@ -204,7 +204,8 @@ impl Panels {
             );
         }
 
-        if self.visibility.bottom {
+        terminal.bottom.set_visible(self.visibility.bottom && tree.is_some());
+        if self.visibility.bottom && !matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
             panel_bottom::show(
                 ui,
                 language,
@@ -213,11 +214,12 @@ impl Panels {
                 &mut terminal.bottom,
                 tree.is_some(),
             );
-            if matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
-                terminal.bottom.action = None;
-                self.visibility.bottom = false;
-                ui.ctx().request_repaint();
-            }
+        }
+        if matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
+            terminal.bottom.action = None;
+            terminal.bottom.set_visible(false);
+            self.visibility.bottom = false;
+            ui.ctx().request_repaint();
         }
         panel_action
     }

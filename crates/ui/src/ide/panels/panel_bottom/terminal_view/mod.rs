@@ -26,11 +26,38 @@ pub(crate) struct TerminalView {
     pub enabled: bool,
     pub shells: Vec<PathBuf>,
     pub searching: bool,
+    opened: bool,
     picker: shell_picker::Picker,
     compact: shell_picker::Picker,
 }
 
 impl TerminalView {
+    pub(in crate::ide::panels) fn set_visible(&mut self, visible: bool) {
+        if !visible {
+            self.opened = false;
+        } else if self.enabled && !self.opened {
+            // One attempt per opening, even if discovery fails or the shell exits.
+            self.opened = true;
+            if let Some(id) = self.sessions.selected {
+                self.sessions.select(id);
+            } else if self.action.is_none() && !self.searching {
+                self.action = Some(TerminalAction::New);
+            }
+        }
+    }
+
+    pub fn close(&mut self, id: SessionId) {
+        let selected = self.sessions.selected == Some(id);
+        self.sessions.close(id);
+        if selected {
+            if let Some(next) = self.sessions.selected {
+                self.sessions.select(next);
+            } else {
+                self.action = Some(TerminalAction::Hide);
+            }
+        }
+    }
+
     pub(super) fn show(&mut self, ui: &mut egui::Ui, lang: Language, project: bool) {
         ui.add_enabled_ui(self.enabled, |ui| {
             let compact = ui.available_width() < 340.;
@@ -45,22 +72,17 @@ impl TerminalView {
                 });
             }
             if self.sessions.selected.is_none() {
-                let key = if !project {
-                    Text::OpenFolder
+                if !project {
+                    if ui
+                        .add(egui::Button::new(lang.text(Text::OpenFolder)).truncate())
+                        .clicked()
+                    {
+                        self.action = Some(TerminalAction::Folder);
+                    }
                 } else if self.searching {
-                    Text::TerminalSearching
-                } else {
-                    Text::TerminalNew
-                };
-                if ui
-                    .add_enabled(!self.searching, egui::Button::new(lang.text(key)).truncate())
-                    .clicked()
-                {
-                    self.action = Some(if project {
-                        TerminalAction::New
-                    } else {
-                        TerminalAction::Folder
-                    });
+                    ui.add(egui::Label::new(lang.text(Text::TerminalSearching)).truncate());
+                } else if self.sessions.error.is_some() && ui.button(lang.text(Text::TryAgain)).clicked() {
+                    self.action = Some(TerminalAction::New);
                 }
                 return;
             }
