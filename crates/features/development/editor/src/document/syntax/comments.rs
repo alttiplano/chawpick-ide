@@ -67,6 +67,7 @@ fn fallback(
                 && !text.contains('`')
                 && !text.contains("R\"")
                 && !text.contains("\\\n")
+                && !text.contains("\\\r\n")
                 && !text.contains("@\"") =>
         {
             "//"
@@ -75,12 +76,14 @@ fn fallback(
     };
     let mut ends = vec![None; ranges.len()];
     let mut offset = 0;
+    let mut continued = false;
     for line in text.split_inclusive('\n') {
         if cancelled() {
             return None;
         }
         let end = offset + line.len();
-        if line.trim_start().starts_with(prefix) {
+        // A continued value can make a comment-looking line part of the value.
+        if !continued && line.trim_start().starts_with(prefix) {
             let first = ranges.partition_point(|r| r.start < offset);
             for (i, r) in ranges.iter().enumerate().skip(first).take_while(|(_, r)| r.start < end) {
                 if r.end <= end {
@@ -88,6 +91,7 @@ fn fallback(
                 }
             }
         }
+        continued = line.trim_end_matches(['\r', '\n']).ends_with('\\');
         offset = end;
     }
     Some(ends)
@@ -117,6 +121,13 @@ mod tests {
             ("a.ini", "key=; TODO\n  ; TODO", vec![false, true]),
             ("a.c", "puts(\"// TODO\");\n // TODO", vec![false, true]),
             ("a.sh", "cat <<END\n# TODO\nEND", vec![false]),
+            ("a.c", "char *s = \"a\\\r\n// TODO text\";", vec![false]),
+            (
+                "a.properties",
+                "key=value\\\n# TODO value\n# TODO real",
+                vec![false, true],
+            ),
+            ("a.sh", "echo value\\\n# TODO value", vec![false]),
             ("a.txt", "// TODO", vec![false]),
         ] {
             let text = format!("{}{source}", "\n".repeat(4000));

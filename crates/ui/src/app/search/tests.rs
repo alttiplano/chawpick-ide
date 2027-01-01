@@ -305,3 +305,60 @@ fn todo_coalesces_editor_changes_and_reuses_unaffected_paths() {
     assert_eq!(view.todo.items[0].description, "saved");
     assert!(Arc::ptr_eq(&stable, &view.todo.items[1]));
 }
+
+#[test]
+fn visible_todo_follows_native_create_edit_rename_and_delete() {
+    use std::fs;
+    let dir = crate::test_support::project_tempdir();
+    let (tx, rx) = mpsc::channel();
+    let wake = move || {
+        let _ = tx.send(());
+    };
+    let mut project = app_project::Session::with_notifications(wake.clone());
+    project.open(&[dir.path().into()], wake.clone());
+    let timeout = Duration::from_secs(5);
+    // Wait for both the initial listing and the native subscription.
+    for _ in 0..2 {
+        rx.recv_timeout(timeout).unwrap();
+        project.poll();
+    }
+    assert!(!project.tree().unwrap().stale());
+    let mut coordinator = Coordinator::new(&Executor::default(), wake);
+    let ctx = egui::Context::default();
+    let docs = Documents::default();
+    let mut view = Search::default();
+    coordinator.begin(&mut view, project.tree());
+    view.visible = true;
+    view.todo.open = true;
+    let mut expect = |expected: Option<(&str, &str)>| {
+        let start = Instant::now();
+        loop {
+            project.poll();
+            coordinator.update(&ctx, &mut view, project.tree(), &docs, Instant::now());
+            let items = &view.todo.items;
+            if view.todo.status == SearchStatus::Done(Outcome::Complete { skipped: 0 })
+                && match expected {
+                    None => items.is_empty(),
+                    Some((path, text)) => {
+                        items.len() == 1 && items[0].path.ends_with(path) && items[0].description == text
+                    }
+                }
+            {
+                break;
+            }
+            assert!(start.elapsed() < timeout, "waiting for {expected:?}");
+            let _ = rx.recv_timeout(DELAY);
+        }
+    };
+    expect(None);
+    let source = dir.path().join("a.rs");
+    let target = dir.path().join("b.rs");
+    fs::write(&source, "// TODO: first").unwrap();
+    expect(Some(("a.rs", "first")));
+    fs::write(&source, "// TODO: other").unwrap();
+    expect(Some(("a.rs", "other")));
+    fs::rename(source, &target).unwrap();
+    expect(Some(("b.rs", "other")));
+    fs::remove_file(target).unwrap();
+    expect(None);
+}

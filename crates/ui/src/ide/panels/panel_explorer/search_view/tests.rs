@@ -210,3 +210,54 @@ fn todo_only_requests_animation_while_open_busy_and_motion_is_enabled() {
         }
     }
 }
+
+#[test]
+fn scrolling_either_list_leaves_the_other_in_place() {
+    let (_dir, project) = active_project();
+    let tree = project.tree().unwrap();
+    std::fs::write(tree.root_path().join("a.rs"), "// TODO").unwrap();
+    let version = Version::Disk(tree.files().read("a.rs".as_ref(), 100, || false).unwrap().version);
+    let window = Window::new(vec2(294., 480.), 1., 1.);
+    let mut search = Search {
+        text: "hit".into(),
+        ..Default::default()
+    };
+    search.append(vec![group("a.rs", 100, version)]);
+    search.todo.open = true;
+    for line in 1..=100 {
+        search.todo.items.push(std::sync::Arc::new(app_search::Task {
+            path: std::path::Path::new("a.rs").into(),
+            version,
+            line,
+            range: line * 10..line * 10 + 4,
+            description: "Review".into(),
+        }));
+    }
+    let mut draw = |events| {
+        let widgets = window.frame(events, |ui| {
+            search.show(ui, Language::English, Some(tree), &mut Icons::default());
+        });
+        (find(&widgets, "a.rs").rect, find(&widgets, "Review  a.rs:1").rect)
+    };
+    let scroll = |pos| {
+        vec![
+            Event::PointerMoved(pos),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -6.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    let (upper, lower) = draw(vec![]);
+    draw(scroll(upper.center()));
+    let (moved, still) = draw(vec![]);
+    assert!(moved.top() < upper.top());
+    assert_eq!(still.top(), lower.top());
+    draw(scroll(lower.center()));
+    let (still, moved_again) = draw(vec![]);
+    assert_eq!(still.top(), moved.top());
+    assert!(moved_again.top() < lower.top());
+}
