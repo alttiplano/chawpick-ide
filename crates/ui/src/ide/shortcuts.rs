@@ -4,13 +4,6 @@ use app_preferences::{Binding, Controls, Shortcut};
 use app_project::EditKind;
 use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Ui};
 
-// Delete is a fixed workspace command outside the character-based shortcut store.
-pub(super) const CLOSE_PROJECT: &str = if cfg!(target_os = "macos") {
-    "⌘+Delete"
-} else {
-    "Ctrl+Delete"
-};
-
 fn close_chord(key: Key, modifiers: Modifiers, mac: bool) -> bool {
     !modifiers.alt
         && !modifiers.shift

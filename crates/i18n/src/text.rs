@@ -35,6 +35,7 @@ texts! {
     ShowRightPanel,
     OpenFolder,
     CloseProject,
+    ResetPanelSizes,
     RestartIde,
     RestartFromUpdate,
     RestartFailed,

@@ -99,22 +99,22 @@ pub(super) fn row(ui: &mut Ui, label: &str, inset: f32) -> Response {
     response
 }
 
-pub(super) fn close_project(ui: &mut Ui, label: &str) -> Response {
-    let close = row(ui, label, 32.);
-    let palette = Palette::of(ui.ctx());
-    app_design::components::paint_close_icon(
-        ui.painter(),
-        close.rect.left_center() + vec2(15., 0.),
-        palette.foreground,
+pub(super) fn reset_sizes(ui: &mut Ui, label: &str, icon: &mut Option<egui::TextureHandle>) -> Response {
+    let response = row(ui, label, 32.);
+    let center = response.rect.left_center() + vec2(15., 0.);
+    crate::ide::svg::paint_icon(
+        ui,
+        icon,
+        title_icon!("left/reset-panel-sizes.svg"),
+        16.,
+        egui::Rect::from_center_size(center, vec2(16., 16.)),
+        if ui.is_enabled() {
+            super::Accent::of(ui.ctx())
+        } else {
+            Palette::of(ui.ctx()).foreground
+        },
     );
-    ui.painter().text(
-        close.rect.right_center() - vec2(8., 0.),
-        Align2::RIGHT_CENTER,
-        crate::ide::shortcuts::CLOSE_PROJECT,
-        egui::TextStyle::Body.resolve(ui.style()),
-        palette.muted,
-    );
-    close
+    response
 }
 
 pub(super) fn refresh(ui: &Ui, center: Pos2) {

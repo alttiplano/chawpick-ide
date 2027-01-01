@@ -27,6 +27,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::RestartUnsaved => "Guarda los cambios pendientes antes de reiniciar el IDE.",
         Text::RestartSession => "Para reiniciar necesitas una sesión y un perfil guardados.",
         Text::CloseProject => "Cerrar proyecto",
+        Text::ResetPanelSizes => "Restablecer tamaño de paneles",
         Text::DropFolderHint => "o suelta una carpeta aquí",
         Text::DropFolderToOpen => "Suelta la carpeta para abrirla",
         Text::RecentProjects => "Proyectos recientes",

@@ -41,7 +41,7 @@ pub(super) struct OverlayView<'a> {
 }
 
 pub(super) struct MenuSelection<'a> {
-    pub project_open: bool,
+    pub panel_sizes: app_preferences::PanelSizes,
     pub voice: Option<&'a str>,
     pub explorer_side: app_preferences::ExplorerSide,
 }

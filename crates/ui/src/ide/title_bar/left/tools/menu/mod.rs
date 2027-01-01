@@ -9,7 +9,7 @@ use app_preferences::{AccentChoice, ExplorerSide, ThemeChoice};
 use eframe::egui::{self, Key, Pos2, Response, Sense, Ui, pos2, vec2};
 
 use crate::ide::{
-    Clicked, ProjectAction,
+    Clicked,
     title_bar::{MenuSelection, surface},
 };
 
@@ -135,13 +135,22 @@ impl Menu {
                         style::heading(ui, language.text(Text::LanguageAndVoice));
                         let row = self.picker.rows(ui, language, selected.voice, &mut buttons);
                         ui.separator();
-                        if selected.project_open {
-                            let close = style::close_project(ui, language.text(Text::CloseProject));
-                            if close.clicked() {
-                                action = Some(Clicked::Project(ProjectAction::Close));
-                                on_close(&close);
-                            }
-                            buttons.push(close);
+                        let customized = selected.panel_sizes != app_preferences::PanelSizes::default();
+                        let reset = ui
+                            .add_enabled_ui(customized, |ui| {
+                                style::reset_sizes(
+                                    ui,
+                                    language.text(Text::ResetPanelSizes),
+                                    &mut self.icons.reset_sizes,
+                                )
+                            })
+                            .inner;
+                        if reset.clicked() {
+                            action = Some(Clicked::ResetPanelSizes);
+                            on_close(&reset);
+                        }
+                        if reset.enabled() {
+                            buttons.push(reset);
                         }
                         if updates {
                             let check = style::row(ui, language.text(Text::CheckForUpdates), 32.);
@@ -167,10 +176,7 @@ impl Menu {
         let (selection, inside) = self
             .picker
             .overlay(ui, language, selected.voice, &row, panel.response.rect);
-        if matches!(
-            action,
-            Some(Clicked::Project(ProjectAction::Close) | Clicked::SetAccent(_))
-        ) {
+        if matches!(action, Some(Clicked::ResetPanelSizes | Clicked::SetAccent(_))) {
             self.open = false;
             if close_by_keyboard {
                 surface::restore_menu_focus(&trigger);
@@ -195,6 +201,7 @@ struct AppearanceIcons {
     sun: Option<egui::TextureHandle>,
     agents_left: Option<egui::TextureHandle>,
     agents_right: Option<egui::TextureHandle>,
+    reset_sizes: Option<egui::TextureHandle>,
 }
 
 fn appearance(

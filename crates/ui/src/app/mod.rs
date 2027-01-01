@@ -347,6 +347,10 @@ impl App {
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
             }
+            Some(Clicked::ResetPanelSizes) => {
+                self.preference_store.set_panel_sizes(Default::default());
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::SetExplorerSide(side)) => {
                 self.preference_store.set_explorer_side(side);
                 ui.ctx().request_repaint();

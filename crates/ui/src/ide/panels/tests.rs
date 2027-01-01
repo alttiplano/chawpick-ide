@@ -132,7 +132,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
         }
     );
     drop(store);
-    let restored = PreferenceStore::load_from(path);
+    let mut restored = PreferenceStore::load_from(path.clone());
     let mut panels = Panels {
         sizes: restored.preferences().panel_sizes,
         explorer_anchor: Some(900.),
@@ -154,6 +154,25 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     panels.visibility.left = true;
     panels.visibility.bottom = true;
     assert_eq!(draw(&window, &mut panels, vec![]), swapped);
+
+    restored.set_panel_sizes(PanelSizes::default());
+    panels.sizes = restored.preferences().panel_sizes;
+    let reset = draw(&window, &mut panels, vec![]);
+    assert_eq!(
+        reset.left(),
+        if app_window::frame::NATIVE_TITLE_BAR {
+            294.
+        } else {
+            300.
+        }
+    );
+    assert_eq!(reset.right(), crate::INITIAL_SIZE.x - initial.left());
+    assert_eq!(reset.bottom(), initial.bottom());
+    drop(restored);
+    assert_eq!(
+        PreferenceStore::load_from(path).preferences().panel_sizes,
+        PanelSizes::default()
+    );
 }
 
 #[test]

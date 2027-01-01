@@ -96,6 +96,7 @@ pub(super) enum Clicked {
     SetTheme(app_preferences::ThemeChoice),
     SetAccent(app_preferences::AccentChoice),
     SetExplorerSide(app_preferences::ExplorerSide),
+    ResetPanelSizes,
     SignOut,
 }
 
@@ -246,7 +247,7 @@ impl Ide {
                 language,
                 motion,
                 menu: title_bar::MenuSelection {
-                    project_open: project.root().is_some(),
+                    panel_sizes: preferences.panel_sizes,
                     voice: preferences.voice.as_deref(),
                     explorer_side: preferences.explorer_side,
                 },

@@ -27,6 +27,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::RestartUnsaved => "请先保存待处理的更改，再重启 IDE。",
         Text::RestartSession => "重启前需要保存登录会话和个人配置。",
         Text::CloseProject => "关闭项目",
+        Text::ResetPanelSizes => "重置面板大小",
         Text::DropFolderHint => "或将文件夹拖到此处",
         Text::DropFolderToOpen => "松开以打开文件夹",
         Text::RecentProjects => "最近的项目",
