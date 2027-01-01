@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn global_shortcuts_never_reach_shell_or_agent_input() {
-        use app_preferences::{Binding, Controls, ExplorerTab};
+        use app_preferences::{Binding, Controls, ExplorerTab, Wheel};
         use app_window::test_support::PRIMARY_MODIFIER;
 
         for target in [Target::Shell, Target::Agent] {
@@ -159,7 +159,9 @@ mod tests {
             let id = Id::unique("global-shortcuts");
             let mut input = Input::default();
             let mut selection = Selection::default();
-            let controls = Controls::default();
+            let mut controls = Controls::default();
+            controls.wheels.push(Wheel::empty("Custom".into()));
+            controls.set_shortcut(Binding::Wheel(1), app_settings::shortcut(K::B, None, PRIMARY_MODIFIER));
             let mut draw = |ui: &mut Ui, expected| {
                 let rect = ui.allocate_space(vec2(80., 80.)).1;
                 ui.interact(rect, id, Sense::click_and_drag()).request_focus();
@@ -176,8 +178,10 @@ mod tests {
                 (K::Num3, primary, Binding::Explorer(ExplorerTab::Search)),
                 (K::Backtick, primary, Binding::ToggleMode),
                 (K::Backtick, primary | Modifiers::ALT, Binding::StartMenu),
+                (K::R, Modifiers::ALT, Binding::Wheel(0)),
+                (K::B, primary, Binding::Wheel(1)),
             ] {
-                let events = || vec![chord(key, modifiers), E::Text(key.symbol_or_name().into())];
+                let events = || vec![chord(key, modifiers), E::Text(key.symbol_or_name().to_lowercase())];
                 window.frame(events(), |ui| draw(ui, Some(binding)));
                 window.frame(events(), |ui| draw(ui, None));
                 window.frame(vec![release(key)], |ui| draw(ui, None));

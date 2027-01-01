@@ -410,6 +410,11 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        if self.wheel.is_some() {
+            // The wheel reads raw releases after the workspace has handled keyboard input.
+            shortcuts::consume_held(ctx, controls);
+            return;
+        }
         if self.shortcuts_blocked() || self.workspace.editor_composing(ctx) {
             return;
         }

@@ -2,6 +2,43 @@ use super::*;
 use crate::ide::shortcuts;
 
 #[test]
+fn assigned_wheels_open_from_a_text_field_without_typing_the_trigger() {
+    let mut controls = Controls::default();
+    controls.wheels.push(Wheel::empty("Custom".into()));
+    controls.set_shortcut(Binding::Wheel(1), app_settings::shortcut(Key::B, None, Modifiers::ALT));
+
+    for (key, name) in [(Key::R, "Default"), (Key::B, "Custom")] {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut ide = Ide::default();
+        let mut draft = String::from("draft");
+        window.frame(vec![], |ui| {
+            ui.text_edit_singleline(&mut draft).request_focus();
+        });
+        assert!(window.context().text_edit_focused());
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+                ui.text_edit_singleline(&mut draft);
+                ide.show_wheel(ui.ctx(), Language::English, MotionPreference::Reduced, &controls.wheels);
+            })
+        };
+        let mut events = alt_press(key);
+        events.push(Event::Text(key.name().to_lowercase()));
+        draw(events.clone());
+        find(&draw(events), name);
+        draw(vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }]);
+        assert!(ide.wheel.is_none());
+        assert_eq!(draft, "draft");
+    }
+}
+
+#[test]
 fn wheel_opens_appearance_at_theme_and_keeps_the_original_settings_entry() {
     use app_preferences::SettingsCategory;
     use app_window::test_support::pointer;

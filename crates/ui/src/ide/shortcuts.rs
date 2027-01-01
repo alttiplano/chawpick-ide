@@ -35,7 +35,7 @@ pub(super) fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Ev
     events.retain(|event| {
         if let Some((key, layout_text)) = handled.take()
             && let Event::Text(text) = event
-            && (layout_text || text == key)
+            && (layout_text || text.eq_ignore_ascii_case(key))
         {
             return false;
         }
@@ -120,31 +120,43 @@ pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool)
     if eframe::egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return None;
     }
-    take(ctx, controls, start_menu_open)
+    let scope = if start_menu_open {
+        Scope::StartMenu
+    } else {
+        Scope::Workspace
+    };
+    take(ctx, controls, scope)
 }
 
 pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
-    take(ctx, controls, true).is_some()
+    take(ctx, controls, Scope::StartMenu).is_some()
 }
 
-fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
+pub(super) fn consume_held(ctx: &Context, controls: &Controls) {
+    take(ctx, controls, Scope::HeldOnly);
+}
+
+enum Scope {
+    Workspace,
+    StartMenu,
+    HeldOnly,
+}
+
+fn take(ctx: &Context, controls: &Controls, scope: Scope) -> Option<Triggered> {
     let terminal = terminal_surface::focused_target(ctx);
     let editing = ctx.text_edit_focused();
-    let allowed = |binding| {
-        if only_start_menu {
-            return binding == Binding::StartMenu;
-        }
-        match binding {
-            Binding::Explorer(_) | Binding::ToggleMode | Binding::StartMenu => true,
+    let allowed = |binding| match scope {
+        Scope::HeldOnly => false,
+        Scope::StartMenu => binding == Binding::StartMenu,
+        Scope::Workspace => match binding {
+            Binding::Explorer(_) | Binding::ToggleMode | Binding::StartMenu | Binding::Wheel(_) => true,
             Binding::Panel(app_preferences::Panel::Bottom) if terminal == Some(app_terminal::Target::Shell) => true,
-            _ => terminal.is_none() && !editing,
-        }
+            Binding::Panel(_) => terminal.is_none() && !editing,
+        },
     };
-    // Enhanced terminal protocols also send releases, even after Ctrl was lifted.
-    let id = eframe::egui::Id::unique("global-terminal-keys");
-    let mut held = terminal
-        .and_then(|_| ctx.data(|d| d.get_temp::<Vec<Key>>(id)))
-        .unwrap_or_default();
+    // Track releases for terminal protocols and repeats while a wheel covers the focused field.
+    let id = eframe::egui::Id::unique("held-global-keys");
+    let mut held = ctx.data(|d| d.get_temp::<Vec<Key>>(id)).unwrap_or_default();
     let was_held = !held.is_empty();
     let result = ctx.input_mut(|input| {
         let mut triggered = None;
@@ -184,7 +196,7 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
                 && let Some(binding) = controls.lookup(shortcut)
                 && allowed(binding)
             {
-                if terminal.is_some() {
+                if terminal.is_some() || matches!(binding, Binding::Wheel(_)) {
                     held.push(physical_key.unwrap_or(*key));
                 }
                 if !repeat {
