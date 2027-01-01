@@ -13,6 +13,9 @@ use app_preferences::{Binding, Controls, Mode, PreferenceStore, Wheel, WheelActi
 use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
+pub use components::terminal_surface::TerminalSurface;
+pub(crate) use components::terminal_surface::{Tab, Tabs};
+pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalView};
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]
@@ -30,6 +33,7 @@ pub(super) struct EditorView<'a> {
 pub(super) struct Services<'a> {
     pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
+    pub terminal: &'a mut TerminalView,
     pub editor: EditorView<'a>,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
@@ -147,6 +151,7 @@ impl Ide {
         let Services {
             project,
             editor,
+            terminal,
             frame,
             mut updates,
             radar,
@@ -274,13 +279,31 @@ impl Ide {
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
-            let (bounds, action) = self.show_workspace(ui, language, project, editor);
+            terminal.bottom.typography = preferences.typography;
+            terminal.bottom.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
+            let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);
+            if matches!(terminal.bottom.action, Some(TerminalAction::Folder))
+                || matches!(terminal.code.action, Some(AgentAction::Folder))
+            {
+                terminal.code.action = None;
+                terminal.bottom.action = None;
+                self.workspace.welcome.pick(ui.ctx(), language);
+            }
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
                 _ => shortcut.or_else(|| action.map(Clicked::Project)),
             };
             if drawn_mode == Mode::Code {
                 workspace::companion(ui, bounds, &preferences.pet, motion);
+                let blocked = !terminal.bottom.enabled
+                    || self.settings.is_some()
+                    || self.title_bar.tools_open()
+                    || self.status_bar.start_menu_open()
+                    || self.notifications_open()
+                    || self.status_bar.floating_blocked;
+                if !blocked {
+                    terminal.code.show_update_notice(ui.ctx(), language);
+                }
             }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
@@ -354,6 +377,7 @@ impl Ide {
 
     fn workspace_blocked(&self, ctx: &egui::Context) -> bool {
         self.shortcuts_blocked()
+            || components::terminal_surface::focused(ctx)
             || self.settings.is_some()
             || self.title_bar.tools_open()
             || self.status_bar.start_menu_open()
@@ -533,6 +557,7 @@ impl Ide {
         self.workspace.welcome.poll()
     }
 
+    #[cfg(test)]
     pub(super) fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -540,13 +565,24 @@ impl Ide {
         project: &app_project::Session,
         editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
+        self.layout_workspace(ui, language, project, editor, &mut TerminalView::default())
+    }
+
+    fn layout_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &app_project::Session,
+        editor: EditorView<'_>,
+        terminal: &mut TerminalView,
+    ) -> (egui::Rect, Option<ProjectAction>) {
         if project.tree().is_none() {
             self.file_icons = Default::default();
         }
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, self.mode, project.tree(), &mut self.file_icons);
+            .show(ui, language, self.mode, project.tree(), &mut self.file_icons, terminal);
         if self.mode == Mode::Zen {
             let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
                 self.panels.show_zen(ui, language);

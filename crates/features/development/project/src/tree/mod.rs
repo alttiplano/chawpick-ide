@@ -9,6 +9,7 @@ pub(crate) use ignore_rules::Rules;
 pub(crate) use loading::Listing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
@@ -72,6 +73,7 @@ pub struct Tree {
     pub(crate) explorer: Arc<crate::ExplorerState>,
     root: Node,
     path: PathBuf,
+    directory: Option<Arc<File>>,
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
@@ -89,6 +91,9 @@ impl Tree {
         if !path.metadata()?.is_dir() {
             return Err(OpenError::ChooseOneFolder);
         }
+        // Pin the original folder before listing it. Callers launching processes
+        // can reject path replacements without doing filesystem I/O on the UI.
+        let directory = root_directory(path).ok().map(Arc::new);
         let listing = Listing::read(path, path.to_owned(), owner)?;
         let id = NodeId {
             listing: listing.id,
@@ -103,6 +108,7 @@ impl Tree {
                 ignored: false,
             },
             path: path.to_owned(),
+            directory,
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
@@ -221,6 +227,11 @@ impl Tree {
         &self.path
     }
 
+    /// A directory handle for this listing, when available on the host.
+    pub fn root_directory(&self) -> Option<Arc<File>> {
+        self.directory.clone()
+    }
+
     /// Compare within one generation to detect changes without walking loaded branches.
     pub fn revision(&self) -> u64 {
         self.revision
@@ -287,4 +298,19 @@ impl Tree {
         };
         self.revision += 1;
     }
+}
+
+fn root_directory(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::DIRECTORY.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    options.read(true).open(path)
 }

@@ -13,6 +13,7 @@ eframe.workspace = true
 app-brand.workspace = true
 app-update.workspace = true
 app-ui.workspace = true
+app-terminal.workspace = true
 
 [lints]
 workspace = true

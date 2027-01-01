@@ -208,6 +208,7 @@ fn explorer_defaults_to_the_first_panel_buttons_lower_left_corner() {
                     app_preferences::Mode::Code,
                     None,
                     &mut Default::default(),
+                    &mut Default::default(),
                 );
                 divider = ui.available_rect_before_wrap().right();
             });

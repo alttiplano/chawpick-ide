@@ -19,6 +19,14 @@ pub(super) struct Closing {
 }
 
 impl Editor {
+    pub(in crate::app) fn can_request_exit(&mut self, exit: &Exit) -> bool {
+        // Session expiry supersedes pending tab and workspace decisions.
+        if matches!(exit, Exit::Expired) {
+            self.closing = None;
+        }
+        self.closing.is_none()
+    }
+
     pub(in crate::app) fn protected(&self) -> bool {
         self.closing.is_some()
             || self.waiting_for_files()

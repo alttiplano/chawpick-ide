@@ -7,6 +7,8 @@ members = [
     "crates/brand",
     "crates/features/development/editor",
     "crates/features/development/project",
+    "crates/features/agents/cli",
+    "crates/features/terminal",
     "crates/features/toolbox/action_wheel",
     "crates/features/toolbox/mini_apps/notes",
     "crates/ui/src/ide/title_bar/left/tools/radar/engine",
@@ -33,7 +35,7 @@ smithay-clipboard = { path = "crates/shared/window/vendor/smithay-clipboard" }
 [workspace.package]
 version = "0.0.4"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.96"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/alttiplano/chawpick-ide"
 
@@ -64,6 +66,11 @@ tree-sitter-toml-ng = "0.7.0"
 tree-sitter-yaml = "0.7.2"
 tree-sitter-md = "0.5.4"
 app-project = { path = "crates/features/development/project" }
+app-agents-cli = { path = "crates/features/agents/cli" }
+app-terminal = { path = "crates/features/terminal" }
+ghostty-vt = { version = "=0.9.0", default-features = false } # VT state without a window or renderer.
+portable-pty = { version = "=0.9.0", default-features = false } # Native PTYs and child processes.
+filedescriptor = "0.8.3" # Duplicate portable-pty's Unix handle for safe nonblocking I/O.
 app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
 url = "2.5.9" # Validate Markdown web links
@@ -106,6 +113,7 @@ getrandom = { version = "0.4", features = ["std"] } # PKCE verifier and state fr
 keyring = { version = "4", default-features = false, features = ["v1"] }
 serde = { version = "1", default-features = false, features = ["std", "derive"] } # the website's JSON, the preferences file
 serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session, the preferences file; ureq already builds it
+semver = "1" # Compare stable CLI package versions.
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
 # Public profile photos, decoded off the UI thread.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "webp"] }

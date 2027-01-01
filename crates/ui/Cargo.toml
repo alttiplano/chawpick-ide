@@ -24,6 +24,8 @@ app-preferences.workspace = true
 app-editor.workspace = true
 app-tasks.workspace = true
 app-project.workspace = true
+app-agents-cli.workspace = true
+app-terminal.workspace = true
 app-action-wheel.workspace = true
 app-notes.workspace = true
 app-radar.workspace = true
@@ -35,8 +37,13 @@ app-window.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+app-agents-cli = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 app-window = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "terminal_surface"
+harness = false

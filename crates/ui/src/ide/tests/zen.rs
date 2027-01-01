@@ -335,3 +335,75 @@ fn explorer_only_opens_explicit_requests_in_code_and_preserves_the_zen_thread() 
         }
     }
 }
+
+#[test]
+fn bottom_session_survives_hidden_frames_and_mode_switches_without_launch_actions() {
+    use app_terminal::{Program, Sessions, State, Target, Update};
+    let (_dir, project) = active_project();
+    let executor = app_tasks::Executor::default();
+    let mut sessions = Sessions::new(&executor, || {});
+    let tree = project.tree().unwrap();
+    sessions.bind_project(tree.root_path(), tree.root_directory().unwrap());
+    let id = sessions
+        .open(Target::Shell, Program::new("./missing"), Default::default())
+        .unwrap();
+    let mut terminal = TerminalView::default();
+    terminal.bottom.enabled = true;
+    terminal.bottom.sessions.add(
+        Update {
+            id,
+            target: Target::Shell,
+            state: State::Starting,
+            screen: None,
+        },
+        "shell".into(),
+    );
+    let mut ide = Ide::default();
+    use app_preferences::{Agent, ExplorerSide};
+    let agents = [Agent::Codex, Agent::Codex, Agent::ClaudeCode].map(|agent| {
+        let id = sessions
+            .open(Target::Agent, Program::new("./missing"), Default::default())
+            .unwrap();
+        terminal.code.add(
+            Update {
+                id,
+                target: Target::Agent,
+                state: State::Starting,
+                screen: None,
+            },
+            AgentAction::Known(agent),
+        );
+        id
+    });
+    terminal.code.sessions.select(agents[1]);
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (side, size, scale, theme) in [
+        (ExplorerSide::Right, crate::INITIAL_SIZE, 1., egui::Theme::Light),
+        (ExplorerSide::Left, crate::MIN_SIZE, 1.5, egui::Theme::Dark),
+    ] {
+        window.resize(size * scale, scale, 1.);
+        window.set_theme(theme);
+        ide.panels.set_explorer_side(side);
+        for mode in [Mode::Code, Mode::Zen, Mode::Code] {
+            ide.select_mode(window.context(), mode);
+            for visible in [true, false, true] {
+                ide.panels.visibility.bottom = visible;
+                window.frame(vec![], |ui| {
+                    ide.layout_workspace(ui, Language::English, &project, Default::default(), &mut terminal);
+                });
+                assert_eq!(terminal.bottom.sessions.selected, Some(id));
+                assert_eq!(terminal.bottom.sessions.tabs.len(), 1);
+                assert_eq!(std::mem::take(&mut terminal.bottom.sessions.tabs[0].shown), visible);
+                assert!(terminal.bottom.action.is_none());
+                assert_eq!(terminal.code.sessions.selected, Some(agents[1]));
+                assert!(terminal.code.action.is_none());
+                for tab in &mut terminal.code.sessions.tabs {
+                    assert_eq!(
+                        std::mem::take(&mut tab.shown),
+                        mode == Mode::Code && tab.update.id == agents[1]
+                    );
+                }
+            }
+        }
+    }
+}

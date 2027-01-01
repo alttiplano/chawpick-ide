@@ -1,0 +1,97 @@
+use super::{TerminalAction, TerminalView, session_list, shell_picker};
+use app_design::theme::{Accent, Palette};
+use app_i18n::{Language, Text};
+use eframe::egui::{self, Response, Ui, vec2};
+
+pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project: bool, compact: bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.;
+        if !compact || !project {
+            if !compact {
+                let (_, rect) = ui.allocate_space(vec2(18., 16.));
+                let color = Palette::of(ui.ctx()).foreground;
+                let stroke = (1.4, color);
+                ui.painter()
+                    .rect_stroke(rect.shrink(1.), 2., stroke, egui::StrokeKind::Inside);
+                let c = rect.center();
+                ui.painter()
+                    .line_segment([c + vec2(-4., -2.5), c + vec2(-1.5, 0.)], stroke);
+                ui.painter()
+                    .line_segment([c + vec2(-1.5, 0.), c + vec2(-4., 2.5)], stroke);
+                ui.painter()
+                    .line_segment([c + vec2(0., 2.5), c + vec2(4., 2.5)], stroke);
+                ui.add_space(4.);
+            }
+            ui.strong(lang.text(Text::FontTerminal));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, lang, Text::HideBottomPanel).clicked() {
+                view.action = Some(TerminalAction::Hide);
+            }
+            if !project {
+                return;
+            }
+            if compact && view.sessions.selected.is_some() {
+                let trigger = button(ui, lang, Text::TerminalSessions);
+                if let Some(action) = view.compact.show(&trigger, |ui, focus| {
+                    session_list::show(ui, lang, &view.sessions.tabs, view.sessions.selected, Some(focus))
+                }) {
+                    view.action = Some(action);
+                }
+            }
+            let trigger = button(ui, lang, Text::TerminalShells);
+            if trigger.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger)) {
+                view.action = Some(TerminalAction::Discover);
+            }
+            if let Some(action) = view.picker.show(&trigger, |ui, focus| {
+                shell_picker::choices(ui, lang, &view.shells, view.searching, focus)
+            }) {
+                view.action = Some(action);
+            }
+            if button(ui, lang, Text::TerminalNew).clicked() {
+                view.action = Some(TerminalAction::New);
+            }
+        });
+    });
+}
+
+pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
+    let label = lang.text(key);
+    let r = ui
+        .push_id(key, |ui| {
+            ui.add(egui::Button::new("").frame(false).min_size(vec2(24., 23.)))
+        })
+        .inner
+        .on_hover_text(label);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, r.enabled(), label));
+    if r.clicked_by(egui::PointerButton::Primary) {
+        r.surrender_focus();
+    }
+    let ink = if r.has_focus() || r.hovered() {
+        Accent::of(ui.ctx())
+    } else {
+        Palette::of(ui.ctx()).muted
+    };
+    let c = r.rect.center();
+    let line = |a, b, x, y| ui.painter().line_segment([c + vec2(a, b), c + vec2(x, y)], (1.5, ink));
+    match key {
+        Text::TerminalNew => {
+            line(-6., 0., 6., 0.);
+            line(0., -6., 0., 6.);
+        }
+        Text::TerminalShells => {
+            line(-5., -2., 0., 3.);
+            line(0., 3., 5., -2.);
+        }
+        Text::TerminalSessions => {
+            for y in [-4., 0., 4.] {
+                line(-6., y, 6., y);
+            }
+        }
+        _ => {
+            line(-4., -4., 4., 4.);
+            line(4., -4., -4., 4.);
+        }
+    }
+    r
+}

@@ -65,6 +65,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
             Text::FontDefault,
             Text::FontInterface,
             Text::FontCode,
+            Text::FontTerminal,
             Text::FontFamily,
             Text::FontWeight,
             Text::FontSize,
