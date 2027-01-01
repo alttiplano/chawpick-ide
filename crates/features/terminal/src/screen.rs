@@ -1,3 +1,5 @@
+mod history;
+
 use crate::{Error, Input, Paste, Size, input::Encoders};
 use ghostty_vt::{
     Terminal,

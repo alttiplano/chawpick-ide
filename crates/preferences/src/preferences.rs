@@ -73,6 +73,7 @@ pub struct Preferences {
     pub reduce_motion: bool,
     pub effects_muted: bool,
     pub start_bottom: bool,
+    pub terminal_history: bool,
     pub music_paused: bool,
 }
 

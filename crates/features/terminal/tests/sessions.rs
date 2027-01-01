@@ -41,6 +41,8 @@ fn main() {
     });
     sessions.bind_project(project.path(), dir.clone());
     let handles = fd_count();
+    #[cfg(target_os = "linux")]
+    restore_layout(project.path(), dir.clone());
     wrong_working_directory(&mut sessions);
     #[cfg(unix)]
     native_shell(&mut sessions);
@@ -214,6 +216,8 @@ fn interactive_shells(sessions: &mut Sessions, root: &std::path::Path) {
     let other = open(std::path::Path::new("sh"));
     sessions.write(server, b"\"$TEST_SERVER\" fixture-server\r").unwrap();
     wait_text(sessions, server, "SERVER-READY");
+    let probe = |id| sessions.check_shell(id).unwrap().recv_timeout(LIMIT).unwrap();
+    assert_eq!(probe(server), Activity::Active);
     let port: u16 = std::fs::read_to_string(root.join("server.port"))
         .unwrap()
         .parse()
@@ -229,15 +233,21 @@ fn interactive_shells(sessions: &mut Sessions, root: &std::path::Path) {
     request("0");
     sessions.write(second, b"printf 'SECOND-%s\\n' OK\r").unwrap();
     wait_text(sessions, second, "SECOND-OK");
+    wait(|| probe(second) == Activity::IdleConfirmed);
+    sessions.write(second, b"unsubmitted").unwrap();
+    wait_text(sessions, second, "unsubmitted");
+    wait(|| probe(second) == Activity::IdleConfirmed);
+    assert_eq!(probe(server), Activity::Active);
     sessions.write(other, b"exit 0\r").unwrap();
     wait_exit(sessions, other, Exit::Code(0));
-    assert!(sessions.remove(other));
     request("1");
     sessions.set_visible(server, true).unwrap();
     wait_text(sessions, server, "REQUEST-1");
     sessions.write(server, b"\x03").unwrap();
     sessions.write(server, b"printf 'RESUMED-%s\\n' OK\r").unwrap();
     wait_text(sessions, server, "RESUMED-OK");
+    wait(|| probe(server) == Activity::IdleConfirmed);
+    assert!(sessions.remove(other));
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
     for id in [server, second] {
         sessions.close(id);
@@ -467,4 +477,92 @@ fn descendants(sessions: &mut Sessions, natural_exit: bool) {
     }
     wait(|| std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| stat.contains(") Z ")));
     assert!(sessions.remove(id));
+}
+
+#[cfg(target_os = "linux")]
+fn restore_layout(root: &std::path::Path, directory: Arc<std::fs::File>) {
+    let profile = tempfile::tempdir().unwrap();
+    let executor = Executor::new(1);
+    let mut cache = app_terminal::Cache::default();
+    let mut sessions = Sessions::new(&executor, || {});
+    sessions.bind_project(root, directory.clone());
+    assert!(
+        cache
+            .load(profile.path(), &sessions)
+            .unwrap()
+            .recv_timeout(LIMIT)
+            .unwrap()
+            .is_none()
+    );
+    let Some(shell) = app_terminal::shells().into_iter().find(|p| p.ends_with("bash")) else {
+        return;
+    };
+    let launch = |program: Program| {
+        program
+            .arg("--noprofile")
+            .arg("--norc")
+            .arg("-i")
+            .env("HOME", root)
+            .env("HISTFILE", "/dev/null")
+            .env("PS1", "READY> ")
+    };
+    let mut open = || {
+        sessions
+            .open(Target::Shell, launch(Program::new(&shell)), Size::default())
+            .unwrap()
+    };
+    let first = open();
+    let second = open();
+    std::fs::create_dir(root.join("nested")).unwrap();
+    sessions.write(first, b"cd nested && printf 'HERE-%s\\n' OK\r").unwrap();
+    wait_text(&sessions, first, "HERE-OK");
+    wait_text(&sessions, second, "READY>");
+    cache.save_on_stop(
+        &sessions,
+        false,
+        true,
+        Some(first),
+        [first, second].into_iter().map(|id| (id, shell.as_path())),
+    );
+    sessions.shutdown();
+    cache.shutdown();
+
+    let mut sessions = Sessions::new(&executor, || {});
+    sessions.bind_project(root, directory);
+    let mut cache = app_terminal::Cache::default();
+    let mut layout = cache
+        .load(profile.path(), &sessions)
+        .unwrap()
+        .recv_timeout(LIMIT)
+        .unwrap()
+        .unwrap();
+    assert!(!layout.visible);
+    assert_eq!(layout.tabs.len(), 2);
+    assert!(layout.tabs[0].selected && !layout.tabs[1].selected);
+    let tab = layout.tabs.remove(0);
+    assert_eq!(tab.path(), shell);
+    let restored = sessions
+        .open(
+            Target::Shell,
+            launch(tab.program(Some("History restored"))),
+            Size::default(),
+        )
+        .unwrap();
+    sessions
+        .write(restored, b"test -d ../nested && printf 'RESTORED-%s\\n' OK\r")
+        .unwrap();
+    wait_text(&sessions, restored, "RESTORED-OK");
+    assert!(contents(&sessions, restored).contains("HERE-OK"));
+    assert!(contents(&sessions, restored).contains("History restored"));
+    cache.save_on_stop(&sessions, false, false, None, std::iter::empty());
+    assert!(
+        cache
+            .load(profile.path(), &sessions)
+            .unwrap()
+            .recv_timeout(LIMIT)
+            .unwrap()
+            .is_none()
+    );
+    sessions.shutdown();
+    cache.shutdown();
 }

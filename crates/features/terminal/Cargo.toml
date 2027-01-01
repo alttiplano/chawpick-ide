@@ -10,6 +10,10 @@ repository.workspace = true
 app-tasks.workspace = true
 ghostty-vt.workspace = true
 portable-pty.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 filedescriptor.workspace = true
@@ -17,9 +21,6 @@ rustix = { workspace = true, features = ["event"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [[test]]
 name = "sessions"

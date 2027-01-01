@@ -21,6 +21,11 @@ pub(crate) fn show(
             if ui.checkbox(&mut bottom, lang.text(Text::StartBottom)).changed() {
                 view.store.set_start_bottom(bottom);
             }
+            let mut history = view.store.preferences().terminal_history;
+            if ui.checkbox(&mut history, lang.text(Text::TerminalHistory)).changed() {
+                view.store.set_terminal_history(history);
+            }
+            ui.weak(lang.text(Text::TerminalHistoryHint));
         }
         Text::Updates => {
             if ui

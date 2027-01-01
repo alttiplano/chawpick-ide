@@ -15,6 +15,7 @@ pub(super) struct Prompt {
     scope: Scope,
     restore: Option<egui::Id>,
     opened: bool,
+    probe: Option<std::sync::mpsc::Receiver<Activity>>,
 }
 
 fn at_risk(state: State) -> bool {
@@ -25,11 +26,6 @@ fn at_risk(state: State) -> bool {
 }
 
 impl App {
-    pub(in crate::app) fn intercept_close(&self, reopening: bool) -> bool {
-        self.editor.intercept_close(reopening)
-            || (!reopening && !self.editor.window_close_approved && self.terminals.protected())
-    }
-
     // Ask before the editor stages discards. Approval only permits the next
     // confirmation; the actual project/profile change or final shutdown stops PTYs.
     pub(in crate::app) fn request_exit(&mut self, exit: Exit, ctx: &egui::Context) {
@@ -57,6 +53,10 @@ impl Terminals {
     }
 
     fn request_exit(&mut self, exit: Exit, ctx: &egui::Context) -> Option<Exit> {
+        if matches!(exit, Exit::Window) {
+            self.prompt = None;
+            return Some(exit);
+        }
         if let Some(prompt) = &self.prompt
             && (!matches!(exit, Exit::Expired) || matches!(prompt.scope, Scope::All(Exit::Expired)))
         {
@@ -100,15 +100,26 @@ impl Terminals {
             ctx.memory(|m| m.focused())
         };
         self.prompt = Some(Prompt {
-            scope,
             restore,
             opened: false,
+            probe: match scope {
+                Scope::One(id) => self.sessions.check_shell(id).ok(),
+                Scope::All(_) => None,
+            },
+            scope,
         });
         ctx.request_repaint();
     }
 
     pub(in crate::app) fn review(&mut self, ctx: &egui::Context, lang: Language) -> Option<Exit> {
-        let prompt = self.prompt.as_ref()?;
+        let prompt = self.prompt.as_mut()?;
+        if let Some(probe) = &prompt.probe {
+            match probe.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Ok(Activity::IdleConfirmed) => return self.resolve(true, false, ctx),
+                _ => prompt.probe = None,
+            }
+        }
         let affected = |id: SessionId| {
             let included = match prompt.scope {
                 Scope::One(target) => id == target,
@@ -350,7 +361,12 @@ mod tests {
             find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")]));
             draw(press(egui::Key::Escape));
             assert!(matches!(result, Some(Exit::CancelRestart)));
-            assert!(terminals.request_exit(Exit::Window, ctx).is_none());
+            terminals.request_close(a, ctx);
+            assert!(terminals.prompting());
+            let window_exit = terminals.request_exit(Exit::Window, ctx);
+            assert!(matches!(window_exit, Some(Exit::Window)));
+            assert!(!terminals.prompting());
+            assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
             assert!(terminals.request_exit(Exit::SignOut, ctx).is_none());
             let mut result = None;
             let mut draw = |events| {
@@ -373,7 +389,7 @@ mod tests {
             for down in [true, false] {
                 draw(pointer(confirm.center(), Some(down)));
             }
-            assert!(matches!(result, Some(Exit::Window)));
+            assert!(matches!(result, Some(Exit::Restart)));
             let mut editor = crate::app::editor::Editor::new(&Executor::default(), || {});
             let path = root.path().join("draft");
             std::fs::write(&path, "original").unwrap();
@@ -384,7 +400,7 @@ mod tests {
                 app_project::inspect(&path).unwrap().unwrap(),
             );
             docs.active_mut().unwrap().replace(0..0, "edit");
-            editor.request_exit(result.unwrap());
+            editor.request_exit(window_exit.unwrap());
             let mut draw = |events| {
                 window.frame(events, |ui| {
                     assert!(editor.dialogs(ui.ctx(), lang).is_none());

@@ -85,6 +85,9 @@ impl App {
         self.editor.watching = true;
         self.editor.profile = store.projects_directory();
         self.terminals.reset();
+        self.terminals.profile = store.projects_directory();
+        self.terminals
+            .set_history(store.preferences().terminal_history, self.language);
         self.project.start_profile(store.projects_directory());
         self.apply_profile(ui.ctx());
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {

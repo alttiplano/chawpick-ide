@@ -432,6 +432,9 @@ dependencies = [
  "ghostty-vt",
  "portable-pty",
  "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "winapi-util",
 ]

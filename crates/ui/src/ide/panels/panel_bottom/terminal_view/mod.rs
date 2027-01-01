@@ -27,6 +27,8 @@ pub(crate) struct TerminalView {
     pub shells: Vec<PathBuf>,
     pub searching: bool,
     shell_paths: std::collections::HashMap<SessionId, PathBuf>,
+    pub restoring: bool,
+    pub restore_visible: Option<bool>,
     opened: bool,
     picker: shell_picker::Picker,
     compact: shell_picker::Picker,
@@ -36,7 +38,7 @@ impl TerminalView {
     pub(in crate::ide::panels) fn set_visible(&mut self, visible: bool) {
         if !visible {
             self.opened = false;
-        } else if self.enabled && !self.opened {
+        } else if self.enabled && !self.opened && !self.restoring {
             // One attempt per opening, even if discovery fails or the shell exits.
             self.opened = true;
             if let Some(id) = self.sessions.selected {
@@ -45,6 +47,17 @@ impl TerminalView {
                 self.action = Some(TerminalAction::New);
             }
         }
+    }
+
+    pub fn visible(&self) -> bool {
+        self.opened && !matches!(self.action, Some(TerminalAction::Hide))
+    }
+
+    pub fn open_shells(&self) -> impl Iterator<Item = (SessionId, &std::path::Path)> {
+        self.sessions.tabs.iter().filter_map(|tab| {
+            let id = tab.update.id;
+            Some((id, self.shell_paths.get(&id)?.as_path()))
+        })
     }
 
     pub fn add(&mut self, update: app_terminal::Update, path: PathBuf) {
@@ -67,7 +80,7 @@ impl TerminalView {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, lang: Language, project: bool, expanded: &mut bool) {
-        ui.add_enabled_ui(self.enabled, |ui| {
+        ui.add_enabled_ui(self.enabled && !self.restoring, |ui| {
             let compact = ui.available_width() < 340.;
             let multiple = self.sessions.tabs.iter().filter(|tab| !tab.closing).nth(1).is_some();
             terminal_bar::show(ui, lang, self, project, compact, multiple, expanded);

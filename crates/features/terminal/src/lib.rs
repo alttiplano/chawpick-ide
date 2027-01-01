@@ -1,12 +1,13 @@
 //! Headless PTY sessions for the desktop application. Install [`run_pty_child`]
 //! before normal startup. Bind [`Sessions`] to the open project's directory
-//! handle, then [open](Sessions::open) only on an explicit user action.
+//! handle, then [open](Sessions::open) for user requests or previously opened shells.
 //!
 //! The wake callback schedules a frame. Drain [`Sessions::take_update`] for
 //! each live ID in that frame, including hidden sessions. Each update replaces
 //! the previous snapshot. The engine never persists or logs the byte stream.
 //! [`Sessions::reset`] invalidates the whole project or profile generation.
 
+mod cache;
 mod input;
 mod launch;
 mod paste;
@@ -14,6 +15,7 @@ mod screen;
 mod session;
 mod transport;
 
+pub use cache::{Cache, Layout, SavedShell};
 pub use input::{Input, Key, KeyAction, Modifiers, MouseAction, MouseButton};
 pub use launch::{Program, run_pty_child, shells};
 pub use paste::Paste;
@@ -248,6 +250,12 @@ impl Sessions {
     /// Only report waiting or idle from positive evidence, never elapsed silence.
     pub fn report_activity(&self, id: SessionId, activity: Activity) -> Result<(), Error> {
         self.handle(id)?.send(Control::Activity(activity))
+    }
+
+    /// Probe the shell on its PTY worker only when a user requests deletion.
+    /// Only IdleConfirmed permits skipping a confirmation.
+    pub fn check_shell(&self, id: SessionId) -> Result<mpsc::Receiver<Activity>, Error> {
+        self.handle(id)?.check_shell()
     }
 
     /// Idempotent. A close bypasses the input queue, even during startup.

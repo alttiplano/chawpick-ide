@@ -5,7 +5,7 @@ use super::{
 };
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 // Pause PTY reads at this threshold. Only the current 16 KiB read can add
@@ -30,6 +30,8 @@ struct Mailbox {
     detached: bool,
     input: VecDeque<Control>,
     blocked: bool,
+    probe: Option<mpsc::Sender<Activity>>,
+    snapshot: Option<(bool, mpsc::Sender<super::cache::Snapshot>)>,
 }
 
 impl Mailbox {
@@ -72,6 +74,7 @@ impl Shared {
             mailbox.update.screen = Some(screen);
         }
         if state.finished() {
+            mailbox.probe = None;
             mailbox.signal = None;
             mailbox.input = VecDeque::new();
         }
@@ -109,6 +112,8 @@ impl Handle {
                 detached: false,
                 input: VecDeque::new(),
                 blocked: false,
+                probe: None,
+                snapshot: None,
             }),
         });
         Ok((
@@ -159,6 +164,23 @@ impl Handle {
         Ok(())
     }
 
+    pub fn check_shell(&self) -> Result<mpsc::Receiver<Activity>, Error> {
+        let mut mailbox = self.shared.mailbox.lock().unwrap();
+        if mailbox.update.target != Target::Shell || !matches!(mailbox.update.state, State::Running(_)) {
+            return Err(Error::Closed);
+        }
+        let (tx, rx) = mpsc::channel();
+        mailbox.probe = Some(tx);
+        mailbox.notify();
+        Ok(rx)
+    }
+
+    pub fn snapshot_on_stop(&self, history: bool) -> mpsc::Receiver<super::cache::Snapshot> {
+        let (send, result) = mpsc::channel();
+        self.shared.mailbox.lock().unwrap().snapshot = Some((history, send));
+        result
+    }
+
     pub fn close(&self) {
         let mut mailbox = self.shared.mailbox.lock().unwrap();
         if !mailbox.update.state.finished() && mailbox.update.state != State::Closing {
@@ -184,18 +206,19 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub fn start(mut self, root: PathBuf, directory: Arc<std::fs::File>, program: Program, size: Size) {
+    pub fn start(mut self, root: PathBuf, directory: Arc<std::fs::File>, mut program: Program, size: Size) {
         if self.shared.cancelled() {
             self.shared.publish(State::Exited(Exit::Cancelled), None);
             return;
         }
+        let history = program.history.take();
         let launch = match launch::prepare(&root, directory, program) {
             Ok(launch) => launch,
             Err(error) => return self.shared.publish(State::Failed(error), None),
         };
         let status = self.shared.clone();
         let spawned = thread::Builder::new().name("terminal".into()).spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(launch, size)));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(launch, size, history)));
             match result.unwrap_or(Err(Error::Emulator)) {
                 Ok((exit, screen)) => self.shared.publish(State::Exited(exit), screen),
                 Err(error) => self.shared.publish(State::Failed(error), None),
@@ -206,8 +229,16 @@ impl Worker {
         }
     }
 
-    fn run(&mut self, launch: launch::Launch, size: Size) -> Result<(Exit, Option<Arc<Screen>>), Error> {
-        let vt = Emulator::new(size)?;
+    fn run(
+        &mut self,
+        launch: launch::Launch,
+        size: Size,
+        history: Option<(String, String)>,
+    ) -> Result<(Exit, Option<Arc<Screen>>), Error> {
+        let mut vt = Emulator::new(size)?;
+        if let Some((text, marker)) = history {
+            vt.restore_history(&text, &marker)?;
+        }
         if self.shared.cancelled() {
             return Ok((Exit::Cancelled, None));
         }
@@ -222,7 +253,17 @@ impl Worker {
         let mut buf = [0; 16 * 1024];
         loop {
             if self.shared.cancelled() {
+                let snapshot = self.shared.mailbox.lock().unwrap().snapshot.take();
+                let cwd = snapshot.as_ref().and_then(|_| pty.cwd());
                 pty.terminate();
+                if let Some((history, send)) = snapshot {
+                    let history = if history {
+                        active.vt.history().unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    let _ = send.send(super::cache::Snapshot { cwd, history });
+                }
                 break;
             }
             let mut progress = active.control(&self.shared, &mut pty)?;
@@ -265,12 +306,35 @@ struct Active {
 
 impl Active {
     fn control(&mut self, shared: &Shared, pty: &mut Process) -> Result<bool, Error> {
+        let mut mailbox = shared.mailbox.lock().unwrap();
+        // A blocked write must not prevent closing. Focus changes from the
+        // delete button itself are not evidence of a pending command.
+        if let Some(reply) = mailbox.probe.take() {
+            let pending = !self.write.is_empty()
+                || mailbox.input.iter().any(|control| {
+                    matches!(
+                        control,
+                        Control::Write(_) | Control::Paste(_) | Control::Input(Input::Key { .. })
+                    )
+                });
+            drop(mailbox);
+            let activity = if pending {
+                Activity::Unknown
+            } else {
+                pty.shell_activity()
+            };
+            if reply.send(activity).is_ok() {
+                (shared.wake)();
+            }
+            return Ok(true);
+        }
         if !self.write.is_empty() {
             return Ok(false);
         }
-        let Some(command) = shared.mailbox.lock().unwrap().input.pop_front() else {
+        let Some(command) = mailbox.input.pop_front() else {
             return Ok(false);
         };
+        drop(mailbox);
         match command {
             Control::Write(bytes) => {
                 self.dirty |= self.vt.follow_input()?;

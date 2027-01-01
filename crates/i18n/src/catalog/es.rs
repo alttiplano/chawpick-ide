@@ -547,6 +547,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EffectsLanguage => "Sonido al cambiar el idioma",
         Text::General => "General",
         Text::Startup => "Inicio",
+        Text::TerminalHistory => "Guardar la salida de las terminales en este equipo",
+        Text::TerminalHistoryHint => {
+            "Hasta 500 líneas por terminal en texto plano. Pueden incluir datos sensibles. Al desactivar esta opción se borra la salida guardada de este perfil."
+        }
+        Text::TerminalHistoryRestored => "Historial restaurado",
         Text::StartBottom => "Abrir el panel inferior al iniciar",
         Text::Updates => "Actualizaciones",
         Text::Account => "Cuenta",

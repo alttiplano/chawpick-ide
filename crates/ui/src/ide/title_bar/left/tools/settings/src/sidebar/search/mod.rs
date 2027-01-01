@@ -55,7 +55,7 @@ pub(super) fn matches(lang: Language, group: Text, query: &str) -> bool {
             Text::AccentFuchsia,
         ],
         Text::SetupSession => &[Text::SignOut],
-        Text::Startup => &[Text::StartBottom],
+        Text::Startup => &[Text::StartBottom, Text::TerminalHistory],
         Text::Motion => &[Text::ReduceMotion],
         Text::Updates => &[Text::CheckForUpdates],
         Text::Music => &[Text::MusicIntro],

@@ -170,6 +170,9 @@ impl Ide {
                 self.started = true;
                 self.panels.visibility.bottom = preferences.start_bottom;
             }
+            if let Some(visible) = terminal.bottom.restore_visible.take() {
+                self.panels.visibility.bottom = visible;
+            }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
                 if !editor.blocked {
                     shortcut = self.workspace_shortcut(ui.ctx(), project);

@@ -17,6 +17,8 @@ const IDENTITY: &str = "CHAWPICK_PTY_DIRECTORY_ID";
 #[derive(Default)]
 pub struct Program {
     executable: Option<PathBuf>,
+    pub(crate) cwd: Option<PathBuf>,
+    pub(crate) history: Option<(String, String)>,
     args: Vec<OsString>,
     environment: Vec<(OsString, OsString)>,
 }
@@ -163,6 +165,18 @@ pub(crate) fn prepare(root: &Path, directory: Arc<File>, program: Program) -> Re
     if id != actual {
         return Err(Error::Directory);
     }
+    // Check the original project handle first, then pin the restored working directory
+    // for the same child-side identity check. Missing folders fall back to the project.
+    let restored = program
+        .cwd
+        .as_deref()
+        .filter(|path| path.is_absolute())
+        .and_then(|path| {
+            let file = open_dir(path).ok()?;
+            let id = identity(&file).ok()?;
+            Some((path, Arc::new(file), id))
+        });
+    let (root, directory, id) = restored.unwrap_or((root, directory, id));
     let executable = match program.executable {
         Some(path) => resolve(&path),
         None => shells().into_iter().next(),

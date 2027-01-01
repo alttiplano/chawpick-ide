@@ -534,6 +534,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EffectsLanguage => "Play a sound when changing language",
         Text::General => "General",
         Text::Startup => "Startup",
+        Text::TerminalHistory => "Save terminal output locally",
+        Text::TerminalHistoryHint => {
+            "Up to 500 lines per shell in plain text. Output may contain sensitive data. Turning this off clears saved output for this profile."
+        }
+        Text::TerminalHistoryRestored => "History restored",
         Text::StartBottom => "Open the bottom panel on startup",
         Text::Updates => "Updates",
         Text::Account => "Account",

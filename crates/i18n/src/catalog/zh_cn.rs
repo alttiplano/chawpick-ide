@@ -523,6 +523,11 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::EffectsLanguage => "切换语言时播放提示音",
         Text::General => "常规",
         Text::Startup => "启动",
+        Text::TerminalHistory => "在本地保存终端输出",
+        Text::TerminalHistoryHint => {
+            "每个终端最多保存 500 行纯文本，可能含有敏感信息。关闭此选项将清除此配置文件已保存的输出。"
+        }
+        Text::TerminalHistoryRestored => "历史记录已恢复",
         Text::StartBottom => "启动时打开底部面板",
         Text::Updates => "更新",
         Text::Account => "账户",
