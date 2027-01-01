@@ -47,21 +47,16 @@ impl Todo {
         let accent = Accent::of(ui.ctx());
         let id = ui.scope_id().with("todo");
         let head = area.with_max_y((area.top() + header_height(ui)).min(area.bottom()));
-        let mut stroke = palette.muted.gamma_multiply(0.35);
         if self.open {
             let handle = ui
                 .interact(head.with_max_y(head.top() + 5.), id.with("resize"), Sense::drag())
                 .on_hover_cursor(egui::CursorIcon::ResizeVertical)
                 .on_hover_text(lang.text(Text::TodoResize));
-            if handle.hovered() || handle.dragged() {
-                stroke = accent;
-            }
             if handle.dragged() {
                 self.height = Some(area.height() - handle.drag_delta().y);
                 ui.ctx().request_repaint();
             }
         }
-        ui.painter().hline(head.x_range(), head.top() + 1., (1., stroke));
         let toggle = head
             .with_min_y(head.top() + if self.open { 5. } else { 2. })
             .with_max_x(head.right() - if self.open { 30. } else { 0. });
@@ -71,11 +66,6 @@ impl Todo {
         button.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, self.open, lang.text(Text::TodoTitle))
         });
-        let color = if button.hovered() || button.has_focus() {
-            accent
-        } else {
-            palette.foreground
-        };
         if button.has_focus() {
             ui.painter()
                 .rect_stroke(toggle, 3., (1., accent), egui::StrokeKind::Inside);
@@ -87,14 +77,14 @@ impl Todo {
             [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
         };
         ui.painter()
-            .add(egui::Shape::line(points.map(|p| center + p).to_vec(), (1.3, color)));
+            .add(egui::Shape::line(points.map(|p| center + p).to_vec(), (1.3, accent)));
         let font = egui::TextStyle::Body.resolve(ui.style());
         ui.painter().text(
             center + vec2(12., 0.),
             Align2::LEFT_CENTER,
             lang.text(Text::TodoTitle),
             font.clone(),
-            color,
+            accent,
         );
         if button.clicked() {
             self.open = !self.open;
