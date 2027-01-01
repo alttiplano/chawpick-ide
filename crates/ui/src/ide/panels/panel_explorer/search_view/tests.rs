@@ -108,3 +108,105 @@ fn shortcut_focus_text_options_and_pointer_dismissal() {
     }
     assert!(window.context().text_edit_focused());
 }
+
+#[test]
+fn todo_header_drag_retry_and_navigation_preserve_search() {
+    let (_dir, project) = active_project();
+    let tree = project.tree().unwrap();
+    std::fs::write(tree.root_path().join("a.rs"), "// TODO").unwrap();
+    let version = Version::Disk(tree.files().read("a.rs".as_ref(), 100, || false).unwrap().version);
+    let window = Window::new(vec2(294., 480.), 1., 1.);
+    let lang = Language::English;
+    let mut search = Search {
+        text: "hit".into(),
+        ..Default::default()
+    };
+    search.append(vec![group("a.rs", 500, version)]);
+    search.status = SearchStatus::Done(Outcome::Complete { skipped: 0 });
+    let draw = |search: &mut Search, events, focus| {
+        let mut action = None;
+        let widgets = window.frame(events, |ui| {
+            if focus {
+                ui.memory_mut(|m| m.request_focus(ui.scope_id().with("todo")));
+            }
+            action = search.show(ui, lang, Some(tree), &mut Icons::default());
+        });
+        (widgets, action)
+    };
+    let click = |s: &mut Search, pos| {
+        draw(s, pointer(pos, Some(true)), false);
+        draw(s, pointer(pos, Some(false)), false).1
+    };
+    let header = |s: &mut Search| find(&draw(s, vec![], false).0, lang.text(Text::TodoTitle)).rect;
+    let folded = header(&mut search);
+    assert!(!search.todo.open);
+    click(&mut search, folded.center());
+    let expanded = header(&mut search);
+    assert!(expanded.top() < folded.top());
+    let grip = expanded.center_top() - vec2(0., 3.);
+    draw(&mut search, pointer(grip, Some(true)), false);
+    let end = grip - vec2(0., 70.);
+    draw(&mut search, pointer(end, None), false);
+    draw(&mut search, pointer(end, Some(false)), false);
+    assert!(header(&mut search).top() < expanded.top());
+    search.todo.status = SearchStatus::Failed;
+    let widgets = draw(&mut search, vec![], false).0;
+    find(&widgets, lang.text(Text::TodoError));
+    click(&mut search, find(&widgets, lang.text(Text::TodoRefresh)).rect.center());
+    assert!(search.todo.refresh && search.todo.open);
+    search.todo.status = SearchStatus::Done(Outcome::Complete { skipped: 0 });
+    find(&draw(&mut search, vec![], false).0, lang.text(Text::TodoEmpty));
+    search.todo.items.push(std::sync::Arc::new(app_search::Task {
+        path: std::path::Path::new("a.rs").into(),
+        version,
+        line: 1,
+        range: 3..7,
+        description: "Review".into(),
+    }));
+    let row = find(&draw(&mut search, vec![], false).0, "Review  a.rs:1").rect;
+    assert!(
+        matches!(click(&mut search, row.center()), Some(crate::ide::ProjectAction::OpenMatch(target, crate::ide::OpenMode::Preview)) if target.range == (3..7))
+    );
+    draw(&mut search, vec![], true);
+    draw(&mut search, press(Key::Enter), false);
+    assert!(!search.todo.open);
+    draw(&mut search, vec![], true);
+    draw(&mut search, press(Key::Space), false);
+    assert!(search.todo.open);
+    assert_eq!((search.text.as_str(), search.total), ("hit", 500));
+}
+
+#[test]
+fn todo_only_requests_animation_while_open_busy_and_motion_is_enabled() {
+    use std::time::Duration;
+    let (_dir, project) = active_project();
+    let window = Window::new(vec2(160., 400.), 1., 1.);
+    let mut view = Search::default();
+    for (open, busy, motion) in [
+        (true, true, true),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        view.todo.open = open;
+        view.todo.animate = motion;
+        view.todo.status = if busy {
+            SearchStatus::Pending
+        } else {
+            SearchStatus::Done(Outcome::Complete { skipped: 0 })
+        };
+        let mut delay = Duration::ZERO;
+        for step in 0..5 {
+            delay = window
+                .run_at(step as f64, vec![], |ui| {
+                    view.show(ui, Language::English, project.tree(), &mut Icons::default());
+                })
+                .repaint_delay;
+        }
+        if open && busy && motion {
+            assert!(delay <= Duration::from_millis(33));
+        } else {
+            assert_eq!(delay, Duration::MAX);
+        }
+    }
+}

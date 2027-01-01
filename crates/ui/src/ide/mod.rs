@@ -57,7 +57,14 @@ pub(super) enum OpenMode {
     Pin,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SearchChannel {
+    Query,
+    Todo,
+}
+
 pub(super) struct SearchTarget {
+    pub channel: SearchChannel,
     pub project: app_project::NodeId,
     pub relative: std::path::PathBuf,
     pub version: Version,
@@ -298,6 +305,7 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
+            self.panels.explorer.search.todo.animate = motion == MotionPreference::Normal;
             let editor = EditorView {
                 controls: Some(&preferences.controls),
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),

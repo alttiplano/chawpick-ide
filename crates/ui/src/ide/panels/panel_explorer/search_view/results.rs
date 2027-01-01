@@ -169,6 +169,7 @@ impl List {
         let hit = group.hits.get(slot.checked_sub(1)?)?;
         Some(ProjectAction::OpenMatch(
             Box::new(SearchTarget {
+                channel: crate::ide::SearchChannel::Query,
                 project: root,
                 relative: group.path.clone(),
                 version: group.version,

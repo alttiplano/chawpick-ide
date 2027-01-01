@@ -141,3 +141,167 @@ fn real_worker_revalidates_when_reopened_and_recovers_from_invalid_patterns() {
     c.begin(&mut view, None);
     assert!(!view.options.regex);
 }
+
+fn todo_project() -> (tempfile::TempDir, app_project::Session) {
+    let dir = crate::test_support::project_tempdir();
+    let mut project = app_project::Session::default();
+    let (tx, ready) = mpsc::channel();
+    project.open(&[dir.path().into()], move || {
+        let _ = tx.send(());
+    });
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    project.poll();
+    (dir, project)
+}
+
+#[test]
+fn todo_is_lazy_progressive_and_independent_of_query_and_discards_cancelled_batches() {
+    use std::fs;
+    let (dir, project) = todo_project();
+    let path = dir.path().join("a.rs");
+    fs::write(&path, "// TODO: original").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut c = Coordinator::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    let docs = Documents::default();
+    let mut view = Search::default();
+    let ctx = egui::Context::default();
+    let now = Instant::now();
+    c.begin(&mut view, project.tree());
+    view.visible = true;
+    let tick = |c: &mut Coordinator, v: &mut Search, time| c.update(&ctx, v, project.tree(), &docs, time);
+    let wait = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    tick(&mut c, &mut view, now);
+    assert_eq!(view.todo.status, SearchStatus::Idle);
+    view.todo.open = true;
+    tick(&mut c, &mut view, now);
+    while view.todo.status == SearchStatus::Pending {
+        wait();
+        tick(&mut c, &mut view, now);
+    }
+    assert_eq!(view.todo.items[0].description, "original");
+    view.todo.open = false;
+    tick(&mut c, &mut view, now);
+    let nested = dir.path().join("unseen");
+    fs::create_dir(&nested).unwrap();
+    fs::rename(&path, nested.join("z.rs")).unwrap();
+    fs::write(&path, "// TODO: changed\n".repeat(70)).unwrap();
+    view.todo.open = true;
+    view.text = "changed".into();
+    view.changed = true;
+    tick(&mut c, &mut view, now);
+    while view.todo.items.len() < 70 {
+        wait();
+        tick(&mut c, &mut view, now);
+    }
+    assert_eq!(view.todo.status, SearchStatus::Pending);
+    view.visible = false;
+    tick(&mut c, &mut view, now);
+    assert_eq!(view.todo.items.len(), 1);
+    assert_eq!(view.todo.items[0].description, "original");
+    view.visible = true;
+    tick(&mut c, &mut view, now);
+    tick(&mut c, &mut view, now + DELAY);
+    while view.todo.status == SearchStatus::Pending || view.status == SearchStatus::Pending {
+        wait();
+        tick(&mut c, &mut view, now + DELAY);
+    }
+    assert_eq!(view.total, 70);
+    assert_eq!(view.todo.items.len(), 71);
+    assert!(view.todo.items[70].path.ends_with("z.rs"));
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, "// TODO: revised\n".repeat(70)).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    fs::remove_file(nested.join("z.rs")).unwrap();
+    view.todo.refresh = true;
+    tick(&mut c, &mut view, now + DELAY);
+    while view.todo.status == SearchStatus::Pending {
+        wait();
+        tick(&mut c, &mut view, now + DELAY);
+    }
+    assert_eq!(view.todo.items.len(), 70);
+    assert_eq!(view.todo.items[0].description, "revised");
+    assert_eq!(view.total, 70);
+    c.begin(&mut view, None);
+    assert!(!view.todo.open && view.todo.items.is_empty());
+}
+
+#[test]
+fn todo_coalesces_editor_changes_and_reuses_unaffected_paths() {
+    use std::{fs, path::Path};
+    let (dir, project) = todo_project();
+    let tree = project.tree().unwrap();
+    let full = dir.path().join("file.rs");
+    let source = "// TODO: disk";
+    fs::write(&full, source).unwrap();
+    fs::write(dir.path().join("same.py"), "# TODO stable").unwrap();
+    let version = tree.files().read(Path::new("file.rs"), 100, || false).unwrap().version;
+    let mut docs = Documents::default();
+    docs.open(
+        full.clone(),
+        app_editor::Buffer::build([source], true, || false).unwrap(),
+        version,
+    );
+    let id = docs.active().unwrap().id();
+    let (tx, rx) = mpsc::channel();
+    let mut c = Coordinator::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    let mut view = Search::default();
+    let ctx = egui::Context::default();
+    let now = Instant::now();
+    c.begin(&mut view, Some(tree));
+    view.visible = true;
+    view.todo.open = true;
+    let tick = |c: &mut Coordinator, v: &mut Search, docs: &Documents, ms| {
+        c.update(&ctx, v, Some(tree), docs, now + Duration::from_millis(ms));
+    };
+    let finish = |c: &mut Coordinator, v: &mut Search, docs: &Documents, ms| {
+        tick(c, v, docs, ms);
+        tick(c, v, docs, ms + 150);
+        while v.todo.status == SearchStatus::Pending {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            tick(c, v, docs, ms + 150);
+        }
+        assert_eq!(v.todo.status, SearchStatus::Done(Outcome::Complete { skipped: 0 }));
+    };
+    finish(&mut c, &mut view, &docs, 0);
+    let stable = view.todo.items[1].clone();
+    for (ms, text) in [(200, "a"), (260, "b"), (310, "c")] {
+        docs.active_mut().unwrap().replace(0..1, text);
+        tick(&mut c, &mut view, &docs, ms);
+    }
+    tick(&mut c, &mut view, &docs, 459);
+    assert_eq!(view.todo.items.len(), 2);
+    assert!(rx.try_recv().is_err());
+    finish(&mut c, &mut view, &docs, 460);
+    assert_eq!(view.todo.items.len(), 1);
+    assert!(Arc::ptr_eq(&stable, &view.todo.items[0]));
+    docs.active_mut().unwrap().replace(0..source.len(), "\n// TODO: editor");
+    finish(&mut c, &mut view, &docs, 700);
+    assert_eq!(view.todo.items[0].line, 2);
+    assert_eq!(view.todo.items[0].description, "editor");
+    docs.active_mut().unwrap().undo();
+    finish(&mut c, &mut view, &docs, 900);
+    assert_eq!(view.todo.items.len(), 1);
+    let draft = docs.close(id).unwrap();
+    finish(&mut c, &mut view, &docs, 1100);
+    assert_eq!(view.todo.items[0].description, "disk");
+    docs.recover(draft, version);
+    finish(&mut c, &mut view, &docs, 1300);
+    assert_eq!(view.todo.items.len(), 1);
+    docs.active_mut().unwrap().replace(0..source.len(), "// TODO saved");
+    finish(&mut c, &mut view, &docs, 1500);
+    let before = view.todo.items[0].clone();
+    docs.confirm(docs.active().unwrap().snapshot(), full, version);
+    finish(&mut c, &mut view, &docs, 1700);
+    assert!(!Arc::ptr_eq(&before, &view.todo.items[0]));
+    assert_eq!(view.todo.items[0].description, "saved");
+    assert!(Arc::ptr_eq(&stable, &view.todo.items[1]));
+}

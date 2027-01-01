@@ -248,8 +248,11 @@ impl App {
         connectivity: OsConnectivity,
     ) -> Option<Clicked> {
         let code_size = self.preference_store.preferences().typography.code.size;
-        let jump = self.editor.take_match(self.project.tree()).unwrap_or_else(|()| {
-            self.ide.search().changed = true;
+        let jump = self.editor.take_match(self.project.tree()).unwrap_or_else(|channel| {
+            match channel {
+                crate::ide::SearchChannel::Query => self.ide.search().changed = true,
+                crate::ide::SearchChannel::Todo => self.ide.search().todo.refresh = true,
+            }
             None
         });
         let mut editor = self.editor.view(code_size);

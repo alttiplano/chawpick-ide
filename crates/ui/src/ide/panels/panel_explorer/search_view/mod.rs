@@ -1,4 +1,5 @@
 mod results;
+mod todo;
 
 use crate::ide::file_icons::Icons;
 use app_design::theme::{Accent, Palette};
@@ -25,6 +26,7 @@ pub(crate) enum SearchStatus {
 #[derive(Default)]
 pub(crate) struct Search {
     pub visible: bool,
+    pub todo: todo::Todo,
     pub changed: bool,
     pub text: String,
     pub options: app_search::Options,
@@ -67,6 +69,24 @@ impl Search {
 
 impl Search {
     pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        tree: Option<&app_project::Tree>,
+        icons: &mut Icons,
+    ) -> Option<crate::ide::ProjectAction> {
+        let area = ui.available_rect_before_wrap();
+        let bottom = self.todo.bounds(ui, area);
+        let upper = area.with_max_y(bottom.top());
+        let mut top = ui.new_child(egui::UiBuilder::new().max_rect(upper));
+        top.set_clip_rect(ui.clip_rect().intersect(upper));
+        let action = self.upper(&mut top, language, tree, icons);
+        let task = self.todo.show(ui, language, tree, bottom);
+        ui.expand_to_include_rect(area);
+        action.or(task)
+    }
+
+    fn upper(
         &mut self,
         ui: &mut Ui,
         language: Language,

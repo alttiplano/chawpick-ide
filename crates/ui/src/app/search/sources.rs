@@ -3,16 +3,17 @@ use app_editor::{Session, Snapshot};
 use app_project::{FileVersion, ProjectFiles, ReadError, Tree};
 use app_search::{MAX_FILE_BYTES, ReadKind, Skip};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
 pub(super) type Documents = Session<FileVersion>;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Revisions {
     tree: (u64, u64, u64),
-    documents: HashMap<PathBuf, Version>,
+    content: u64,
+    documents: HashMap<PathBuf, (Version, bool)>,
 }
 
 fn open_documents<'a>(
@@ -32,28 +33,60 @@ fn open_documents<'a>(
 
 impl Revisions {
     pub(super) fn changed(&self, tree: &Tree, documents: &Documents) -> bool {
-        if (tree.generation(), tree.revision(), tree.external_revision()) != self.tree {
+        if (tree.generation(), tree.revision(), tree.external_revision()) != self.tree
+            || self.content != tree.content_revision()
+        {
             return true;
         }
         let mut count = 0;
         for (path, doc) in open_documents(tree, documents) {
             count += 1;
-            if self.documents.get(path) != Some(&Version::Editor(doc.id(), doc.revision())) {
+            if self.documents.get(path) != Some(&(Version::Editor(doc.id(), doc.revision()), doc.is_saved())) {
                 return true;
             }
         }
         count != self.documents.len()
     }
 
-    pub(super) fn capture(&mut self, tree: &Tree, documents: &Documents) -> Sources {
+    pub(super) fn observe(&mut self, tree: &Tree, documents: &Documents) {
         self.tree = (tree.generation(), tree.revision(), tree.external_revision());
+        self.content = tree.content_revision();
         self.documents.clear();
-        let mut buffers = HashMap::new();
         for (path, doc) in open_documents(tree, documents) {
-            self.documents
-                .insert(path.to_owned(), Version::Editor(doc.id(), doc.revision()));
-            buffers.insert(path.to_owned(), (doc.snapshot(), doc.has_bom()));
+            self.documents.insert(
+                path.to_owned(),
+                (Version::Editor(doc.id(), doc.revision()), doc.is_saved()),
+            );
         }
+    }
+
+    pub(super) fn dirty_paths(&self, current: &Self, tree: &Tree) -> Option<HashSet<PathBuf>> {
+        if self.tree != current.tree {
+            return None;
+        }
+        let mut dirty = HashSet::new();
+        if self.content != current.content {
+            for path in tree.changed_paths_since(self.content)? {
+                let relative = path.strip_prefix(tree.root_path()).ok()?;
+                if relative.as_os_str().is_empty() || relative.ends_with(".gitignore") {
+                    return None;
+                }
+                dirty.insert(relative.to_owned());
+            }
+        }
+        for path in self.documents.keys().chain(current.documents.keys()) {
+            if self.documents.get(path) != current.documents.get(path) {
+                dirty.insert(path.clone());
+            }
+        }
+        Some(dirty)
+    }
+
+    pub(super) fn capture(&mut self, tree: &Tree, documents: &Documents) -> Sources {
+        self.observe(tree, documents);
+        let buffers = open_documents(tree, documents)
+            .map(|(path, doc)| (path.to_owned(), (doc.snapshot(), doc.has_bom())))
+            .collect();
         Sources {
             files: tree.files(),
             buffers,

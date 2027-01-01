@@ -897,6 +897,7 @@ fn project_match_waits_for_nested_file_then_checks_the_live_revision() {
     let disk = Version::Disk(file.read(|| false).unwrap().version);
     let target = |version, range| {
         Box::new(SearchTarget {
+            channel: crate::ide::SearchChannel::Query,
             project: file.project(),
             relative: relative.into(),
             version,
@@ -958,6 +959,7 @@ fn late_pinned_result_never_replaces_the_latest_project_match() {
             file,
             OpenMode::Pin,
             Box::new(SearchTarget {
+                channel: crate::ide::SearchChannel::Query,
                 project: tree.root().id(),
                 relative: name.into(),
                 version: Version::Disk(version),
@@ -1006,6 +1008,7 @@ fn stale_deleted_and_cross_project_matches_do_not_replace_the_current_document()
     let action = |relative: &str| {
         ProjectAction::OpenMatch(
             Box::new(SearchTarget {
+                channel: crate::ide::SearchChannel::Todo,
                 project: file.project(),
                 relative: relative.into(),
                 version,
@@ -1025,7 +1028,7 @@ fn stale_deleted_and_cross_project_matches_do_not_replace_the_current_document()
         super::super::project::handle(&mut project, &mut editor, action("item"), &ctx);
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
         editor.poll(&project);
-        assert!(editor.take_match(project.tree()).is_err());
+        assert_eq!(editor.take_match(project.tree()), Err(crate::ide::SearchChannel::Todo));
         assert!(editor.documents.active().is_none());
     }
     load_project(&mut project, other.path());

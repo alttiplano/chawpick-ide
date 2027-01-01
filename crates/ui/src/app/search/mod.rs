@@ -1,4 +1,5 @@
 mod sources;
+mod todo;
 use crate::ide::{Search, SearchStatus, Version};
 use app_search::{FileHits, Outcome, Query};
 use sources::{Documents, Revisions};
@@ -23,6 +24,7 @@ const BATCHES: usize = 4;
 
 pub(super) struct Coordinator {
     group: Group,
+    todo: todo::Coordinator,
     wake: Arc<dyn Fn() + Send + Sync>,
     root: Option<NodeId>,
     revisions: Revisions,
@@ -35,6 +37,7 @@ impl Coordinator {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             group: executor.group(Priority::Normal, 1),
+            todo: todo::Coordinator::new(executor),
             wake: Arc::new(wake),
             root: None,
             revisions: Revisions::default(),
@@ -45,6 +48,7 @@ impl Coordinator {
     }
 
     pub(super) fn reset(&mut self) {
+        self.todo.reset();
         self.group.cancel();
         self.replies = None;
         self.revisions = Revisions::default();
@@ -93,6 +97,7 @@ impl Coordinator {
         docs: &Documents,
         now: Instant,
     ) {
+        self.todo.update(ctx, view, tree, docs, now, &self.wake);
         let active = view.visible && tree.is_some() && !view.text.is_empty();
         let changed = std::mem::take(&mut view.changed)
             || (self.active && self.deadline.is_none() && tree.is_some_and(|tree| self.revisions.changed(tree, docs)));

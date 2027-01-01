@@ -1,5 +1,6 @@
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
@@ -17,28 +18,78 @@ pub(crate) fn walk(
     read_rules: impl Fn(&Path) -> Option<String>,
     mut visit: impl FnMut(&Path) -> bool,
 ) -> Result<usize, usize> {
-    let mut stack = vec![Entry {
-        path: root.to_owned(),
-        directory: true,
-        rules: 0,
-    }];
-    let mut filters = Vec::<Gitignore>::new();
-    let mut skipped = 0;
-    while let Some(entry) = stack.pop() {
-        if cancelled() {
-            return Err(skipped);
+    let mut walk = Walk::new(root);
+    while !walk.done() {
+        match walk.step(&cancelled, &read_rules) {
+            Err(()) => return Err(walk.skipped),
+            Ok(Some(path)) if !visit(&path) => return Err(walk.skipped),
+            _ => (),
         }
+    }
+    Ok(walk.skipped)
+}
+
+pub(crate) struct Walk {
+    root: PathBuf,
+    stack: Vec<Entry>,
+    filters: Vec<Gitignore>,
+    targets: Option<HashSet<PathBuf>>,
+    pub skipped: usize,
+}
+
+impl Walk {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            stack: vec![Entry {
+                path: root.to_owned(),
+                directory: true,
+                rules: 0,
+            }],
+            filters: Vec::new(),
+            targets: None,
+            skipped: 0,
+        }
+    }
+
+    pub fn restrict(&mut self, paths: &HashSet<PathBuf>) {
+        self.targets = Some(
+            paths
+                .iter()
+                .flat_map(|p| p.ancestors().map(|part| self.root.join(part)))
+                .collect(),
+        );
+    }
+
+    pub fn done(&self) -> bool {
+        self.stack.is_empty()
+    }
+
+    /// Keep the directory stack across short background jobs.
+    pub fn step(
+        &mut self,
+        cancelled: impl Fn() -> bool,
+        read_rules: impl Fn(&Path) -> Option<String>,
+    ) -> Result<Option<PathBuf>, ()> {
+        if cancelled() {
+            return Err(());
+        }
+        let Self {
+            root,
+            stack,
+            filters,
+            targets,
+            skipped,
+        } = self;
+        let Some(entry) = stack.pop() else { return Ok(None) };
         if !entry.directory {
-            if !visit(entry.path.strip_prefix(root).expect("descendant")) {
-                return Err(skipped);
-            }
-            continue;
+            return Ok(Some(entry.path.strip_prefix(&*root).expect("descendant").to_owned()));
         }
         filters.truncate(entry.rules);
         let dir = entry.path;
         if !dir.symlink_metadata().is_ok_and(|m| m.is_dir() && !is_link(&m)) {
-            skipped += 1;
-            continue;
+            *skipped += 1;
+            return Ok(None);
         }
         let rules = dir.join(".gitignore");
         match rules.symlink_metadata() {
@@ -46,57 +97,60 @@ pub(crate) fn walk(
                 // Use the same protected disk reader as project content. If rules are
                 // unavailable, do not silently search a potentially excluded subtree.
                 let Some(text) = read_rules(rules.strip_prefix(root).expect("descendant")) else {
-                    skipped += 1;
-                    continue;
+                    *skipped += 1;
+                    return Ok(None);
                 };
                 let mut builder = GitignoreBuilder::new(&dir);
                 let mut invalid = false;
                 for line in text.lines() {
                     if cancelled() {
-                        return Err(skipped);
+                        return Err(());
                     }
                     invalid |= builder.add_line(None, line).is_err();
                 }
-                skipped += usize::from(invalid);
+                *skipped += usize::from(invalid);
                 match builder.build() {
                     Ok(filter) if !filter.is_empty() => filters.push(filter),
                     Ok(_) => (),
                     Err(_) => {
-                        skipped += 1;
-                        continue;
+                        *skipped += 1;
+                        return Ok(None);
                     }
                 }
             }
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                skipped += 1;
-                continue;
+                *skipped += 1;
+                return Ok(None);
             }
             _ => (),
         }
         let Ok(entries) = fs::read_dir(dir) else {
-            skipped += 1;
-            continue;
+            *skipped += 1;
+            return Ok(None);
         };
         let base = stack.len();
         for child in entries {
             if cancelled() {
-                return Err(skipped);
+                return Err(());
             }
             let Ok(child) = child else {
-                skipped += 1;
+                *skipped += 1;
                 continue;
             };
             if child.file_name().eq_ignore_ascii_case(".git") {
                 continue;
             }
+            let path = child.path();
+            if targets.as_ref().is_some_and(|selected| !selected.contains(&path)) {
+                continue;
+            }
             let Ok(kind) = child.file_type() else {
-                skipped += 1;
+                *skipped += 1;
                 continue;
             };
             if !kind.is_dir() && !kind.is_file() {
                 continue;
             }
-            let path = child.path();
             if filters
                 .iter()
                 .rev()
@@ -113,8 +167,8 @@ pub(crate) fn walk(
             });
         }
         stack[base..].sort_unstable_by(|a, b| b.path.cmp(&a.path));
+        Ok(None)
     }
-    Ok(skipped)
 }
 
 fn is_link(meta: &fs::Metadata) -> bool {

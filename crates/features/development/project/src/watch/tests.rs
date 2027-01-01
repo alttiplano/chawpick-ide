@@ -50,6 +50,7 @@ fn temporary_root_errors_keep_the_previous_listing() {
     let id = tree.find_path(&path).unwrap();
     for error in [OpenError::PermissionDenied, OpenError::Unavailable] {
         tree.reconcile(Batch {
+            paths: None,
             epoch: 1,
             stale: true,
             listings: vec![(dir.path().into(), Err(error))],
@@ -106,4 +107,30 @@ fn changed_ignore_rules_recolor_loaded_descendants_without_hiding_them() {
         assert_eq!(ignored(&tree, "src/other.log"), excluded);
         assert_eq!(ignored(&tree, "src/keep.log"), excluded);
     }
+}
+
+#[test]
+fn content_changes_survive_an_identical_listing_and_missing_history_requires_rescan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = root.join("file.rs");
+    fs::write(&file, "one").unwrap();
+    let owner = Arc::new(());
+    let token = Arc::downgrade(&owner);
+    let mut tree = Tree::open(root, &token).unwrap();
+    let initial = tree.revision();
+    for text in ["two", "three"] {
+        let previous = tree.content_revision();
+        fs::write(&file, text).unwrap();
+        tree.reconcile(Batch {
+            epoch: 1,
+            stale: false,
+            moves: vec![],
+            paths: Some(Folders::from([file.clone()])),
+            listings: vec![(root.into(), Listing::branch(root, root.into(), &token))],
+        });
+        assert_eq!(tree.revision(), initial);
+        assert!(tree.changed_paths_since(previous).unwrap().contains(&file));
+    }
+    assert!(tree.changed_paths_since(0).is_none());
 }

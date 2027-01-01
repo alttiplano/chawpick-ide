@@ -214,13 +214,13 @@ impl Editor {
     pub(super) fn take_match(
         &mut self,
         tree: Option<&app_project::Tree>,
-    ) -> Result<Option<std::ops::Range<usize>>, ()> {
+    ) -> Result<Option<std::ops::Range<usize>>, crate::ide::SearchChannel> {
         if self.target.is_none() || self.delayed.is_some() || self.pending.iter().any(|p| p.foreground) {
             return Ok(None);
         }
         let target = self.target.take().unwrap();
-        let tree = tree.ok_or(())?;
-        let doc = self.documents.active().ok_or(())?;
+        let tree = tree.ok_or(target.channel)?;
+        let doc = self.documents.active().ok_or(target.channel)?;
         if self.switching
             || self.failed.is_some()
             || target.project != tree.root().id()
@@ -228,13 +228,13 @@ impl Editor {
             || target.range.start > target.range.end
             || target.range.end > doc.char_count()
         {
-            return Err(());
+            return Err(target.channel);
         }
         let current = match target.version {
             Version::Disk(version) => doc.is_saved() && self.documents.disk_version() == Some(&version),
             Version::Editor(id, revision) => doc.id() == id && doc.revision() == revision,
         };
-        current.then_some(Some(target.range)).ok_or(())
+        current.then_some(Some(target.range)).ok_or(target.channel)
     }
 
     pub(super) fn open(&mut self, file: FileRequest, mode: OpenMode) {
