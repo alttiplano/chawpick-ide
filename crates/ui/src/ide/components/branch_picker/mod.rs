@@ -1,14 +1,16 @@
 mod menu;
 mod remote;
+mod setup;
 use app_design::theme::Palette;
 use app_git::{Branch, Error, Snapshot};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Align, Id, Key, Label, Layout, PointerButton, Popup, RectAlign, RichText, Ui, vec2};
+use eframe::egui::{self, Align, Id, Key, Layout, PointerButton, Popup, RectAlign, Ui, vec2};
 
 #[derive(Default)]
 pub(crate) struct Picker {
     pub publish: bool,
     pub remote: remote::Remote,
+    pub setup: setup::Setup,
     active: Option<Id>,
     menu: menu::Menu,
     pub action: Option<app_git::Switch>,
@@ -38,17 +40,13 @@ impl Picker {
 
     pub(in crate::ide) fn trigger(&mut self, ui: &mut Ui, lang: Language, data: &Snapshot) -> bool {
         let name = data.branch.as_deref().unwrap_or(lang.text(Text::GitDetached));
-        let color = Palette::of(ui.ctx()).muted;
-        let measured = ui
-            .painter()
-            .layout_no_wrap(name.into(), egui::TextStyle::Body.resolve(ui.style()), color)
-            .size()
-            .x;
-        let width = (measured.ceil() + 2.).min(ui.available_width().clamp(30., 192.));
-        let r = ui.add_sized(
-            vec2(width, 21.),
-            Label::new(RichText::new(name).color(color)).truncate(),
-        );
+        let palette = Palette::of(ui.ctx());
+        let color = palette.muted;
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(name.into(), egui::TextStyle::Body.resolve(ui.style()), color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().clamp(30., 192.) - 8.);
+        let text = ui.painter().layout_job(job);
+        let (_, rect) = ui.allocate_space(vec2((text.size().x.ceil() + 8.).max(22.), 22.));
         let trigger = ui.scope_id().with("branch-picker");
         if ui.memory(|m| m.has_focus(trigger)) {
             ui.input_mut(|i| {
@@ -66,9 +64,18 @@ impl Picker {
             });
         }
         let button = ui
-            .interact(r.rect, trigger, egui::Sense::click())
+            .interact(rect, trigger, egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        let active = button.hovered() || button.has_focus();
+        if active {
+            ui.painter().rect_filled(rect, 4., palette.control_hover);
+        }
+        ui.painter().galley_with_override_text_color(
+            rect.center() - text.size() / 2.,
+            text,
+            if active { palette.foreground } else { color },
+        );
         let popup = Popup::default_response_id(&button);
         if button.has_focus() {
             ui.painter()
@@ -145,7 +152,13 @@ impl Picker {
                             ui.label(lang.text(Text::GitFailed));
                             refresh |= ui.button(lang.text(Text::GitRetry)).clicked();
                         }
-                        Some(Ok(rows)) => self.menu.show(ui, lang, data, rows, self.keyboard && !opening),
+                        Some(Ok(rows)) => {
+                            if self.menu.browsing() && self.setup.header(ui, lang) {
+                                self.menu.close = true;
+                                return;
+                            }
+                            self.menu.show(ui, lang, data, rows, self.keyboard && !opening);
+                        }
                     }
                 });
             if let Some(target) = self.menu.remote.take() {
@@ -163,7 +176,7 @@ impl Picker {
                 self.rows = None;
                 self.active = None;
                 self.menu.tracking = Vec::new();
-                if (escape || self.menu.close) && self.keyboard {
+                if (escape || self.menu.close) && self.keyboard && self.setup.job.is_none() {
                     button.request_focus();
                 }
             }

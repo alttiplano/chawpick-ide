@@ -1,5 +1,7 @@
 mod changes;
 mod commit;
+mod reset;
+use super::project_view::Indicators;
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
 use app_git::{
@@ -12,13 +14,33 @@ use eframe::egui::{Label, Ui};
 use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
+pub(crate) struct GitStatus {
+    snapshot: Snapshot,
+    indicators: Arc<Indicators>,
+}
+
+impl GitStatus {
+    // Build the ancestor map on the same worker as the status read.
+    pub(crate) fn prepare(snapshot: Snapshot, root: &Path) -> Self {
+        let mut indicators = Indicators::default();
+        indicators.update(Some(&snapshot), root);
+        Self {
+            snapshot,
+            indicators: Arc::new(indicators),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct GitView {
+    pub(super) indicators: Arc<Indicators>,
     changes: changes::Changes,
     composer: commit::Composer,
+    reset: reset::Reset,
     commit: Option<String>,
     pub publish_after: Option<String>,
     pub visible: bool,
+    pub files: bool,
     pub footer: bool,
     pub picker: Picker,
     pub refresh: bool,
@@ -38,15 +60,32 @@ impl GitView {
     }
 
     pub(crate) fn hide(&mut self) {
+        self.indicators = Arc::default();
         if let Some(Ok(data)) = self.status.take()
             && self.composer.has_message()
         {
             self.previous = Some(data);
         }
+        self.reset.invalidate();
         self.changes.invalidate();
     }
 
+    #[cfg(test)]
     pub(crate) fn replace(&mut self, status: Result<Snapshot, Error>) {
+        self.receive(status.map(|snapshot| {
+            let root = snapshot.repository.root.clone();
+            GitStatus::prepare(snapshot, &root)
+        }));
+    }
+
+    pub(crate) fn receive(&mut self, status: Result<GitStatus, Error>) {
+        let status = status.map(|data| {
+            self.indicators = data.indicators;
+            data.snapshot
+        });
+        if status.is_err() {
+            self.indicators = Arc::default();
+        }
         let old = self.status.take().and_then(Result::ok).or_else(|| self.previous.take());
         if let (Some(old), Ok(new)) = (old, &status)
             && self.composer.has_message()
@@ -55,6 +94,7 @@ impl GitView {
         {
             self.notice = Some(Text::GitChanged);
         }
+        self.reset.invalidate();
         self.changes.invalidate();
         self.changes.prompt = None;
         self.disk = None;
@@ -63,6 +103,9 @@ impl GitView {
     }
 
     pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+        if let Some(action) = self.reset.action.take() {
+            return Some(action);
+        }
         if let Some(job) = self.picker.remote.job.take() {
             return Some(Action::Remote(Box::new(job)));
         }
@@ -92,6 +135,16 @@ impl GitView {
 
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>, icons: &mut file_icons::Icons) {
         self.visible = true;
+        if let Some(Ok(data)) = &self.status {
+            if let Some(notice) = self.reset.shortcut(
+                ui,
+                data,
+                !self.busy && self.disk.is_none() && self.changes.prompt.is_none(),
+            ) {
+                self.notice = Some(notice);
+            }
+            self.reset.dialog(ui, language, data);
+        }
         let ready = matches!(self.status, Some(Ok(_)));
         ui.horizontal(|ui| {
             let controls = if ready {
@@ -150,8 +203,14 @@ impl GitView {
                 }
                 if self.busy {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(language.text(Text::GitBusy));
-                        self.cancel |= ui.button(language.text(Text::Cancel)).clicked();
+                        if self.picker.setup.applying {
+                            ui.label(language.text(Text::GitSetupBusy));
+                        } else if self.picker.setup.waiting {
+                            ui.label(language.text(Text::GitChecking));
+                        } else {
+                            ui.label(language.text(Text::GitBusy));
+                            self.cancel |= ui.button(language.text(Text::Cancel)).clicked();
+                        }
                     });
                 } else if let Some(text) = self.notice {
                     ui.horizontal_wrapped(|ui| {

@@ -108,9 +108,10 @@ impl Remote {
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let muted = app_design::theme::Palette::of(ui.ctx()).muted;
                 let galley = ui.painter().layout_no_wrap(count.clone(), font, muted);
-                let size = egui::vec2(galley.size().x + 18., 20.);
+                let size = egui::vec2((galley.size().x + 19.).max(22.), 22.);
                 let button = ui
                     .add_enabled(enabled, Button::new("").frame(false).min_size(size))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(if action.is_some() {
                         format!("{label} · {hint}")
                     } else {
@@ -127,7 +128,9 @@ impl Remote {
                     egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} {count}").trim_end())
                 });
                 let color = if button.hovered() || button.has_focus() {
-                    app_design::theme::Palette::of(ui.ctx()).foreground
+                    let palette = app_design::theme::Palette::of(ui.ctx());
+                    ui.painter().rect_filled(button.rect, 4., palette.control_hover);
+                    palette.foreground
                 } else {
                     muted
                 };
@@ -138,7 +141,11 @@ impl Remote {
                 }
                 let side = if action.is_some() { 12. } else { 15. };
                 let rect = egui::Rect::from_center_size(
-                    egui::pos2(button.rect.right() - 9., center.y),
+                    if action.is_some() {
+                        egui::pos2(button.rect.right() - 8., center.y)
+                    } else {
+                        center
+                    },
                     egui::vec2(side, side),
                 );
                 crate::ide::svg::paint_icon(ui, &mut self.icons[slot], icon, 16., rect, color);

@@ -338,6 +338,8 @@ dependencies = [
  "ignore",
  "notify",
  "rustix 1.1.6",
+ "serde_json",
+ "sha2 0.11.3",
  "tempfile",
 ]
 

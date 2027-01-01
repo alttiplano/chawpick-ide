@@ -1,7 +1,7 @@
 mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
-pub(crate) use panel_explorer::{GitView, Search, SearchStatus, Version};
+pub(crate) use panel_explorer::{GitStatus, GitView, Search, SearchStatus, Version};
 mod sizing;
 pub(crate) use panel_agents::{AgentAction, CliAction, Code};
 pub(crate) use panel_bottom::TerminalAction;

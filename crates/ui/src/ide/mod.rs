@@ -1,6 +1,6 @@
 mod components;
 mod panels;
-pub(crate) use panels::{GitView, Search, SearchStatus, Version};
+pub(crate) use panels::{GitStatus, GitView, Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;

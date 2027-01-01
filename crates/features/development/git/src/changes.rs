@@ -1,8 +1,10 @@
-use crate::{Change, Error, Result, Snapshot, inspect, process::Git};
+use crate::{Change, Error, Result, Snapshot, inspect, process::Git, reset};
 use std::path::Path;
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
+    ReviewReset,
+    Reset(reset::Review),
     Remote(Box<crate::remotes::Job>),
     Switch(crate::Switch),
     Commit(String),
@@ -36,6 +38,11 @@ impl Snapshot {
 pub fn apply(project: &Path, review: &Snapshot, action: Action, cancelled: &dyn Fn() -> bool) -> Result<()> {
     let current = inspect(project, cancelled, |_| {})?;
     let git = Git::new(project, cancelled)?;
+    if let Action::Reset(approval) = action {
+        return reset::confirm(approval, &current, &git, cancelled, |args| {
+            git.run(&current.repository.root, args, &[], None).map(drop)
+        });
+    }
     if let Action::Switch(request) = action {
         return crate::branches::apply(&git, review, &current, request);
     }
@@ -74,7 +81,9 @@ type IndexCommand<'a> = (&'static [&'static str], Vec<&'a Path>);
 
 fn index_command<'a>(review: &'a Snapshot, current: &Snapshot, action: Action) -> Result<IndexCommand<'a>> {
     let (slot, stage) = match action {
-        Action::Remote(_) | Action::Switch(_) | Action::Commit(_) => return Err(Error::Changed),
+        Action::Reset(_) | Action::ReviewReset | Action::Remote(_) | Action::Switch(_) | Action::Commit(_) => {
+            return Err(Error::Changed);
+        }
         Action::Stage(i) => (i, true),
         Action::Unstage(i) => (i, false),
     };

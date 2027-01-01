@@ -134,6 +134,35 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDisk => "Hay cambios sin guardar. ¿Preparar la versión en disco?",
         Text::GitChanged => "Git cambió. Revisa la selección de nuevo.",
         Text::GitIndexError => "No se pudo actualizar el índice. Revisa permisos y bloqueos.",
+        Text::GitResetTitle => "¿Descartar los cambios de todos los archivos rastreados en {repository}?",
+        Text::GitResetWarning => {
+            "Se perderán los cambios preparados y los que estén sin preparar. Pueden sobrescribirse archivos sin seguimiento que impidan la restauración."
+        }
+        Text::GitResetAction => "Reset",
+        Text::GitResetUnavailable => {
+            "No se pueden restablecer estos cambios de forma segura. Revisa el repositorio e inténtalo de nuevo."
+        }
+        Text::GitResetDone => "Se descartaron los cambios rastreados.",
+        Text::GitResetSave => "Guarda o cierra los documentos pendientes antes de restablecer los cambios.",
+        Text::GitInstall => "Instalar Git",
+        Text::GitSetupPlan => {
+            "¿Descargar e instalar Git {version} mediante {source}? El sistema puede solicitar permiso."
+        }
+        Text::GitSetupBusy => "Descargando e instalando Git…",
+        Text::GitSetupFailed => "No se completó la operación. Revisa la conexión y los permisos antes de reintentar.",
+        Text::GitSetupManual => {
+            "Revisa la instalación y el PATH. Usa el gestor original o sigue las instrucciones oficiales."
+        }
+        Text::GitSetupGuide => "Guía oficial de Git",
+        Text::GitSetupRestart => "Reinicia el IDE para detectar Git. Si sigue sin aparecer, revisa el PATH.",
+        Text::GitSetupDone => "Git {version} está listo.",
+        Text::GitCheck => "Buscar actualizaciones",
+        Text::GitChecking => "Buscando…",
+        Text::GitLatest => "Al día",
+        Text::GitUpgrade => "Actualizar Git",
+        Text::GitCheckHint => {
+            "Consulta el origen del paquete. El sistema puede pedir permiso para actualizar la lista de paquetes."
+        }
         Text::GitBusy => "Actualizando Git…",
         Text::GitUnknown => "Operación interrumpida. Revisa Git antes de reintentar.",
         Text::GitCommit => "Commit",

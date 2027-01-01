@@ -12,31 +12,37 @@ const LIMIT: u64 = 32 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) struct Git<'a> {
-    executable: PathBuf,
+    pub(super) executable: PathBuf,
     cancelled: &'a dyn Fn() -> bool,
 }
 
 fn executable(project: &Path, dirs: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
     let project = project.canonicalize().map_err(|_| Error::Failed)?;
-    dirs.filter(|p| p.is_absolute())
-        .filter_map(|dir| {
-            dir.join(if cfg!(windows) { "git.exe" } else { "git" })
-                .canonicalize()
-                .ok()
-        })
-        .find(|path| {
-            if path.starts_with(&project) || !path.is_file() {
-                return false;
+    let mut unavailable = Error::MissingGit;
+    for dir in dirs.filter(|p| p.is_absolute()) {
+        let candidate = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+        let path = match candidate.canonicalize() {
+            Ok(path) => path,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                unavailable = Error::Failed;
+                continue;
             }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        };
+        if path.starts_with(&project) || !path.is_file() {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if !path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0) {
+                unavailable = Error::Failed;
+                continue;
             }
-            #[cfg(not(unix))]
-            true
-        })
-        .ok_or(Error::MissingGit)
+        }
+        return Ok(path);
+    }
+    Err(unavailable)
 }
 
 impl<'a> Git<'a> {
@@ -89,75 +95,89 @@ impl Git<'_> {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
-        let mut child = cmd.spawn().map_err(|_| Error::Failed)?;
-        let start = Instant::now();
-        // A long message must not block the supervisor or either output pipe.
-        let committing = message.is_some();
-        let input = message.map(|message| {
-            let mut pipe = child.stdin.take().unwrap();
-            thread::Builder::new()
-                .name("git-message".into())
-                .spawn(move || pipe.write_all(message.as_bytes()))
-        });
-        let stdout = drain(child.stdout.take().unwrap(), LIMIT, committing);
-        let stderr = drain(child.stderr.take().unwrap(), 4096, true);
-        loop {
-            let status = child.try_wait();
-            let error = if (self.cancelled)() {
-                Error::Cancelled
-            } else if start.elapsed() >= if committing { Duration::from_secs(120) } else { TIMEOUT } {
-                Error::TimedOut
-            } else if input.as_ref().is_some_and(|job| job.is_err())
-                || stdout.is_err()
-                || stderr.is_err()
-                || status.is_err()
-            {
-                Error::Failed
-            } else if let Ok(Some(status)) = status
-                && input
-                    .as_ref()
-                    .is_none_or(|job| job.as_ref().is_ok_and(thread::JoinHandle::is_finished))
-                && stdout.as_ref().is_ok_and(thread::JoinHandle::is_finished)
-                && stderr.as_ref().is_ok_and(thread::JoinHandle::is_finished)
-            {
-                let out = stdout?.join().map_err(|_| Error::Failed)??;
-                let err = stderr?.join().map_err(|_| Error::Failed)??;
-                return if status.success() {
-                    if let Some(Ok(job)) = input {
-                        job.join().map_err(|_| Error::Failed)?.map_err(|_| Error::Failed)?;
-                    }
-                    Ok(out)
-                } else if committing
-                    && (err.starts_with(b"Author identity unknown")
-                        || err.starts_with(b"Committer identity unknown")
-                        || err.starts_with(b"fatal: unable to auto-detect email address"))
-                {
-                    Err(Error::Identity)
-                } else if err.starts_with(b"fatal: not a git repository")
-                    || err.starts_with(b"fatal: this operation must be run in a work tree")
-                {
-                    Err(Error::NoRepository)
-                } else {
-                    Err(Error::Failed)
-                };
-            } else {
-                thread::sleep(Duration::from_millis(5));
-                continue;
-            };
-            if !matches!(status, Ok(Some(_))) {
-                #[cfg(unix)]
-                if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
-                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        let timeout = if message.is_some() {
+            Duration::from_secs(120)
+        } else {
+            TIMEOUT
+        };
+        supervise(cmd, message, self.cancelled, timeout)
+    }
+}
+
+pub(super) fn supervise(
+    mut cmd: Command,
+    message: Option<String>,
+    cancelled: &dyn Fn() -> bool,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
+    let mut child = cmd.spawn().map_err(|_| Error::Failed)?;
+    let start = Instant::now();
+    // A long message must not block the supervisor or either output pipe.
+    let committing = message.is_some();
+    let input = message.map(|message| {
+        let mut pipe = child.stdin.take().unwrap();
+        thread::Builder::new()
+            .name("git-message".into())
+            .spawn(move || pipe.write_all(message.as_bytes()))
+    });
+    let stdout = drain(child.stdout.take().unwrap(), LIMIT, committing);
+    let stderr = drain(child.stderr.take().unwrap(), 4096, true);
+    loop {
+        let status = child.try_wait();
+        let error = if cancelled() {
+            Error::Cancelled
+        } else if start.elapsed() >= timeout {
+            Error::TimedOut
+        } else if input.as_ref().is_some_and(|job| job.is_err())
+            || stdout.is_err()
+            || stderr.is_err()
+            || status.is_err()
+        {
+            Error::Failed
+        } else if let Ok(Some(status)) = status
+            && input
+                .as_ref()
+                .is_none_or(|job| job.as_ref().is_ok_and(thread::JoinHandle::is_finished))
+            && stdout.as_ref().is_ok_and(thread::JoinHandle::is_finished)
+            && stderr.as_ref().is_ok_and(thread::JoinHandle::is_finished)
+        {
+            let out = stdout?.join().map_err(|_| Error::Failed)??;
+            let err = stderr?.join().map_err(|_| Error::Failed)??;
+            return if status.success() {
+                if let Some(Ok(job)) = input {
+                    job.join().map_err(|_| Error::Failed)?.map_err(|_| Error::Failed)?;
                 }
-                let _ = child.kill();
+                Ok(out)
+            } else if committing
+                && (err.starts_with(b"Author identity unknown")
+                    || err.starts_with(b"Committer identity unknown")
+                    || err.starts_with(b"fatal: unable to auto-detect email address"))
+            {
+                Err(Error::Identity)
+            } else if err.starts_with(b"fatal: not a git repository")
+                || err.starts_with(b"fatal: this operation must be run in a work tree")
+            {
+                Err(Error::NoRepository)
+            } else {
+                Err(Error::Failed)
+            };
+        } else {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        if !matches!(status, Ok(Some(_))) {
+            #[cfg(unix)]
+            if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
             }
-            let _ = child.wait();
-            return Err(error);
+            let _ = child.kill();
         }
+        let _ = child.wait();
+        return Err(error);
     }
 }
 
@@ -224,6 +244,14 @@ mod tests {
             executable(dir.path(), [dir.path().to_owned(), ".".into()].into_iter()),
             Err(Error::MissingGit)
         );
+        #[cfg(unix)]
+        {
+            let project = tempfile::tempdir().unwrap();
+            assert_eq!(
+                executable(project.path(), [dir.path().to_owned()].into_iter()),
+                Err(Error::Failed)
+            );
+        }
         assert!(matches!(Git::new(dir.path(), &|| true), Err(Error::Cancelled)));
     }
 }

@@ -82,7 +82,7 @@ impl StatusBar {
                     let data = view.status.as_ref().and_then(|s| s.as_ref().ok());
                     let rect = egui::Rect::from_min_size(
                         bar.min + egui::vec2(31., 0.),
-                        egui::vec2((bar.width() * 0.28).min(192.) + 94., bar.height()),
+                        egui::vec2(bar.width() - 65., bar.height()),
                     );
                     let mut left = ui.new_child(
                         egui::UiBuilder::new()
@@ -90,9 +90,9 @@ impl StatusBar {
                             .max_rect(rect)
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
-                    left.spacing_mut().item_spacing.x = 2.;
+                    left.spacing_mut().item_spacing.x = 6.;
                     if let Some(data) = data {
-                        let width = left.available_width() - 94.;
+                        let width = (bar.width() * 0.25).min(192.);
                         left.scope(|ui| {
                             ui.set_max_width(width);
                             view.refresh |= view.picker.trigger(ui, language, data);
@@ -103,13 +103,17 @@ impl StatusBar {
                         .remote
                         .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
                     view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
-                    data?;
-                    Some(left.min_rect())
+                    let missing = matches!(view.status, Some(Err(app_git::Error::MissingGit)));
+                    if missing {
+                        view.picker.setup.install(&mut left, language);
+                    }
+                    view.refresh |= view.picker.setup.dialog(&left, language);
+                    (missing || data.is_some()).then(|| left.min_rect())
                 });
                 let action = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some(rect) = branch {
-                            ui.set_max_width((ui.available_width() - rect.width() - 6.).max(26.));
+                            ui.set_max_width((ui.max_rect().right() - rect.right() - 6.).max(26.));
                         }
                         let notice_action = self
                             .notifications

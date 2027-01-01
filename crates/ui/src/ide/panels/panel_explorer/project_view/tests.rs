@@ -345,16 +345,44 @@ fn measure_explorer_scroll() {
     for n in 0..10000 {
         std::fs::write(folder.join(format!("module{n}.rs")), []).unwrap();
     }
+    let mut git = super::super::GitView::default();
+    let root = dir.path().to_owned();
+    let data = app_git::Snapshot {
+        repository: app_git::Repository {
+            root: root.clone(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: None,
+        branch: Some("main".into()),
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: (0..10000)
+            .map(|n| app_git::Change {
+                path: format!("branch/module{n}.rs").into(),
+                original: None,
+                index_entry: vec![],
+                index: '.',
+                worktree: '?',
+                conflict: false,
+            })
+            .collect(),
+    };
+    let start = Instant::now();
     let mut session = open(dir.path());
     let mut view = ProjectView::default();
     let tree = session.tree().unwrap();
+    git.replace(Ok(data));
     view.set_root(Some(tree.root().id()));
+    view.indicators = git.indicators.clone();
     view.sync(tree);
     let id = view.activate(tree, 1).unwrap();
     finish(&mut session, Some(id));
     let tree = session.tree().unwrap();
     view.sync(tree);
     assert_eq!(view.rows.len(), 10002);
+    eprintln!("open {:?}", start.elapsed());
     let mut cached = Vec::new();
     for _ in 0..30 {
         view.activate(tree, 1);
@@ -377,6 +405,7 @@ fn measure_explorer_scroll() {
     };
     frame(&mut view, 0.);
     let updates = view.updates;
+    std::thread::sleep(Duration::from_secs(2));
     let mut samples = Vec::new();
     let start = Instant::now();
     for n in 1..=1800 {
@@ -1376,4 +1405,57 @@ fn ignored_names_use_muted_text_in_both_themes() {
             )));
         }
     }
+}
+
+#[test]
+fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("folded")).unwrap();
+    std::fs::write(dir.path().join("a.rs"), []).unwrap();
+    std::fs::write(dir.path().join("clean"), []).unwrap();
+    let session = open(dir.path());
+    let tree = session.tree().unwrap();
+    let root = tree.root_path();
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    let mut explorer = super::super::Explorer::default();
+    explorer.select(super::super::View::Files);
+    let draw = |ex: &mut super::super::Explorer| {
+        window.frame(vec![], |ui| {
+            ex.show(ui, Language::English, Some(tree), &mut Default::default());
+        })
+    };
+    explorer.git.replace(Ok(app_git::Snapshot {
+        repository: app_git::Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: None,
+        branch: None,
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: [("a.rs", 'A', 'M'), ("folded/other", '.', '?')]
+            .map(|(path, index, worktree)| app_git::Change {
+                path: path.into(),
+                index,
+                worktree,
+                original: None,
+                index_entry: vec![],
+                conflict: false,
+            })
+            .into(),
+    }));
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        window.set_theme(theme);
+        let widgets = draw(&mut explorer);
+        find(&widgets, "clean");
+        find(&widgets, "a.rs · Index: A · Working tree: M");
+        find(&widgets, "folded · Untracked");
+        assert!(explorer.git.files && !explorer.git.visible);
+    }
+    explorer.git.replace(Err(app_git::Error::NoRepository));
+    let widgets = draw(&mut explorer);
+    find(&widgets, "folded");
+    find(&widgets, "a.rs");
 }

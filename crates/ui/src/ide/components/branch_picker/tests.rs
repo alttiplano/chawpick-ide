@@ -172,6 +172,8 @@ fn keyboard_filter_submenu_repeat_and_escape_return_to_the_trigger() {
     draw(&mut p, stroke(Key::Enter));
     assert!(p.action.is_none());
     draw(&mut p, stroke(Key::Escape));
+    assert!(p.open(w.context()));
+    draw(&mut p, stroke(Key::Escape));
     assert!(!p.open(w.context()));
     draw(&mut p, vec![]);
     assert_eq!(w.context().memory(|m| m.focused()), trigger);
@@ -285,5 +287,48 @@ fn footer_refresh_is_local_and_counters_open_the_correct_review() {
             None => assert!(expected.is_none()),
             _ => panic!("unexpected write or confirmation"),
         }
+    }
+}
+
+#[test]
+fn version_header_is_local_and_typing_temporarily_filters_many_branches() {
+    for lang in Language::ALL {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut picker = Picker::default();
+        let data = snapshot();
+        let draw = |p: &mut Picker, events| {
+            window.frame(events, |ui| {
+                ui.add_space(340.);
+                p.trigger(ui, lang, &data);
+            })
+        };
+        let pos = find(&draw(&mut picker, vec![]), "main").rect.center();
+        for down in [true, false] {
+            draw(&mut picker, pointer(pos, Some(down)));
+        }
+        picker.setup.version = Some("2.43.0".into());
+        picker.rows = Some(Ok((0..1000)
+            .map(|n| Branch {
+                name: format!("topic-{n}"),
+                oid: "abc".into(),
+                occupied: false,
+            })
+            .collect()));
+        draw(&mut picker, vec![]);
+        let widgets = draw(&mut picker, vec![]);
+        find(&widgets, "Git 2.43.0");
+        assert!(picker.setup.job.is_none());
+        assert!(!widgets.iter().any(|w| w.text == lang.text(Text::GitFindBranch)));
+        find(&draw(&mut picker, vec![egui::Event::Text("999".into())]), "topic-999");
+        find(&draw(&mut picker, stroke(Key::Backspace)), "topic-99");
+        draw(&mut picker, stroke(Key::Escape));
+        let widgets = draw(&mut picker, vec![]);
+        find(&widgets, "topic-0");
+        let check = find(&widgets, lang.text(Text::GitCheck)).rect.center();
+        for down in [true, false] {
+            draw(&mut picker, pointer(check, Some(down)));
+        }
+        assert!(matches!(picker.setup.job, Some(app_git::setup::Job::Check)));
+        assert!(!picker.open(window.context()));
     }
 }

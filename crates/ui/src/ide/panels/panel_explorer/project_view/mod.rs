@@ -1,6 +1,8 @@
 mod context_menu;
 mod guides;
 mod header;
+mod indicators;
+pub(super) use indicators::Indicators;
 mod inline_edit;
 mod rows;
 mod selection;
@@ -16,6 +18,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Default)]
 pub(super) struct ProjectView {
+    pub(super) indicators: std::sync::Arc<Indicators>,
     header_icons: header::Icons,
     root: Option<NodeId>,
     generation: Option<u64>,
@@ -233,7 +236,7 @@ impl ProjectView {
                     }
                     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
                     self.branches(ui, rect, index, stride);
-                    if self.node_row(ui, tree, index, rect, focus.has_focus(), icons) {
+                    if self.node_row(ui, tree, index, rect, focus.has_focus(), icons, language) {
                         clicked = Some(index);
                     }
                 }
@@ -278,6 +281,7 @@ impl ProjectView {
         load.or(reveal_load)
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn node_row(
         &mut self,
         ui: &Ui,
@@ -286,6 +290,7 @@ impl ProjectView {
         rect: egui::Rect,
         focused: bool,
         icons: &mut icons::Icons,
+        language: Language,
     ) -> bool {
         let row = self.rows[index];
         let Some(node) = tree.node(row.id) else { return false };
@@ -295,7 +300,12 @@ impl ProjectView {
         let accent = Accent::of(ui.ctx());
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
         let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name.as_ref()));
+        let mark = self.indicators.get(tree, row.id);
+        let detail = mark.map(|m| m.detail(language));
+        response.widget_info(|| {
+            let title = detail.as_ref().map(|s| format!("{name} · {s}"));
+            egui::WidgetInfo::selected(egui::Role::Button, true, selected, title.as_deref().unwrap_or(&name))
+        });
         let mut label = rect.with_min_x(start.x + 17.);
         if selected || response.hovered() {
             ui.painter().rect_filled(
@@ -367,6 +377,9 @@ impl ProjectView {
         } else {
             palette.foreground
         };
+        if let Some(mark) = mark {
+            mark.paint(ui, &mut label, node.kind() == NodeKind::Folder);
+        }
         let mut job = egui::text::LayoutJob::simple_singleline(
             name.into_owned(),
             egui::TextStyle::Body.resolve(ui.style()),
@@ -381,10 +394,13 @@ impl ProjectView {
             self.menu.trigger(&response, Target::Row(row.id), selected && focused);
         }
         let clicked = response.clicked();
-        if truncated {
+        if truncated || detail.is_some() {
             response.on_hover_ui(|ui| {
                 ui.label(node.name().to_string_lossy());
-                if let Some(path) = tree.path(row.id) {
+                if let Some(detail) = detail {
+                    ui.label(detail);
+                }
+                if truncated && let Some(path) = tree.path(row.id) {
                     ui.label(path.to_string_lossy());
                 }
             });

@@ -272,3 +272,108 @@ fn network_recovery_panel_reopen_and_external_changes_do_not_issue_git_actions()
     }
     assert!(log.is_empty());
 }
+
+#[test]
+fn git_controls_stay_apart_at_minimum_width_with_pins_and_large_counts() {
+    use app_radar::{History, Metric, Reading};
+    let w = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut history = History::default();
+    history.record(
+        std::time::Instant::now(),
+        Metric::ALL.into_iter().map(|m| (m, Reading::Percent(50.))),
+    );
+    let prefs = app_preferences::RadarPreferences {
+        pinned: Metric::ALL.into_iter().collect(),
+        ..Default::default()
+    };
+    let lang = Language::English;
+    let name = "long-name/".repeat(8);
+    ide.git().replace(Ok(Snapshot {
+        repository: Repository {
+            root: "repo".into(),
+            git_dir: "repo/.git".into(),
+            common_dir: "repo/.git".into(),
+        },
+        operation_pending: false,
+        head: Some("abc".into()),
+        branch: Some(name.clone()),
+        upstream: Some("team/main".into()),
+        ahead_behind: Some((123456, 987654)),
+        changes: vec![],
+    }));
+    let mut draw = |events, busy| {
+        ide.git().busy = busy;
+        w.run(events, |ui| {
+            ide.status_bar.show_with_git(
+                ui,
+                None,
+                lang,
+                Some(radar::RadarView {
+                    preferences: &prefs,
+                    history: &history,
+                    failed: false,
+                }),
+                Default::default(),
+                Some(&mut ide.panels.explorer.git),
+            );
+        })
+    };
+    let out = draw(vec![], false);
+    let mut last = 0.;
+    for label in [
+        name,
+        lang.text(Text::RefreshExplorer).into(),
+        format!("{} 987654", lang.text(Text::GitPull)),
+        format!("{} 123456", lang.text(Text::GitPush)),
+    ] {
+        let rect = find(&out.widgets, &label).rect;
+        assert!(rect.left() >= last + 5. && rect.right() < crate::MIN_SIZE.x - 26.);
+        last = rect.right();
+        assert_eq!(
+            draw(pointer(rect.center(), None), false).cursor,
+            eframe::egui::CursorIcon::PointingHand
+        );
+    }
+    let refresh = find(&out.widgets, lang.text(Text::RefreshExplorer)).rect.center();
+    draw(pointer(refresh, None), true);
+    assert_ne!(
+        draw(pointer(refresh, None), true).cursor,
+        eframe::egui::CursorIcon::PointingHand
+    );
+}
+
+#[test]
+fn installation_is_only_offered_for_missing_git_and_needs_review() {
+    let w = Window::new(crate::MIN_SIZE, 1., 1.);
+    for lang in Language::ALL {
+        let mut ide = Ide::default();
+        let draw = |ide: &mut Ide, events| {
+            w.frame(events, |ui| {
+                ide.status_bar.show_with_git(
+                    ui,
+                    None,
+                    lang,
+                    None,
+                    Default::default(),
+                    Some(&mut ide.panels.explorer.git),
+                );
+            })
+        };
+        let label = lang.text(Text::GitInstall);
+        for error in [Error::NoRepository, Error::Failed] {
+            ide.git().replace(Err(error));
+            assert!(!draw(&mut ide, vec![]).iter().any(|w| w.text == label));
+        }
+        ide.git().replace(Err(Error::MissingGit));
+        let pos = find(&draw(&mut ide, vec![]), label).rect.center();
+        for down in [true, false] {
+            draw(&mut ide, pointer(pos, Some(down)));
+        }
+        assert!(matches!(
+            ide.git().picker.setup.job.take(),
+            Some(app_git::setup::Job::Install)
+        ));
+        assert!(ide.git().take_action(|_| false).is_none());
+    }
+}

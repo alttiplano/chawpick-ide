@@ -1,6 +1,6 @@
 mod activity_bar;
 mod git_view;
-pub(crate) use git_view::GitView;
+pub(crate) use git_view::{GitStatus, GitView};
 mod project_view;
 mod search_view;
 pub(crate) use search_view::{Search, SearchStatus, Version};
@@ -25,6 +25,9 @@ pub(in crate::ide) struct Explorer {
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
+        if tab == View::SourceControl {
+            self.git.select_source_control();
+        }
         self.project.focus_requested = tab == View::Files;
         self.search.focus = tab == View::Search;
     }
@@ -73,7 +76,14 @@ impl Explorer {
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
         let heading = match self.activity_bar.show(ui, language, self.shortcuts) {
-            View::Files => return self.project.panel(ui, language, tree, icons),
+            View::Files => {
+                self.git.files = true;
+                if let Some(tree) = tree {
+                    self.project.set_root(Some(tree.root().id()));
+                    self.project.indicators = self.git.indicators.clone();
+                }
+                return self.project.panel(ui, language, tree, icons);
+            }
             View::Search => {
                 self.search.visible = true;
                 View::Search.title()

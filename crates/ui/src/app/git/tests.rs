@@ -30,6 +30,7 @@ fn switching_roots_and_profiles_disconnects_old_workers() {
         c.bind(&mut view, next.and_then(|p| p.tree()));
         assert!(
             tx.send(Reading {
+                version: None,
                 tracking: Vec::new(),
                 branches: None,
                 status: Err(Error::Failed),
@@ -54,6 +55,7 @@ fn partial_coverage_allows_manual_retry_and_hidden_frames_do_nothing() {
     let (tx, rx) = mpsc::sync_channel(1);
     c.pending = Some(rx);
     tx.send(Reading {
+        version: None,
         tracking: Vec::new(),
         branches: None,
         status: Err(Error::Failed),
@@ -89,7 +91,7 @@ fn status_follows_external_changes_without_an_idle_timer() {
     let ctx = egui::Context::default();
     let tick = |c: &mut Coordinator, view: &mut GitView| {
         c.bind(view, project.tree());
-        view.visible = true;
+        view.files = true;
         c.update(&ctx, view, project.tree());
     };
     let settle = |c: &mut Coordinator, view: &mut GitView| {
@@ -149,6 +151,8 @@ fn closing_the_panel_keeps_the_write_and_reports_its_result() {
         c.update(&ctx, &mut view, project.tree());
         assert!(c.writing.is_some() && c.monitor.is_none());
         tx.send(Completion {
+            reset_review: None,
+            reset: false,
             publish: None,
             remote: None,
             commit: true,
@@ -194,11 +198,13 @@ fn checkout_completion_reconciles_only_the_original_project() {
         c.switching = true;
         view.busy = true;
         tx.send(Completion {
+            reset_review: None,
+            reset: false,
             publish: None,
             remote: None,
             commit: false,
             outcome: Ok(()),
-            status: Ok(checkout(a.path(), "next")),
+            status: Ok(GitStatus::prepare(checkout(a.path(), "next"), a.path())),
         })
         .unwrap();
         c.bind(&mut view, if stale { second.tree() } else { first.tree() });
@@ -247,6 +253,10 @@ fn unsaved_document_vetoes_a_switch_from_the_footer_before_dispatch() {
     }));
     c.dispatch(&egui::Context::default(), &mut view, &project, &editor, false);
     assert_eq!(view.picker.error, Some(Text::GitBranchSave));
+    view.visible = true;
+    view.request_reset_for_test();
+    c.dispatch(&egui::Context::default(), &mut view, &project, &editor, false);
+    assert_eq!(view.notice, Some(Text::GitResetSave));
     assert!(!c.switching && c.writing.is_none());
     assert_eq!(
         editor
@@ -275,11 +285,13 @@ fn commit_and_push_can_only_open_options_once_and_never_replays_a_failed_send() 
     let (tx, rx) = mpsc::sync_channel(1);
     c.writing = Some(rx);
     tx.send(Completion {
+        reset_review: None,
+        reset: false,
         publish: Some("topic".into()),
         remote: None,
         commit: true,
         outcome: Ok(()),
-        status: Ok(checkout(dir.path(), "topic")),
+        status: Ok(GitStatus::prepare(checkout(dir.path(), "topic"), dir.path())),
     })
     .unwrap();
     c.bind(&mut view, project.tree());

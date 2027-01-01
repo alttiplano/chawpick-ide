@@ -31,12 +31,22 @@ struct Form {
 }
 
 impl Menu {
+    pub(super) fn browsing(&self) -> bool {
+        self.form.is_none()
+    }
     pub(super) fn nested(&self) -> bool {
         self.submenu.is_some()
     }
     pub(super) fn back(&mut self) -> bool {
         if self.form.take().is_some() || self.submenu.take().is_some() {
             self.focus = true;
+            self.notice = None;
+            true
+        } else if !self.query.is_empty() {
+            self.query.clear();
+            self.focus = true;
+            self.cursor = 0;
+            self.highlight = true;
             self.notice = None;
             true
         } else {
@@ -78,29 +88,44 @@ impl Menu {
             self.form(ui, lang, data, rows);
             return;
         }
-        let search_id = ui.scope_id().with("branch-search");
-        if ui.input(|i| {
-            i.events
-                .iter()
-                .any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_)))
-        }) {
-            ui.memory_mut(|m| m.request_focus(search_id));
-        }
+        let typing = ui.input(|i| {
+            i.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(_)
+                )
+            })
+        });
+        let restore = std::mem::take(&mut self.focus);
         let key = if keyboard && !self.composing {
             navigation(ui, self.submenu.is_some())
         } else {
             None
         };
-        let search = ui.add(
-            TextEdit::singleline(&mut self.query)
-                .id(search_id)
-                .hint_text(lang.text(Text::GitFindBranch))
-                .desired_width(f32::INFINITY),
-        );
-        if std::mem::take(&mut self.focus) {
-            search.request_focus();
-        }
-        if search.changed() {
+        let changed = if typing || self.composing || !self.query.is_empty() {
+            let id = ui.scope_id().with("branch-search");
+            if typing || restore {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            ui.add(
+                TextEdit::singleline(&mut self.query)
+                    .id(id)
+                    .hint_text(lang.text(Text::GitFindBranch))
+                    .desired_width(f32::INFINITY),
+            )
+            .changed()
+        } else {
+            let focus = ui.interact(
+                ui.available_rect_before_wrap(),
+                ui.scope_id().with("branch-list"),
+                egui::Sense::focusable_noninteractive(),
+            );
+            if restore {
+                focus.request_focus();
+            }
+            false
+        };
+        if changed {
             self.cursor = 0;
             self.highlight = true;
             self.submenu = None;
@@ -150,7 +175,7 @@ impl Menu {
             }
         }
         let mut area = ScrollArea::vertical().id_salt("branches").max_height(204.);
-        if scroll || search.changed() {
+        if scroll || changed || restore {
             area = area
                 .vertical_scroll_offset((self.cursor.saturating_sub(3)) as f32 * (24. + ui.spacing().item_spacing.y));
         }

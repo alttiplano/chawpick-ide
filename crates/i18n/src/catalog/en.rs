@@ -133,6 +133,33 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDisk => "Unsaved edits. Stage the version on disk?",
         Text::GitChanged => "Git changed. Review the selection again.",
         Text::GitIndexError => "Could not update the index. Check permissions and locks.",
+        Text::GitResetTitle => "Discard all tracked changes in {repository}?",
+        Text::GitResetWarning => {
+            "Staged and unstaged changes will be lost. Untracked files in the way may be overwritten."
+        }
+        Text::GitResetAction => "Reset",
+        Text::GitResetUnavailable => "Cannot safely reset these changes. Check the repository and try again.",
+        Text::GitResetDone => "Tracked changes discarded.",
+        Text::GitResetSave => "Save or close unsaved documents before resetting.",
+        Text::GitInstall => "Install Git",
+        Text::GitSetupPlan => "Download and install Git {version} using {source}? The system may ask for permission.",
+        Text::GitSetupBusy => "Downloading and installing Git…",
+        Text::GitSetupFailed => {
+            "Could not complete the operation. Check your connection and permissions before retrying."
+        }
+        Text::GitSetupManual => {
+            "Check the installation and PATH. Use the original package manager or follow the official instructions."
+        }
+        Text::GitSetupGuide => "Official Git instructions",
+        Text::GitSetupRestart => "Restart the IDE to detect Git. If it is still missing, check PATH.",
+        Text::GitSetupDone => "Git {version} is ready.",
+        Text::GitCheck => "Check for updates",
+        Text::GitChecking => "Checking…",
+        Text::GitLatest => "Up to date",
+        Text::GitUpgrade => "Update Git",
+        Text::GitCheckHint => {
+            "Check the package source. Your system may request permission to refresh the package list."
+        }
         Text::GitBusy => "Updating Git…",
         Text::GitUnknown => "Operation interrupted. Check Git before trying again.",
         Text::GitCommit => "Commit",

@@ -6,6 +6,8 @@ mod commits;
 pub use changes::{Action, apply};
 mod process;
 mod repository;
+pub mod reset;
+pub mod setup;
 mod watch;
 pub use watch::Monitor;
 
