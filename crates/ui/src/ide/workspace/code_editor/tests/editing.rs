@@ -282,6 +282,42 @@ const SAVE_AS_HINT: &str = if cfg!(target_os = "macos") {
 };
 
 #[test]
+fn alt_hints_require_editor_focus_and_missing_positions_do_not_type() {
+    use egui::{Event, Modifiers, Theme};
+
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    let alt = || vec![Event::ModifiersChanged(Modifiers::ALT)];
+    let release = || vec![Event::ModifiersChanged(Modifiers::NONE)];
+    let hint = |out: &Output| {
+        let tab = find(&out.widgets, "sample.rs").rect;
+        ink(out).any(|(s, pos)| s == "1" && tab.contains(pos))
+    };
+    assert!(!hint(&editor.draw(alt())));
+    let code = find(&editor.draw(release()).widgets, "Code editor").rect;
+    editor.click(code.center());
+    assert!(editor.focused());
+    for (size, theme) in [(crate::MIN_SIZE, Theme::Dark), (crate::INITIAL_SIZE, Theme::Light)] {
+        editor.window.resize(size, 1., 1.);
+        editor.window.set_theme(theme);
+        let before = editor.draw(vec![]);
+        let held = editor.draw(alt());
+        assert!(hint(&held));
+        assert_eq!(
+            find(&held.widgets, "sample.rs").rect,
+            find(&before.widgets, "sample.rs").rect
+        );
+        assert!(!hint(&editor.draw(release())));
+        assert!(editor.focused());
+    }
+    for _ in 0..2 {
+        let mut events = modified(Key::Num9, Modifiers::ALT);
+        events.push(Event::Text("9".into()));
+        editor.draw(events);
+    }
+    assert_eq!(editor.text(), "中");
+}
+
+#[test]
 fn modified_tab_uses_the_line_number_accent_until_close_is_hovered() {
     let mut editor = MenuEditor::new(crate::MIN_SIZE);
     editor.docs.active_mut().unwrap().replace(0..0, " ");

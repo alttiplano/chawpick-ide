@@ -20,6 +20,7 @@ pub(super) use title_bar::Updates;
 
 #[derive(Default)]
 pub(super) struct EditorView<'a> {
+    pub controls: Option<&'a Controls>,
     pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
@@ -276,6 +277,7 @@ impl Ide {
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
             let editor = EditorView {
+                controls: Some(&preferences.controls),
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };

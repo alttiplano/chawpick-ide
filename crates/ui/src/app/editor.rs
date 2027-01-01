@@ -95,6 +95,7 @@ impl Editor {
             || self.switching
             || self.local.as_ref().is_some_and(local::Local::awaiting);
         crate::ide::EditorView {
+            controls: None,
             executor: Some(&self.executor),
             documents: Some(&mut self.documents),
             preview: self.preview,

@@ -335,3 +335,93 @@ fn creation_shortcuts_open_the_correct_panel_and_never_type_the_trigger() {
         assert!(root.join("src/main.rs").is_file());
     }
 }
+
+#[test]
+fn alt_tab_positions_follow_editor_focus_and_visual_order_beyond_nine_files() {
+    let (_dir, project) = active_project();
+    let root = project.root().unwrap();
+    let file = root.join("sample.rs");
+    std::fs::write(&file, "code").unwrap();
+    let version = app_project::inspect(&file).unwrap().unwrap();
+    let mut docs = app_editor::Session::default();
+    let mut ids = (0..12)
+        .map(|i| {
+            let id = docs.insert(
+                root.join(format!("{i}.rs")),
+                app_editor::Buffer::build(["code"], false, || false).unwrap(),
+                version,
+            );
+            docs.get(id).unwrap().set_order(11 - i);
+            id
+        })
+        .collect::<Vec<_>>();
+    ids.reverse();
+    let mut controls = Controls::default();
+    controls.set_shortcut(
+        Binding::Panel(app_preferences::Panel::Left),
+        app_settings::shortcut(Key::Num2, None, Modifiers::ALT),
+    );
+    let mut ide = Ide::default();
+    ide.panels.visibility.left = false;
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut draw = |events, focus| {
+        let mut action = None;
+        window.frame(events, |ui| {
+            assert!(ide.workspace_shortcut(ui.ctx(), &project).is_none());
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            let editor = EditorView {
+                controls: Some(&controls),
+                documents: Some(&mut docs),
+                focus,
+                code_size: 14,
+                ..Default::default()
+            };
+            action = action
+                .take()
+                .or(ide.show_workspace(ui, Language::English, &project, editor).1);
+        });
+        match action {
+            Some(ProjectAction::ActivateTab(id, false)) => {
+                docs.activate(id);
+                Some(id)
+            }
+            None => None,
+            _ => panic!("unexpected editor action"),
+        }
+    };
+    let chord = |key: Key| {
+        let mut events = alt_press(key);
+        if key.name().len() == 1 {
+            events.push(Event::Text(key.name().into()));
+        }
+        events.push(Event::Key {
+            key,
+            physical_key: None,
+            modifiers: Modifiers::ALT,
+            pressed: false,
+            repeat: false,
+        });
+        events
+    };
+    draw(vec![], false);
+    assert_eq!(draw(chord(Key::Num1), false), None);
+    draw(vec![], true);
+    for (key, index) in [
+        (Key::Num1, 0),
+        (Key::ArrowLeft, 11),
+        (Key::ArrowRight, 0),
+        (Key::Num9, 8),
+        (Key::ArrowRight, 9),
+        (Key::ArrowRight, 10),
+        (Key::ArrowLeft, 9),
+        (Key::Num0, 11),
+    ] {
+        assert_eq!(draw(chord(key), false), Some(ids[index]));
+    }
+    assert_eq!(draw(chord(Key::Num2), false), None);
+    assert!(ide.panels.visibility.left);
+    assert!(
+        docs.iter()
+            .all(|doc| doc.text_range(0..doc.char_count()).unwrap() == "code")
+    );
+}

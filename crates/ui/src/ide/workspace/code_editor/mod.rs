@@ -57,7 +57,7 @@ pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> 
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
-    pub(super) id: Option<egui::Id>,
+    id: Option<egui::Id>,
     input: Input,
     caret: renderer::Caret,
     find: Option<find::Find>,
@@ -79,6 +79,10 @@ pub(super) struct Reader {
 }
 
 impl Reader {
+    pub(super) fn focused(&self, ctx: &egui::Context) -> bool {
+        self.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    }
+
     pub(super) fn hide_minimap(&mut self) {
         self.minimap = Default::default();
     }
@@ -101,7 +105,8 @@ impl Reader {
         }
         let blocked = view.blocked;
         view.blocked |= composing || self.field_focused(ui.ctx());
-        let (action, trigger) = self.tabs.show(ui, language, &view, root, icons);
+        let focused = self.focused(ui.ctx());
+        let (action, trigger) = self.tabs.show(ui, language, &view, root, icons, focused);
         view.blocked = blocked;
         let document = view.documents?.active_mut()?;
         self.blocked = view.blocked;

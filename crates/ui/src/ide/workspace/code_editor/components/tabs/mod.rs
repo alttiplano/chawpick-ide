@@ -1,3 +1,5 @@
+mod shortcuts;
+
 use super::super::{EditorView, ProjectAction, secondary_accent};
 use crate::ide::file_icons::{Icons, Kind, SIZE};
 use crate::ide::slanted_tab;
@@ -76,47 +78,6 @@ impl Tabs {
         ProjectAction::CloseTab(id, next)
     }
 
-    fn shortcut(&self, ui: &Ui, active: DocumentId) -> Option<ProjectAction> {
-        let key = ui.input_mut(|input| {
-            let mut hit = None;
-            input.events.retain(|event| {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers: m,
-                    ..
-                } = event
-                    && !m.alt
-                    && ((*key == egui::Key::Tab && !m.shift && m.ctrl && !m.mac_cmd)
-                        || (*key == egui::Key::W
-                            && !m.shift
-                            && if cfg!(target_os = "macos") {
-                                m.mac_cmd && !m.ctrl
-                            } else {
-                                m.ctrl && !m.mac_cmd
-                            }))
-                {
-                    if !repeat {
-                        hit = Some(*key);
-                    }
-                    return false;
-                }
-                true
-            });
-            hit
-        })?;
-        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-        if key == egui::Key::W {
-            return Some(self.close(active));
-        }
-        let current = self.order.iter().position(|tab| tab.id == active)?;
-        Some(ProjectAction::ActivateTab(
-            self.order[(current + 1) % self.order.len()].id,
-            false,
-        ))
-    }
-
     pub(in crate::ide::workspace::code_editor) fn show(
         &mut self,
         ui: &mut Ui,
@@ -124,13 +85,14 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+        focused: bool,
     ) -> (Option<ProjectAction>, egui::Response) {
         let (_, row) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
         let button = row.with_min_x((row.right() - 30.).max(row.left()));
         let strip = row.with_max_x(button.left());
         let mut tabs = ui.new_child(egui::UiBuilder::new().max_rect(strip));
         tabs.shrink_clip_rect(strip);
-        let action = self.strip(&mut tabs, language, view, root, icons);
+        let action = self.strip(&mut tabs, language, view, root, icons, focused);
         let menu = ui
             .place(button, egui::Button::new("").frame(false))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -165,6 +127,7 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+        focused: bool,
     ) -> Option<ProjectAction> {
         let session = view.documents.as_deref()?;
         let active = session.active()?.id();
@@ -175,7 +138,12 @@ impl Tabs {
         let modified = secondary_accent(syntax);
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
-        let mut action = if view.blocked { None } else { self.shortcut(ui, active) };
+        let mut action = if view.blocked {
+            None
+        } else {
+            self.shortcut(ui, active, focused)
+        };
+        let hints = focused && !view.blocked && ui.input(|i| i.focused && i.modifiers == egui::Modifiers::ALT);
         let mut drag = None;
         let mut centers = Vec::with_capacity(self.order.len());
         icons.begin(ui);
@@ -189,7 +157,7 @@ impl Tabs {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
                     ui.add_space(slanted_tab::SLANT / 2.);
-                    for tab in &self.order {
+                    for (index, tab) in self.order.iter().enumerate() {
                         let id = tab.id;
                         let selected = active == id;
                         let relative = &tab.path;
@@ -282,7 +250,18 @@ impl Tabs {
                             }
                         }
                         let icon = Rect::from_center_size(rect.left_center() + vec2(19., 0.), egui::Vec2::splat(SIZE));
-                        icons.paint(ui, Kind::File, name, Some(relative), icon);
+                        if hints && let Some(digit) = shortcuts::hint(index, self.order.len(), view.controls) {
+                            ui.painter().rect_filled(icon, 4., palette.control_pressed);
+                            ui.painter().text(
+                                icon.center(),
+                                egui::Align2::CENTER_CENTER,
+                                digit,
+                                egui::TextStyle::Small.resolve(ui.style()),
+                                palette.foreground,
+                            );
+                        } else {
+                            icons.paint(ui, Kind::File, name, Some(relative), icon);
+                        }
                         let label_color = if !selected && button.hovered() {
                             syntax.tab_hover_text
                         } else {

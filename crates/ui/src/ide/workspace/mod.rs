@@ -44,7 +44,7 @@ impl Workspace {
     }
 
     pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
-        self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+        self.reader.focused(ctx)
     }
 
     pub(super) fn take_reveal(&mut self) -> Option<std::path::PathBuf> {

@@ -30,7 +30,7 @@ pub(super) enum Workspace {
 
 // winit can emit text immediately after an Alt keypress. Consume the pair
 // only when the shortcut was handled, including automatic repeats.
-fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
+pub(super) fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
     let mut handled = None;
     events.retain(|event| {
         if let Some((key, alt)) = handled.take()
@@ -49,7 +49,9 @@ fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> boo
             } = event
         {
             let alt = modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd;
-            handled = Some((key.symbol_or_name(), alt));
+            if !matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+                handled = Some((key.symbol_or_name(), alt));
+            }
         }
         retained
     });
