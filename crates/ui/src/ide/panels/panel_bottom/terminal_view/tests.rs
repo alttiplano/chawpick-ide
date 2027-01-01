@@ -375,3 +375,38 @@ fn keyboard_keeps_focus_on_the_resize_button_in_both_states() {
     find(&draw(vec![]), "Expand terminal");
     assert!(view.action.is_none());
 }
+
+#[test]
+fn cursor_and_session_rows_distinguish_focus_from_hover() {
+    use app_design::theme::{Accent, Palette};
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(egui::vec2(540., 240.), 1., 1.);
+        window.set_theme(theme);
+        let mut view = running_shell();
+        let mut draw = |events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
+        let blue = Accent::Blue.color(theme);
+        let inactive = draw(vec![]);
+        let outline = inactive
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.stroke.color == blue && r.fill == egui::Color32::TRANSPARENT => Some(r.rect),
+                _ => None,
+            })
+            .unwrap();
+        assert!(draw(vec![]).shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Rect(r) if r.rect == outline && r.fill == blue)));
+        let mut view = shell_view(&["fish", "bash"]);
+        let mut draw = |events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
+        let widgets = draw(vec![]).widgets;
+        for (name, fill) in [
+            ("bash", Accent::of(window.context()).gamma_multiply(0.18)),
+            ("fish", Palette::of(window.context()).control_hover),
+        ] {
+            let pos = find(&widgets, name).rect.center();
+            let output = draw(pointer(pos, None));
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Rect(r) if r.rect.contains(pos) && r.fill == fill && r.stroke.is_empty())));
+        }
+    }
+}
