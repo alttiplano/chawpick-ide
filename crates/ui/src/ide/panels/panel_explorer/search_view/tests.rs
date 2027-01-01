@@ -261,3 +261,37 @@ fn scrolling_either_list_leaves_the_other_in_place() {
     assert_eq!(still.top(), moved.top());
     assert!(moved_again.top() < lower.top());
 }
+
+#[test]
+fn todo_top_divider_fades_in_both_states() {
+    let (_dir, project) = active_project();
+    let mut search = Search::default();
+    for (theme, width, scale) in [(Theme::Light, 160., 1.), (Theme::Dark, 294., 2.)] {
+        let window = Window::new(vec2(width, 400.) * scale, scale, 1.);
+        window.set_theme(theme);
+        for open in [false, true] {
+            search.todo.open = open;
+            let mut top = 0.;
+            let output = window.run_at(0., vec![], |ui| {
+                top = search.todo.bounds(ui, ui.available_rect_before_wrap()).top();
+                search.show(ui, Language::English, project.tree(), &mut Icons::default());
+            });
+            assert!(output.shapes.iter().any(|item| {
+                let egui::Shape::Path(path) = &item.shape else {
+                    return false;
+                };
+                let egui::epaint::ColorMode::UV(sample) = &path.stroke.color else {
+                    return false;
+                };
+                let [left, a, b, right] = path.points.as_slice() else {
+                    return false;
+                };
+                (left.y - top - 1.).abs() <= 0.5
+                    && sample(item.clip_rect, *left).a() == 0
+                    && sample(item.clip_rect, *right).a() == 0
+                    && sample(item.clip_rect, *a).a() > 0
+                    && sample(item.clip_rect, *a) == sample(item.clip_rect, *b)
+            }));
+        }
+    }
+}

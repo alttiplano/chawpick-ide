@@ -48,6 +48,8 @@ impl Todo {
         let accent = Accent::of(ui.ctx());
         let id = ui.scope_id().with("todo");
         let head = area.with_max_y((area.top() + header_height(ui)).min(area.bottom()));
+        let style: egui::widget_style::SeparatorStyle = ui.widget_style(id, &Default::default());
+        super::super::paint_divider(ui, head.with_max_y(head.top() + 2.), style.stroke);
         if self.open {
             let handle = ui
                 .interact(head.with_max_y(head.top() + 5.), id.with("resize"), Sense::drag())

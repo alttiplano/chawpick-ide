@@ -44,9 +44,13 @@ impl Explorer {
     }
 
     pub(in crate::ide) fn save_state(&mut self, project: &mut app_project::Session) {
-        if let Some(tree) = project.tree()
-            && let Some(state) = self.project.take_state(tree)
-        {
+        let Some(tree) = project.tree() else { return };
+        let mut state = self.project.take_state(tree);
+        let saved = tree.explorer_state();
+        if self.search.visible && self.search.todo.open != saved.todo_open {
+            state.get_or_insert_with(|| saved.clone()).todo_open = self.search.todo.open;
+        }
+        if let Some(state) = state {
             project.save_explorer(tree.root().id(), state);
         }
     }
@@ -100,6 +104,10 @@ fn divider(ui: &mut Ui) {
         ui.widget_style(ui.next_auto_id(), &Default::default());
     // Register the response that widget_style looks up on the next frame.
     let (rect, _) = ui.allocate_at_least(vec2(ui.available_width(), spacing), egui::Sense::hover());
+    paint_divider(ui, rect, stroke);
+}
+
+fn paint_divider(ui: &Ui, rect: egui::Rect, stroke: egui::Stroke) {
     let mut y = rect.center().y;
     stroke.round_center_to_pixel(ui.pixels_per_point(), &mut y);
     let fade = (rect.width() * 0.25).clamp(1., 64.);

@@ -117,6 +117,7 @@ impl Coordinator {
             self.reset_queries();
             self.root = root;
             *view = Search::default();
+            view.todo.open = tree.is_some_and(|tree| tree.explorer_state().todo_open);
         }
         view.visible = false;
     }

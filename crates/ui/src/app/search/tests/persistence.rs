@@ -307,3 +307,32 @@ fn pending_writes_cannot_cross_sign_out_or_a_confirmed_switch() {
         }
     }
 }
+
+#[test]
+fn todo_expansion_survives_restart_without_scanning_a_hidden_tab() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = crate::test_support::project_tempdir();
+    for (expected, next) in [(false, true), (true, false), (false, false)] {
+        let mut project = app_project::Session::default();
+        project.start_profile(Some(profile.path().into()));
+        open(&mut project, root.path());
+        let mut ide = crate::ide::Ide::default();
+        let mut c = Coordinator::new(&Executor::default(), || panic!("hidden TODO started a scan"));
+        c.bind(Some(profile.path().into()));
+        c.sync_project(ide.search(), &project);
+        assert_eq!(ide.search().todo.open, expected);
+        c.update(
+            &egui::Context::default(),
+            ide.search(),
+            project.tree(),
+            &Documents::default(),
+            Instant::now(),
+        );
+        assert_eq!(ide.search().todo.status, SearchStatus::Idle);
+        ide.search().visible = true;
+        ide.search().todo.open = next;
+        ide.save_project(&mut project);
+        assert_eq!(project.tree().unwrap().explorer_state().todo_open, next);
+    }
+    assert!(!profile.path().join("search/todo.json").exists());
+}

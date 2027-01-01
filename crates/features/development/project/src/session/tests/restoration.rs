@@ -28,6 +28,7 @@ fn snapshot() -> ExplorerState {
         selection: Some("src/nested/file".into()),
         anchor: Some("src/nested".into()),
         fraction: 0.5,
+        todo_open: true,
     }
 }
 
