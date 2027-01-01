@@ -150,13 +150,13 @@ mod tests {
     }
 
     #[test]
-    fn explorer_shortcuts_never_reach_shell_or_agent_input() {
+    fn global_shortcuts_never_reach_shell_or_agent_input() {
         use app_preferences::{Binding, Controls, ExplorerTab};
         use app_window::test_support::PRIMARY_MODIFIER;
 
         for target in [Target::Shell, Target::Agent] {
             let window = Window::new(vec2(620., 300.), 1., 1.);
-            let id = Id::unique("explorer-shortcuts");
+            let id = Id::unique("global-shortcuts");
             let mut input = Input::default();
             let mut selection = Selection::default();
             let controls = Controls::default();
@@ -169,12 +169,34 @@ mod tests {
                 input.keyboard(ui, true, &mut selection, true);
                 assert!(input.pending.is_empty());
             };
-            for (key, tab) in [K::Num1, K::Num2, K::Num3].into_iter().zip(ExplorerTab::ALL) {
-                let events = || vec![chord(key, PRIMARY_MODIFIER), E::Text(key.symbol_or_name().into())];
-                window.frame(events(), |ui| draw(ui, Some(Binding::Explorer(tab))));
+            let primary = PRIMARY_MODIFIER;
+            for (key, modifiers, binding) in [
+                (K::Num1, primary, Binding::Explorer(ExplorerTab::Files)),
+                (K::Num2, primary, Binding::Explorer(ExplorerTab::SourceControl)),
+                (K::Num3, primary, Binding::Explorer(ExplorerTab::Search)),
+                (K::Backtick, primary, Binding::ToggleMode),
+                (K::Backtick, primary | Modifiers::ALT, Binding::StartMenu),
+            ] {
+                let events = || vec![chord(key, modifiers), E::Text(key.symbol_or_name().into())];
+                window.frame(events(), |ui| draw(ui, Some(binding)));
                 window.frame(events(), |ui| draw(ui, None));
                 window.frame(vec![release(key)], |ui| draw(ui, None));
             }
+            let physical = |key, pressed| E::Key {
+                key,
+                physical_key: Some(K::Backtick),
+                pressed,
+                repeat: false,
+                modifiers: if pressed {
+                    primary | Modifiers::ALT
+                } else {
+                    Modifiers::NONE
+                },
+            };
+            window.frame(vec![physical(K::Pipe, true), E::Text("¬".into())], |ui| {
+                draw(ui, Some(Binding::StartMenu));
+            });
+            window.frame(vec![physical(K::Quote, false)], |ui| draw(ui, None));
         }
     }
 
