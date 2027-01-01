@@ -5,6 +5,7 @@ mod editor;
 pub(super) mod profile;
 mod project;
 mod restart;
+mod search;
 mod terminal;
 pub(super) mod voice;
 
@@ -26,6 +27,7 @@ pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    search: search::Coordinator,
     terminals: terminal::Terminals,
     editor: editor::Editor,
     expired: bool,
@@ -82,6 +84,7 @@ impl App {
             launch,
             ide: Ide::default(),
             project: app_project::Session::with_executor(&executor, wake()),
+            search: search::Coordinator::new(&executor, wake()),
             terminals: terminal::Terminals::new(&executor, wake()),
             expired: false,
             update_restart_allowed: false,
@@ -152,6 +155,7 @@ impl App {
             return false;
         }
         if had_session && self.account.session().is_none() {
+            self.search.reset();
             self.restart.cancel_wait();
             if self.editor.protected() || self.terminals.protected() {
                 self.expired = true;
@@ -203,7 +207,12 @@ impl App {
             return;
         };
         match exit {
-            Exit::Project(action) => project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint),
+            Exit::Project(action) => {
+                project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint);
+                if self.project.tree().is_none() {
+                    self.search.sync_project(self.ide.search(), &self.project);
+                }
+            }
             Exit::SignOut | Exit::Expired => {
                 if !self.expired {
                     self.account.sign_out();
@@ -233,6 +242,9 @@ impl App {
             self.request_exit(Exit::Project(action), ctx);
         } else if !self.terminals.prompting() {
             project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
+            if self.project.tree().is_none() {
+                self.search.sync_project(self.ide.search(), &self.project);
+            }
         }
     }
 
@@ -244,7 +256,15 @@ impl App {
         connectivity: OsConnectivity,
     ) -> Option<Clicked> {
         let code_size = self.preference_store.preferences().typography.code.size;
+        let jump = self.editor.take_match(self.project.tree()).unwrap_or_else(|channel| {
+            match channel {
+                crate::ide::SearchChannel::Query => self.ide.search().changed = true,
+                crate::ide::SearchChannel::Todo => self.ide.search().todo.refresh = true,
+            }
+            None
+        });
         let mut editor = self.editor.view(code_size);
+        editor.jump = jump;
         editor.blocked |= self.terminals.prompting();
         self.ide.show(
             ui,
@@ -296,7 +316,15 @@ impl App {
         if self.account.session().is_some() {
             self.terminals.schedule_cli_checks(ui.ctx());
         }
+        self.search.sync_project(self.ide.search(), &self.project);
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.search.update(
+            ui.ctx(),
+            self.ide.search(),
+            self.project.tree(),
+            &self.editor.documents,
+            std::time::Instant::now(),
+        );
         self.terminals
             .set_history(self.preference_store.preferences().terminal_history, self.language);
         self.terminals.dispatch(ui.ctx());

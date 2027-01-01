@@ -5,7 +5,7 @@ mod local;
 mod prompt;
 pub(super) use closing::Exit;
 mod saving;
-use crate::ide::{FileLoad, OpenMode};
+use crate::ide::{FileLoad, OpenMode, SearchTarget, Version};
 use app_editor::{Buffer, DocumentId, Session};
 use app_project::{FileRequest, FileVersion, NodeId, ReadError};
 use app_tasks::{Executor, Group, Priority};
@@ -35,7 +35,7 @@ struct Pending {
 
 pub(super) struct Editor {
     syntax: analysis::Syntax,
-    documents: Session<FileVersion>,
+    pub(super) documents: Session<FileVersion>,
     pub(super) profile: Option<std::path::PathBuf>,
     local: Option<local::Local>,
     external: external::External,
@@ -51,6 +51,7 @@ pub(super) struct Editor {
     cleanup: Group,
     pending: Vec<Pending>,
     delayed: Option<(FileRequest, OpenMode)>,
+    target: Option<Box<SearchTarget>>,
     failed: Option<(FileRequest, ReadError, OpenMode)>,
     preview: Option<DocumentId>,
     focus: bool,
@@ -77,6 +78,7 @@ impl Editor {
             cleanup: executor.group(Priority::Background, 1),
             pending: vec![],
             delayed: None,
+            target: None,
             failed: None,
             preview: None,
             focus: false,
@@ -105,6 +107,7 @@ impl Editor {
                 FileLoad::Idle
             },
             documents: Some(&mut self.documents),
+            jump: None,
             preview: self.preview,
             focus: std::mem::take(&mut self.focus),
             failure: self.failed.as_ref().map(|(file, error, mode)| (file, *error, *mode)),
@@ -122,6 +125,7 @@ impl Editor {
     pub(super) fn clear(&mut self) {
         self.pending.clear();
         self.delayed = None;
+        self.target = None;
         self.failed = None;
         self.preview = None;
         self.focus = false;
@@ -142,11 +146,13 @@ impl Editor {
 
     pub(super) fn cancel(&mut self) {
         self.delayed = None;
+        self.target = None;
         self.pending.retain(|p| !p.foreground);
         self.failed = None;
     }
 
     fn supersede(&mut self) {
+        self.target = None;
         self.failed = None;
         self.focus = false;
         self.pending.retain_mut(|p| {
@@ -183,7 +189,56 @@ impl Editor {
         }
     }
 
+    pub(super) fn open_match(&mut self, file: FileRequest, mode: OpenMode, target: Box<SearchTarget>) {
+        if self.project != Some(file.project()) || self.switching {
+            return;
+        }
+        let existing = self.documents.entries().find(|(d, _)| d.path() == file.path());
+        let current = match (target.version, existing) {
+            (Version::Disk(expected), Some((doc, version))) => doc.is_saved() && *version == expected,
+            (Version::Disk(_), None) => true,
+            (Version::Editor(id, revision), Some((doc, _))) => doc.id() == id && doc.revision() == revision,
+            (Version::Editor(..), None) => false,
+        };
+        if current {
+            self.open(file, mode);
+        } else {
+            self.supersede();
+            self.delayed = None;
+        }
+        self.target = Some(target);
+    }
+
+    /// Consume a destination only after restoration, asynchronous reads and
+    /// external reloads have settled. A stale match requests a new search.
+    pub(super) fn take_match(
+        &mut self,
+        tree: Option<&app_project::Tree>,
+    ) -> Result<Option<std::ops::Range<usize>>, crate::ide::SearchChannel> {
+        if self.target.is_none() || self.delayed.is_some() || self.pending.iter().any(|p| p.foreground) {
+            return Ok(None);
+        }
+        let target = self.target.take().unwrap();
+        let tree = tree.ok_or(target.channel)?;
+        let doc = self.documents.active().ok_or(target.channel)?;
+        if self.switching
+            || self.failed.is_some()
+            || target.project != tree.root().id()
+            || doc.path().strip_prefix(tree.root_path()) != Ok(target.relative.as_path())
+            || target.range.start > target.range.end
+            || target.range.end > doc.char_count()
+        {
+            return Err(target.channel);
+        }
+        let current = match target.version {
+            Version::Disk(version) => doc.is_saved() && self.documents.disk_version() == Some(&version),
+            Version::Editor(id, revision) => doc.id() == id && doc.revision() == revision,
+        };
+        current.then_some(Some(target.range)).ok_or(target.channel)
+    }
+
     pub(super) fn open(&mut self, file: FileRequest, mode: OpenMode) {
+        self.target = None;
         if self.local.as_ref().is_some_and(local::Local::awaiting) {
             self.delayed = Some((file, mode));
             return;
@@ -285,6 +340,13 @@ impl Editor {
             };
             match reply {
                 Ok((buffer, version)) => {
+                    // A stale disk result must not replace the current preview.
+                    if pending.foreground
+                        && let Some(target) = &self.target
+                        && target.version != Version::Disk(version)
+                    {
+                        return false;
+                    }
                     let id = self.documents.insert(pending.file.path().into(), buffer, version);
                     if let Some(state) = &mut self.local {
                         state.restore_view(self.documents.get_mut(id).unwrap());
@@ -309,7 +371,11 @@ impl Editor {
         if !self.local.as_ref().is_some_and(local::Local::awaiting)
             && let Some((file, mode)) = self.delayed.take()
         {
-            self.open(file, mode);
+            if let Some(target) = self.target.take() {
+                self.open_match(file, mode, target);
+            } else {
+                self.open(file, mode);
+            }
         }
         if !self.switching {
             self.poll_external();

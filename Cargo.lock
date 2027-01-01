@@ -402,6 +402,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-search"
+version = "0.0.4"
+dependencies = [
+ "ignore",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "app-settings"
 version = "0.0.4"
 dependencies = [
@@ -456,6 +467,7 @@ dependencies = [
  "app-preferences",
  "app-project",
  "app-radar",
+ "app-search",
  "app-settings",
  "app-tasks",
  "app-terminal",

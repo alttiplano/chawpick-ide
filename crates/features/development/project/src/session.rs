@@ -131,6 +131,11 @@ impl Session {
         self.active.as_ref().map(|active| &active.tree)
     }
 
+    /// The saved root remains the last confirmed choice until restoration or another open succeeds.
+    pub fn restoring_root(&self) -> Option<&Path> {
+        self.startup_root.as_deref()
+    }
+
     /// Successfully opened folders, newest first, for this profile only.
     pub fn recent(&self) -> &[PathBuf] {
         self.history.roots()

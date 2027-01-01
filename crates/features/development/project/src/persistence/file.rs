@@ -26,6 +26,8 @@ struct StateFile {
     selection: Option<StoredPath>,
     anchor: Option<StoredPath>,
     fraction: f32,
+    #[serde(default)]
+    todo_open: bool,
 }
 
 pub(super) fn state_file(dir: &Path, root: &Path) -> PathBuf {
@@ -77,6 +79,7 @@ pub(super) fn read_state(dir: &Path, root: &Path) -> io::Result<ExplorerState> {
         selection: doc.selection.map(StoredPath::path).filter(|p| relative(p)),
         anchor: doc.anchor.map(StoredPath::path).filter(|p| relative(p)),
         fraction: doc.fraction,
+        todo_open: doc.todo_open,
     })
 }
 
@@ -146,6 +149,7 @@ pub(super) fn write_state(dir: &Path, root: &Path, state: &ExplorerState, reset:
             selection: state.selection.as_deref().map(StoredPath::new),
             anchor: state.anchor.as_deref().map(StoredPath::new),
             fraction: state.fraction,
+            todo_open: state.todo_open,
         },
     )
 }

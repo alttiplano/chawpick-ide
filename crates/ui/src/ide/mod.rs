@@ -1,5 +1,6 @@
 mod components;
 mod panels;
+pub(crate) use panels::{Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;
@@ -32,6 +33,7 @@ pub(super) struct EditorView<'a> {
     pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
+    pub jump: Option<std::ops::Range<usize>>,
     pub focus: bool,
     pub blocked: bool,
     pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError, OpenMode)>,
@@ -55,7 +57,22 @@ pub(super) enum OpenMode {
     Pin,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SearchChannel {
+    Query,
+    Todo,
+}
+
+pub(super) struct SearchTarget {
+    pub channel: SearchChannel,
+    pub project: app_project::NodeId,
+    pub relative: std::path::PathBuf,
+    pub version: Version,
+    pub range: std::ops::Range<usize>,
+}
+
 pub(super) enum ProjectAction {
+    OpenMatch(Box<SearchTarget>, OpenMode),
     Open(Vec<std::path::PathBuf>),
     RemoveRecent(std::path::PathBuf),
     RetryHistory,
@@ -118,6 +135,9 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn search(&mut self) -> &mut Search {
+        &mut self.panels.explorer.search
+    }
     pub(super) fn notes_context(&self) -> (bool, bool) {
         (self.mini_app.is_some(), self.status_bar.alerts.no_internet)
     }
@@ -285,6 +305,7 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
+            self.panels.explorer.search.todo.animate = motion == MotionPreference::Normal;
             let editor = EditorView {
                 controls: Some(&preferences.controls),
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
@@ -633,8 +654,10 @@ impl Ide {
             };
             // Finish the current layout before exposing the editor to the opening gesture.
             let action = match panel_action {
-                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) if self.mode == Mode::Zen => action,
-                Some(ProjectAction::OpenFile(_, _)) => {
+                Some(
+                    ProjectAction::OpenFile(_, OpenMode::Preview) | ProjectAction::OpenMatch(_, OpenMode::Preview),
+                ) if self.mode == Mode::Zen => action,
+                Some(ProjectAction::OpenFile(_, _) | ProjectAction::OpenMatch(_, _)) => {
                     self.panels.bottom_expanded = false;
                     self.select_mode(ui.ctx(), Mode::Code);
                     panel_action

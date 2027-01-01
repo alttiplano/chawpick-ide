@@ -225,6 +225,9 @@ mod tests {
             e.documents.active_mut().unwrap().replace(0..0, "edit");
         }
         let id = e.documents.active().unwrap().id();
+        e.request_exit(Exit::Project(ProjectAction::Close));
+        assert!(e.decide(Text::Cancel).is_none());
+        assert!(e.closing.is_none() && e.protected());
         e.request_exit(Exit::Project(ProjectAction::CloseTab(id, None)));
         assert!(matches!(e.decide(Text::EditorDiscard), Some(Exit::Project(_))));
         e.request_exit(Exit::Restart);

@@ -196,6 +196,7 @@ impl ProjectView {
             selection: self.selection_path.as_deref().and_then(relative),
             anchor,
             fraction,
+            todo_open: tree.explorer_state().todo_open,
         })
     }
 

@@ -26,6 +26,7 @@ fn coalesced_changes_publish_the_last_state_before_the_root() {
         selection: Some("src/main.rs".into()),
         anchor: Some("src".into()),
         fraction: 0.375,
+        todo_open: true,
     });
     store.update(Some((root.clone(), Arc::default())));
     let start = Instant::now();
@@ -65,6 +66,7 @@ fn state_is_scoped_to_one_root_and_only_accepts_relative_paths() {
     let state = file::read_state(dir.path(), &root).unwrap();
     assert_eq!(state.expanded, HashSet::from(["".into(), "ok".into()]));
     assert!(state.selection.is_none() && state.anchor.is_none());
+    assert!(!state.todo_open);
     doc["expanded"] = serde_json::json!([]);
     fs::write(&path, doc.to_string()).unwrap();
     assert!(file::read_state(dir.path(), &root).unwrap().expanded.is_empty());

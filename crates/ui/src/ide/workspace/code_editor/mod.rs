@@ -118,6 +118,7 @@ impl Reader {
             document,
             view.code_size,
             Some(menu::Menu { trigger, root, icons }),
+            view.jump,
         );
         self.positions.retain(|id, _| self.tabs.contains(*id));
         if !composing && !self.field_focused(ui.ctx()) && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
@@ -128,7 +129,7 @@ impl Reader {
 
     #[cfg(test)]
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, document: &mut Document, size: u8) {
-        self.draw(ui, language, document, size, None);
+        self.draw(ui, language, document, size, None, None);
     }
 
     fn draw(
@@ -138,6 +139,7 @@ impl Reader {
         document: &mut Document,
         size: u8,
         menu: Option<menu::Menu<'_>>,
+        jump: Option<std::ops::Range<usize>>,
     ) {
         if self.document != Some(document.id()) {
             self.find = None;
@@ -195,6 +197,13 @@ impl Reader {
                 self.selection.anchor = view.anchor;
             }
             scroll = scroll.scroll_offset(self.offset);
+        }
+        // Apply the requested selection after restoring this tab's saved position.
+        let mut reveal = reveal;
+        if let Some(range) = jump {
+            self.selection = Selection::at(range.end);
+            self.selection.anchor = range.start;
+            reveal = true;
         }
         if reveal && let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
             scroll = scroll.scroll_offset(offset);

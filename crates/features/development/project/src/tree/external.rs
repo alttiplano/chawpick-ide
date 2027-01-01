@@ -53,12 +53,30 @@ impl Tree {
         self.external
     }
 
+    /// Includes content-only events even when the folder listing stays identical.
+    pub fn content_revision(&self) -> u64 {
+        self.content_revision
+    }
+
+    /// Absolute paths in the last monitor batch. Missing history requires a full scan.
+    pub fn changed_paths_since(&self, revision: u64) -> Option<&std::collections::HashSet<PathBuf>> {
+        if revision.checked_add(1) == Some(self.content_revision) {
+            self.changed_paths.as_ref()
+        } else {
+            None
+        }
+    }
+
     pub fn remap_path(&self, path: &Path) -> PathBuf {
         remap(path, &self.moves)
     }
 
     pub(crate) fn reconcile(&mut self, batch: Batch) {
         self.stale = batch.stale;
+        if batch.paths.as_ref().is_none_or(|paths| !paths.is_empty()) {
+            self.content_revision += 1;
+            self.changed_paths = batch.paths;
+        }
         if batch.listings.is_empty() {
             return;
         }
@@ -147,7 +165,8 @@ fn remap(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
 
 impl Listing {
     fn same_as(&self, new: &Self) -> bool {
-        self.directory == new.directory
+        self.identity == new.identity
+            && self.directory == new.directory
             && self.nodes.len() == new.nodes.len()
             && self
                 .nodes
