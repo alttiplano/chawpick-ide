@@ -1,9 +1,9 @@
 use app_design::theme::{Accent, Palette};
 use app_i18n::Language;
 use app_preferences::{ExplorerTab as View, Shortcut};
-use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Rect, Sense, Ui, vec2};
 
-use crate::ide::{slanted_tab, svg::paint_icon};
+use crate::ide::{components::rounded_tab, svg::paint_icon};
 
 const FILES: &str = app_assets::icon!("layout/panels/explorer/files.svg");
 const SEARCH: &str = app_assets::icon!("layout/panels/explorer/search.svg");
@@ -50,15 +50,13 @@ impl ActivityBar {
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
             let tab = response.rect;
             if selected {
-                paint_outline(ui, bar, tab, accent);
+                ui.painter().add(rounded_tab::glow(tab, accent));
+                rounded_tab::paint_fading_bar(ui.painter(), bar, tab);
             }
             let highlighted = response.hovered() || response.has_focus();
             if highlighted {
-                ui.painter().add(egui::Shape::convex_polygon(
-                    slanted_tab::points(tab.shrink(3.)).to_vec(),
-                    accent.gamma_multiply(0.17),
-                    egui::Stroke::NONE,
-                ));
+                ui.painter()
+                    .rect_filled(tab.shrink(3.), 5., accent.gamma_multiply(0.17));
             }
             let icon = Rect::from_center_size(tab.center().round(), vec2(16., 16.));
             let tint = if selected || highlighted { accent } else { muted };
@@ -66,23 +64,6 @@ impl ActivityBar {
         }
         self.active
     }
-}
-
-fn paint_outline(ui: &Ui, bar: Rect, tab: Rect, accent: egui::Color32) {
-    let painter = ui.painter();
-    let points = slanted_tab::points(tab);
-    let space = (points[0].x - bar.left()).min(bar.right() - points[3].x);
-    let fade = (bar.width() * 0.25).min(64.).min((space - 1.).max(1.));
-    let border = ui.visuals().widgets.noninteractive.bg_stroke;
-    let outline = egui::epaint::PathStroke::new_uv(border.width, move |_, pos| {
-        let edge = (pos.x - bar.left()).min(bar.right() - pos.x);
-        border.color.gamma_multiply((edge / fade).clamp(0., 1.))
-    });
-    let mut path = vec![bar.left_bottom(), pos2(bar.left() + fade, bar.bottom())];
-    path.extend(points);
-    path.extend([pos2(bar.right() - fade, bar.bottom()), bar.right_bottom()]);
-    painter.add(egui::Shape::line(path, outline));
-    slanted_tab::paint_accent(painter, points, accent);
 }
 
 #[cfg(test)]
@@ -111,6 +92,12 @@ mod tests {
                 let image = crate::ide::svg::render(source, scale).unwrap();
                 assert_eq!(image.resolution(), [(16. * scale) as usize; 2]);
                 assert!(image.pixels().iter().any(|pixel| pixel.a() > 128));
+                let visible_rows = image
+                    .pixels()
+                    .chunks_exact(image.width())
+                    .filter(|row| row.iter().any(|pixel| pixel.a() > 32))
+                    .count();
+                assert!(visible_rows as f32 >= 15. * scale);
             }
         }
     }

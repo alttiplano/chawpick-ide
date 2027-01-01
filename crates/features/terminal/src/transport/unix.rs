@@ -145,6 +145,40 @@ impl Process {
         }
     }
 
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        #[cfg(target_os = "linux")]
+        {
+            let id = pid(self.child.as_ref())?.as_raw_nonzero();
+            std::fs::read_link(format!("/proc/{id}/cwd")).ok()
+        }
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    pub fn shell_activity(&self) -> crate::Activity {
+        use crate::Activity;
+        let Some(leader) = pid(self.child.as_ref()) else {
+            return Activity::Unknown;
+        };
+        let Some(foreground) = self.master.process_group_leader().and_then(Pid::from_raw) else {
+            return Activity::Unknown;
+        };
+        if foreground != leader {
+            return Activity::Active;
+        }
+        // A shell can retain the foreground while waiting for a child or running background jobs.
+        #[cfg(target_os = "linux")]
+        {
+            let id = leader.as_raw_nonzero();
+            match std::fs::read(format!("/proc/{id}/task/{id}/children")) {
+                Ok(children) if !children.is_empty() => return Activity::Active,
+                Err(_) => return Activity::Unknown,
+                _ => {}
+            }
+        }
+        Activity::IdleConfirmed
+    }
+
     pub fn terminate(&mut self) {
         if self.result.is_none() && !pid(self.child.as_ref()).is_some_and(|leader| self.stop_groups(leader)) {
             let _ = self.child.kill();

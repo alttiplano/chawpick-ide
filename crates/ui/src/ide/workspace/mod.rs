@@ -2,7 +2,7 @@ mod code_editor;
 mod empty;
 mod welcome;
 
-use super::{EditorView, ProjectAction};
+use super::{EditorView, FileLoad, ProjectAction};
 use app_i18n::{Language, Text};
 use app_project::{OpenError, OpenStatus, Session, SessionSave};
 use eframe::egui;
@@ -44,7 +44,7 @@ impl Workspace {
     }
 
     pub(super) fn editor_focused(&self, ctx: &egui::Context) -> bool {
-        self.reader.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+        self.reader.focused(ctx)
     }
 
     pub(super) fn take_reveal(&mut self) -> Option<std::path::PathBuf> {
@@ -98,7 +98,9 @@ impl Workspace {
                 let tab = self.reader.panel(ui, language, editor, root, icons);
                 action.or(tab)
             } else {
-                self.empty.show(ui, language, self.has_companion);
+                if editor.loading == FileLoad::Idle {
+                    self.empty.show(ui, language, self.has_companion);
+                }
                 action
             }
         })

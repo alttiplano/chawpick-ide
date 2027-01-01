@@ -1,14 +1,15 @@
-use super::{Tab, TerminalAction, terminal_bar};
-use app_design::theme::Accent;
-use app_i18n::{Language, Text};
+use super::{Tab, TerminalAction, icons::Icon, terminal_bar};
+use app_design::theme::Palette;
+use app_i18n::Language;
 use app_terminal::SessionId;
-use eframe::egui::{self, Ui, vec2};
+use eframe::egui::{self, Atom, AtomExt as _, Ui, vec2};
 
 pub(super) fn show(
     ui: &mut Ui,
     lang: Language,
     tabs: &[Tab],
     selected: Option<SessionId>,
+    trash: &mut Icon,
     mut popup: Option<&mut bool>,
 ) -> Option<TerminalAction> {
     let mut action = None;
@@ -22,12 +23,15 @@ pub(super) fn show(
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 1.;
                         let active = Some(id) == selected;
-                        let mut button = egui::Button::new(&tab.name).frame(false).truncate();
-                        if active {
-                            button = button.fill(Accent::of(ui.ctx()).gamma_multiply(0.18));
-                        }
+                        let background = ui.painter().add(egui::Shape::Noop);
+                        let width = ui.available_width();
+                        let inset = Atom::default().atom_size(vec2(9., 0.));
+                        let button = egui::Button::new((inset, &tab.name, Atom::grow()))
+                            .frame(false)
+                            .truncate();
                         let row = ui
-                            .add_sized(vec2((ui.available_width() - 26.).max(1.), 24.), button)
+                            .add_sized(vec2((width - 30.).max(1.), 28.), button)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(&tab.name);
                         row.widget_info(|| {
                             egui::WidgetInfo::selected(egui::Role::Button, row.enabled(), active, &tab.name)
@@ -42,8 +46,24 @@ pub(super) fn show(
                         if row.clicked() {
                             action = Some(TerminalAction::Select(id));
                         }
-                        if terminal_bar::button(ui, lang, Text::TerminalClose).clicked() {
+                        let close = terminal_bar::button(ui, lang, trash);
+                        if close.clicked() {
                             action = Some(TerminalAction::Close(id));
+                        }
+                        let palette = Palette::of(ui.ctx());
+                        if active {
+                            let rect = row.rect.with_max_x(row.rect.left() + width);
+                            let fill = crate::ide::panels::selection_fill(ui.ctx());
+                            ui.painter().set(background, egui::Shape::rect_filled(rect, 7., fill));
+                        } else if row.hovered() {
+                            ui.painter().set(
+                                background,
+                                egui::Shape::rect_filled(row.rect, 6., palette.control_hover),
+                            );
+                        }
+                        if row.has_focus() && !row.hovered() {
+                            ui.painter()
+                                .rect_stroke(row.rect, 6., (1., palette.muted), egui::StrokeKind::Inside);
                         }
                     });
                 });

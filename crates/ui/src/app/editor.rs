@@ -5,7 +5,7 @@ mod local;
 mod prompt;
 pub(super) use closing::Exit;
 mod saving;
-use crate::ide::OpenMode;
+use crate::ide::{FileLoad, OpenMode};
 use app_editor::{Buffer, DocumentId, Session};
 use app_project::{FileRequest, FileVersion, NodeId, ReadError};
 use app_tasks::{Executor, Group, Priority};
@@ -95,11 +95,18 @@ impl Editor {
             || self.switching
             || self.local.as_ref().is_some_and(local::Local::awaiting);
         crate::ide::EditorView {
+            controls: None,
             executor: Some(&self.executor),
+            loading: if self.pending.iter().any(|p| p.foreground) {
+                FileLoad::Foreground
+            } else if self.opening_files() {
+                FileLoad::Background
+            } else {
+                FileLoad::Idle
+            },
             documents: Some(&mut self.documents),
             preview: self.preview,
             focus: std::mem::take(&mut self.focus),
-            loading: self.pending.iter().any(|p| p.foreground),
             failure: self.failed.as_ref().map(|(file, error, mode)| (file, *error, *mode)),
             blocked,
             code_size,

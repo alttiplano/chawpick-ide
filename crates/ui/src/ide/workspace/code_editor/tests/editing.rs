@@ -282,6 +282,102 @@ const SAVE_AS_HINT: &str = if cfg!(target_os = "macos") {
 };
 
 #[test]
+fn alt_hints_require_editor_focus_and_missing_positions_do_not_type() {
+    use egui::{Event, Modifiers, Theme};
+
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    let alt = || vec![Event::ModifiersChanged(Modifiers::ALT)];
+    let release = || vec![Event::ModifiersChanged(Modifiers::NONE)];
+    let hint = |out: &Output| {
+        let tab = find(&out.widgets, "sample.rs").rect;
+        ink(out).any(|(s, pos)| s == "1" && tab.contains(pos))
+    };
+    assert!(!hint(&editor.draw(alt())));
+    let code = find(&editor.draw(release()).widgets, "Code editor").rect;
+    editor.click(code.center());
+    assert!(editor.focused());
+    for (size, theme) in [(crate::MIN_SIZE, Theme::Dark), (crate::INITIAL_SIZE, Theme::Light)] {
+        editor.window.resize(size, 1., 1.);
+        editor.window.set_theme(theme);
+        let before = editor.draw(vec![]);
+        let held = editor.draw(alt());
+        assert!(hint(&held));
+        assert_eq!(
+            find(&held.widgets, "sample.rs").rect,
+            find(&before.widgets, "sample.rs").rect
+        );
+        assert!(!hint(&editor.draw(release())));
+        assert!(editor.focused());
+    }
+    for _ in 0..2 {
+        let mut events = modified(Key::Num9, Modifiers::ALT);
+        events.push(Event::Text("9".into()));
+        editor.draw(events);
+    }
+    assert_eq!(editor.text(), "中");
+}
+
+#[test]
+fn inactive_tabs_have_rounded_tops_without_a_border() {
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    let path = editor.dir.path().join("second.rs");
+    std::fs::write(&path, "x").unwrap();
+    editor.docs.open(
+        path.clone(),
+        app_editor::Buffer::build(["x"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        editor.window.set_theme(theme);
+        let syntax = Syntax::of(editor.window.context());
+        let out = editor.draw(pointer(pos2(10., 100.), None));
+        let tab = find(&out.widgets, "sample.rs").rect;
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(tab.center()) && r.fill == syntax.other_tab
+                && r.stroke.is_empty() && r.corner_radius.nw > 0 && r.corner_radius.ne == r.corner_radius.nw
+        )));
+    }
+}
+
+#[test]
+fn active_tab_has_mirrored_corners_and_an_open_base_in_each_theme() {
+    use app_design::theme::Accent;
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    for (theme, scale) in [(egui::Theme::Dark, 1.), (egui::Theme::Light, 1.5)] {
+        editor.window.resize(crate::MIN_SIZE * scale, scale, 1.);
+        editor.window.set_theme(theme);
+        for accent in Accent::ALL {
+            accent.apply(editor.window.context());
+            let out = editor.draw(vec![]);
+            let tab = find(&out.widgets, "sample.rs").rect;
+            let close = find(&out.widgets, "Close tab sample.rs").rect;
+            let (points, color) = out
+                .shapes
+                .iter()
+                .find_map(|s| {
+                    let egui::Shape::Path(path) = &s.shape else { return None };
+                    let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
+                        return None;
+                    };
+                    (!path.closed && path.points[0].y <= tab.bottom()).then_some((&path.points, color))
+                })
+                .unwrap();
+            let sides = &points[1..points.len() - 1];
+            let last = *sides.last().unwrap();
+            assert!(sides[0].x < tab.left() && last.x > close.right());
+            assert!((last.y - tab.bottom()).abs() < 1.);
+            assert_eq!(color(tab, sides[sides.len() / 2]), accent.color(theme));
+            assert_ne!(color(tab, last), accent.color(theme));
+            for (left, right) in sides.iter().zip(sides.iter().rev()) {
+                assert!((left.x - sides[0].x - (last.x - right.x)).abs() < 0.01);
+                assert_eq!(left.y, right.y);
+                assert_eq!(color(tab, *left), color(tab, *right));
+            }
+        }
+    }
+}
+
+#[test]
 fn modified_tab_uses_the_line_number_accent_until_close_is_hovered() {
     let mut editor = MenuEditor::new(crate::MIN_SIZE);
     editor.docs.active_mut().unwrap().replace(0..0, " ");

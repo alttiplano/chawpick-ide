@@ -192,6 +192,10 @@ impl PreferenceStore {
         self.change(Change::EffectsMuted(value));
     }
 
+    pub fn set_terminal_history(&mut self, value: bool) {
+        self.change(Change::TerminalHistory(value));
+    }
+
     pub fn set_start_bottom(&mut self, value: bool) {
         self.change(Change::StartBottom(value));
     }
@@ -697,6 +701,8 @@ mod editor_tests {
             },
         };
         store.set_typography(typography);
+        assert!(store.preferences().terminal_history);
+        store.set_terminal_history(false);
         store.set_start_bottom(true);
         store.set_effects_muted(true);
         store.set_reduce_motion(true);
@@ -707,6 +713,7 @@ mod editor_tests {
         assert_eq!(p.accent, AccentChoice::Orange);
         assert_eq!(p.controls, controls);
         assert_eq!(p.pet.companion, Companion::Orbit);
+        assert!(!p.terminal_history);
         assert!(p.start_bottom && p.effects_muted && p.reduce_motion);
         assert_eq!(p.typography, typography);
         assert!(std::fs::read_to_string(path).unwrap().contains("unknown"));

@@ -1,4 +1,5 @@
 pub mod companion;
+pub mod confirmation;
 pub mod notice;
 mod pin_icon;
 pub mod radial;

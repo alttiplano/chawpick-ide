@@ -302,7 +302,7 @@ impl ProjectView {
                 label,
                 4.,
                 if selected {
-                    accent.gamma_multiply(0.24)
+                    crate::ide::panels::selection_fill(ui.ctx())
                 } else {
                     palette.control_hover
                 },
@@ -360,8 +360,10 @@ impl ProjectView {
             } else {
                 accent
             }
+        } else if dark && selected {
+            egui::Color32::from_rgb(245, 240, 235)
         } else if dark {
-            egui::Color32::from_rgb(223, 220, 217)
+            egui::Color32::from_rgb(246, 245, 243)
         } else {
             palette.foreground
         };

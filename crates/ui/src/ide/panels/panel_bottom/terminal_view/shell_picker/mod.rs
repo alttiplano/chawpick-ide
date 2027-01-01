@@ -1,7 +1,51 @@
-use super::TerminalAction;
+use super::{TerminalAction, icons::Icon};
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Key, PointerButton, Popup, Response, Ui};
-use std::path::PathBuf;
+use app_terminal::SessionId;
+use eframe::egui::{self, Key, PointerButton, Popup, Response, Ui, vec2};
+use std::{collections::HashMap, path::PathBuf};
+
+pub(super) fn trigger(ui: &mut Ui, lang: Language, active: Option<&str>, available: f32, icon: &mut Icon) -> Response {
+    let label = lang.text(icon.label);
+    let name = active.unwrap_or(label);
+    let width = available.clamp(24., 152.);
+    let (_, rect) = ui.allocate_space(vec2(width, 23.));
+    let button = ui.interact(rect, ui.scope_id().with("terminal_shells"), egui::Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
+    if let Some(name) = active {
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_description(name));
+    }
+    let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&button));
+    let palette = Palette::of(ui.ctx());
+    if button.hovered() || open {
+        ui.painter().rect_filled(rect, 4., palette.control_hover);
+    }
+    let border = if open || button.has_focus() {
+        palette.muted
+    } else {
+        palette.muted.gamma_multiply(0.55)
+    };
+    ui.painter()
+        .rect_stroke(rect, 4., (1., border), egui::StrokeKind::Inside);
+    let mut arrow = rect.center();
+    if width >= 56. {
+        arrow.x = rect.right() - 12.;
+        let text = egui::WidgetText::from(name).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            width - 32.,
+            egui::TextStyle::Button,
+        );
+        let pos = rect.left_center() + vec2(8., -text.size().y * 0.5);
+        ui.painter()
+            .galley_with_override_text_color(pos, text, palette.foreground);
+    }
+    icon.paint(ui, arrow, palette.foreground);
+    button
+        .on_hover_text(label)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
 
 #[derive(Default)]
 pub(super) struct Picker {
@@ -12,6 +56,7 @@ impl Picker {
     pub fn show(
         &mut self,
         trigger: &Response,
+        align: egui::RectAlign,
         contents: impl FnOnce(&mut Ui, &mut bool) -> Option<TerminalAction>,
     ) -> Option<TerminalAction> {
         let pointer = trigger.clicked_by(PointerButton::Primary);
@@ -20,7 +65,7 @@ impl Picker {
         }
         let mut escape = false;
         let action = Popup::menu(trigger)
-            .align(egui::RectAlign::TOP_END)
+            .align(align)
             .width(196.)
             .show(|ui| {
                 ui.set_width(196.);
@@ -41,6 +86,7 @@ pub(super) fn choices(
     ui: &mut Ui,
     lang: Language,
     shells: &[PathBuf],
+    paths: &HashMap<SessionId, PathBuf>,
     searching: bool,
     focus: &mut bool,
 ) -> Option<TerminalAction> {
@@ -60,9 +106,8 @@ pub(super) fn choices(
                 if i == 0 {
                     name = format!("{name} ({})", lang.text(Text::TerminalDefault));
                 }
-                let item = ui
-                    .add(egui::Button::new(name).truncate())
-                    .on_hover_text(path.display().to_string());
+                let count = paths.values().filter(|session| *session == path).count();
+                let item = shell_button(ui, name, count).on_hover_text(path.display().to_string());
                 if *focus && !ui.is_sizing_pass() {
                     item.request_focus();
                     *focus = false;
@@ -75,4 +120,28 @@ pub(super) fn choices(
             None
         })
         .inner
+}
+
+fn shell_button(ui: &mut Ui, name: String, count: usize) -> Response {
+    let button = egui::Button::new(name).truncate();
+    if count < 2 {
+        return ui.add(button);
+    }
+    let accent = Accent::of(ui.ctx());
+    let text = ui
+        .painter()
+        .layout_no_wrap(count.to_string(), egui::FontId::proportional(12.), accent);
+    let badge = egui::Atom::custom(egui::IdSalt::new("count"), text.size() + vec2(12., 4.));
+    let row = button
+        .min_size(vec2(ui.available_width(), 0.))
+        .right_text(badge)
+        .atom_ui(ui);
+    ui.ctx().accesskit_node_builder(row.response.id, |node| {
+        node.set_description(text.text());
+    });
+    if let Some((_, rect)) = row.custom_rects().next() {
+        ui.painter().rect_filled(rect, 5., accent.gamma_multiply(0.12));
+        ui.painter().galley(rect.center() - text.size() * 0.5, text, accent);
+    }
+    row.response
 }

@@ -28,6 +28,7 @@ impl Change {
             | Self::Controls(_)
             | Self::AgentShortcuts(_)
             | Self::Pet(_)
+            | Self::TerminalHistory(_)
             | Self::Typography(_) => false,
         }
     }

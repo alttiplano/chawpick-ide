@@ -1,5 +1,5 @@
 use super::{Grid, Screen, Selection, Ui};
-use app_design::theme::{Palette, fonts, syntax::Syntax};
+use app_design::theme::{Accent, Palette, fonts, syntax::Syntax};
 use app_terminal::{Cell, Color};
 use eframe::egui::{Color32, Rect, Stroke, StrokeKind, TextFormat, Theme, text::LayoutJob, vec2};
 use std::sync::Arc;
@@ -94,6 +94,7 @@ impl Rows {
             ]
         });
         self.0.resize_with(screen.rows.len(), || None);
+        let mut cursor_text = None;
         let first = ((clip.top() - grid.rect.top()) / grid.cell.y) as usize;
         let last = ((clip.bottom() - grid.rect.top()) / grid.cell.y).ceil() as usize;
         for y in first..last.min(screen.rows.len()) {
@@ -139,6 +140,13 @@ impl Rows {
                     );
                     let galley = painter.layout_job(job);
                     let pos = rect.left_center() - vec2(0., galley.size().y * 0.5);
+                    if focus
+                        && screen.cursor.is_some_and(|(col, row)| {
+                            usize::from(row) == y && (run.start..run.start + run.width).contains(&usize::from(col))
+                        })
+                    {
+                        cursor_text = Some((pos, galley.clone()));
+                    }
                     painter.galley(pos, galley, fg);
                 }
                 for (enabled, height) in [
@@ -168,10 +176,17 @@ impl Rows {
         }
         if let Some((x, y)) = screen.cursor {
             let rect = Rect::from_min_size(grid.position(x.into(), y.into()), grid.cell);
+            let accent = Accent::current(ui.ctx());
             if focus {
-                painter.vline(rect.left() + 1., rect.y_range(), Stroke::new(2., syntax.caret));
+                painter.rect_filled(rect, 0., accent.color(theme));
+                // Reuse the shaped run so the block never covers the character under it.
+                if let Some((pos, text)) = cursor_text {
+                    painter
+                        .with_clip_rect(rect)
+                        .galley_with_override_text_color(pos, text, accent.on_color(theme));
+                }
             } else {
-                painter.rect_stroke(rect, 0., Stroke::new(1., palette.muted), StrokeKind::Inside);
+                painter.rect_stroke(rect, 0., Stroke::new(1., accent.color(theme)), StrokeKind::Inside);
             }
         }
     }

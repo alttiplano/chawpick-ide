@@ -1,5 +1,7 @@
 use super::Terminals;
 use crate::app::{App, Exit};
+use crate::ide::Tab;
+use app_design::{components::confirmation, theme::Palette};
 use app_i18n::{Language, Text};
 use app_terminal::{Activity, SessionId, State};
 use eframe::egui::{self, PointerButton};
@@ -13,6 +15,7 @@ pub(super) struct Prompt {
     scope: Scope,
     restore: Option<egui::Id>,
     opened: bool,
+    probe: Option<std::sync::mpsc::Receiver<Activity>>,
 }
 
 fn at_risk(state: State) -> bool {
@@ -23,11 +26,6 @@ fn at_risk(state: State) -> bool {
 }
 
 impl App {
-    pub(in crate::app) fn intercept_close(&self, reopening: bool) -> bool {
-        self.editor.intercept_close(reopening)
-            || (!reopening && !self.editor.window_close_approved && self.terminals.protected())
-    }
-
     // Ask before the editor stages discards. Approval only permits the next
     // confirmation; the actual project/profile change or final shutdown stops PTYs.
     pub(in crate::app) fn request_exit(&mut self, exit: Exit, ctx: &egui::Context) {
@@ -55,6 +53,10 @@ impl Terminals {
     }
 
     fn request_exit(&mut self, exit: Exit, ctx: &egui::Context) -> Option<Exit> {
+        if matches!(exit, Exit::Window) {
+            self.prompt = None;
+            return Some(exit);
+        }
         if let Some(prompt) = &self.prompt
             && (!matches!(exit, Exit::Expired) || matches!(prompt.scope, Scope::All(Exit::Expired)))
         {
@@ -87,7 +89,7 @@ impl Terminals {
 
     fn finish_close(&mut self, id: SessionId) {
         self.sessions.close(id);
-        self.view.bottom.sessions.close(id);
+        self.view.bottom.close(id);
         self.view.code.close(id);
     }
 
@@ -98,15 +100,26 @@ impl Terminals {
             ctx.memory(|m| m.focused())
         };
         self.prompt = Some(Prompt {
-            scope,
             restore,
             opened: false,
+            probe: match scope {
+                Scope::One(id) => self.sessions.check_shell(id).ok(),
+                Scope::All(_) => None,
+            },
+            scope,
         });
         ctx.request_repaint();
     }
 
     pub(in crate::app) fn review(&mut self, ctx: &egui::Context, lang: Language) -> Option<Exit> {
-        let prompt = self.prompt.as_ref()?;
+        let prompt = self.prompt.as_mut()?;
+        if let Some(probe) = &prompt.probe {
+            match probe.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Ok(Activity::IdleConfirmed) => return self.resolve(true, false, ctx),
+                _ => prompt.probe = None,
+            }
+        }
         let affected = |id: SessionId| {
             let included = match prompt.scope {
                 Scope::One(target) => id == target,
@@ -114,44 +127,38 @@ impl Terminals {
             };
             included && self.sessions.state(id).is_some_and(at_risk)
         };
-        if !self.view.tabs().any(|tab| affected(tab.update.id)) {
+        let mut tabs = self.view.tabs().filter(|tab| affected(tab.update.id)).peekable();
+        let Some(first) = tabs.next() else {
+            drop(tabs);
             return self.resolve(true, false, ctx);
-        }
+        };
         let mut opened = prompt.opened;
-        let modal = egui::Modal::new(egui::Id::unique("terminal-close")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 48.).clamp(100., 380.));
-            ui.heading(lang.text(Text::TerminalConfirmTitle));
-            ui.label(lang.text(Text::TerminalConfirmBody));
-            egui::ScrollArea::vertical().max_height(160.).show(ui, |ui| {
-                for tab in self.view.tabs() {
-                    if affected(tab.update.id) {
-                        if tab.update.target == app_terminal::Target::Agent {
-                            ui.monospace(lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)]));
-                        } else {
-                            ui.monospace(&tab.name);
-                        }
-                    }
+        let palette = Palette::of(ctx);
+        let modal = egui::Modal::new(egui::Id::unique("terminal-close"))
+            .frame(confirmation::frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 72.).clamp(200., 344.));
+                if tabs.peek().is_none() {
+                    single_session(ui, lang, palette, &session_name(first, lang));
+                } else {
+                    multiple_sessions(ui, lang, palette, std::iter::once(first).chain(tabs));
                 }
-            });
-            ui.add_space(8.);
-            ui.horizontal_wrapped(|ui| {
-                let cancel = ui.button(lang.text(Text::Cancel));
+                let [cancel, confirm] =
+                    confirmation::actions(ui, lang.text(Text::Cancel), lang.text(Text::TerminalConfirm));
                 if !opened && !ui.is_sizing_pass() {
                     opened = true;
                     if prompt.restore.is_some() {
                         cancel.request_focus();
                     }
                 }
-                if cancel.clicked() {
-                    return Some((false, cancel.clicked_by(PointerButton::Primary)));
+                for (button, accepted) in [(cancel, false), (confirm, true)] {
+                    confirmation::focus_ring(ui, &button);
+                    if button.clicked() {
+                        return Some((accepted, button.clicked_by(PointerButton::Primary)));
+                    }
                 }
-                let confirm = ui.button(lang.text(Text::TerminalConfirm));
-                confirm
-                    .clicked()
-                    .then(|| (true, confirm.clicked_by(PointerButton::Primary)))
-            })
-            .inner
-        });
+                None
+            });
         self.prompt.as_mut()?.opened = opened;
         let (confirm, pointer) = if modal.should_close() {
             (false, modal.backdrop_response.clicked_by(PointerButton::Primary))
@@ -180,6 +187,83 @@ impl Terminals {
             _ => None,
         }
     }
+}
+
+fn session_name(tab: &Tab, lang: Language) -> String {
+    if tab.update.target == app_terminal::Target::Agent {
+        lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)])
+    } else {
+        tab.name.clone()
+    }
+}
+
+fn single_session(ui: &mut egui::Ui, lang: Language, palette: &Palette, name: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        terminal_icon(ui, palette);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            let mut title = egui::text::LayoutJob::default();
+            let font = egui::TextStyle::Heading.resolve(ui.style());
+            let subtle = palette.foreground.lerp_to_gamma(palette.muted, 0.25);
+            let (before, after) = lang
+                .text(Text::TerminalCloseTitle)
+                .split_once("{name}")
+                .expect("localized session name");
+            for (text, color) in [(before, subtle), (name, palette.foreground), (after, subtle)] {
+                title.append(text, 0., egui::TextFormat::simple(font.clone(), color));
+            }
+            ui.add(egui::Label::new(title).wrap());
+            ui.colored_label(palette.muted, lang.text(Text::TerminalCloseBody));
+        });
+    });
+}
+
+fn multiple_sessions<'a>(ui: &mut egui::Ui, lang: Language, palette: &Palette, tabs: impl Iterator<Item = &'a Tab>) {
+    let ctx = ui.ctx().clone();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        terminal_icon(ui, palette);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(lang.text(Text::TerminalConfirmTitle))
+                    .heading()
+                    .color(palette.foreground),
+            )
+            .wrap(),
+        );
+    });
+    ui.add_space(8.);
+    ui.colored_label(palette.muted, lang.text(Text::TerminalConfirmBody));
+    ui.add_space(6.);
+    egui::Frame::new()
+        .fill(palette.control_hover)
+        .corner_radius(6)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 260.).clamp(40., 160.))
+                .show(ui, |ui| {
+                    for tab in tabs {
+                        let name = session_name(tab, lang);
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(name).monospace().color(palette.foreground)).wrap(),
+                        );
+                    }
+                });
+        });
+}
+
+fn terminal_icon(ui: &mut egui::Ui, palette: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.), egui::Sense::hover());
+    let painter = ui.painter();
+    let at = |x, y| rect.center() + egui::vec2(x, y);
+    let stroke = egui::Stroke::new(1.6, palette.danger);
+    painter.circle_filled(rect.center(), 18., palette.danger_colors(false).1);
+    painter.rect_stroke(rect.shrink2(egui::vec2(9., 11.)), 2., stroke, egui::StrokeKind::Middle);
+    painter.add(egui::Shape::line(vec![at(-5., -3.), at(-2., 0.), at(-5., 3.)], stroke));
+    painter.line_segment([at(0., 3.), at(5., 3.)], stroke);
 }
 
 #[cfg(test)]
@@ -245,6 +329,22 @@ mod tests {
             let window = Window::new(crate::MIN_SIZE, 1., 1.);
             window.set_theme(theme);
             let ctx = window.context();
+            terminals.request_close(b, ctx);
+            let mut draw_one = |events| {
+                window.frame(events, |ui| {
+                    assert!(terminals.review(ui.ctx(), lang).is_none());
+                })
+            };
+            draw_one(vec![]);
+            let widgets = draw_one(vec![]);
+            let title = lang.text_with(Text::TerminalCloseTitle, &[("name", "missing 2")]);
+            let heading = find(&widgets, &title).rect;
+            let body = find(&widgets, lang.text(Text::TerminalCloseBody)).rect;
+            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+            assert!(body.bottom() <= cancel.top());
+            assert!(body.bottom() - heading.top() <= 38., "{heading:?} {body:?}");
+            draw_one(press(egui::Key::Escape));
+            assert!(!terminals.prompting());
             assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
             let mut result = None;
             let mut draw = |events| {
@@ -261,7 +361,12 @@ mod tests {
             find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")]));
             draw(press(egui::Key::Escape));
             assert!(matches!(result, Some(Exit::CancelRestart)));
-            assert!(terminals.request_exit(Exit::Window, ctx).is_none());
+            terminals.request_close(a, ctx);
+            assert!(terminals.prompting());
+            let window_exit = terminals.request_exit(Exit::Window, ctx);
+            assert!(matches!(window_exit, Some(Exit::Window)));
+            assert!(!terminals.prompting());
+            assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
             assert!(terminals.request_exit(Exit::SignOut, ctx).is_none());
             let mut result = None;
             let mut draw = |events| {
@@ -274,11 +379,17 @@ mod tests {
             draw(vec![]);
             let widgets = draw(vec![]);
             let confirm = find(&widgets, lang.text(Text::TerminalConfirm)).rect;
+            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+            let last = find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")])).rect;
+            assert!(last.bottom() < cancel.top());
+            assert!(cancel.right() < confirm.left());
+            assert_eq!(cancel.height(), app_design::theme::BUTTON_HEIGHT);
+            assert_eq!(cancel.y_range(), confirm.y_range());
             assert!(window.screen().contains_rect(confirm));
             for down in [true, false] {
                 draw(pointer(confirm.center(), Some(down)));
             }
-            assert!(matches!(result, Some(Exit::Window)));
+            assert!(matches!(result, Some(Exit::Restart)));
             let mut editor = crate::app::editor::Editor::new(&Executor::default(), || {});
             let path = root.path().join("draft");
             std::fs::write(&path, "original").unwrap();
@@ -289,7 +400,7 @@ mod tests {
                 app_project::inspect(&path).unwrap().unwrap(),
             );
             docs.active_mut().unwrap().replace(0..0, "edit");
-            editor.request_exit(result.unwrap());
+            editor.request_exit(window_exit.unwrap());
             let mut draw = |events| {
                 window.frame(events, |ui| {
                     assert!(editor.dialogs(ui.ctx(), lang).is_none());
@@ -315,6 +426,7 @@ mod tests {
         terminals.request_close(agent, &ctx);
         terminals.resolve(true, true, &ctx);
         assert_eq!(terminals.sessions.state(agent), Some(State::Closing));
+        assert!(terminals.view.bottom.action.is_none());
         assert!(terminals.view.code.sessions.selected.is_none());
         assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
         terminals.request_close(a, &ctx);
@@ -325,6 +437,18 @@ mod tests {
         assert_eq!(terminals.sessions.state(a), Some(State::Closing));
         assert_eq!(terminals.sessions.state(b), Some(State::Starting));
         assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
+        assert!(terminals.view.bottom.action.is_none());
+        terminals.request_close(b, &ctx);
+        terminals.resolve(false, true, &ctx);
+        assert_eq!(terminals.view.bottom.sessions.selected, Some(b));
+        assert!(terminals.view.bottom.action.is_none());
+        terminals.request_close(b, &ctx);
+        terminals.resolve(true, true, &ctx);
+        assert!(terminals.view.bottom.sessions.selected.is_none());
+        assert!(matches!(
+            terminals.view.bottom.action,
+            Some(crate::ide::TerminalAction::Hide)
+        ));
         drop(release);
         terminals.shutdown();
     }

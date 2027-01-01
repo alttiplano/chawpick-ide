@@ -297,6 +297,8 @@ impl App {
             self.terminals.schedule_cli_checks(ui.ctx());
         }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.terminals
+            .set_history(self.preference_store.preferences().terminal_history, self.language);
         self.terminals.dispatch(ui.ctx());
 
         self.editor.analyze_visible();
@@ -344,6 +346,10 @@ impl App {
             }
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
+            }
+            Some(Clicked::ResetPanelSizes) => {
+                self.preference_store.set_panel_sizes(Default::default());
+                ui.ctx().request_repaint();
             }
             Some(Clicked::SetExplorerSide(side)) => {
                 self.preference_store.set_explorer_side(side);
@@ -403,7 +409,7 @@ impl eframe::App for &mut App {
             return;
         }
         self.restart.cancel_wait();
-        if self.intercept_close(self.next_window.is_some()) {
+        if self.editor.intercept_close(self.next_window.is_some()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_exit(if self.expired { Exit::Expired } else { Exit::Window }, ctx);
         }
@@ -413,7 +419,10 @@ impl eframe::App for &mut App {
         if self.restart.starting() || self.restart.closing() {
             return;
         }
-        if !self.intercept_close(self.next_window.is_some() || self.updates.as_ref().is_some_and(Updates::reopened)) {
+        if !self
+            .editor
+            .intercept_close(self.next_window.is_some() || self.updates.as_ref().is_some_and(Updates::reopened))
+        {
             return;
         }
         if let Some(root) = output.viewport_output.get_mut(&egui::ViewportId::ROOT) {

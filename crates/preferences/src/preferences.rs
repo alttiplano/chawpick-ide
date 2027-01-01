@@ -49,7 +49,7 @@ pub struct PanelSizes {
     pub bottom_height: Option<u16>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
     /// `None` until the user explicitly chooses a language.
     pub language: Option<Language>,
@@ -73,6 +73,7 @@ pub struct Preferences {
     pub reduce_motion: bool,
     pub effects_muted: bool,
     pub start_bottom: bool,
+    pub terminal_history: bool,
     pub music_paused: bool,
 }
 

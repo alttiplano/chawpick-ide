@@ -58,6 +58,10 @@ Check the actual code and Cargo manifests before assuming a planned module exist
 7. Embed bundled artwork and audio through `app-assets` with paths relative to the asset
    category. Use `title_icon!` inside the title bar. See [asset conventions](crates/shared/README.md#bundled-assets).
    Keep generated files, package metadata and runtime paths with their owners.
+8. Before creating or replacing an interface icon, search [the local reference library](assets/icons/reference/)
+   by name and check the glyph's shape and orientation. Reuse suitable artwork when its license
+   permits. If a match is missing, draw an original monochrome SVG with the same fine strokes,
+   rounded corners, rounded line ends and optical spacing. Bundle only the selected SVGs.
 
 ## Component growth
 

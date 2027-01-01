@@ -37,6 +37,28 @@ fn zen_replaces_welcome_and_empty_without_accepting_drops() {
 }
 
 #[test]
+fn switching_modes_during_restore_never_shows_the_empty_map() {
+    let (_dir, project) = active_project();
+    let mut ide = Ide::default();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    for theme in [Theme::Dark, Theme::Light] {
+        window.set_theme(theme);
+        for mode in [Mode::Code, Mode::Zen, Mode::Code] {
+            let widgets = window.frame(vec![], |ui| {
+                ide.select_mode(ui.ctx(), mode);
+                let editor = EditorView {
+                    loading: FileLoad::Background,
+                    ..Default::default()
+                };
+                ide.show_workspace(ui, Language::English, &project, editor);
+            });
+            assert!(!widgets.iter().any(|w| w.text == "No file open"));
+            assert_eq!(widgets.iter().any(|w| w.text == "Planning"), mode == Mode::Zen);
+        }
+    }
+}
+
+#[test]
 fn hidden_editor_ignores_input_and_keeps_edits_during_save_completion() {
     let (_dir, project) = active_project();
     let path = project.root().unwrap().join("sample.rs");
@@ -347,7 +369,7 @@ fn bottom_session_survives_hidden_frames_and_mode_switches_without_launch_action
     let id = sessions
         .open(Target::Shell, Program::new("./missing"), Default::default())
         .unwrap();
-    let mut terminal = TerminalView::default();
+    let mut terminal = TerminalPanels::default();
     terminal.bottom.enabled = true;
     terminal.bottom.sessions.add(
         Update {

@@ -52,6 +52,7 @@ pub(super) enum Change {
     ReduceMotion(bool),
     EffectsMuted(bool),
     StartBottom(bool),
+    TerminalHistory(bool),
     MusicPaused(bool),
 }
 
@@ -84,6 +85,7 @@ impl Change {
             Self::Typography(value) => replace(&mut preferences.typography, *value),
             Self::ReduceMotion(value) => replace(&mut preferences.reduce_motion, *value),
             Self::EffectsMuted(value) => replace(&mut preferences.effects_muted, *value),
+            Self::TerminalHistory(value) => replace(&mut preferences.terminal_history, *value),
             Self::StartBottom(value) => replace(&mut preferences.start_bottom, *value),
             Self::MusicPaused(paused) => replace(&mut preferences.music_paused, *paused),
         }
@@ -110,6 +112,7 @@ impl Change {
             Self::Typography(value) => ("typography", serde_json::json!(value)),
             Self::ReduceMotion(value) => ("reduce_motion", serde_json::json!(value)),
             Self::EffectsMuted(value) => ("effects_muted", serde_json::json!(value)),
+            Self::TerminalHistory(value) => ("terminal_history", serde_json::json!(value)),
             Self::StartBottom(value) => ("start_bottom", serde_json::json!(value)),
             Self::MusicPaused(paused) => ("music_paused", (*paused).into()),
         }
@@ -155,6 +158,12 @@ fn parse(text: &str) -> Preferences {
         return Preferences::default();
     };
     parse_fields(&fields)
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        parse_fields(&Map::new())
+    }
 }
 
 fn parse_fields(fields: &Map<String, Value>) -> Preferences {
@@ -212,6 +221,7 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
         minimap_hidden: flag("minimap_hidden"),
         sticky_scroll_hidden: flag("sticky_scroll_hidden"),
         start_bottom: flag("start_bottom"),
+        terminal_history: !fields.contains_key("terminal_history") || flag("terminal_history"),
         music_paused: flag("music_paused"),
     }
 }

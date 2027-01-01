@@ -111,6 +111,14 @@ impl Process {
         self.result = self.child.try_wait()?.map(status);
         Ok(self.result.is_some())
     }
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub fn shell_activity(&self) -> crate::Activity {
+        crate::Activity::Unknown
+    }
+
     pub fn terminate(&mut self) {
         if self.result.is_none() {
             let _ = self.child.kill();

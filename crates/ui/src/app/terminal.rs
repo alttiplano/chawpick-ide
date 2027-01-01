@@ -1,7 +1,7 @@
 mod agents;
 mod cli_updates;
 mod closing;
-use crate::ide::{TerminalAction, TerminalView};
+use crate::ide::{TerminalAction, TerminalPanels};
 use app_project::{NodeId, Session};
 use app_terminal::{Error, Program, Sessions, Size, State, Target, Update};
 use eframe::egui;
@@ -14,18 +14,28 @@ struct Discovery {
 
 pub(super) struct Terminals {
     root: Option<NodeId>,
+    pub(super) profile: Option<PathBuf>,
+    cache: app_terminal::Cache,
+    loading: Option<mpsc::Receiver<Option<app_terminal::Layout>>>,
+    restored: Option<app_terminal::Layout>,
+    history_marker: Option<&'static str>,
     agents: agents::Agents,
     prompt: Option<closing::Prompt>,
     sessions: Sessions,
     jobs: app_tasks::Group,
     discovery: Option<Discovery>,
-    pub(super) view: TerminalView,
+    pub(super) view: TerminalPanels,
 }
 
 impl Terminals {
     pub(super) fn new(executor: &app_tasks::Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             root: None,
+            profile: None,
+            cache: Default::default(),
+            loading: None,
+            restored: None,
+            history_marker: None,
             agents: agents::Agents::new(executor),
             prompt: None,
             view: Default::default(),
@@ -35,6 +45,19 @@ impl Terminals {
         }
     }
 
+    pub(super) fn set_history(&mut self, enabled: bool, lang: app_i18n::Language) {
+        if !enabled
+            && self.history_marker.is_some()
+            && let Some(profile) = &self.profile
+        {
+            self.cache.clear_history(profile);
+            if let Some(layout) = &mut self.restored {
+                layout.clear_history();
+            }
+        }
+        self.history_marker = enabled.then(|| lang.text(app_i18n::Text::TerminalHistoryRestored));
+    }
+
     pub(super) fn sync(&mut self, project: &Session) {
         // A refresh keeps the root ID. Reopening the same path creates a new ID.
         let tree = project.tree();
@@ -42,6 +65,7 @@ impl Terminals {
         if self.root == next {
             return;
         }
+        self.save_layout();
         self.prompt = None;
         self.jobs.cancel();
         self.discovery = None;
@@ -52,6 +76,10 @@ impl Terminals {
             && let Some(directory) = tree.root_directory()
         {
             self.sessions.bind_project(tree.root_path(), directory);
+            if let Some(profile) = &self.profile {
+                self.loading = self.cache.load(profile, &self.sessions);
+                self.view.bottom.restoring = self.loading.is_some();
+            }
         } else {
             self.sessions.reset();
         }
@@ -62,6 +90,23 @@ impl Terminals {
     }
 
     pub(super) fn poll(&mut self) {
+        self.cache.poll();
+        if let Some(loading) = &self.loading {
+            match loading.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => (),
+                result => {
+                    self.loading = None;
+                    self.view.bottom.restoring = false;
+                    self.restored = result.ok().flatten();
+                    if self.history_marker.is_none()
+                        && let Some(layout) = &mut self.restored
+                    {
+                        layout.clear_history();
+                    }
+                    self.view.bottom.restore_visible = self.restored.as_ref().map(|layout| layout.visible);
+                }
+            }
+        }
         self.agents.poll(&mut self.view.code, &mut self.sessions);
         if let Some(job) = &self.discovery {
             let launch = job.launch;
@@ -116,6 +161,7 @@ impl Terminals {
             return;
         };
         match action {
+            TerminalAction::New if self.restored.is_some() => self.restore_shells(),
             TerminalAction::New if !self.view.bottom.shells.is_empty() => self.open(0),
             TerminalAction::New => self.discover(ctx, true),
             TerminalAction::Discover => self.discover(ctx, false),
@@ -155,26 +201,74 @@ impl Terminals {
         let Some(path) = self.view.bottom.shells.get(index) else {
             return;
         };
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        match self.sessions.open(Target::Shell, Program::new(path), Size::default()) {
-            Ok(id) => self.view.bottom.sessions.add(
-                Update {
-                    id,
-                    target: Target::Shell,
-                    state: State::Starting,
-                    screen: None,
-                },
-                name,
-            ),
-            Err(_) => self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed),
+        self.launch_shell(path.clone(), Program::new(path));
+    }
+
+    fn launch_shell(&mut self, path: PathBuf, program: Program) -> Option<app_terminal::SessionId> {
+        match self.sessions.open(Target::Shell, program, Size::default()) {
+            Ok(id) => {
+                self.view.bottom.add(
+                    Update {
+                        id,
+                        target: Target::Shell,
+                        state: State::Starting,
+                        screen: None,
+                    },
+                    path,
+                );
+                Some(id)
+            }
+            Err(_) => {
+                self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed);
+                None
+            }
         }
     }
 
-    pub(super) fn shutdown(self) {
+    fn restore_shells(&mut self) {
+        let Some(layout) = self.restored.take() else { return };
+        let mut selected = None;
+        for tab in layout.tabs {
+            let active = tab.selected;
+            let id = self.launch_shell(tab.path().to_owned(), tab.program(self.history_marker));
+            if active {
+                selected = id;
+            }
+        }
+        if let Some(id) = selected {
+            self.view.bottom.sessions.select(id);
+        }
+    }
+
+    fn save_layout(&mut self) {
+        // Do not overwrite a hidden workspace that has not launched its saved shells.
+        if self.loading.take().is_some()
+            || self.restored.take().is_some()
+            || self.profile.is_none()
+            || self.root.is_none()
+        {
+            return;
+        }
+        let bottom = &self.view.bottom;
+        self.cache.save_on_stop(
+            &self.sessions,
+            bottom.visible(),
+            self.history_marker.is_some(),
+            bottom.sessions.selected,
+            bottom.open_shells(),
+        );
+    }
+
+    pub(super) fn shutdown(mut self) {
+        self.save_layout();
         self.sessions.shutdown();
+        self.cache.shutdown();
     }
 
     pub(super) fn reset(&mut self) {
+        self.save_layout();
+        self.profile = None;
+        self.history_marker = None;
         self.prompt = None;
         self.jobs.cancel();
         self.discovery = None;

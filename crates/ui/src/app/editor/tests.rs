@@ -199,10 +199,9 @@ fn tree_to_reader_retains_text_on_error_and_releases_it_on_close() {
         for down in [true, false] {
             draw(pointer(pos, Some(down)), &mut project, &mut editor);
         }
-        find(
-            &draw(vec![], &mut project, &mut editor).widgets,
-            Language::English.text(Text::ReadingFile),
-        );
+        let reading = draw(vec![], &mut project, &mut editor);
+        find(&reading.widgets, Language::English.text(Text::ReadingFile));
+        assert!(!reading.widgets.iter().any(|w| w.text == "No file open"));
         ready.recv_timeout(Duration::from_secs(5)).unwrap();
         editor.poll(&project);
         if name == "main.rs" {

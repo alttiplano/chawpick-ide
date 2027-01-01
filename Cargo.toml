@@ -73,7 +73,7 @@ portable-pty = { version = "=0.9.0", default-features = false } # Native PTYs an
 filedescriptor = "0.8.3" # Duplicate portable-pty's Unix handle for safe nonblocking I/O.
 app-notes = { path = "crates/features/toolbox/mini_apps/notes" }
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-case", "perf-literal"] } # Unicode-aware literal search in notes
-url = "2.5.9" # Validate Markdown web links
+url = "2.5.9" # Validate Markdown and terminal web links
 pulldown-cmark = { version = "0.9.6", default-features = false } # Markdown events and source ranges
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] } # Native Markdown file and project folder dialogs
 open = { version = "5.4.5", default-features = false } # Reveal local project directories in the desktop file manager

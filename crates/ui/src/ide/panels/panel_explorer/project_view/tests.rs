@@ -209,6 +209,7 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     let mut session = open(dir.path());
     let mut view = ProjectView::default();
     let window = Window::new(vec2(220., 400.), 1., 1.);
+    window.set_theme(egui::Theme::Dark);
     let draw = |view: &mut ProjectView, session: &Session, events| {
         let tree = session.tree().unwrap();
         let mut action = None;
@@ -225,13 +226,25 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     draw(&mut view, &session, pointer(pos, Some(true)));
     let id = draw(&mut view, &session, pointer(pos, Some(false))).1.unwrap();
     finish(&mut session, Some(id));
+    let check_selected = |out: &crate::test_support::Output, name: &str| {
+        assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::Text(text) if text.galley.text() == name
+                && text.galley.job.sections[0].format.color == egui::Color32::from_rgb(245, 240, 235)
+        )));
+    };
+    check_selected(&draw(&mut view, &session, vec![]).0, "branch");
     draw(&mut view, &session, press(egui::Key::ArrowRight));
     assert_eq!(view.selected, Some(2));
     for accent in Accent::ALL {
         accent.apply(window.context());
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
+        check_selected(&out, "文件.d.ts");
         let color = Accent::of(window.context());
+        let fill = crate::ide::panels::selection_fill(window.context());
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(selected.center()) && r.fill == fill
+        )));
         assert!(out.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Path(p) if p.stroke.color==egui::epaint::ColorMode::Solid(color) && p.points.last().is_some_and(|point|point.y==selected.center().y))));
     }
     draw(&mut view, &session, press(egui::Key::ArrowLeft));
@@ -1353,7 +1366,7 @@ fn ignored_names_use_muted_text_in_both_themes() {
         });
         let palette = Palette::of(window.context());
         let (ignored, normal) = match theme {
-            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(223, 220, 217)),
+            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(246, 245, 243)),
             egui::Theme::Light => (palette.muted, palette.foreground),
         };
         for (name, color) in [("node_modules", ignored), (".gitignore", normal)] {

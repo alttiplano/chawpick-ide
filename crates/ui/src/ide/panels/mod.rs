@@ -10,13 +10,21 @@ use app_preferences::{ExplorerSide, Mode, PanelSizes};
 use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
+fn selection_fill(ctx: &egui::Context) -> egui::Color32 {
+    let accent = app_design::theme::Accent::of(ctx);
+    match ctx.theme() {
+        egui::Theme::Dark => accent.lerp_to_gamma(egui::Color32::WHITE, 0.10).gamma_multiply(0.40),
+        egui::Theme::Light => accent.gamma_multiply(0.18),
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct TerminalView {
+pub(crate) struct TerminalPanels {
     pub bottom: panel_bottom::TerminalView,
     pub code: Code,
 }
 
-impl TerminalView {
+impl TerminalPanels {
     pub fn tabs(&self) -> impl Iterator<Item = &super::Tab> {
         self.bottom.sessions.tabs.iter().chain(&self.code.sessions.tabs)
     }
@@ -53,6 +61,8 @@ impl Default for Visibility {
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
     pub(super) sizes: PanelSizes,
+    pub(super) bottom_expanded: bool,
+    pub(super) focus_terminal: bool,
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
@@ -63,6 +73,7 @@ pub(super) struct Panels {
 impl Panels {
     // Edge controls always operate on the visible mode, even after a side swap.
     pub(super) fn switch_mode(&mut self) {
+        self.bottom_expanded = false;
         let active = match self.explorer_side {
             ExplorerSide::Left => &mut self.visibility.right,
             ExplorerSide::Right => &mut self.visibility.left,
@@ -110,7 +121,7 @@ impl Panels {
         mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
-        terminal: &mut TerminalView,
+        terminal: &mut TerminalPanels,
     ) -> Option<super::ProjectAction> {
         if mode == Mode::Zen {
             self.agents.track_project(tree.map(app_project::Tree::root_path));
@@ -204,20 +215,33 @@ impl Panels {
             );
         }
 
-        if self.visibility.bottom {
+        if std::mem::take(&mut self.focus_terminal) && self.visibility.bottom {
+            if let Some(id) = terminal.bottom.sessions.selected {
+                terminal.bottom.sessions.select(id);
+            } else {
+                self.visibility.bottom = false;
+            }
+        }
+        terminal.bottom.set_visible(self.visibility.bottom && tree.is_some());
+        if self.visibility.bottom && !matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
             panel_bottom::show(
                 ui,
                 language,
                 self.animate_grips,
                 &mut self.sizes.bottom_height,
+                &mut self.bottom_expanded,
                 &mut terminal.bottom,
                 tree.is_some(),
             );
-            if matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
-                terminal.bottom.action = None;
-                self.visibility.bottom = false;
-                ui.ctx().request_repaint();
-            }
+        }
+        if matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
+            terminal.bottom.action = None;
+            terminal.bottom.set_visible(false);
+            self.visibility.bottom = false;
+            ui.ctx().request_repaint();
+        }
+        if !self.visibility.bottom {
+            self.bottom_expanded = false;
         }
         panel_action
     }

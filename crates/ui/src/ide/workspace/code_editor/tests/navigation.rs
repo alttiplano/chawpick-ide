@@ -75,7 +75,7 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
         for loading in [true, false] {
             let window = Window::new(vec2(190., 300.), 1., 1.);
             let view = EditorView {
-                loading,
+                loading: if loading { FileLoad::Foreground } else { FileLoad::Idle },
                 failure: (!loading).then_some((&file, ReadError::UnsafeTarget, crate::ide::OpenMode::Preview)),
                 ..Default::default()
             };

@@ -1,11 +1,12 @@
 mod grid;
 mod input;
+mod links;
 mod paint;
 mod selection;
 mod tabs;
 pub(crate) use tabs::{Tab, Tabs};
 
-use app_terminal::{Error, Screen, SessionId, Sessions, Update};
+use app_terminal::{Error, Screen, SessionId, Sessions, Target, Update};
 use eframe::egui::{self, Id, Response, Sense, Ui};
 use grid::Grid;
 use input::Input;
@@ -16,6 +17,7 @@ pub struct TerminalSurface {
     id: SessionId,
     rows: paint::Rows,
     selection: Selection,
+    links: links::Links,
     input: Input,
 }
 
@@ -25,6 +27,7 @@ impl TerminalSurface {
             id,
             rows: Default::default(),
             selection: Default::default(),
+            links: Default::default(),
             input: Default::default(),
         }
     }
@@ -62,6 +65,9 @@ impl TerminalSurface {
         if enabled {
             if response.is_pointer_button_down_on() || response.clicked_by(egui::PointerButton::Primary) {
                 response.request_focus();
+            } else if response.has_focus() && ui.input(|i| i.pointer.primary_pressed()) {
+                // The editor needs the initial press to set its selection anchor before release.
+                response.surrender_focus();
             }
             if !live
                 || !self
@@ -74,7 +80,7 @@ impl TerminalSurface {
         let focused = enabled && response.has_focus();
         self.input.focus(live && focused);
         if focused {
-            lock_focus(ui.ctx(), id);
+            lock_focus(ui.ctx(), id, update.target);
             self.input
                 .keyboard(ui, screen.reports_key_releases(), &mut self.selection, live);
         }
@@ -83,7 +89,12 @@ impl TerminalSurface {
         if focused && live && !self.input.prompt_open() {
             self.input.composition(ui, &grid, screen);
         }
-        Some(response.on_hover_cursor(egui::CursorIcon::Text))
+        if enabled && !self.input.prompt_open() && !(live && screen.mouse_tracking) {
+            Some(self.links.show(ui, response, &grid, screen, language))
+        } else {
+            self.links = Default::default();
+            Some(response.on_hover_cursor(egui::CursorIcon::Text))
+        }
     }
 
     /// Release keyboard capture before hiding the surface. Keep selection and scrollback.
@@ -91,6 +102,7 @@ impl TerminalSurface {
         ctx.memory_mut(|m| m.surrender_focus(Id::unique(("terminal-surface", self.id))));
         self.input.focus(false);
         self.input.cancel_paste();
+        self.links = Default::default();
     }
 
     /// Dispatch after layout. Busy requests stay with this ID until the next wake.
@@ -99,8 +111,8 @@ impl TerminalSurface {
     }
 }
 
-fn lock_focus(ctx: &egui::Context, id: Id) {
-    ctx.data_mut(|d| d.insert_temp(Id::unique("terminal-focus"), id));
+fn lock_focus(ctx: &egui::Context, id: Id, target: Target) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("terminal-focus"), (id, target)));
     ctx.memory_mut(|m| {
         m.set_focus_lock_filter(
             id,
@@ -115,6 +127,11 @@ fn lock_focus(ctx: &egui::Context, id: Id) {
 }
 
 pub(in crate::ide) fn focused(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| m.focused())
-        .is_some_and(|id| ctx.data(|d| d.get_temp::<Id>(Id::unique("terminal-focus")) == Some(id)))
+    focused_target(ctx).is_some()
+}
+
+pub(in crate::ide) fn focused_target(ctx: &egui::Context) -> Option<Target> {
+    let focused = ctx.memory(|m| m.focused())?;
+    let (id, target) = ctx.data(|d| d.get_temp::<(Id, Target)>(Id::unique("terminal-focus")))?;
+    (focused == id).then_some(target)
 }

@@ -11,7 +11,7 @@ fn main() {
     let action = std::env::args_os().nth(1);
     if action.as_deref() == Some(std::ffi::OsStr::new("fixture")) || std::env::var_os("CHAWPICK_TEST_AGENT").is_some() {
         println!("\x1b[31m界e\u{301}🙂\x1b[0m");
-        println!("READY");
+        println!("READY http://127.0.0.1:8080");
         let mut line = String::new();
         std::io::stdin().read_line(&mut line).unwrap();
         if line.trim() == "aé你z" {
@@ -214,7 +214,8 @@ fn main() {
     assert_ne!(final_screen.cursor, second.screen.as_ref().unwrap().cursor);
     left.hide(window.context());
     assert_ne!(window.context().memory(|m| m.focused()), ids[0]);
-    for id in [a, b] {
+    let restored = check_links(&mut sessions, cell);
+    for id in [a, b, restored] {
         sessions.close(id);
         let deadline = Instant::now() + Duration::from_secs(10);
         while !sessions.state(id).unwrap().finished() {
@@ -222,5 +223,106 @@ fn main() {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    println!("Two independent egui surfaces with real PTYs passed");
+    println!("Independent terminal surfaces and restored links with real PTYs passed");
+}
+
+fn check_links(sessions: &mut Sessions, cell: eframe::egui::Vec2) -> app_terminal::SessionId {
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use eframe::egui::{Modifiers, Shape};
+
+    let saved: app_terminal::SavedShell = serde_json::from_value(serde_json::json!({
+        "path": std::env::current_exe().unwrap(),
+        "selected": true,
+        "history": "Local: http://localhost:3000\n(https://example.invalid/docs/a(b)?q=1#part).\nfile:///tmp/example"
+    }))
+    .unwrap();
+    let size = Size {
+        columns: 32,
+        ..Size::default()
+    };
+    let id = sessions
+        .open(Target::Shell, saved.program(Some("Restored")).arg("fixture"), size)
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let update = loop {
+        if let Some(update) = sessions.take_update(id) {
+            assert!(!update.state.finished());
+            if update.screen.as_ref().is_some_and(|s| s.rows[6][26].text == "0") {
+                break update;
+            }
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let window = Window::new(vec2(640., 320.), 1., 1.);
+    let mut surface = TerminalSurface::new(id);
+    let mut origin = Pos2::ZERO;
+    window.frame(vec![], |ui| {
+        origin = surface
+            .show(ui, &update, Default::default(), Language::English)
+            .unwrap()
+            .rect
+            .min;
+    });
+    let point = |x, y| origin + cell * vec2(x as f32 + 0.5, y as f32 + 0.5);
+    let mut draw = |pos, pressed, modifiers| {
+        let mut events = pointer(pos, pressed);
+        for event in &mut events {
+            if let Event::PointerButton { modifiers: mods, .. } = event {
+                *mods = modifiers;
+            }
+        }
+        let mut urls = Vec::new();
+        let frame = window.run(events, |ui| {
+            surface.show(ui, &update, Default::default(), Language::English);
+            ui.ctx().output(|out| {
+                for command in &out.commands {
+                    if let OutputCommand::OpenUrl(url) = command {
+                        urls.push(url.url.clone());
+                    }
+                }
+            });
+        });
+        let lines = frame
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, Shape::LineSegment { .. }))
+            .count();
+        (lines, urls)
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        window.set_theme(theme);
+        let local = point(12, 0);
+        let plain = draw(point(0, 0), None, Modifiers::NONE).0;
+        assert_eq!(draw(local, None, Modifiers::NONE).0, plain + 1);
+        assert_eq!(draw(point(3, 2), None, Modifiers::NONE).0, plain + 2);
+        for (pos, mods) in [(local, Modifiers::NONE), (point(4, 3), PRIMARY_MODIFIER)] {
+            for pressed in [true, false] {
+                assert!(draw(pos, Some(pressed), mods).1.is_empty());
+            }
+        }
+        for (pos, expected) in [
+            (local, "http://localhost:3000/"),
+            (point(3, 2), "https://example.invalid/docs/a(b)?q=1#part"),
+            (point(9, 6), "http://127.0.0.1:8080/"),
+        ] {
+            assert!(draw(pos, Some(true), PRIMARY_MODIFIER).1.is_empty());
+            assert_eq!(draw(pos, Some(false), PRIMARY_MODIFIER).1, [expected]);
+        }
+        assert!(draw(local, Some(true), PRIMARY_MODIFIER).1.is_empty());
+        draw(point(19, 0), None, PRIMARY_MODIFIER);
+        assert!(draw(point(19, 0), Some(false), PRIMARY_MODIFIER).1.is_empty());
+    }
+    let mut events = pointer(point(10, 0), None);
+    let hint = [5., 6., 7., 8.].into_iter().any(|time| {
+        let frame = window.run_at(time, std::mem::take(&mut events), |ui| {
+            surface.show(ui, &update, Default::default(), Language::Spanish);
+        });
+        frame.shapes.iter().any(|shape| {
+            matches!(&shape.shape, Shape::Text(label)
+            if label.galley.text().starts_with("Seguir enlace ("))
+        })
+    });
+    assert!(hint);
+    id
 }
