@@ -150,6 +150,35 @@ mod tests {
     }
 
     #[test]
+    fn explorer_shortcuts_never_reach_shell_or_agent_input() {
+        use app_preferences::{Binding, Controls, ExplorerTab};
+        use app_window::test_support::PRIMARY_MODIFIER;
+
+        for target in [Target::Shell, Target::Agent] {
+            let window = Window::new(vec2(620., 300.), 1., 1.);
+            let id = Id::unique("explorer-shortcuts");
+            let mut input = Input::default();
+            let mut selection = Selection::default();
+            let controls = Controls::default();
+            let mut draw = |ui: &mut Ui, expected| {
+                let rect = ui.allocate_space(vec2(80., 80.)).1;
+                ui.interact(rect, id, Sense::click_and_drag()).request_focus();
+                lock_focus(ui.ctx(), id, target);
+                let action = shortcuts::pressed(ui.ctx(), &controls, false);
+                assert_eq!(action.map(|a| a.binding), expected);
+                input.keyboard(ui, true, &mut selection, true);
+                assert!(input.pending.is_empty());
+            };
+            for (key, tab) in [K::Num1, K::Num2, K::Num3].into_iter().zip(ExplorerTab::ALL) {
+                let events = || vec![chord(key, PRIMARY_MODIFIER), E::Text(key.symbol_or_name().into())];
+                window.frame(events(), |ui| draw(ui, Some(Binding::Explorer(tab))));
+                window.frame(events(), |ui| draw(ui, None));
+                window.frame(vec![release(key)], |ui| draw(ui, None));
+            }
+        }
+    }
+
+    #[test]
     fn bottom_shortcut_toggles_even_when_the_shell_has_keyboard_focus() {
         use crate::ide::Ide;
         use app_preferences::{Binding, Controls, Panel};

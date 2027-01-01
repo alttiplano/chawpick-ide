@@ -31,15 +31,26 @@ pub(super) enum Workspace {
 // winit can emit text immediately after an Alt keypress. Consume the pair
 // only when the shortcut was handled, including automatic repeats.
 fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
-    let mut skip_text = false;
+    let mut handled = None;
     events.retain(|event| {
-        if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
+        if let Some((key, alt)) = handled.take()
+            && let Event::Text(text) = event
+            && (alt || text == key)
+        {
             return false;
         }
         let retained = keep(event);
-        skip_text = !retained
-            && matches!(event, Event::Key { modifiers, .. }
-            if modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd);
+        if !retained
+            && let Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                ..
+            } = event
+        {
+            let alt = modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd;
+            handled = Some((key.symbol_or_name(), alt));
+        }
         retained
     });
 }
@@ -101,7 +112,9 @@ pub(super) struct Triggered {
 }
 
 pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool) -> Option<Triggered> {
-    if eframe::egui::Popup::is_any_open(ctx) || ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some())
+    if eframe::egui::Popup::is_any_open(ctx)
+        || (start_menu_open && ctx.text_edit_focused())
+        || ctx.memory(|m| m.top_modal_layer().is_some())
     {
         return None;
     }
@@ -113,13 +126,25 @@ pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
 }
 
 fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
-    // The shell keeps all other chords. Agent CLIs keep their full keyboard input.
-    let only = match terminal_surface::focused_target(ctx) {
-        Some(app_terminal::Target::Shell) if !only_start_menu => Some(Binding::Panel(app_preferences::Panel::Bottom)),
-        Some(_) => return None,
-        None => only_start_menu.then_some(Binding::StartMenu),
+    let terminal = terminal_surface::focused_target(ctx);
+    let editing = ctx.text_edit_focused();
+    let allowed = |binding| {
+        if only_start_menu {
+            return terminal.is_none() && binding == Binding::StartMenu;
+        }
+        match binding {
+            Binding::Explorer(_) => true,
+            Binding::Panel(app_preferences::Panel::Bottom) if terminal == Some(app_terminal::Target::Shell) => true,
+            _ => terminal.is_none() && !editing,
+        }
     };
-    ctx.input_mut(|input| {
+    // Enhanced terminal protocols also send releases, even after Ctrl was lifted.
+    let id = eframe::egui::Id::unique("explorer-terminal-keys");
+    let mut held = terminal
+        .and_then(|_| ctx.data(|d| d.get_temp::<Vec<Key>>(id)))
+        .unwrap_or_default();
+    let was_held = !held.is_empty();
+    let result = ctx.input_mut(|input| {
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.
         let mut pointer = input.pointer.latest_pos().map(|pos| pos - input.pointer.delta());
@@ -127,6 +152,19 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             match e {
                 Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => pointer = Some(*pos),
                 Event::PointerGone => pointer = None,
+                Event::Key {
+                    key, pressed: false, ..
+                } if held.contains(key) => {
+                    held.retain(|k| k != key);
+                    return false;
+                }
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: true,
+                    ..
+                } if held.contains(key) => return false,
+                Event::Key { key, pressed: true, .. } => held.retain(|k| k != key),
                 _ => {}
             }
             if let Event::Key {
@@ -138,8 +176,11 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             } = e
                 && let Some(shortcut) = app_settings::shortcut(*key, *physical_key, *modifiers)
                 && let Some(binding) = controls.lookup(shortcut)
-                && only.is_none_or(|allowed| binding == allowed)
+                && allowed(binding)
             {
+                if terminal.is_some() && matches!(binding, Binding::Explorer(_)) {
+                    held.push(*key);
+                }
                 if !repeat {
                     triggered.get_or_insert(Triggered {
                         binding,
@@ -153,7 +194,11 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             true
         });
         triggered
-    })
+    });
+    if was_held || !held.is_empty() {
+        ctx.data_mut(|d| d.insert_temp(id, held));
+    }
+    result
 }
 
 #[cfg(test)]
