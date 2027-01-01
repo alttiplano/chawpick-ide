@@ -16,7 +16,6 @@ pub struct Syntax {
     pub tab_text: Color32,
     pub other_tab: Color32,
     pub other_tab_text: Color32,
-    pub tab_border: Color32,
     pub tab_hover: Color32,
     pub tab_hover_text: Color32,
     pub trail: Color32,

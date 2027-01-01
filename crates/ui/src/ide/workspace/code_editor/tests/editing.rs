@@ -318,6 +318,28 @@ fn alt_hints_require_editor_focus_and_missing_positions_do_not_type() {
 }
 
 #[test]
+fn inactive_tabs_have_rounded_tops_without_a_border() {
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    let path = editor.dir.path().join("second.rs");
+    std::fs::write(&path, "x").unwrap();
+    editor.docs.open(
+        path.clone(),
+        app_editor::Buffer::build(["x"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        editor.window.set_theme(theme);
+        let syntax = Syntax::of(editor.window.context());
+        let out = editor.draw(pointer(pos2(10., 100.), None));
+        let tab = find(&out.widgets, "sample.rs").rect;
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(tab.center()) && r.fill == syntax.other_tab
+                && r.stroke.is_empty() && r.corner_radius.nw > 0 && r.corner_radius.ne == r.corner_radius.nw
+        )));
+    }
+}
+
+#[test]
 fn active_tab_has_mirrored_corners_and_an_open_base_in_each_theme() {
     use app_design::theme::Accent;
     let mut editor = MenuEditor::new(crate::MIN_SIZE);

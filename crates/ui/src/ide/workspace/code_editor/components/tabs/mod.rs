@@ -234,8 +234,7 @@ impl Tabs {
                             } else {
                                 syntax.other_tab
                             };
-                            ui.painter()
-                                .rect(rect, 0., fill, (1., syntax.tab_border), egui::StrokeKind::Inside);
+                            ui.painter().rect_filled(rect, rounded_tab::CORNERS, fill);
                         }
                         if button.has_focus() {
                             ui.painter()
