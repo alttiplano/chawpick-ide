@@ -8,7 +8,7 @@ use app_git::{
 };
 use app_i18n::{Language, Text};
 use app_project::Tree;
-use eframe::egui::{Align, Label, Layout, Ui};
+use eframe::egui::{Label, Ui};
 use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
@@ -92,18 +92,16 @@ impl GitView {
 
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>, icons: &mut file_icons::Icons) {
         self.visible = true;
-        let snapshot = self.status.as_ref().and_then(|result| result.as_ref().ok());
+        let ready = matches!(self.status, Some(Ok(_)));
         ui.horizontal(|ui| {
-            let width = if snapshot.is_some() {
-                ui.available_width() * 0.43
+            let controls = if ready {
+                changes::Changes::SWITCH_WIDTH + ui.spacing().item_spacing.x
             } else {
                 0.
             };
-            super::title(ui, language.text(Text::ExplorerSourceControl), width);
-            if let Some(data) = snapshot {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.refresh |= self.picker.trigger(ui, language, data, false);
-                });
+            super::title(ui, language.text(Text::ExplorerSourceControl), controls);
+            if ready {
+                self.changes.view_switch(ui, language);
             }
         });
         super::divider(ui);
@@ -188,7 +186,7 @@ impl GitView {
                     });
                 }
                 ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
-                    self.refresh |= self.changes.show(ui, language, data, icons, self.partial_watch);
+                    self.changes.show(ui, language, data, icons, self.partial_watch);
                     let id = eframe::egui::Id::unique((
                         "git-message",
                         tree.root().id(),

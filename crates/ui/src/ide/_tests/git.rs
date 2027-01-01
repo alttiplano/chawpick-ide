@@ -47,7 +47,9 @@ fn git_panel_load_retry_empty_and_changes() {
         };
         ide.git().replace(Ok(data));
         let widgets = draw(&mut ide, &window, vec![]);
-        find(&widgets, "dev");
+        find(&widgets, language.text(Text::GitList));
+        find(&widgets, language.text(Text::GitTree));
+        assert!(!widgets.iter().any(|w| w.text == "dev"));
         find(&widgets, language.text(Text::GitUnborn));
         find(&widgets, language.text(Text::GitClean));
         data = std::sync::Arc::try_unwrap(ide.git().status.take().unwrap().unwrap()).unwrap();
@@ -64,7 +66,7 @@ fn git_panel_load_retry_empty_and_changes() {
         });
         ide.git().replace(Ok(data));
         let widgets = draw(&mut ide, &window, vec![]);
-        find(&widgets, language.text(Text::GitDetached));
+        assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitDetached)));
         find(&widgets, language.text(Text::GitWatchPartial));
         find(&widgets, "a'b\\c\\n中");
         ide.git().partial_watch = false;
@@ -154,7 +156,7 @@ fn git_index_requires_a_choice_and_does_not_repeat_clicks() {
 }
 
 #[test]
-fn branch_header_and_footer_share_the_updated_name_across_themes_and_sides() {
+fn branch_stays_in_footer_and_view_switch_in_header_across_themes_and_sides() {
     let (_dir, project) = active_project();
     let root = project.tree().unwrap().root_path();
     let mut ide = Ide::default();
@@ -204,7 +206,12 @@ fn branch_header_and_footer_share_the_updated_name_across_themes_and_sides() {
                         .iter()
                         .filter(|item| item.role == eframe::egui::Role::Button && item.text == name)
                         .collect();
-                    assert_eq!(triggers.len(), 2);
+                    assert_eq!(triggers.len(), 1);
+                    let list = find(&widgets, language.text(Text::GitList));
+                    let tree = find(&widgets, language.text(Text::GitTree));
+                    assert!(list.rect.right() <= tree.rect.left());
+                    assert!(w.screen().contains_rect(tree.rect));
+                    assert_eq!(list.rect.center().y, tree.rect.center().y);
                     assert!(triggers.iter().all(|t| w.screen().contains(t.rect.center())));
                     assert_eq!(triggers.iter().filter(|t| t.rect.center().y > size.y - 26.).count(), 1);
                 }

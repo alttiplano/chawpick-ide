@@ -17,15 +17,17 @@ enum Row {
 pub(super) struct Changes {
     pub(super) intent: Option<Action>,
     pub(super) prompt: Option<usize>,
-    flat: bool,
+    tree: bool,
     folded: HashSet<PathBuf>,
     rows: Vec<Row>,
     pub(super) staged: usize,
     pub(super) conflicts: bool,
-    textures: [Option<egui::TextureHandle>; 3],
+    textures: [Option<egui::TextureHandle>; 2],
 }
 
 impl Changes {
+    pub(super) const SWITCH_WIDTH: f32 = 70.;
+
     pub(super) fn invalidate(&mut self) {
         self.rows.clear();
     }
@@ -35,7 +37,7 @@ impl Changes {
         self.conflicts = files.iter().any(|c| c.conflict);
         self.staged = files.iter().filter(|c| c.staged()).count();
         let mut order: Vec<_> = (0..files.len()).collect();
-        if self.flat {
+        if !self.tree {
             order.sort_by_key(|&i| files[i].path.file_name());
             self.rows.extend(order.into_iter().map(Row::File));
             return;
@@ -58,61 +60,77 @@ impl Changes {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, files: &[Change]) -> bool {
-        let mut refresh = false;
+    pub(super) fn view_switch(&mut self, ui: &mut Ui, lang: Language) {
+        let palette = Palette::of(ui.ctx());
+        let accent = Accent::of(ui.ctx());
+        let (rect, _) = ui.allocate_exact_size(vec2(Self::SWITCH_WIDTH, 25.), egui::Sense::hover());
+        ui.painter().rect_stroke(
+            rect,
+            6.,
+            (1., palette.muted.gamma_multiply(0.35)),
+            egui::StrokeKind::Inside,
+        );
+        for (slot, key, src) in [
+            (
+                0,
+                Text::GitList,
+                app_assets::icon!("layout/panels/explorer/git-list.svg"),
+            ),
+            (
+                1,
+                Text::GitTree,
+                app_assets::icon!("layout/panels/explorer/git-folder.svg"),
+            ),
+        ] {
+            let tree = slot == 1;
+            let selected = self.tree == tree;
+            let inner = rect.shrink(2.);
+            let size = vec2(inner.width() / 2., inner.height());
+            let area = egui::Rect::from_min_size(inner.min + vec2(size.x * slot as f32, 0.), size);
+            let label = lang.text(key);
+            let response = ui
+                .interact(area, ui.scope_id().with(("git-view", slot)), egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(label);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+            if selected || response.hovered() {
+                ui.painter().rect_filled(
+                    area,
+                    4.,
+                    if selected {
+                        accent.gamma_multiply(0.18)
+                    } else {
+                        palette.control_hover
+                    },
+                );
+            }
+            if response.has_focus() {
+                ui.painter()
+                    .rect_stroke(area, 4., (1., accent), egui::StrokeKind::Inside);
+            }
+            crate::ide::svg::paint_icon(
+                ui,
+                &mut self.textures[slot],
+                src,
+                16.,
+                egui::Rect::from_center_size(area.center(), vec2(16., 16.)),
+                if selected { accent } else { palette.foreground },
+            );
+            if response.clicked_by(egui::PointerButton::Primary) {
+                response.surrender_focus()
+            }
+            if response.clicked() && !selected {
+                self.tree = tree;
+                self.invalidate();
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    fn header(&self, ui: &mut Ui, lang: Language, files: &[Change]) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for (slot, key, src, selected) in [
-                    (
-                        0,
-                        Text::GitTree,
-                        app_assets::icon!("layout/panels/explorer/git-folder.svg"),
-                        !self.flat,
-                    ),
-                    (
-                        1,
-                        Text::GitList,
-                        app_assets::icon!("layout/panels/explorer/git-list.svg"),
-                        self.flat,
-                    ),
-                    (
-                        2,
-                        Text::RefreshExplorer,
-                        app_assets::icon!("layout/panels/explorer/refresh.svg"),
-                        false,
-                    ),
-                ] {
-                    let label = lang.text(key);
-                    let r = ui
-                        .add(egui::Button::new("").selected(selected).min_size(vec2(23., 22.)))
-                        .on_hover_text(label);
-                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-                    let color = if selected {
-                        Accent::of(ui.ctx())
-                    } else {
-                        Palette::of(ui.ctx()).foreground
-                    };
-                    crate::ide::svg::paint_icon(
-                        ui,
-                        &mut self.textures[slot],
-                        src,
-                        16.,
-                        egui::Rect::from_center_size(r.rect.center(), vec2(16., 16.)),
-                        color,
-                    );
-                    if r.clicked() {
-                        if r.clicked_by(egui::PointerButton::Primary) {
-                            r.surrender_focus();
-                        }
-                        if slot == 2 {
-                            refresh = true;
-                        } else if !selected {
-                            self.flat = slot == 1;
-                            self.rebuild(files);
-                        }
-                    }
-                }
                 let count = lang.text_with(
                     Text::GitCount,
                     &[
@@ -126,7 +144,6 @@ impl Changes {
                 });
             });
         });
-        refresh
     }
 
     pub(super) fn show(
@@ -136,12 +153,12 @@ impl Changes {
         data: &Snapshot,
         icons: &mut file_icons::Icons,
         partial: bool,
-    ) -> bool {
+    ) {
         let files = &data.changes;
         if self.rows.is_empty() {
             self.rebuild(files);
         }
-        let refresh = self.header(ui, lang, files);
+        self.header(ui, lang, files);
         if partial {
             ui.label(lang.text(Text::GitWatchPartial));
         }
@@ -153,7 +170,7 @@ impl Changes {
         }
         if files.is_empty() {
             ui.label(lang.text(Text::GitClean));
-            return refresh;
+            return;
         }
         let height = ui.spacing().interact_size.y.max(20.);
         let mut toggle = None;
@@ -161,7 +178,7 @@ impl Changes {
         ScrollArea::vertical()
             .max_height((ui.available_height() - 98.).max(height))
             .min_scrolled_height(height)
-            .id_salt(("git-changes", self.flat))
+            .id_salt(("git-changes", !self.tree))
             .show_rows(ui, height, self.rows.len(), |ui, range| {
                 for row in &self.rows[range] {
                     let (path, file) = match row {
@@ -172,7 +189,7 @@ impl Changes {
                         ui.horizontal(|ui| {
                             ui.set_height(height);
                             ui.spacing_mut().item_spacing.x = 4.;
-                            let depth = if self.flat {
+                            let depth = if !self.tree {
                                 0
                             } else {
                                 path.components().count().saturating_sub(1)
@@ -222,7 +239,7 @@ impl Changes {
                                 }
                                 let rect = ui.allocate_space(vec2(16., 16.)).1;
                                 icons.paint(ui, file_icons::Kind::File, name, Some(path), rect);
-                                file_label(ui, lang, change, self.flat);
+                                file_label(ui, lang, change, !self.tree);
                             } else {
                                 let open = !self.folded.contains(path);
                                 let arrow = ui.small_button(if open { "⌄" } else { "›" });
@@ -248,7 +265,6 @@ impl Changes {
             self.rebuild(files);
             ui.ctx().request_repaint();
         }
-        refresh
     }
 }
 
@@ -301,6 +317,37 @@ fn file_label(ui: &mut Ui, lang: Language, c: &Change, flat: bool) {
 mod tests {
     use super::*;
     #[test]
+    fn starts_flat_and_switches_by_pointer_and_keyboard() {
+        use crate::test_support::{Window, find, press};
+        use app_window::test_support::pointer;
+        let window = Window::new(vec2(250., 140.), 1., 1.);
+        let mut state = Changes::default();
+        let lang = Language::English;
+        let draw = |state: &mut Changes, events, focus| {
+            window.frame(events, |ui| {
+                if focus {
+                    let id = ui.scope_id().with(("git-view", 1_usize));
+                    ui.memory_mut(|m| m.request_focus(id));
+                }
+                state.view_switch(ui, lang);
+            })
+        };
+        assert!(!state.tree);
+        for key in [Text::GitTree, Text::GitList] {
+            let pos = find(&draw(&mut state, vec![], false), lang.text(key)).rect.center();
+            for down in [true, false] {
+                draw(&mut state, pointer(pos, Some(down)), false);
+            }
+            assert_eq!(state.tree, key == Text::GitTree);
+            assert!(window.context().memory(|m| m.focused().is_none()));
+        }
+        draw(&mut state, vec![], true);
+        draw(&mut state, press(egui::Key::Enter), false);
+        assert!(state.tree);
+        assert!(state.textures.iter().all(Option::is_some));
+    }
+
+    #[test]
     fn folding_and_switching_views_preserve_index() {
         let files = ["a/x", "a/y", "b/x", "b/z"].map(|path| Change {
             path: path.into(),
@@ -315,7 +362,7 @@ mod tests {
             if fold {
                 state.folded.insert("a".into());
             }
-            state.flat = flat;
+            state.tree = !flat;
             state.rebuild(&files);
             assert_eq!((state.staged, state.rows.len()), (2, rows));
             if flat {

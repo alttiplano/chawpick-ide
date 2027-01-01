@@ -36,20 +36,14 @@ fn snapshot() -> Snapshot {
 }
 
 #[test]
-fn opening_the_other_trigger_moves_one_popup_and_clicking_outside_dismisses() {
+fn footer_opens_one_popup_and_clicking_outside_dismisses() {
     let w = Window::new(vec2(640., 400.), 1., 1.);
     let mut picker = Picker::default();
     let data = snapshot();
     let draw = |p: &mut Picker, events| {
         w.frame(events, |ui| {
-            for footer in [false, true] {
-                if footer {
-                    ui.add_space(320.);
-                }
-                ui.push_id(footer, |ui| {
-                    p.trigger(ui, Language::English, &data, footer);
-                });
-            }
+            ui.add_space(320.);
+            p.trigger(ui, Language::English, &data);
         })
     };
     let widgets = draw(&mut picker, vec![]);
@@ -58,7 +52,7 @@ fn opening_the_other_trigger_moves_one_popup_and_clicking_outside_dismisses() {
         .filter(|w| w.text == "main" && w.role == egui::Role::Button)
         .map(|w| w.rect.center())
         .collect();
-    assert_eq!(targets.len(), 2);
+    assert_eq!(targets.len(), 1);
     for pos in targets {
         for down in [true, false] {
             draw(&mut picker, pointer(pos, Some(down)));
@@ -91,7 +85,7 @@ fn name_switches_and_arrow_opens_the_selected_base_without_switching() {
     let mut p = Picker::default();
     let draw = |picker: &mut Picker, events| {
         w.frame(events, |ui| {
-            picker.trigger(ui, Language::English, &data, false);
+            picker.trigger(ui, Language::English, &data);
         })
     };
     let click = |picker: &mut Picker, pos| {
@@ -147,7 +141,7 @@ fn keyboard_filter_submenu_repeat_and_escape_return_to_the_trigger() {
                 ui.memory_mut(|m| m.request_focus(id));
                 id
             });
-            picker.trigger(ui, Language::English, &data, false);
+            picker.trigger(ui, Language::English, &data);
         })
     };
     draw(&mut p, vec![]);
@@ -257,4 +251,39 @@ fn branch_actions_open_only_a_destination_and_protect_current() {
         });
     }
     assert!(menu.remote.is_none());
+}
+
+#[test]
+fn footer_refresh_is_local_and_counters_open_the_correct_review() {
+    use app_git::remotes::{Job, Operation};
+    let lang = Language::English;
+    let mut data = snapshot();
+    data.upstream = Some("team/main".into());
+    data.ahead_behind = Some((2, 0));
+    for (label, expected) in [
+        (lang.text(Text::RefreshExplorer).to_owned(), None),
+        (format!("{} 0", lang.text(Text::GitPull)), Some(Operation::Pull)),
+        (format!("{} 2", lang.text(Text::GitPush)), Some(Operation::Push)),
+    ] {
+        let w = Window::new(vec2(520., 380.), 1., 1.);
+        let mut remote = remote::Remote::default();
+        let mut refresh = false;
+        let mut draw = |events| {
+            w.frame(events, |ui| {
+                ui.horizontal(|ui| {
+                    refresh |= remote.footer(ui, lang, Some(&data), false);
+                });
+            })
+        };
+        let pos = find(&draw(vec![]), &label).rect.center();
+        for down in [true, false] {
+            draw(pointer(pos, Some(down)));
+        }
+        assert_eq!(refresh, expected.is_none());
+        match remote.job {
+            Some(Job::Options(target)) => assert_eq!(Some(target.operation), expected),
+            None => assert!(expected.is_none()),
+            _ => panic!("unexpected write or confirmation"),
+        }
+    }
 }

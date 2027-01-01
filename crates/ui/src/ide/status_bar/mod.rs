@@ -90,19 +90,21 @@ impl StatusBar {
                             .max_rect(rect)
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
+                    left.spacing_mut().item_spacing.x = 2.;
                     if let Some(data) = data {
                         let width = left.available_width() - 94.;
                         left.scope(|ui| {
                             ui.set_max_width(width);
-                            view.refresh |= view.picker.trigger(ui, language, data, true);
+                            view.refresh |= view.picker.trigger(ui, language, data);
                         });
                     }
-                    view.picker
+                    view.refresh |= view
+                        .picker
                         .remote
                         .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
                     view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
                     data?;
-                    Some(rect)
+                    Some(left.min_rect())
                 });
                 let action = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -14,6 +14,7 @@ pub(crate) struct Remote {
     message: Option<Text>,
     waiting: bool,
     pub cancel: bool,
+    icons: [Option<egui::TextureHandle>; 3],
 }
 
 fn counts(data: &Snapshot) -> [String; 2] {
@@ -33,6 +34,7 @@ impl Remote {
     }
     pub fn begin(&mut self, target: Target) {
         *self = Self {
+            icons: std::mem::take(&mut self.icons),
             job: Some(Job::Options(target)),
             waiting: true,
             ..Default::default()
@@ -73,31 +75,92 @@ impl Remote {
             }
         }
     }
-    pub fn footer(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>, busy: bool) {
+    pub fn footer(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>, busy: bool) -> bool {
+        let mut refresh = false;
         if let Some(data) = data {
             let [down, up] = counts(data);
-            for (op, label, title) in [
-                (Operation::Pull, format!("↓ {down}"), Text::GitPull),
-                (Operation::Push, format!("↑ {up}"), Text::GitPush),
+            let hint = data.upstream.as_deref().unwrap_or(lang.text(Text::GitNoTracking));
+            for (slot, action, count, key, icon) in [
+                (
+                    0,
+                    None,
+                    String::new(),
+                    Text::RefreshExplorer,
+                    app_assets::icon!("layout/status-bar/git-refresh.svg"),
+                ),
+                (
+                    1,
+                    Some(Operation::Pull),
+                    down,
+                    Text::GitPull,
+                    app_assets::icon!("layout/status-bar/git-incoming.svg"),
+                ),
+                (
+                    2,
+                    Some(Operation::Push),
+                    up,
+                    Text::GitPush,
+                    app_assets::icon!("layout/status-bar/git-outgoing.svg"),
+                ),
             ] {
-                let hint = data.upstream.as_deref().unwrap_or(lang.text(Text::GitNoTracking));
+                let label = lang.text(key);
+                let enabled = !busy && (action.is_none() || data.head.is_some() && data.branch.is_some());
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let muted = app_design::theme::Palette::of(ui.ctx()).muted;
+                let galley = ui.painter().layout_no_wrap(count.clone(), font, muted);
+                let size = egui::vec2(galley.size().x + 18., 20.);
                 let button = ui
-                    .add_enabled(
-                        !busy && data.head.is_some() && data.branch.is_some(),
-                        Button::new(label).frame(false),
-                    )
-                    .on_hover_text(format!("{} · {hint}", lang.text(title)))
-                    .on_disabled_hover_text(lang.text(Text::GitDetached));
+                    .add_enabled(enabled, Button::new("").frame(false).min_size(size))
+                    .on_hover_text(if action.is_some() {
+                        format!("{label} · {hint}")
+                    } else {
+                        label.to_owned()
+                    })
+                    .on_disabled_hover_text(lang.text(if busy {
+                        Text::GitBusy
+                    } else if data.head.is_none() {
+                        Text::GitUnborn
+                    } else {
+                        Text::GitDetached
+                    }));
+                button.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} {count}").trim_end())
+                });
+                let color = if button.hovered() || button.has_focus() {
+                    app_design::theme::Palette::of(ui.ctx()).foreground
+                } else {
+                    muted
+                };
+                let center = button.rect.center();
+                if action.is_some() {
+                    let pos = egui::pos2(button.rect.left() + 2., center.y - galley.size().y / 2.);
+                    ui.painter().galley_with_override_text_color(pos, galley, color);
+                }
+                let side = if action.is_some() { 12. } else { 15. };
+                let rect = egui::Rect::from_center_size(
+                    egui::pos2(button.rect.right() - 9., center.y),
+                    egui::vec2(side, side),
+                );
+                crate::ide::svg::paint_icon(ui, &mut self.icons[slot], icon, 16., rect, color);
                 if button.clicked_by(PointerButton::Primary) {
                     button.surrender_focus()
                 }
-                if button.clicked()
-                    && let Some(target) = Target::active(data, op)
-                {
-                    self.begin(target)
+                if button.clicked() {
+                    if let Some(op) = action {
+                        if let Some(target) = Target::active(data, op) {
+                            self.begin(target)
+                        }
+                    } else {
+                        refresh = true
+                    }
                 }
             }
         }
+        self.dialog(ui, lang, data);
+        refresh
+    }
+
+    fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
         if self.options.is_none() && self.message.is_none() && !self.waiting {
             return;
         }
@@ -143,6 +206,7 @@ impl Remote {
         });
         if modal.should_close() || modal.inner {
             *self = Self {
+                icons: std::mem::take(&mut self.icons),
                 cancel: self.waiting,
                 ..Default::default()
             };
