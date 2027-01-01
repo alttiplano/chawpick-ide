@@ -1353,7 +1353,7 @@ fn ignored_names_use_muted_text_in_both_themes() {
         });
         let palette = Palette::of(window.context());
         let (ignored, normal) = match theme {
-            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(223, 220, 217)),
+            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(246, 245, 243)),
             egui::Theme::Light => (palette.muted, palette.foreground),
         };
         for (name, color) in [("node_modules", ignored), (".gitignore", normal)] {

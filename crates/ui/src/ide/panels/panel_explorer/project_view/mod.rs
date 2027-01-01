@@ -361,7 +361,7 @@ impl ProjectView {
                 accent
             }
         } else if dark {
-            egui::Color32::from_rgb(223, 220, 217)
+            egui::Color32::from_rgb(246, 245, 243)
         } else {
             palette.foreground
         };
