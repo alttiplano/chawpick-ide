@@ -453,6 +453,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::FontInterface => "Interfaz",
         Text::FontCode => "Código",
         Text::FontTerminal => "Terminal",
+        Text::TerminalExpand => "Expandir terminal",
+        Text::TerminalRestore => "Restaurar tamaño de la terminal",
         Text::TerminalNew => "Nueva terminal",
         Text::TerminalFailed => "No se pudo abrir la terminal.",
         Text::TerminalEnded => "Proceso finalizado",

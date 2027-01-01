@@ -12,7 +12,7 @@ fn toolbar_adds_shells_and_empty_projects_offer_folder_selection() {
             ..Default::default()
         };
         let lang = Language::Spanish;
-        let widgets = window.frame(vec![], |ui| view.show(ui, lang, project));
+        let widgets = window.frame(vec![], |ui| view.show(ui, lang, project, &mut false));
         assert!(view.action.is_none());
         let new = lang.text(Text::TerminalNew);
         assert_eq!(
@@ -25,7 +25,7 @@ fn toolbar_adds_shells_and_empty_projects_offer_folder_selection() {
         );
         for down in [true, false] {
             window.frame(pointer(button.rect.center(), Some(down)), |ui| {
-                view.show(ui, lang, project)
+                view.show(ui, lang, project, &mut false)
             });
         }
         assert!(matches!(
@@ -49,7 +49,7 @@ fn failed_discovery_waits_for_manual_retry() {
     let draw = |view: &mut TerminalView, events| {
         window.frame(events, |ui| {
             view.set_visible(true);
-            view.show(ui, lang, true);
+            view.show(ui, lang, true, &mut false);
         })
     };
     let widgets = draw(&mut view, vec![]);
@@ -124,7 +124,7 @@ fn opening_focuses_the_selected_shell_once_and_accepts_typing_without_a_click() 
             let mut consumed = false;
             window.frame(events, |ui| {
                 view.set_visible(true);
-                view.show(ui, Language::English, true);
+                view.show(ui, Language::English, true, &mut false);
                 consumed = ui.input(|i| !i.events.iter().any(|e| matches!(e, egui::Event::Text(_))));
             });
             consumed
@@ -152,13 +152,19 @@ fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layo
         for (width, theme) in [(540., egui::Theme::Light), (144., egui::Theme::Dark)] {
             window.resize(egui::vec2(width, 100.) * 1.5, 1.5, 1.);
             window.set_theme(theme);
-            let widgets = window.frame(vec![], |ui| view.show(ui, lang, true));
+            let widgets = window.frame(vec![], |ui| view.show(ui, lang, true, &mut false));
             let label = if width < 340. {
                 lang.text(Text::TerminalSessions)
             } else {
                 "bash 2"
             };
-            for key in [label, lang.text(Text::TerminalNew), lang.text(Text::TerminalShells)] {
+            for key in [
+                label,
+                lang.text(Text::TerminalNew),
+                lang.text(Text::TerminalShells),
+                lang.text(Text::TerminalExpand),
+                lang.text(Text::HideBottomPanel),
+            ] {
                 assert!(window.screen().contains_rect(find(&widgets, key).rect));
             }
         }
@@ -183,7 +189,7 @@ fn session_list_only_appears_with_two_open_shells() {
         let mut view = shell_view(&["fish", "bash"]);
         let second = view.sessions.tabs.pop().unwrap();
         view.sessions.select(view.sessions.tabs[0].update.id);
-        let draw = |view: &mut TerminalView, events| window.frame(events, |ui| view.show(ui, lang, true));
+        let draw = |view: &mut TerminalView, events| window.frame(events, |ui| view.show(ui, lang, true, &mut false));
         let list = if width < 340. {
             lang.text(Text::TerminalSessions)
         } else {
@@ -256,4 +262,28 @@ fn shell_menu_separates_pointer_and_keyboard_focus() {
             Some(TerminalAction::Shell(1))
         ));
     }
+}
+
+#[test]
+fn keyboard_keeps_focus_on_the_resize_button_in_both_states() {
+    use crate::test_support::press;
+    let window = Window::new(egui::vec2(420., 200.), 1., 1.);
+    let mut view = TerminalView {
+        enabled: true,
+        ..Default::default()
+    };
+    let mut expanded = false;
+    let mut draw = |events| {
+        window.frame(events, |ui| {
+            view.show(ui, Language::English, true, &mut expanded);
+        })
+    };
+    draw(vec![]);
+    draw(press(egui::Key::Tab));
+    draw(press(egui::Key::Tab));
+    draw(press(egui::Key::Enter));
+    find(&draw(vec![]), "Restore terminal size");
+    draw(press(egui::Key::Space));
+    find(&draw(vec![]), "Expand terminal");
+    assert!(view.action.is_none());
 }

@@ -579,19 +579,39 @@ impl Ide {
         if project.tree().is_none() {
             self.file_icons = Default::default();
         }
+        // Keep project recovery and cancellation controls accessible.
+        if project.tree().is_none()
+            || project.status() != app_project::OpenStatus::Idle
+            || matches!(
+                project.save_status(),
+                app_project::SessionSave::Failed | app_project::SessionSave::Damaged
+            )
+        {
+            self.panels.bottom_expanded = false;
+        }
+        // A toolbar click changes the layout on the next frame.
+        let expanded = self.panels.bottom_expanded
+            && self.panels.visibility.bottom
+            && !matches!(terminal.bottom.action, Some(TerminalAction::Hide));
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
             .show(ui, language, self.mode, project.tree(), &mut self.file_icons, terminal);
-        if self.mode == Mode::Zen {
-            let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
-                self.panels.show_zen(ui, language);
-                None
-            });
-            // Finish the ZEN layout before switching so the editor never receives the opening gesture.
+        if expanded || self.mode == Mode::Zen {
+            let (bounds, action) = if expanded {
+                self.workspace.hide_editor(ui.ctx());
+                (egui::Rect::NOTHING, None)
+            } else {
+                workspace::central(ui, language, project, project.status(), |ui| {
+                    self.panels.show_zen(ui, language);
+                    None
+                })
+            };
+            // Finish the current layout before exposing the editor to the opening gesture.
             let action = match panel_action {
-                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) => action,
-                Some(ProjectAction::OpenFile(_, OpenMode::Pin)) => {
+                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) if self.mode == Mode::Zen => action,
+                Some(ProjectAction::OpenFile(_, _)) => {
+                    self.panels.bottom_expanded = false;
                     self.select_mode(ui.ctx(), Mode::Code);
                     panel_action
                 }

@@ -125,3 +125,77 @@ fn minimap_stays_on_the_code_side_after_swapping_panels() {
         assert!((72. ..=104.).contains(&map.width()));
     }
 }
+
+#[test]
+fn expanding_the_terminal_preserves_the_sides_and_restores_the_saved_height() {
+    use app_window::test_support::pointer;
+
+    let (_dir, project) = active_project();
+    let mut ide = Ide::default();
+    let mut terminal = TerminalPanels::default();
+    terminal.bottom.enabled = true;
+    ide.panels.visibility.bottom = true;
+    ide.panels.sizes.bottom_height = Some(178);
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (mode, theme, size, scale, center) in [
+        (Mode::Code, Theme::Light, crate::INITIAL_SIZE, 1., "No file open"),
+        (Mode::Zen, Theme::Dark, crate::MIN_SIZE, 1.5, "Planning"),
+    ] {
+        window.set_theme(theme);
+        window.resize(size * scale, scale, 1.);
+        ide.select_mode(window.context(), mode);
+        let mut draw = |ide: &mut Ide, events| {
+            let mut bounds = egui::Rect::NOTHING;
+            let widgets = window.frame(events, |ui| {
+                ide.handle_shortcuts(ui.ctx(), &Controls::default(), &mut Default::default());
+                bounds = ide
+                    .layout_workspace(ui, Language::English, &project, Default::default(), &mut terminal)
+                    .0;
+            });
+            terminal.bottom.action.take();
+            assert_eq!(ide.panels.sizes.bottom_height, Some(178));
+            (widgets, bounds)
+        };
+        let (widgets, initial) = draw(&mut ide, vec![]);
+        find(&widgets, center);
+        let expand = find(&widgets, "Expand terminal").rect.center();
+        for cycle in 0..3 {
+            for down in [true, false] {
+                draw(&mut ide, pointer(expand, Some(down)));
+            }
+            let (widgets, hidden) = draw(&mut ide, vec![]);
+            assert_eq!(hidden, egui::Rect::NOTHING);
+            assert!(!widgets.iter().any(|w| w.text == center));
+            let button = find(&widgets, "Restore terminal size").rect;
+            assert!(button.top() < 20.);
+            assert!(button.left() > initial.left() && button.right() <= initial.right());
+            assert!(find(&widgets, "example").rect.left() >= initial.right());
+            if cycle == 0 {
+                for down in [true, false] {
+                    draw(&mut ide, pointer(button.center(), Some(down)));
+                }
+                let (widgets, restored) = draw(&mut ide, vec![]);
+                assert_eq!(restored, initial);
+                find(&widgets, center);
+            } else if cycle == 1 {
+                let mut toggle = alt_press(Key::W);
+                toggle.push(Event::Key {
+                    key: Key::W,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: Modifiers::ALT,
+                });
+                let (widgets, full) = draw(&mut ide, toggle.clone());
+                find(&widgets, center);
+                assert!(!ide.panels.visibility.bottom);
+                assert!(full.height() > initial.height());
+                let (_, reopened) = draw(&mut ide, toggle);
+                assert_eq!(reopened, initial);
+            }
+        }
+    }
+    ide.select_mode(window.context(), Mode::Code);
+    assert!(!ide.panels.bottom_expanded);
+    assert!(ide.panels.visibility.bottom);
+}

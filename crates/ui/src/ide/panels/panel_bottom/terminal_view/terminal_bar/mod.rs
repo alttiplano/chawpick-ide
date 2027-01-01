@@ -3,7 +3,15 @@ use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
 
-pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project: bool, compact: bool, multiple: bool) {
+pub(super) fn show(
+    ui: &mut Ui,
+    lang: Language,
+    view: &mut TerminalView,
+    project: bool,
+    compact: bool,
+    multiple: bool,
+    expanded: &mut bool,
+) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.;
         if !compact || !project {
@@ -31,6 +39,27 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project
             if !project {
                 return;
             }
+            let toggle = if *expanded {
+                Text::TerminalRestore
+            } else {
+                Text::TerminalExpand
+            };
+            let resize = button(ui, lang, toggle);
+            if resize.clicked() {
+                *expanded = !*expanded;
+                if resize.clicked_by(egui::PointerButton::Primary)
+                    && let Some(id) = view.sessions.selected
+                {
+                    view.sessions.select(id);
+                }
+                ui.ctx().request_repaint();
+            }
+            let (_, divider) = ui.allocate_space(vec2(7., 14.));
+            ui.painter().vline(
+                divider.center().x,
+                divider.y_range(),
+                (1., crate::ide::components::divider_color(ui.ctx())),
+            );
             if compact && multiple {
                 let trigger = button(ui, lang, Text::TerminalSessions);
                 if let Some(action) = view.compact.show(&trigger, |ui, focus| {
@@ -65,8 +94,13 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project
 
 pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
     let label = lang.text(key);
+    let id = if key == Text::TerminalRestore {
+        Text::TerminalExpand
+    } else {
+        key
+    };
     let r = ui
-        .push_id(key, |ui| {
+        .push_id(id, |ui| {
             ui.add(egui::Button::new("").frame(false).min_size(vec2(24., 23.)))
         })
         .inner
@@ -90,6 +124,21 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
         Text::TerminalShells => {
             line(-5., -2., 0., 3.);
             line(0., 3., 5., -2.);
+        }
+        Text::TerminalExpand | Text::TerminalRestore => {
+            let (corner, end) = if key == Text::TerminalExpand {
+                (5.5, 2.)
+            } else {
+                (2., 5.5)
+            };
+            for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+                let point = c + vec2(x * corner, y * corner);
+                let stroke = (1.25, ink);
+                ui.painter()
+                    .line_segment([point, c + vec2(x * end, y * corner)], stroke);
+                ui.painter()
+                    .line_segment([point, c + vec2(x * corner, y * end)], stroke);
+            }
         }
         Text::TerminalSessions => {
             for y in [-4., 0., 4.] {

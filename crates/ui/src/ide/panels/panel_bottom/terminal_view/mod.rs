@@ -58,11 +58,11 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, lang: Language, project: bool) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, lang: Language, project: bool, expanded: &mut bool) {
         ui.add_enabled_ui(self.enabled, |ui| {
             let compact = ui.available_width() < 340.;
             let multiple = self.sessions.tabs.iter().filter(|tab| !tab.closing).nth(1).is_some();
-            terminal_bar::show(ui, lang, self, project, compact, multiple);
+            terminal_bar::show(ui, lang, self, project, compact, multiple, expanded);
             ui.separator();
             if let Some(key) = self.sessions.error {
                 ui.horizontal(|ui| {

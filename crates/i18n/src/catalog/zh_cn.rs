@@ -435,6 +435,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::FontInterface => "界面",
         Text::FontCode => "代码",
         Text::FontTerminal => "终端",
+        Text::TerminalExpand => "展开终端",
+        Text::TerminalRestore => "还原终端大小",
         Text::TerminalNew => "新建终端",
         Text::TerminalFailed => "无法打开终端。",
         Text::TerminalEnded => "进程已结束",

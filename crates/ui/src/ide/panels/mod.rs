@@ -53,6 +53,7 @@ impl Default for Visibility {
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
     pub(super) sizes: PanelSizes,
+    pub(super) bottom_expanded: bool,
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
@@ -63,6 +64,7 @@ pub(super) struct Panels {
 impl Panels {
     // Edge controls always operate on the visible mode, even after a side swap.
     pub(super) fn switch_mode(&mut self) {
+        self.bottom_expanded = false;
         let active = match self.explorer_side {
             ExplorerSide::Left => &mut self.visibility.right,
             ExplorerSide::Right => &mut self.visibility.left,
@@ -211,6 +213,7 @@ impl Panels {
                 language,
                 self.animate_grips,
                 &mut self.sizes.bottom_height,
+                &mut self.bottom_expanded,
                 &mut terminal.bottom,
                 tree.is_some(),
             );
@@ -220,6 +223,9 @@ impl Panels {
             terminal.bottom.set_visible(false);
             self.visibility.bottom = false;
             ui.ctx().request_repaint();
+        }
+        if !self.visibility.bottom {
+            self.bottom_expanded = false;
         }
         panel_action
     }

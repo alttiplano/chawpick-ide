@@ -518,6 +518,8 @@ texts! {
     FontCode,
     FontTerminal,
     TerminalNew,
+    TerminalExpand,
+    TerminalRestore,
     TerminalFailed,
     TerminalEnded,
     TerminalOverflow,
