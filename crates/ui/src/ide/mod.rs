@@ -615,4 +615,5 @@ impl Ide {
 }
 
 #[cfg(test)]
+#[path = "_tests/mod.rs"]
 mod tests;
