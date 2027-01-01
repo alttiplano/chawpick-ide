@@ -1,4 +1,6 @@
 mod activity_bar;
+mod git_view;
+pub(crate) use git_view::{GitStatus, GitView};
 mod project_view;
 mod search_view;
 pub(crate) use search_view::{Search, SearchStatus, Version};
@@ -16,6 +18,7 @@ pub(in crate::ide) struct Explorer {
     activity_bar: activity_bar::ActivityBar,
     pub(in crate::ide) shortcuts: [Option<Shortcut>; 3],
     project: project_view::ProjectView,
+    pub(in crate::ide) git: GitView,
     pub(in crate::ide) search: Search,
 }
 
@@ -69,13 +72,28 @@ impl Explorer {
         tree: Option<&Tree>,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
-        let heading = match self.activity_bar.show(ui, language, self.shortcuts) {
-            View::Files => return self.project.panel(ui, language, tree, icons),
+        // The change badge needs worktree updates even while Search is active.
+        self.git.files = true;
+        let changes = match (&self.git.status, tree) {
+            (Some(Ok(data)), Some(tree)) if !tree.root_missing() => data.changes.len(),
+            _ => 0,
+        };
+        let heading = match self.activity_bar.show(ui, language, self.shortcuts, changes) {
+            View::Files => {
+                if let Some(tree) = tree {
+                    self.project.set_root(Some(tree.root().id()));
+                    self.project.indicators = self.git.indicators.clone();
+                }
+                return self.project.panel(ui, language, tree, icons);
+            }
             View::Search => {
                 self.search.visible = true;
                 View::Search.title()
             }
-            tab => tab.title(),
+            View::SourceControl => {
+                self.git.show(ui, language, tree, icons);
+                return None;
+            }
         };
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);

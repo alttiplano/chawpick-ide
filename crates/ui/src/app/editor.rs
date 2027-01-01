@@ -43,6 +43,7 @@ pub(super) struct Editor {
     pub(super) deferred: Option<crate::ide::ProjectAction>,
     pub(super) mutating: bool,
     pub(super) switching: bool,
+    pub(super) branch_switch: bool,
     saves: saving::Saves,
     closing: Option<closing::Closing>,
     pub(super) window_close_approved: bool,
@@ -70,6 +71,7 @@ impl Editor {
             deferred: None,
             mutating: false,
             switching: false,
+            branch_switch: false,
             saves: Default::default(),
             closing: None,
             window_close_approved: false,
@@ -86,6 +88,21 @@ impl Editor {
         }
     }
 
+    pub(super) fn branch_blocked(&self) -> bool {
+        self.opening_files()
+            || self.saving()
+            || self.switching
+            || self.closing.is_some()
+            || self.deferred.is_some()
+            || !self.external.conflicts.is_empty()
+    }
+
+    pub(super) fn checkout_changed(&mut self) {
+        // Drop notifications from intermediate states and reread even same-stamp files.
+        self.external = Default::default();
+        self.poll_external();
+    }
+
     pub(super) fn opening_files(&self) -> bool {
         !self.pending.is_empty() || self.delayed.is_some() || self.restoring_tabs()
     }
@@ -95,6 +112,7 @@ impl Editor {
             || self.closing.is_some()
             || self.save_prompt()
             || self.switching
+            || self.branch_switch
             || self.local.as_ref().is_some_and(local::Local::awaiting);
         crate::ide::EditorView {
             controls: None,
@@ -123,6 +141,7 @@ impl Editor {
     }
 
     pub(super) fn clear(&mut self) {
+        self.branch_switch = false;
         self.pending.clear();
         self.delayed = None;
         self.target = None;
@@ -377,7 +396,7 @@ impl Editor {
                 self.open(file, mode);
             }
         }
-        if !self.switching {
+        if !self.switching && !self.branch_switch {
             self.poll_external();
         }
     }

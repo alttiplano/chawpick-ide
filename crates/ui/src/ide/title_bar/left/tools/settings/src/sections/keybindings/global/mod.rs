@@ -16,6 +16,7 @@ fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
             Binding::Panel(Panel::Bottom) => (Text::ShortcutPanels, Text::ToggleBottom),
             Binding::Panel(Panel::Right) => (Text::ShortcutPanels, Text::ToggleRight),
             Binding::Wheel(_) => (Text::ShortcutWheels, Text::Wheel),
+            Binding::GitReset => (Text::ExplorerSourceControl, Text::GitResetShortcut),
             Binding::StartMenu => (Text::MiniApps, Text::ToggleStartMenu),
         };
         (group, binding, label)

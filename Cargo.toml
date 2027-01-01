@@ -6,6 +6,7 @@ members = [
     "crates/audio",
     "crates/brand",
     "crates/features/development/editor",
+    "crates/features/development/git",
     "crates/features/development/project",
     "crates/features/development/search",
     "crates/features/agents/cli",
@@ -67,6 +68,7 @@ tree-sitter-toml-ng = "0.7.0"
 tree-sitter-yaml = "0.7.2"
 tree-sitter-md = "0.5.4"
 app-project = { path = "crates/features/development/project" }
+app-git = { path = "crates/features/development/git" }
 app-search = { path = "crates/features/development/search" }
 app-agents-cli = { path = "crates/features/agents/cli" }
 app-terminal = { path = "crates/features/terminal" }

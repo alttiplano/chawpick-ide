@@ -163,6 +163,7 @@ pub struct Controls {
     pub explorer: [Option<Shortcut>; 3],
     pub panels: [Option<Shortcut>; 3],
     pub start_menu: Option<Shortcut>,
+    pub git_reset: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
     #[cfg_attr(test, serde(skip))]
     pub(crate) exceptions: Vec<(Binding, DefaultConflict)>,
@@ -195,6 +196,7 @@ impl Default for Controls {
             explorer: Self::default_explorer(),
             panels: Self::default_panels(),
             start_menu: Some(Self::DEFAULT_START_MENU),
+            git_reset: Some(Self::DEFAULT_GIT_RESET),
             wheels: vec![Wheel::default()],
             exceptions: Vec::new(),
         }
@@ -234,6 +236,7 @@ pub enum Binding {
     Explorer(ExplorerTab),
     Panel(Panel),
     StartMenu,
+    GitReset,
     Wheel(usize),
 }
 
@@ -241,7 +244,7 @@ impl Binding {
     /// Active across IDE panels, including text fields, shells and agent sessions.
     pub fn is_global(self) -> bool {
         match self {
-            Self::Explorer(_) | Self::ToggleMode | Self::StartMenu | Self::Wheel(_) => true,
+            Self::Explorer(_) | Self::ToggleMode | Self::StartMenu | Self::GitReset | Self::Wheel(_) => true,
             Self::Panel(_) => false,
         }
     }
@@ -253,6 +256,7 @@ impl Binding {
             .chain((0..wheels).map(Self::Wheel))
             .chain([Self::StartMenu])
             .chain(ExplorerTab::ALL.into_iter().map(Self::Explorer))
+            .chain([Self::GitReset])
     }
 
     pub fn default_shortcut(self) -> Option<Shortcut> {
@@ -261,6 +265,7 @@ impl Binding {
             Self::Explorer(tab) => Controls::default_explorer()[tab as usize],
             Self::Panel(panel) => Controls::default_panels()[panel as usize],
             Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
+            Self::GitReset => Some(Controls::DEFAULT_GIT_RESET),
             Self::Wheel(0) => Wheel::DEFAULT_SHORTCUT,
             Self::Wheel(_) => None,
         }
@@ -276,6 +281,12 @@ impl Controls {
         ctrl: true,
         alt: false,
         shift: false,
+    };
+    pub const DEFAULT_GIT_RESET: Shortcut = Shortcut {
+        key: Shortcut::BACKSPACE,
+        ctrl: true,
+        shift: true,
+        alt: true,
     };
     pub const DEFAULT_START_MENU: Shortcut = Shortcut {
         key: '`',
@@ -370,6 +381,7 @@ impl Controls {
             Binding::Explorer(tab) => self.explorer[tab as usize],
             Binding::Panel(panel) => self.panels[panel as usize],
             Binding::StartMenu => self.start_menu,
+            Binding::GitReset => self.git_reset,
             Binding::Wheel(index) => self.wheels[index].shortcut,
         }
     }
@@ -447,6 +459,7 @@ impl Controls {
             Binding::Explorer(tab) => &mut self.explorer[tab as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
             Binding::StartMenu => &mut self.start_menu,
+            Binding::GitReset => &mut self.git_reset,
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,
         }
     }

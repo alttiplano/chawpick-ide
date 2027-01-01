@@ -1,6 +1,6 @@
 mod components;
 mod panels;
-pub(crate) use panels::{Search, SearchStatus, Version};
+pub(crate) use panels::{GitStatus, GitView, Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;
@@ -131,10 +131,15 @@ pub(super) struct Ide {
     pub(super) voice: crate::app::voice::Recovery,
     connectivity: crate::app::connectivity::ConnectivityTracker,
     started: bool,
+    shortcut_composing: bool,
     wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
+    pub(super) fn git(&mut self) -> &mut GitView {
+        &mut self.panels.explorer.git
+    }
+
     pub(super) fn search(&mut self) -> &mut Search {
         &mut self.panels.explorer.search
     }
@@ -256,9 +261,17 @@ impl Ide {
             session.retry_now();
         }
         self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
-        let status_action =
-            self.status_bar
-                .show(ui, session.map(Session::user_id), language, session.map(|_| view), menu);
+        let status_action = self.status_bar.show_with_git(
+            ui,
+            session.map(Session::user_id),
+            language,
+            session.map(|_| view),
+            menu,
+            session.and(project.tree()).map(|_| &mut self.panels.explorer.git),
+        );
+        if session.is_some() && project.tree().is_some() {
+            self.git().show_reset(ui, language);
+        }
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
@@ -339,6 +352,11 @@ impl Ide {
                 if !blocked {
                     terminal.code.show_update_notice(ui.ctx(), language);
                 }
+            }
+            if let Some(message) = self.git().take_reset_feedback() {
+                self.status_bar
+                    .push_floating(status_bar::FloatingNotice::git_reset(message));
+                ui.ctx().request_repaint();
             }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
@@ -440,6 +458,19 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        let composing = ctx.input(|i| {
+            let mut ime = false;
+            for event in &i.events {
+                if let egui::Event::Ime(event) = event {
+                    ime = true;
+                    self.shortcut_composing = matches!(event, egui::ImeEvent::Preedit { text, .. } if !text.is_empty());
+                }
+            }
+            if !i.focused {
+                self.shortcut_composing = false;
+            }
+            ime || self.shortcut_composing || !i.focused
+        });
         if self.wheel.is_some() {
             // The wheel reads raw releases after the workspace has handled keyboard input.
             shortcuts::consume_held(ctx, controls);
@@ -475,6 +506,11 @@ impl Ide {
                     self.panels.focus_terminal = true;
                 }
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::GitReset => {
+                    if !composing {
+                        self.git().request_reset(ctx);
+                    }
+                }
                 Binding::StartMenu => {
                     if tools_open {
                         self.title_bar.dismiss_tools();

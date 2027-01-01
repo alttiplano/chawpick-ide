@@ -12,6 +12,8 @@ pub(super) struct Capture<'a> {
     pub motion: MotionPreference,
 }
 
+const BACKSPACE_WIDTH: f32 = 354.;
+
 fn message(issue: ShortcutIssue) -> (Text, Text) {
     match issue {
         ShortcutIssue::System => (Text::ShortcutReservedSystem, Text::ShortcutReservedSystemShort),
@@ -38,7 +40,9 @@ pub(super) fn show(
     };
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
-    let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
+    let shortcut_width = if value.is_some_and(|k| k.key == Shortcut::BACKSPACE) {
+        BACKSPACE_WIDTH
+    } else if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
         288.
     } else {
         220.
@@ -209,7 +213,12 @@ fn warning(ui: &Ui, button: &egui::Response, description: &str, capture: Option<
 
 fn paint_keycaps(ui: &Ui, key: Shortcut, end: egui::Pos2, global: bool, button: &egui::Response, lang: Language) {
     let mut buf = [0; 4];
-    let caps = paint_keys(ui, key.key.encode_utf8(&mut buf), key.modifiers(), end);
+    let name = if key.key == Shortcut::BACKSPACE && button.rect.width() < BACKSPACE_WIDTH {
+        "Bksp"
+    } else {
+        key.key_name(&mut buf)
+    };
+    let caps = paint_keys(ui, name, key.modifiers(), end);
     if !global {
         return;
     }
@@ -315,6 +324,7 @@ mod tests {
                 for (binding, value, recording, marked) in [
                     (Binding::ToggleMode, mode, false, true),
                     (Binding::StartMenu, menu, false, true),
+                    (Binding::GitReset, Some(Controls::DEFAULT_GIT_RESET), false, true),
                     (
                         Binding::Explorer(ExplorerTab::Files),
                         Controls::default_explorer()[0],

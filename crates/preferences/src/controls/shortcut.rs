@@ -9,6 +9,15 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
+    pub const BACKSPACE: char = '⌫';
+
+    pub fn key_name(self, buffer: &mut [u8; 4]) -> &str {
+        match self.key {
+            Self::BACKSPACE => "Backspace",
+            key => key.encode_utf8(buffer),
+        }
+    }
+
     pub(super) const fn alt(key: char) -> Self {
         Self {
             key,
@@ -22,6 +31,7 @@ impl Shortcut {
     pub fn valid(self) -> bool {
         // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
         match self.key {
+            Self::BACKSPACE => self.ctrl && self.shift && self.alt,
             '`' => self.ctrl || self.alt,
             'A'..='Z' | '0'..='9' => self.alt != self.ctrl,
             _ => false,
@@ -42,13 +52,15 @@ impl Shortcut {
     pub const SHIFT: &'static str = if cfg!(target_os = "macos") { "⇧" } else { "Shift" };
 
     pub fn modifiers(&self) -> impl DoubleEndedIterator<Item = &str> {
-        [
+        let mut parts = [
             self.ctrl.then_some(Self::PRIMARY),
             self.alt.then_some(Self::ALT),
             self.shift.then_some(Self::SHIFT),
-        ]
-        .into_iter()
-        .flatten()
+        ];
+        if self.key == Self::BACKSPACE {
+            parts.swap(1, 2);
+        }
+        parts.into_iter().flatten()
     }
 
     /// The reserved set is portable. Only the explanation depends on the platform.
@@ -81,7 +93,7 @@ impl std::fmt::Display for Shortcut {
         for modifier in self.modifiers() {
             write!(f, "{modifier}+")?;
         }
-        write!(f, "{}", self.key)
+        f.write_str(self.key_name(&mut [0; 4]))
     }
 }
 

@@ -29,11 +29,13 @@ fn platform_shortcut(
         Some(_) if key == Key::Backtick => return Err(ShortcutIssue::Unsupported),
         _ => key,
     };
-    let [letter] = key.symbol_or_name().as_bytes() else {
-        return Err(ShortcutIssue::Unsupported);
+    let key = match key.symbol_or_name().as_bytes() {
+        _ if key == Key::Backspace => Shortcut::BACKSPACE,
+        [letter] => char::from(*letter),
+        _ => return Err(ShortcutIssue::Unsupported),
     };
     let shortcut = Shortcut {
-        key: char::from(*letter),
+        key,
         alt: modifiers.alt,
         ctrl: if mac { modifiers.mac_cmd } else { modifiers.ctrl },
         shift: modifiers.shift,
@@ -258,6 +260,20 @@ fn primary_keys_round_trip_between_desktops() {
         }
     }
     for (primary, mac) in [(ctrl, false), (cmd, true)] {
+        let reset = primary | Modifiers::SHIFT | Modifiers::ALT;
+        assert_eq!(
+            platform_shortcut(Key::Backspace, None, reset, mac),
+            Ok(app_preferences::Controls::DEFAULT_GIT_RESET)
+        );
+        for mods in [
+            Modifiers::NONE,
+            primary,
+            primary | Modifiers::ALT,
+            primary | Modifiers::SHIFT,
+            Modifiers::ALT | Modifiers::SHIFT,
+        ] {
+            assert!(platform_shortcut(Key::Backspace, None, mods, mac).is_err());
+        }
         for key in [Key::Q, Key::W, Key::M, Key::H, Key::F, Key::Num0] {
             assert!(platform_shortcut(key, None, primary, mac).is_err());
         }

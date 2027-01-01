@@ -50,6 +50,7 @@ impl StatusBar {
         self.start_menu.popup(ui, language)
     }
 
+    #[cfg(test)]
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -58,14 +59,62 @@ impl StatusBar {
         radar: Option<RadarView<'_>>,
         menu: MenuShortcut,
     ) -> Option<Clicked> {
+        self.show_with_git(ui, owner, language, radar, menu, None)
+    }
+
+    pub(super) fn show_with_git(
+        &mut self,
+        ui: &mut egui::Ui,
+        owner: Option<&str>,
+        language: Language,
+        radar: Option<RadarView<'_>>,
+        menu: MenuShortcut,
+        git: Option<&mut super::GitView>,
+    ) -> Option<Clicked> {
         egui::Panel::bottom("status_bar")
             .exact_size(26.0)
             .show_separator_line(false)
             .show(ui, |ui| {
                 let bar = ui.max_rect() + egui::Frame::side_top_panel(ui.style()).inner_margin;
                 surface::shadow(ui, bar);
+                let branch = git.and_then(|view| {
+                    view.footer = true;
+                    let data = view.status.as_ref().and_then(|s| s.as_ref().ok());
+                    let rect = egui::Rect::from_min_size(
+                        bar.min + egui::vec2(31., 0.),
+                        egui::vec2(bar.width() - 65., bar.height()),
+                    );
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt("git-footer")
+                            .max_rect(rect)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    left.spacing_mut().item_spacing.x = 6.;
+                    if let Some(data) = data {
+                        let width = (bar.width() * 0.25).min(192.);
+                        left.scope(|ui| {
+                            ui.set_max_width(width);
+                            view.refresh |= view.picker.trigger(ui, language, data);
+                        });
+                    }
+                    view.refresh |= view
+                        .picker
+                        .remote
+                        .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
+                    view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
+                    let missing = matches!(view.status, Some(Err(app_git::Error::MissingGit)));
+                    if missing {
+                        view.picker.setup.install(&mut left, language);
+                    }
+                    view.refresh |= view.picker.setup.dialog(&left, language);
+                    (missing || data.is_some()).then(|| left.min_rect())
+                });
                 let action = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(rect) = branch {
+                            ui.set_max_width((ui.max_rect().right() - rect.right() - 6.).max(26.));
+                        }
                         let notice_action = self
                             .notifications
                             .show(ui, bar, language, owner, self.alerts, self.floating_blocked)

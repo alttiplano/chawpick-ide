@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Wire identifiers are independent of enum order, translations and UI modules.
-pub(super) const GLOBAL: [(&str, Binding); 8] = [
+pub(super) const GLOBAL: [(&str, Binding); 9] = [
     ("mode.toggle", Binding::ToggleMode),
     ("explorer.files", Binding::Explorer(ExplorerTab::Files)),
     ("explorer.source_control", Binding::Explorer(ExplorerTab::SourceControl)),
@@ -13,6 +13,7 @@ pub(super) const GLOBAL: [(&str, Binding); 8] = [
     ("panel.bottom", Binding::Panel(Panel::Bottom)),
     ("panel.right", Binding::Panel(Panel::Right)),
     ("start_menu", Binding::StartMenu),
+    ("git.reset", Binding::GitReset),
 ];
 
 fn action_id(action: WheelAction) -> &'static str {
@@ -273,6 +274,29 @@ pub(super) fn decode(value: &Value) -> Option<Controls> {
 mod tests {
     use super::*;
     use crate::PreferenceStore;
+
+    #[test]
+    fn git_reset_inherits_and_round_trips_custom_or_disabled_shortcuts() {
+        let mut controls = decode(&json!({"version": 2})).unwrap();
+        let default = Controls::DEFAULT_GIT_RESET;
+        assert_eq!(controls.lookup(default), Some(Binding::GitReset));
+        assert!(encode(&controls).get("git.reset").is_none());
+        for key in [
+            None,
+            Some(crate::Shortcut {
+                key: 'B',
+                alt: false,
+                ..default
+            }),
+        ] {
+            controls.set_shortcut(Binding::GitReset, key);
+            controls = decode(&encode(&controls)).unwrap();
+            assert_eq!(controls.git_reset, key);
+            assert_eq!(controls.lookup(default), None);
+        }
+        controls.reset_shortcuts();
+        assert_eq!(controls.lookup(default), Some(Binding::GitReset));
+    }
 
     #[test]
     fn reserved_bindings_round_trip_without_becoming_active_or_invalidating_other_keys() {
