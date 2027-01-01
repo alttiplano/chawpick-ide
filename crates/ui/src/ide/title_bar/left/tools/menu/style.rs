@@ -108,11 +108,7 @@ pub(super) fn reset_sizes(ui: &mut Ui, label: &str, icon: &mut Option<egui::Text
         title_icon!("left/reset-panel-sizes.svg"),
         16.,
         egui::Rect::from_center_size(center, vec2(16., 16.)),
-        if ui.is_enabled() {
-            super::Accent::of(ui.ctx())
-        } else {
-            Palette::of(ui.ctx()).foreground
-        },
+        Palette::of(ui.ctx()).foreground,
     );
     response
 }
