@@ -92,6 +92,12 @@ mod tests {
                 let image = crate::ide::svg::render(source, scale).unwrap();
                 assert_eq!(image.resolution(), [(16. * scale) as usize; 2]);
                 assert!(image.pixels().iter().any(|pixel| pixel.a() > 128));
+                let visible_rows = image
+                    .pixels()
+                    .chunks_exact(image.width())
+                    .filter(|row| row.iter().any(|pixel| pixel.a() > 32))
+                    .count();
+                assert!(visible_rows as f32 >= 15. * scale);
             }
         }
     }
