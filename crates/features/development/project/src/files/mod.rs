@@ -81,6 +81,47 @@ impl FileRequest {
     }
 }
 
+/// A project-bound reader for paths discovered independently of the visible tree.
+#[derive(Clone)]
+pub struct ProjectFiles {
+    project: NodeId,
+    root: PathBuf,
+}
+
+impl Tree {
+    pub fn files(&self) -> ProjectFiles {
+        ProjectFiles {
+            project: self.root().id(),
+            root: self.root_path().to_owned(),
+        }
+    }
+}
+
+impl ProjectFiles {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Read a native relative path without expanding a folder or retaining its listing.
+    /// Blocking. The budget applies before allocation and cannot raise the project limit.
+    pub fn read(&self, relative: &Path, budget: u64, cancelled: impl Fn() -> bool) -> Result<FileContents, ReadError> {
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(ReadError::UnsafeTarget);
+        }
+        FileRequest {
+            root: self.root.clone(),
+            path: self.root.join(relative),
+            project: self.project,
+            regular: true,
+        }
+        .read_with_budget(budget, cancelled)
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

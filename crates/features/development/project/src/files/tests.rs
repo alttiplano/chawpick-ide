@@ -105,3 +105,25 @@ fn insufficient_budget_never_exposes_a_partial_document() {
     assert_eq!(file.read_with_budget(65536, || false).err(), Some(ReadError::TooLarge));
     assert_eq!(file.read(|| false).unwrap().blocks.concat(), text);
 }
+
+#[test]
+fn project_reader_does_not_require_loaded_folders() {
+    let (dir, session, _) = fixture(b"");
+    let tree = session.tree().unwrap();
+    let reader = tree.files();
+    let file = Path::new("nested/item");
+    fs::create_dir(dir.path().join("nested")).unwrap();
+    fs::write(dir.path().join(file), b"abc").unwrap();
+    for bad in [
+        Path::new(""),
+        Path::new("../item"),
+        dir.path(),
+        Path::new("nested/../input"),
+    ] {
+        assert_eq!(reader.read(bad, 10, || false).err(), Some(ReadError::UnsafeTarget));
+    }
+    assert_eq!(reader.root(), tree.root_path());
+    assert_eq!(reader.read(file, 2, || false).err(), Some(ReadError::TooLarge));
+    assert_eq!(reader.read(file, 3, || false).unwrap().blocks, ["abc"]);
+    assert!(tree.find_path(&reader.root().join(file)).is_none());
+}
