@@ -202,7 +202,29 @@ fn session_list_only_appears_with_two_open_shells() {
         view.close(id);
         let widgets = draw(&mut view, vec![]);
         assert!(!widgets.iter().any(|w| w.text == list));
-        let menu = find(&widgets, lang.text(Text::TerminalShells)).rect.center();
+        let picker = find(&widgets, lang.text(Text::TerminalShells));
+        assert_eq!(picker.description.as_deref(), Some("fish"));
+        let add = find(&widgets, lang.text(Text::TerminalNew));
+        let expand = find(&widgets, lang.text(Text::TerminalExpand));
+        let hide = find(&widgets, lang.text(Text::HideBottomPanel));
+        assert_eq!(picker.rect.left() - add.rect.right(), 4.);
+        assert_eq!(expand.rect.left() - picker.rect.right(), 25.);
+        assert_eq!(hide.rect.left() - expand.rect.right(), 4.);
+        for key in [
+            Text::TerminalNew,
+            Text::TerminalShells,
+            Text::TerminalExpand,
+            Text::HideBottomPanel,
+        ] {
+            let pos = find(&widgets, lang.text(key)).rect.center();
+            let output = window.run(pointer(pos, None), |ui| view.show(ui, lang, true, &mut false));
+            assert_eq!(output.cursor, egui::CursorIcon::PointingHand);
+            let hover = app_design::theme::Palette::of(window.context()).control_hover;
+            assert!(output.shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::Rect(rect) if rect.rect.contains(pos) && rect.fill == hover
+            )));
+        }
+        let menu = picker.rect.center();
         for down in [true, false] {
             draw(&mut view, pointer(menu, Some(down)));
         }
@@ -228,7 +250,7 @@ fn shell_menu_separates_pointer_and_keyboard_focus() {
         let mut button = None;
         let mut action = None;
         window.frame(events, |ui| {
-            let trigger = terminal_bar::button(ui, lang, Text::TerminalShells);
+            let trigger = shell_picker::trigger(ui, lang, Some("fish"), ui.available_width());
             action = picker.show(&trigger, |ui, focus| {
                 shell_picker::choices(ui, lang, &shells, false, focus)
             });

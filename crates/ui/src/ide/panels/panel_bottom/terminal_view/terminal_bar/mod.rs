@@ -1,7 +1,9 @@
 use super::{TerminalAction, TerminalView, session_list, shell_picker};
-use app_design::theme::{Accent, Palette};
+use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
+
+const ICON_WIDTH: f32 = 24.;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -33,6 +35,13 @@ pub(super) fn show(
             ui.strong(lang.text(Text::FontTerminal));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Leave room for the session menu and the arrow-only shell picker at minimum width.
+            let gap = if multiple && ui.available_width() < 160. {
+                2.
+            } else {
+                4.
+            };
+            ui.spacing_mut().item_spacing.x = gap;
             if button(ui, lang, Text::HideBottomPanel).clicked() {
                 view.action = Some(TerminalAction::Hide);
             }
@@ -54,12 +63,10 @@ pub(super) fn show(
                 }
                 ui.ctx().request_repaint();
             }
-            let (_, divider) = ui.allocate_space(vec2(7., 14.));
-            ui.painter().vline(
-                divider.center().x,
-                divider.y_range(),
-                (1., crate::ide::components::divider_color(ui.ctx())),
-            );
+            let (_, divider) = ui.allocate_space(vec2(4. * gap + 1., 16.));
+            let color = crate::ide::components::divider_color(ui.ctx())
+                .lerp_to_gamma(Palette::of(ui.ctx()).muted.gamma_multiply(0.72), 0.5);
+            ui.painter().vline(divider.center().x, divider.y_range(), (1., color));
             if compact && multiple {
                 let trigger = button(ui, lang, Text::TerminalSessions);
                 if let Some(action) = view.compact.show(&trigger, |ui, focus| {
@@ -68,7 +75,14 @@ pub(super) fn show(
                     view.action = Some(action);
                 }
             }
-            let trigger = button(ui, lang, Text::TerminalShells);
+            let active = view
+                .sessions
+                .tabs
+                .iter()
+                .find(|tab| Some(tab.update.id) == view.sessions.selected)
+                .map(|tab| tab.name.as_str());
+            let available = ui.available_width() - ICON_WIDTH - ui.spacing().item_spacing.x;
+            let trigger = shell_picker::trigger(ui, lang, active, available);
             if trigger.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger)) {
                 view.action = Some(TerminalAction::Discover);
             }
@@ -101,29 +115,30 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
     };
     let r = ui
         .push_id(id, |ui| {
-            ui.add(egui::Button::new("").frame(false).min_size(vec2(24., 23.)))
+            ui.add(egui::Button::new("").frame(false).min_size(vec2(ICON_WIDTH, 23.)))
         })
         .inner
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, r.enabled(), label));
     if r.clicked_by(egui::PointerButton::Primary) {
         r.surrender_focus();
     }
-    let ink = if r.has_focus() || r.hovered() {
-        Accent::of(ui.ctx())
-    } else {
-        Palette::of(ui.ctx()).muted
-    };
+    let palette = Palette::of(ui.ctx());
+    if r.hovered() {
+        ui.painter().rect_filled(r.rect, 4., palette.control_hover);
+    }
+    if r.has_focus() {
+        ui.painter()
+            .rect_stroke(r.rect, 4., (1., palette.muted), egui::StrokeKind::Inside);
+    }
+    let ink = palette.muted;
     let c = r.rect.center();
     let line = |a, b, x, y| ui.painter().line_segment([c + vec2(a, b), c + vec2(x, y)], (1.5, ink));
     match key {
         Text::TerminalNew => {
             line(-6., 0., 6., 0.);
             line(0., -6., 0., 6.);
-        }
-        Text::TerminalShells => {
-            line(-5., -2., 0., 3.);
-            line(0., 3., 5., -2.);
         }
         Text::TerminalExpand | Text::TerminalRestore => {
             let (corner, end) = if key == Text::TerminalExpand {
