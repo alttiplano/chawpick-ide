@@ -99,18 +99,12 @@ pub(super) fn row(ui: &mut Ui, label: &str, inset: f32) -> Response {
     response
 }
 
-pub(super) fn reset_sizes(ui: &mut Ui, label: &str, icon: &mut Option<egui::TextureHandle>) -> Response {
-    let response = row(ui, label, 32.);
-    let center = response.rect.left_center() + vec2(15., 0.);
-    crate::ide::svg::paint_icon(
-        ui,
-        icon,
-        title_icon!("left/reset-panel-sizes.svg"),
-        16.,
-        egui::Rect::from_center_size(center, vec2(16., 16.)),
-        Palette::of(ui.ctx()).foreground,
-    );
-    response
+pub(super) fn reset_sizes(ui: &Ui, center: Pos2) {
+    let stroke = Stroke::new(1.3, Palette::of(ui.ctx()).foreground);
+    for (offset, height) in [(vec2(-4., 0.), 14.), (vec2(4., -4.), 6.), (vec2(4., 4.), 6.)] {
+        let rect = egui::Rect::from_center_size(center + offset, vec2(6., height));
+        ui.painter().rect_stroke(rect, 2., stroke, egui::StrokeKind::Middle);
+    }
 }
 
 pub(super) fn refresh(ui: &Ui, center: Pos2) {

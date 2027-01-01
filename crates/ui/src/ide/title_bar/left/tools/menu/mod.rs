@@ -138,11 +138,9 @@ impl Menu {
                         let customized = selected.panel_sizes != app_preferences::PanelSizes::default();
                         let reset = ui
                             .add_enabled_ui(customized, |ui| {
-                                style::reset_sizes(
-                                    ui,
-                                    language.text(Text::ResetPanelSizes),
-                                    &mut self.icons.reset_sizes,
-                                )
+                                let reset = style::row(ui, language.text(Text::ResetPanelSizes), 32.);
+                                style::reset_sizes(ui, reset.rect.left_center() + vec2(15., 0.));
+                                reset
                             })
                             .inner;
                         if reset.clicked() {
@@ -201,7 +199,6 @@ struct AppearanceIcons {
     sun: Option<egui::TextureHandle>,
     agents_left: Option<egui::TextureHandle>,
     agents_right: Option<egui::TextureHandle>,
-    reset_sizes: Option<egui::TextureHandle>,
 }
 
 fn appearance(

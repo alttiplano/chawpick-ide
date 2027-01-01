@@ -75,6 +75,12 @@ fn menu_fits_and_only_exposes_available_updates() {
                 h.window.resize(size * scale, scale, 1.);
                 h.window.set_theme(theme);
                 let out = h.open();
+                let reset = find(&out.widgets, language.text(Text::ResetPanelSizes)).rect;
+                let icon = egui::Rect::from_center_size(reset.left_center() + vec2(15., 0.), vec2(16., 16.));
+                let panels = out.shapes.iter().filter(|item| {
+                    matches!(&item.shape, egui::Shape::Rect(r) if icon.contains_rect(r.rect) && !r.stroke.is_empty())
+                });
+                assert_eq!(panels.count(), 3);
                 for text in [
                     Text::AccentColor,
                     Text::MenuAgents,
