@@ -1,5 +1,6 @@
 pub(super) mod file_icons;
 pub(super) mod radar;
+pub(super) mod rounded_tab;
 pub(super) mod slanted_tab;
 pub(super) mod svg;
 pub(super) mod terminal_surface;

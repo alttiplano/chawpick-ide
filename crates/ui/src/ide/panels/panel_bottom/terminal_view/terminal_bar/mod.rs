@@ -1,4 +1,5 @@
 use super::{TerminalAction, TerminalView, icons::Icon, session_list, shell_picker};
+use crate::ide::components::rounded_tab;
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
@@ -14,17 +15,27 @@ pub(super) fn show(
     multiple: bool,
     expanded: &mut bool,
 ) {
-    ui.horizontal(|ui| {
+    let size = vec2(ui.available_width(), rounded_tab::HEIGHT);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_min_size(size);
         ui.spacing_mut().item_spacing.x = 2.;
-        if !compact || !project {
+        let row = ui.max_rect();
+        let title = (!compact || !project).then(|| {
+            let padding = 12.;
+            ui.add_space(rounded_tab::MARGIN + padding);
             if !compact {
                 let (_, rect) = ui.allocate_space(vec2(18., 16.));
                 let color = Palette::of(ui.ctx()).foreground;
                 view.icons.terminal.paint(ui, rect.center(), color);
                 ui.add_space(4.);
             }
-            ui.strong(lang.text(view.icons.terminal.label));
-        }
+            let label = ui.strong(lang.text(view.icons.terminal.label));
+            ui.add_space(padding + rounded_tab::MARGIN);
+            row.with_min_x(row.left() + rounded_tab::MARGIN)
+                .with_max_x(label.rect.right() + padding)
+        });
+        rounded_tab::paint_bar(ui.painter(), row, title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Leave room for the session menu and the arrow-only shell picker at minimum width.
             let gap = if multiple && ui.available_width() < 160. {

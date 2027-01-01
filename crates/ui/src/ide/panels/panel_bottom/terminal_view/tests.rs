@@ -378,6 +378,47 @@ fn keyboard_keeps_focus_on_the_resize_button_in_both_states() {
 }
 
 #[test]
+fn only_the_terminal_heading_has_an_accent_border_after_switching_sessions() {
+    use app_design::theme::Accent;
+    let window = Window::new(egui::vec2(540., 240.), 1., 1.);
+    let mut view = shell_view(&["fish", "bash"]);
+    let draw =
+        |view: &mut TerminalView, events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
+    for (theme, accent, name) in [
+        (egui::Theme::Dark, Accent::Blue, "fish"),
+        (egui::Theme::Light, Accent::Fuchsia, "bash"),
+    ] {
+        window.set_theme(theme);
+        accent.apply(window.context());
+        let pos = find(&draw(&mut view, vec![]).widgets, name).rect.center();
+        for down in [true, false] {
+            draw(&mut view, pointer(pos, Some(down)));
+        }
+        let Some(TerminalAction::Select(id)) = view.action.take() else {
+            panic!("expected session selection")
+        };
+        view.sessions.select(id);
+        let out = draw(&mut view, vec![]);
+        let mut tops = Vec::new();
+        for shape in &out.shapes {
+            if let egui::Shape::Path(path) = &shape.shape
+                && let egui::epaint::ColorMode::UV(color) = &path.stroke.color
+            {
+                let top = path.points.iter().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+                assert_eq!(color(window.screen(), *top), accent.color(theme));
+                tops.push(top.y);
+            }
+        }
+        assert_eq!(tops.len(), 1);
+        assert!(tops[0] < find(&out.widgets, "Terminal").rect.top());
+        let fill = accent.color(theme).gamma_multiply(0.18);
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(pos) && r.fill == fill && r.stroke.is_empty()
+        )));
+    }
+}
+
+#[test]
 fn cursor_and_session_rows_distinguish_focus_from_hover() {
     use app_design::theme::{Accent, Palette};
     for theme in [egui::Theme::Dark, egui::Theme::Light] {

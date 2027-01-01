@@ -86,7 +86,6 @@ impl TerminalView {
             let compact = ui.available_width() < 340.;
             let multiple = self.sessions.tabs.iter().filter(|tab| !tab.closing).nth(1).is_some();
             terminal_bar::show(ui, lang, self, project, compact, multiple, expanded);
-            ui.separator();
             if let Some(key) = self.sessions.error {
                 ui.horizontal(|ui| {
                     if ui.small_button("×").on_hover_text(lang.text(Text::Close)).clicked() {

@@ -318,6 +318,44 @@ fn alt_hints_require_editor_focus_and_missing_positions_do_not_type() {
 }
 
 #[test]
+fn active_tab_has_mirrored_corners_and_an_open_base_in_each_theme() {
+    use app_design::theme::Accent;
+    let mut editor = MenuEditor::new(crate::MIN_SIZE);
+    for (theme, scale) in [(egui::Theme::Dark, 1.), (egui::Theme::Light, 1.5)] {
+        editor.window.resize(crate::MIN_SIZE * scale, scale, 1.);
+        editor.window.set_theme(theme);
+        for accent in Accent::ALL {
+            accent.apply(editor.window.context());
+            let out = editor.draw(vec![]);
+            let tab = find(&out.widgets, "sample.rs").rect;
+            let close = find(&out.widgets, "Close tab sample.rs").rect;
+            let (points, color) = out
+                .shapes
+                .iter()
+                .find_map(|s| {
+                    let egui::Shape::Path(path) = &s.shape else { return None };
+                    let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
+                        return None;
+                    };
+                    (!path.closed && path.points[0].y <= tab.bottom()).then_some((&path.points, color))
+                })
+                .unwrap();
+            let sides = &points[1..points.len() - 1];
+            let last = *sides.last().unwrap();
+            assert!(sides[0].x < tab.left() && last.x > close.right());
+            assert!((last.y - tab.bottom()).abs() < 1.);
+            assert_eq!(color(tab, sides[sides.len() / 2]), accent.color(theme));
+            assert_ne!(color(tab, last), accent.color(theme));
+            for (left, right) in sides.iter().zip(sides.iter().rev()) {
+                assert!((left.x - sides[0].x - (last.x - right.x)).abs() < 0.01);
+                assert_eq!(left.y, right.y);
+                assert_eq!(color(tab, *left), color(tab, *right));
+            }
+        }
+    }
+}
+
+#[test]
 fn modified_tab_uses_the_line_number_accent_until_close_is_hovered() {
     let mut editor = MenuEditor::new(crate::MIN_SIZE);
     editor.docs.active_mut().unwrap().replace(0..0, " ");

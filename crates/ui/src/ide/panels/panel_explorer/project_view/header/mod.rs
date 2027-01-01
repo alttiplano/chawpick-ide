@@ -176,18 +176,21 @@ mod tests {
                 assert_eq!(sample(points.len() - 1), egui::Color32::TRANSPARENT);
                 assert!(sample(1).a() > 0);
                 assert_eq!(sample(1), sample(points.len() - 2));
-                if lines == 1 {
-                    assert_eq!(points.len(), 3);
-                    assert_eq!(sample(1), accent.color(theme));
-                    assert!(points[0].x < points[1].x && points[2].x < points[1].x);
-                    assert_eq!(points[0].y, points[1].y);
-                    assert!(points[2].y > points[1].y);
-                } else {
-                    assert_ne!(sample(1), accent.color(theme));
+                assert_ne!(sample(1), accent.color(theme));
+                if lines == 0 {
+                    let mid = points.len() / 2;
+                    assert_eq!(sample(mid - 1), accent.color(theme));
+                    assert_eq!(sample(mid), accent.color(theme));
+                    assert!(points[mid].y < points[0].y);
+                    let sides = &points[2..points.len() - 2];
+                    assert!(sides.len() > 4);
+                    for (left, right) in sides.iter().zip(sides.iter().rev()) {
+                        assert_eq!(left.y, right.y);
+                    }
                 }
                 lines += 1;
             }
-            assert_eq!(lines, 3);
+            assert_eq!(lines, 2);
         }
     }
 

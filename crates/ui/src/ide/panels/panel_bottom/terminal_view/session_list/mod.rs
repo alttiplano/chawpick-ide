@@ -2,7 +2,7 @@ use super::{Tab, TerminalAction, icons::Icon, terminal_bar};
 use app_design::theme::{Accent, Palette};
 use app_i18n::Language;
 use app_terminal::SessionId;
-use eframe::egui::{self, Ui, vec2};
+use eframe::egui::{self, Atom, AtomExt as _, Ui, vec2};
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -24,24 +24,15 @@ pub(super) fn show(
                         ui.spacing_mut().item_spacing.x = 1.;
                         let active = Some(id) == selected;
                         let background = ui.painter().add(egui::Shape::Noop);
-                        let button = egui::Button::new(&tab.name).frame(false).truncate();
+                        let width = ui.available_width();
+                        let inset = Atom::default().atom_size(vec2(9., 0.));
+                        let button = egui::Button::new((inset, &tab.name, Atom::grow()))
+                            .frame(false)
+                            .truncate();
                         let row = ui
-                            .add_sized(vec2((ui.available_width() - 26.).max(1.), 24.), button)
+                            .add_sized(vec2((width - 30.).max(1.), 28.), button)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(&tab.name);
-                        let palette = Palette::of(ui.ctx());
-                        if active || row.hovered() {
-                            let fill = if active {
-                                Accent::of(ui.ctx()).gamma_multiply(0.18)
-                            } else {
-                                palette.control_hover
-                            };
-                            ui.painter()
-                                .set(background, egui::Shape::rect_filled(row.rect, 6., fill));
-                        }
-                        if row.has_focus() && !row.hovered() {
-                            ui.painter()
-                                .rect_stroke(row.rect, 6., (1., palette.muted), egui::StrokeKind::Inside);
-                        }
                         row.widget_info(|| {
                             egui::WidgetInfo::selected(egui::Role::Button, row.enabled(), active, &tab.name)
                         });
@@ -55,8 +46,24 @@ pub(super) fn show(
                         if row.clicked() {
                             action = Some(TerminalAction::Select(id));
                         }
-                        if terminal_bar::button(ui, lang, trash).clicked() {
+                        let close = terminal_bar::button(ui, lang, trash);
+                        if close.clicked() {
                             action = Some(TerminalAction::Close(id));
+                        }
+                        let palette = Palette::of(ui.ctx());
+                        if active {
+                            let rect = row.rect.with_max_x(row.rect.left() + width);
+                            let fill = Accent::of(ui.ctx()).gamma_multiply(0.18);
+                            ui.painter().set(background, egui::Shape::rect_filled(rect, 7., fill));
+                        } else if row.hovered() {
+                            ui.painter().set(
+                                background,
+                                egui::Shape::rect_filled(row.rect, 6., palette.control_hover),
+                            );
+                        }
+                        if row.has_focus() && !row.hovered() {
+                            ui.painter()
+                                .rect_stroke(row.rect, 6., (1., palette.muted), egui::StrokeKind::Inside);
                         }
                     });
                 });
