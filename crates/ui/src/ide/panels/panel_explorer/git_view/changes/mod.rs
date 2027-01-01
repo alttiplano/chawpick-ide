@@ -23,6 +23,8 @@ pub(super) struct Changes {
     pub(super) staged: usize,
     pub(super) conflicts: bool,
     textures: [Option<egui::TextureHandle>; 2],
+    refresh_icon: Option<egui::TextureHandle>,
+    pub(super) refresh: bool,
 }
 
 impl Changes {
@@ -127,10 +129,34 @@ impl Changes {
         }
     }
 
-    fn header(&self, ui: &mut Ui, lang: Language, files: &[Change]) {
+    fn header(&mut self, ui: &mut Ui, lang: Language, files: &[Change]) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = lang.text(Text::RefreshExplorer);
+                let button = ui
+                    .add(egui::Button::new("").min_size(vec2(22., 22.)).frame(false))
+                    .on_hover_text(label)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+                let palette = Palette::of(ui.ctx());
+                let tint = if button.hovered() || button.has_focus() {
+                    palette.foreground
+                } else {
+                    palette.muted
+                };
+                crate::ide::svg::paint_icon(
+                    ui,
+                    &mut self.refresh_icon,
+                    app_assets::icon!("layout/status-bar/git-refresh.svg"),
+                    16.,
+                    egui::Rect::from_center_size(button.rect.center(), vec2(15., 15.)),
+                    tint,
+                );
+                if button.clicked_by(egui::PointerButton::Primary) {
+                    button.surrender_focus();
+                }
+                self.refresh |= button.clicked();
                 let count = lang.text_with(
                     Text::GitCount,
                     &[

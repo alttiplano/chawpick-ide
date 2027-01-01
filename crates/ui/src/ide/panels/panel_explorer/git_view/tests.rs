@@ -231,3 +231,20 @@ fn graph_branch_switch_drops_rows_and_keeps_the_original_draft() {
         assert!(view.graph.reload);
     }
 }
+
+#[test]
+fn changes_refresh_only_requests_local_status() {
+    use crate::test_support::find;
+    use app_window::test_support::pointer;
+    let (_dir, project, mut view) = project();
+    let window = Window::new(vec2(256., 400.), 1., 1.);
+    let mut icons = Default::default();
+    let lang = Language::Spanish;
+    let mut draw = |events| window.frame(events, |ui| view.show(ui, lang, project.tree(), &mut icons));
+    let pos = find(&draw(vec![]), lang.text(Text::RefreshExplorer)).rect.center();
+    for down in [true, false] {
+        draw(pointer(pos, Some(down)));
+    }
+    assert!(view.refresh);
+    assert!(view.take_action(|_| false).is_none());
+}

@@ -1,9 +1,11 @@
+mod actions;
 use super::matches_query;
+use actions::Action;
 use app_design::theme::{Accent, Palette};
-use app_git::remotes::{Operation, Scope, Target};
 use app_git::{Branch, Snapshot, Switch};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Button, Key, Label, PointerButton, Popup, Rect, RectAlign, ScrollArea, TextEdit, Ui, vec2};
+use std::time::Duration;
 
 #[derive(Default)]
 pub(super) struct Menu {
@@ -13,8 +15,12 @@ pub(super) struct Menu {
     cursor: usize,
     highlight: bool,
     submenu: Option<Branch>,
-    item: usize,
-    trash: Option<egui::TextureHandle>,
+    item: Action,
+    hover: Option<(String, f64)>,
+    leave_at: Option<f64>,
+    icons: [Option<egui::TextureHandle>; 4],
+    pub(super) upstreams: std::collections::HashMap<String, app_git::Upstream>,
+    pub(super) fetch: Option<app_git::remotes::Job>,
     form: Option<Form>,
     pub(super) focus: bool,
     pub(super) publish: bool,
@@ -30,7 +36,23 @@ struct Form {
     name: String,
 }
 
+pub(super) fn frame(ui: &Ui) -> egui::Frame {
+    let palette = Palette::of(ui.ctx());
+    egui::Frame::popup(ui.style())
+        .fill(palette.background)
+        .corner_radius(7)
+        .stroke((1., palette.muted.gamma_multiply(0.32)))
+        .inner_margin(8)
+}
+
 impl Menu {
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            icons: std::mem::take(&mut self.icons),
+            ..Default::default()
+        };
+    }
+
     pub(super) fn browsing(&self) -> bool {
         self.form.is_none()
     }
@@ -97,6 +119,9 @@ impl Menu {
             })
         });
         let restore = std::mem::take(&mut self.focus);
+        if keyboard && restore {
+            self.highlight = true;
+        }
         let key = if keyboard && !self.composing {
             navigation(ui, self.submenu.is_some())
         } else {
@@ -145,12 +170,13 @@ impl Menu {
         self.cursor = self.cursor.min(end);
         let mut scroll = false;
         if let Some(base) = self.submenu.clone() {
+            let active = current == Some(&base.name);
             match key {
                 Some(Key::ArrowLeft) => {
                     self.back();
                 }
-                Some(Key::ArrowUp) => self.item = (self.item + 3) % 4,
-                Some(Key::ArrowDown) => self.item = (self.item + 1) % 4,
+                Some(Key::ArrowUp) => self.item = self.item.step(active, false),
+                Some(Key::ArrowDown) => self.item = self.item.step(active, true),
                 Some(Key::Enter) => self.select(self.item, base, current),
                 _ => {}
             }
@@ -166,7 +192,7 @@ impl Menu {
                     scroll = true;
                 }
                 Key::ArrowRight if self.cursor < end => {
-                    self.item = 2;
+                    self.item = Action::New;
                     self.submenu = Some(rows[filtered[self.cursor]].clone())
                 }
                 Key::Enter if self.cursor < end => self.choose(&rows[filtered[self.cursor]], current),
@@ -177,17 +203,26 @@ impl Menu {
         let mut area = ScrollArea::vertical().id_salt("branches").max_height(204.);
         if scroll || changed || restore {
             area = area
-                .vertical_scroll_offset((self.cursor.saturating_sub(3)) as f32 * (24. + ui.spacing().item_spacing.y));
+                .vertical_scroll_offset((self.cursor.saturating_sub(3)) as f32 * (30. + ui.spacing().item_spacing.y));
         }
         let mut anchor = None;
-        area.show_rows(ui, 24., end, |ui, range| {
+        let mut hovering = false;
+        area.show_rows(ui, 30., end, |ui, range| {
             for pos in range {
                 let branch = &rows[filtered[pos]];
-                if let Some(rect) = self.row(ui, lang, branch, current, pos) {
+                let (rect, hover) = self.row(ui, lang, branch, current, pos);
+                hovering |= hover;
+                if hover && !keyboard {
+                    self.hover_row(ui, branch, pos);
+                }
+                if self.submenu.as_ref() == Some(branch) {
                     anchor = Some(rect);
                 }
             }
         });
+        if !hovering || keyboard {
+            self.hover = None;
+        }
         ui.separator();
         let new = ui
             .add_enabled(
@@ -195,7 +230,7 @@ impl Menu {
                 Button::new(format!("＋  {}", lang.text(Text::GitNewBranch)))
                     .frame(false)
                     .selected(self.highlight && self.cursor == end)
-                    .min_size(vec2(ui.available_width(), 24.)),
+                    .min_size(vec2(ui.available_width(), 30.)),
             )
             .on_disabled_hover_text(lang.text(Text::GitBranchFirst));
         if new.clicked()
@@ -215,96 +250,72 @@ impl Menu {
             )
             .align(RectAlign::RIGHT_START)
             .align_alternatives(&[RectAlign::LEFT_START, RectAlign::RIGHT_END, RectAlign::LEFT_END])
-            .width(210.)
-            .show(|ui| {
-                ui.set_width(206.);
-                let active = current == Some(&base.name);
-                let pull = if active { Text::GitPull } else { Text::GitSwitchPull };
-                for (index, key) in [pull, Text::GitPush, Text::GitNewFrom, Text::GitDelete]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let delete = index == 3;
-                    if delete {
-                        ui.separator();
-                    }
-                    let color = Palette::of(ui.ctx());
-                    let caption =
-                        egui::RichText::new(lang.text(key)).color(if delete { color.danger } else { color.foreground });
-                    let item = ui
-                        .add_enabled(
-                            Self::enabled(index, &base, current),
-                            Button::new(caption)
-                                .selected(keyboard && self.item == index)
-                                .frame(false)
-                                .min_size(vec2(ui.available_width(), 26.)),
-                        )
-                        .on_disabled_hover_text(lang.text(if delete {
-                            Text::GitProtected
-                        } else {
-                            Text::GitBranchBusy
-                        }));
-                    if delete {
-                        let rect = Rect::from_center_size(item.rect.left_center() + vec2(12., 0.), vec2(15., 15.));
-                        crate::ide::svg::paint_icon(
-                            ui,
-                            &mut self.trash,
-                            app_assets::icon!("layout/panels/bottom/trash.svg"),
-                            16.,
-                            rect,
-                            color.danger,
-                        );
-                    }
-                    if item.clicked_by(PointerButton::Primary) {
-                        item.surrender_focus()
-                    }
-                    if item.clicked() {
-                        self.select(index, base.clone(), current)
-                    }
-                }
-            });
-            if let Some(side) = side
-                && ui.input(|i| {
+            .frame(frame(ui))
+            .gap(14.)
+            .width(240.)
+            .layout(egui::Layout::top_down(egui::Align::Min))
+            .show(|ui| self.actions(ui, lang, &base, current, keyboard));
+            if let Some(side) = side {
+                let popup = side.response.rect;
+                if ui.input(|i| {
                     i.pointer.any_click()
                         && i.pointer
                             .interact_pos()
-                            .is_some_and(|p| !side.response.rect.contains(p) && !ui.max_rect().expand(8.).contains(p))
-                })
-            {
-                self.close = true;
+                            .is_some_and(|p| !popup.contains(p) && !ui.max_rect().expand(8.).contains(p))
+                }) {
+                    self.close = true;
+                }
+                if self.submenu.is_some() {
+                    self.track_pointer(ui, rect, popup, keyboard);
+                }
             }
         } else {
             self.submenu = None;
         }
     }
 
-    fn enabled(index: usize, base: &Branch, current: Option<&str>) -> bool {
-        let active = current == Some(&base.name);
-        match index {
-            0 => active || !base.occupied,
-            3 => !active && !base.occupied && !matches!(base.name.as_str(), "main" | "master" | "trunk"),
-            _ => true,
+    fn hover_row(&mut self, ui: &Ui, branch: &Branch, pos: usize) {
+        let now = ui.input(|i| i.time);
+        if self.hover.as_ref().is_none_or(|(name, _)| name != &branch.name) {
+            self.hover = Some((branch.name.clone(), now + 0.18));
         }
-    }
-    fn select(&mut self, index: usize, base: Branch, current: Option<&str>) {
-        if !Self::enabled(index, &base, current) {
+        let Some((_, deadline)) = &self.hover else { return };
+        if self.submenu.as_ref() == Some(branch) {
             return;
         }
-        let operation = match index {
-            0 => Operation::Pull,
-            1 => Operation::Push,
-            2 => return self.create(Some(base.name), base.oid),
-            _ => Operation::Delete(Scope::Local),
-        };
-        self.remote = Some(Target {
-            operation,
-            source: base,
-        });
-        self.close = true;
+        if now >= *deadline {
+            self.item = Action::New;
+            self.submenu = Some(branch.clone());
+            self.cursor = pos;
+            self.highlight = false;
+            self.leave_at = None;
+            ui.ctx().request_repaint();
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(*deadline - now));
+        }
     }
 
-    fn row(&mut self, ui: &mut Ui, lang: Language, branch: &Branch, current: Option<&str>, pos: usize) -> Option<Rect> {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), egui::Sense::hover());
+    fn track_pointer(&mut self, ui: &Ui, row: Rect, popup: Rect, keyboard: bool) {
+        let (now, pointer) = ui.input(|i| (i.time, i.pointer.hover_pos()));
+        let bridge = row
+            .with_min_x(row.left().min(popup.right()))
+            .with_max_x(row.right().max(popup.left()));
+        if keyboard || pointer.is_some_and(|p| bridge.contains(p) || popup.contains(p)) {
+            self.leave_at = None;
+        } else {
+            let deadline = *self.leave_at.get_or_insert(now + 0.2);
+            if now >= deadline {
+                self.submenu = None;
+                self.leave_at = None;
+                ui.ctx().request_repaint();
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(deadline - now));
+            }
+        }
+    }
+
+    fn row(&mut self, ui: &mut Ui, lang: Language, branch: &Branch, current: Option<&str>, pos: usize) -> (Rect, bool) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), egui::Sense::hover());
         let actions = Rect::from_min_max(egui::pos2(rect.right() - 26., rect.top()), rect.max);
         let main = Rect::from_min_max(rect.min, actions.left_bottom());
         let id = ui.scope_id().with(&branch.name);
@@ -325,9 +336,14 @@ impl Menu {
         if hover && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
             self.highlight = false;
         }
-        if hover || self.highlight && self.cursor == pos || name.has_focus() || arrow.has_focus() {
+        let selected = hover
+            || self.submenu.as_ref() == Some(branch)
+            || self.highlight && self.cursor == pos
+            || name.has_focus()
+            || arrow.has_focus();
+        if selected {
             ui.painter()
-                .rect_filled(rect, 4., Accent::of(ui.ctx()).gamma_multiply(0.16));
+                .rect_filled(rect, 5., Accent::of(ui.ctx()).gamma_multiply(0.16));
         }
         let icon = if current == Some(&branch.name) { "✓" } else { "" };
         ui.painter().text(
@@ -337,13 +353,15 @@ impl Menu {
             egui::FontId::proportional(15.),
             Accent::of(ui.ctx()),
         );
-        ui.painter().text(
-            actions.center(),
-            egui::Align2::CENTER_CENTER,
-            "›",
-            egui::FontId::proportional(19.),
-            Palette::of(ui.ctx()).foreground,
-        );
+        if selected {
+            ui.painter().text(
+                actions.center(),
+                egui::Align2::CENTER_CENTER,
+                "›",
+                egui::FontId::proportional(19.),
+                Palette::of(ui.ctx()).foreground,
+            );
+        }
         name.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, current == Some(&branch.name), &branch.name)
         });
@@ -372,15 +390,12 @@ impl Menu {
             if arrow.clicked_by(PointerButton::Primary) {
                 arrow.surrender_focus();
             }
-            self.item = 2;
+            self.item = Action::New;
             self.cursor = pos;
-            self.submenu = if self.submenu.as_ref() == Some(branch) {
-                None
-            } else {
-                Some(branch.clone())
-            };
+            self.submenu = Some(branch.clone());
+            self.leave_at = None;
         }
-        (self.submenu.as_ref() == Some(branch)).then_some(rect)
+        (rect, hover)
     }
 
     fn form(&mut self, ui: &mut Ui, lang: Language, data: &Snapshot, rows: &[Branch]) {

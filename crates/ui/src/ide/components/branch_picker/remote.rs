@@ -14,17 +14,6 @@ pub(crate) struct Remote {
     message: Option<Text>,
     waiting: bool,
     pub cancel: bool,
-    icons: [Option<egui::TextureHandle>; 3],
-}
-
-fn counts(data: &Snapshot) -> [String; 2] {
-    if data.upstream.is_none() {
-        return ["–".into(), "–".into()];
-    }
-    match data.ahead_behind {
-        Some((up, down)) => [down.to_string(), up.to_string()],
-        None => ["?".into(), "?".into()],
-    }
 }
 
 impl Remote {
@@ -33,9 +22,11 @@ impl Remote {
         self.message = Some(reason)
     }
     pub fn begin(&mut self, target: Target) {
+        self.start(Job::Options(target));
+    }
+    pub(super) fn start(&mut self, job: Job) {
         *self = Self {
-            icons: std::mem::take(&mut self.icons),
-            job: Some(Job::Options(target)),
+            job: Some(job),
             waiting: true,
             ..Default::default()
         };
@@ -56,6 +47,7 @@ impl Remote {
                 self.message = Some(Text::GitPushed);
                 self.options = None;
             }
+            Ok(Reply::Fetched) => {}
             Ok(Reply::Pulled) => {
                 self.message = Some(Text::GitPulled);
                 self.options = None;
@@ -75,99 +67,7 @@ impl Remote {
             }
         }
     }
-    pub fn footer(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>, busy: bool) -> bool {
-        let mut refresh = false;
-        if let Some(data) = data {
-            let [down, up] = counts(data);
-            let hint = data.upstream.as_deref().unwrap_or(lang.text(Text::GitNoTracking));
-            for (slot, action, count, key, icon) in [
-                (
-                    0,
-                    None,
-                    String::new(),
-                    Text::RefreshExplorer,
-                    app_assets::icon!("layout/status-bar/git-refresh.svg"),
-                ),
-                (
-                    1,
-                    Some(Operation::Pull),
-                    down,
-                    Text::GitPull,
-                    app_assets::icon!("layout/status-bar/git-incoming.svg"),
-                ),
-                (
-                    2,
-                    Some(Operation::Push),
-                    up,
-                    Text::GitPush,
-                    app_assets::icon!("layout/status-bar/git-outgoing.svg"),
-                ),
-            ] {
-                let label = lang.text(key);
-                let enabled = !busy && (action.is_none() || data.head.is_some() && data.branch.is_some());
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                let muted = app_design::theme::Palette::of(ui.ctx()).muted;
-                let galley = ui.painter().layout_no_wrap(count.clone(), font, muted);
-                let size = egui::vec2((galley.size().x + 19.).max(22.), 22.);
-                let button = ui
-                    .add_enabled(enabled, Button::new("").frame(false).min_size(size))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(if action.is_some() {
-                        format!("{label} · {hint}")
-                    } else {
-                        label.to_owned()
-                    })
-                    .on_disabled_hover_text(lang.text(if busy {
-                        Text::GitBusy
-                    } else if data.head.is_none() {
-                        Text::GitUnborn
-                    } else {
-                        Text::GitDetached
-                    }));
-                button.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} {count}").trim_end())
-                });
-                let color = if button.hovered() || button.has_focus() {
-                    let palette = app_design::theme::Palette::of(ui.ctx());
-                    ui.painter().rect_filled(button.rect, 4., palette.control_hover);
-                    palette.foreground
-                } else {
-                    muted
-                };
-                let center = button.rect.center();
-                if action.is_some() {
-                    let pos = egui::pos2(button.rect.left() + 2., center.y - galley.size().y / 2.);
-                    ui.painter().galley_with_override_text_color(pos, galley, color);
-                }
-                let side = if action.is_some() { 12. } else { 15. };
-                let rect = egui::Rect::from_center_size(
-                    if action.is_some() {
-                        egui::pos2(button.rect.right() - 8., center.y)
-                    } else {
-                        center
-                    },
-                    egui::vec2(side, side),
-                );
-                crate::ide::svg::paint_icon(ui, &mut self.icons[slot], icon, 16., rect, color);
-                if button.clicked_by(PointerButton::Primary) {
-                    button.surrender_focus()
-                }
-                if button.clicked() {
-                    if let Some(op) = action {
-                        if let Some(target) = Target::active(data, op) {
-                            self.begin(target)
-                        }
-                    } else {
-                        refresh = true
-                    }
-                }
-            }
-        }
-        self.dialog(ui, lang, data);
-        refresh
-    }
-
-    fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
+    pub(in crate::ide) fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
         if self.options.is_none() && self.message.is_none() && !self.waiting {
             return;
         }
@@ -213,7 +113,6 @@ impl Remote {
         });
         if modal.should_close() || modal.inner {
             *self = Self {
-                icons: std::mem::take(&mut self.icons),
                 cancel: self.waiting,
                 ..Default::default()
             };
@@ -331,30 +230,4 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
         })
     });
     button.clicked() && !button.double_clicked() && !button.triple_clicked() && (pointer || key)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unknown_is_distinct_from_zero_and_untracked() {
-        let mut s = Snapshot {
-            operation_pending: false,
-            repository: app_git::Repository {
-                root: ".".into(),
-                git_dir: ".".into(),
-                common_dir: ".".into(),
-            },
-            head: None,
-            branch: None,
-            upstream: None,
-            ahead_behind: None,
-            changes: vec![],
-        };
-        assert_eq!(counts(&s), ["–", "–"]);
-        s.upstream = Some("team/main".into());
-        assert_eq!(counts(&s), ["?", "?"]);
-        s.ahead_behind = Some((0, 3));
-        assert_eq!(counts(&s), ["3", "0"]);
-    }
 }

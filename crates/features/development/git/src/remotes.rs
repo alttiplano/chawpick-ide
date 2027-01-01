@@ -42,6 +42,7 @@ pub struct Options {
 
 #[derive(PartialEq, Eq)]
 pub enum Job {
+    Fetch(Branch, crate::Upstream),
     Options(Target),
     Pull(Options),
     Review(Options),
@@ -49,6 +50,7 @@ pub enum Job {
 }
 
 pub enum Reply {
+    Fetched,
     Options(Options),
     Pulled,
     Reviewed(Review),
@@ -121,6 +123,7 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
     let git = Git::new(project, cancelled)?;
     match job {
+        Job::Fetch(branch, upstream) => fetch(&git, &data, &branch, &upstream),
         Job::Options(target) => options(&git, &data, target).map(Reply::Options),
         Job::Review(choice) => prepare(&git, &data, choice).map(Reply::Reviewed),
         Job::Confirm(plan) => confirm(&git, &data, plan, read),
@@ -138,6 +141,31 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
             )
         }
     }
+}
+
+fn fetch(git: &impl ReadGit, data: &Snapshot, branch: &Branch, expected: &crate::Upstream) -> Result<Reply> {
+    let root = &data.repository.root;
+    let listing = crate::branches::listing(git, root, &format!("refs/heads/{}", branch.name))?;
+    let upstream = listing.upstreams.get(&branch.name).ok_or(Error::Changed)?;
+    if !listing.rows.contains(branch) || upstream != expected {
+        return Err(Error::Changed);
+    }
+    // Limit the update to the selected remote-tracking ref, even with a broad fetch refspec.
+    let spec = format!("{}:refs/remotes/{}", upstream.source, upstream.reference);
+    git.read(
+        root,
+        &[
+            "fetch",
+            "--no-prune",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--refmap=",
+            &upstream.remote,
+            &spec,
+        ],
+    )?;
+    Ok(Reply::Fetched)
 }
 
 fn blocked(data: &Snapshot) -> bool {

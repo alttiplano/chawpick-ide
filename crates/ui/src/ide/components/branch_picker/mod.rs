@@ -11,6 +11,7 @@ pub(crate) struct Picker {
     pub publish: bool,
     pub remote: remote::Remote,
     pub setup: setup::Setup,
+    icon: Option<egui::TextureHandle>,
     active: Option<Id>,
     menu: menu::Menu,
     pub action: Option<app_git::Switch>,
@@ -21,6 +22,13 @@ pub(crate) struct Picker {
 }
 
 impl Picker {
+    pub fn listed(&mut self, result: Result<app_git::BranchListing, Error>) {
+        self.rows = Some(result.map(|listing| {
+            self.menu.upstreams = listing.upstreams;
+            listing.rows
+        }));
+    }
+
     pub fn set_tracking(&mut self, rows: Vec<app_git::remotes::Tracking>) {
         self.menu.tracking = rows;
     }
@@ -42,11 +50,16 @@ impl Picker {
         let name = data.branch.as_deref().unwrap_or(lang.text(Text::GitDetached));
         let palette = Palette::of(ui.ctx());
         let color = palette.muted;
+        ui.add(
+            egui::Label::new(egui::RichText::new(lang.text(Text::GitFooter)).color(color))
+                .selectable(false)
+                .sense(egui::Sense::hover()),
+        );
         let mut job =
             egui::text::LayoutJob::simple_singleline(name.into(), egui::TextStyle::Body.resolve(ui.style()), color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().clamp(30., 192.) - 8.);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width().clamp(54., 192.) - 34.);
         let text = ui.painter().layout_job(job);
-        let (_, rect) = ui.allocate_space(vec2((text.size().x.ceil() + 8.).max(22.), 22.));
+        let (_, rect) = ui.allocate_space(vec2(text.size().x.ceil() + 34., 22.));
         let trigger = ui.scope_id().with("branch-picker");
         if ui.memory(|m| m.has_focus(trigger)) {
             ui.input_mut(|i| {
@@ -67,13 +80,21 @@ impl Picker {
             .interact(rect, trigger, egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-        let active = button.hovered() || button.has_focus();
+        let active = button.hovered() || button.has_focus() || self.open(ui.ctx());
         if active {
             ui.painter().rect_filled(rect, 4., palette.control_hover);
         }
         ui.painter().galley_with_override_text_color(
-            rect.center() - text.size() / 2.,
+            rect.left_center() + vec2(5., -text.size().y / 2.),
             text,
+            if active { palette.foreground } else { color },
+        );
+        crate::ide::svg::paint_icon(
+            ui,
+            &mut self.icon,
+            app_assets::icon!("layout/panels/explorer/source-control.svg"),
+            16.,
+            egui::Rect::from_center_size(rect.right_center() - vec2(13., 0.), vec2(15., 15.)),
             if active { palette.foreground } else { color },
         );
         let popup = Popup::default_response_id(&button);
@@ -103,7 +124,7 @@ impl Picker {
             self.active = Some(popup);
             self.keyboard = !button.clicked_by(PointerButton::Primary);
             self.error = None;
-            self.menu = menu::Menu::default();
+            self.menu.reset();
             self.menu.focus = self.keyboard;
             self.rows = None;
         }
@@ -112,9 +133,10 @@ impl Picker {
         if self.active == Some(popup) && self.open(ui.ctx()) {
             if escape && self.menu.back() {
                 ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+                self.keyboard = true;
                 escape = false;
             }
-            if ui.input(|i| i.pointer.any_click()) {
+            if ui.input(|i| i.pointer.any_click() || i.pointer.delta() != egui::Vec2::ZERO) {
                 self.keyboard = false;
             }
             if ui.input(|i| {
@@ -134,9 +156,11 @@ impl Picker {
                     egui::PopupCloseBehavior::CloseOnClickOutside
                 })
                 .layout(Layout::top_down(Align::Min))
-                .width(258.)
+                .frame(menu::frame(ui))
+                .width(268.)
                 .show(|ui| {
-                    ui.set_width(246.);
+                    ui.set_width(252.);
+                    ui.spacing_mut().item_spacing.y = 2.;
                     if self.busy {
                         ui.label(lang.text(Text::GitBusy));
                         return;
@@ -161,6 +185,9 @@ impl Picker {
                         }
                     }
                 });
+            if let Some(job) = self.menu.fetch.take() {
+                self.remote.start(job);
+            }
             if let Some(target) = self.menu.remote.take() {
                 self.remote.begin(target);
             }
@@ -175,10 +202,10 @@ impl Picker {
             if !Popup::is_id_open(ui.ctx(), popup) {
                 self.rows = None;
                 self.active = None;
-                self.menu.tracking = Vec::new();
                 if (escape || self.menu.close) && self.keyboard && self.setup.job.is_none() {
                     button.request_focus();
                 }
+                self.menu.reset();
             }
         }
         refresh

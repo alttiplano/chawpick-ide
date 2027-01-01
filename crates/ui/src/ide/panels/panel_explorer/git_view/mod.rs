@@ -249,6 +249,7 @@ impl GitView {
                 ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
                     self.changes
                         .show(ui, language, data, icons, self.partial_watch, self.graph.expanded);
+                    self.refresh |= std::mem::take(&mut self.changes.refresh);
                     let id = eframe::egui::Id::unique((
                         "git-message",
                         tree.root().id(),

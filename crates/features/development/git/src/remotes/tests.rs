@@ -293,3 +293,48 @@ fn two_cached_candidates_exclude_symbolic_heads_and_never_contact_server() {
     assert!(rows.iter().all(|r| r.name == "a/b"));
     assert_ne!(rows[0].reference, rows[1].reference);
 }
+
+#[test]
+fn manual_fetch_is_scoped_to_the_reviewed_tracking_ref() {
+    struct Fetch(RefCell<Vec<Vec<String>>>);
+    impl ReadGit for Fetch {
+        fn read(&self, _: &Path, args: &[&str]) -> Result<Vec<u8>> {
+            if args[0] == "for-each-ref" {
+                return Ok(b"refs/heads/topic\0abc\x001\0refs/remotes/team/base\0team\0refs/heads/base\0ahead 2, behind 3\nrefs/heads/other\0def\x000\0refs/remotes/team/other\0team\0refs/heads/other\0gone\nrefs/heads/local\0abc\x000\0\0\0\0\n".to_vec());
+            }
+            self.0.borrow_mut().push(args.iter().map(|s| s.to_string()).collect());
+            Ok(vec![])
+        }
+    }
+    let git = Fetch(Default::default());
+    let data = sample();
+    let list = crate::branches::listing(&git, &data.repository.root, "refs/heads/").unwrap();
+    assert_eq!(list.upstreams["other"].counts, None);
+    assert!(!list.upstreams.contains_key("local"));
+    let mut upstream = list.upstreams["topic"].clone();
+    assert_eq!(upstream.counts, Some((2, 3)));
+    assert!(matches!(
+        fetch(&git, &data, &list.rows[0], &upstream),
+        Ok(Reply::Fetched)
+    ));
+    upstream.remote = "other".into();
+    assert!(matches!(
+        fetch(&git, &data, &list.rows[0], &upstream),
+        Err(Error::Changed)
+    ));
+    let log = git.0.borrow();
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        log[0],
+        [
+            "fetch",
+            "--no-prune",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--refmap=",
+            "team",
+            "refs/heads/base:refs/remotes/team/base"
+        ]
+    );
+}

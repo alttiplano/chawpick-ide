@@ -98,10 +98,7 @@ impl StatusBar {
                             view.refresh |= view.picker.trigger(ui, language, data);
                         });
                     }
-                    view.refresh |= view
-                        .picker
-                        .remote
-                        .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
+                    view.picker.remote.dialog(&mut left, language, data.map(|d| d.as_ref()));
                     view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
                     let missing = matches!(view.status, Some(Err(app_git::Error::MissingGit)));
                     if missing {

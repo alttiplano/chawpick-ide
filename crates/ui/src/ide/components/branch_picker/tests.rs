@@ -220,8 +220,8 @@ fn branch_actions_open_only_a_destination_and_protect_current() {
     use app_git::remotes::{Operation, Scope};
     for (moves, expected) in [
         (1, Operation::Delete(Scope::Local)),
-        (2, Operation::Pull),
-        (3, Operation::Push),
+        (3, Operation::Pull),
+        (4, Operation::Push),
     ] {
         let window = Window::new(vec2(620., 420.), 1., 1.);
         let mut menu = menu::Menu::default();
@@ -256,38 +256,97 @@ fn branch_actions_open_only_a_destination_and_protect_current() {
 }
 
 #[test]
-fn footer_refresh_is_local_and_counters_open_the_correct_review() {
-    use app_git::remotes::{Job, Operation};
-    let lang = Language::English;
-    let mut data = snapshot();
-    data.upstream = Some("team/main".into());
-    data.ahead_behind = Some((2, 0));
-    for (label, expected) in [
-        (lang.text(Text::RefreshExplorer).to_owned(), None),
-        (format!("{} 0", lang.text(Text::GitPull)), Some(Operation::Pull)),
-        (format!("{} 2", lang.text(Text::GitPush)), Some(Operation::Push)),
-    ] {
-        let w = Window::new(vec2(520., 380.), 1., 1.);
-        let mut remote = remote::Remote::default();
-        let mut refresh = false;
-        let mut draw = |events| {
-            w.frame(events, |ui| {
-                ui.horizontal(|ui| {
-                    refresh |= remote.footer(ui, lang, Some(&data), false);
-                });
-            })
-        };
-        let pos = find(&draw(vec![]), &label).rect.center();
-        for down in [true, false] {
-            draw(pointer(pos, Some(down)));
-        }
-        assert_eq!(refresh, expected.is_none());
-        match remote.job {
-            Some(Job::Options(target)) => assert_eq!(Some(target.operation), expected),
-            None => assert!(expected.is_none()),
-            _ => panic!("unexpected write or confirmation"),
+fn hovering_anywhere_on_a_branch_opens_its_actions_and_crossing_the_gap_keeps_them_open() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for lang in Language::ALL {
+            let window = Window::new(crate::MIN_SIZE, 1., 1.);
+            window.set_theme(theme);
+            let mut p = Picker::default();
+            let data = snapshot();
+            let draw = |p: &mut Picker, time, events| {
+                window.run_at(time, events, |ui| {
+                    ui.add_space(360.);
+                    ui.horizontal(|ui| {
+                        p.trigger(ui, lang, &data);
+                    });
+                })
+            };
+            let first = draw(&mut p, 0., vec![]);
+            let icon = find(&first.widgets, "main").rect.right_center() - vec2(13., 0.);
+            draw(&mut p, 0.1, pointer(icon, Some(true)));
+            draw(&mut p, 0.2, pointer(icon, Some(false)));
+            p.rows = Some(Ok(rows()));
+            p.menu.upstreams.insert(
+                "dev".into(),
+                app_git::Upstream {
+                    reference: "team/dev".into(),
+                    remote: "team".into(),
+                    source: "refs/heads/dev".into(),
+                    counts: Some((0, 3)),
+                },
+            );
+            draw(&mut p, 0.3, vec![]);
+            draw(&mut p, 0.35, vec![]);
+            let list = draw(&mut p, 0.4, vec![]);
+            let row = find(&list.widgets, "dev").rect;
+            let pos = row.left_center() + vec2(32., 0.);
+            draw(&mut p, 0.5, pointer(pos, None));
+            let hovered = draw(&mut p, 0.51, vec![]);
+            assert_eq!(hovered.cursor, egui::CursorIcon::PointingHand, "row {row:?}");
+            assert!(!p.menu.nested());
+            draw(&mut p, 0.7, vec![]);
+            assert!(p.menu.nested());
+            draw(&mut p, 0.75, vec![]);
+            let panel = draw(&mut p, 0.8, vec![]);
+            let pull = find(&panel.widgets, lang.text(Text::GitSwitchPull)).rect;
+            let delete = find(&panel.widgets, lang.text(Text::GitDelete)).rect;
+            assert!(window.screen().contains_rect(delete) && delete.left() > row.right());
+            let dots: Vec<_> = panel
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Circle(c) if c.radius == 3. => Some(c.center),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(dots.len(), 1);
+            assert!(pull.contains(dots[0]));
+            let gap = egui::pos2(pull.left() - 10., pos.y);
+            draw(&mut p, 0.9, pointer(gap, None));
+            draw(&mut p, 1.3, vec![]);
+            assert!(p.menu.nested());
+            draw(&mut p, 1.4, pointer(delete.center(), None));
+            draw(&mut p, 1.7, vec![]);
+            assert!(p.menu.nested() && p.action.is_none() && p.remote.job.is_none());
+            let fetch = find(&panel.widgets, lang.text(Text::GitFetch)).rect.center();
+            draw(&mut p, 1.8, pointer(fetch, Some(true)));
+            draw(&mut p, 1.9, pointer(fetch, Some(false)));
+            assert!(matches!(p.remote.job,Some(app_git::remotes::Job::Fetch(ref b,_)) if b.name=="dev"));
         }
     }
+}
+
+#[test]
+fn current_branch_hides_delete_and_untracked_fetch_does_nothing() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut menu = menu::Menu::default();
+    let lang = Language::English;
+    let mut draw = |events| {
+        window.frame(events, |ui| {
+            ui.set_width(245.);
+            menu.show(ui, lang, &snapshot(), &rows(), true);
+        })
+    };
+    draw(vec![]);
+    draw(stroke(Key::ArrowRight));
+    let widgets = draw(vec![]);
+    find(&widgets, lang.text(Text::GitPull));
+    assert!(!widgets.iter().any(|w| w.text == lang.text(Text::GitDelete)));
+    let fetch = find(&widgets, lang.text(Text::GitFetch)).rect.center();
+    for down in [true, false] {
+        draw(pointer(fetch, Some(down)));
+    }
+    assert!(menu.fetch.is_none() && menu.remote.is_none());
 }
 
 #[test]

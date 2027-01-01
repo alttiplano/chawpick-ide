@@ -23,7 +23,7 @@ const BATCH: Duration = Duration::from_millis(150);
 struct Reading {
     version: Option<String>,
     tracking: Vec<app_git::remotes::Tracking>,
-    branches: Option<Result<Vec<app_git::Branch>, Error>>,
+    branches: Option<Result<app_git::BranchListing, Error>>,
     status: Result<GitStatus, Error>,
     monitor: Option<Monitor>,
 }
@@ -162,6 +162,9 @@ impl Coordinator {
                 view.picker.remote.committed = result.commit;
             }
             if let Some(reply) = result.remote {
+                if matches!(reply, Ok(app_git::remotes::Reply::Fetched)) {
+                    view.picker.rows = None;
+                }
                 view.picker.remote.finish(reply);
                 self.reconcile = std::mem::take(&mut self.switching);
                 view.refresh = true;
@@ -214,7 +217,7 @@ impl Coordinator {
             self.monitor = result.monitor;
             if let Some(rows) = result.branches {
                 view.picker.setup.version = result.version;
-                view.picker.rows = Some(rows);
+                view.picker.listed(rows);
                 view.picker.set_tracking(result.tracking);
             }
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);

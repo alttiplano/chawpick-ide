@@ -1,7 +1,7 @@
 mod branches;
 pub mod history;
 pub mod remotes;
-pub use branches::{Branch, Switch, branches};
+pub use branches::{Branch, BranchListing, Switch, Upstream, branches};
 mod changes;
 mod commits;
 pub use changes::{Action, apply};

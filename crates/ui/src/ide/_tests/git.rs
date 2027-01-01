@@ -391,7 +391,7 @@ fn network_recovery_panel_reopen_and_external_changes_do_not_issue_git_actions()
 }
 
 #[test]
-fn git_controls_stay_apart_at_minimum_width_with_pins_and_large_counts() {
+fn git_footer_is_a_single_target_with_pins_and_large_counts() {
     use app_radar::{History, Metric, Reading};
     let w = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut ide = Ide::default();
@@ -437,27 +437,24 @@ fn git_controls_stay_apart_at_minimum_width_with_pins_and_large_counts() {
         })
     };
     let out = draw(vec![], false);
-    let mut last = 0.;
-    for label in [
-        name,
-        lang.text(Text::RefreshExplorer).into(),
-        format!("{} 987654", lang.text(Text::GitPull)),
-        format!("{} 123456", lang.text(Text::GitPush)),
-    ] {
-        let rect = find(&out.widgets, &label).rect;
-        assert!(rect.left() >= last + 5. && rect.right() < crate::MIN_SIZE.x - 26.);
-        last = rect.right();
-        assert_eq!(
-            draw(pointer(rect.center(), None), false).cursor,
-            eframe::egui::CursorIcon::PointingHand
-        );
-    }
-    let refresh = find(&out.widgets, lang.text(Text::RefreshExplorer)).rect.center();
-    draw(pointer(refresh, None), true);
-    assert_ne!(
-        draw(pointer(refresh, None), true).cursor,
-        eframe::egui::CursorIcon::PointingHand
+    let prefix = find(&out.widgets, lang.text(Text::GitFooter)).rect;
+    let button = find(&out.widgets, &name).rect;
+    assert!(prefix.right() <= button.left() && button.right() < crate::MIN_SIZE.x - 26.);
+    assert!(
+        !out.widgets.iter().any(|w| w.text == lang.text(Text::RefreshExplorer)
+            || w.text.contains("987654")
+            || w.text.contains("123456"))
     );
+    assert_ne!(
+        draw(pointer(prefix.center(), None), false).cursor,
+        egui::CursorIcon::PointingHand
+    );
+    for pos in [
+        button.left_center() + egui::vec2(6., 0.),
+        button.right_center() - egui::vec2(12., 0.),
+    ] {
+        assert_eq!(draw(pointer(pos, None), false).cursor, egui::CursorIcon::PointingHand);
+    }
 }
 
 #[test]
