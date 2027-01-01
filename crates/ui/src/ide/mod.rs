@@ -1,5 +1,6 @@
 mod components;
 mod panels;
+pub(crate) use panels::{Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;
@@ -118,6 +119,9 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn search(&mut self) -> &mut Search {
+        &mut self.panels.explorer.search
+    }
     pub(super) fn notes_context(&self) -> (bool, bool) {
         (self.mini_app.is_some(), self.status_bar.alerts.no_internet)
     }

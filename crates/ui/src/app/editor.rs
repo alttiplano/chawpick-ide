@@ -35,7 +35,7 @@ struct Pending {
 
 pub(super) struct Editor {
     syntax: analysis::Syntax,
-    documents: Session<FileVersion>,
+    pub(super) documents: Session<FileVersion>,
     pub(super) profile: Option<std::path::PathBuf>,
     local: Option<local::Local>,
     external: external::External,

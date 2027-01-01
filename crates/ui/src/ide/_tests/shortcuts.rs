@@ -199,9 +199,10 @@ fn explorer_shortcuts_leave_code_untouched_and_files_takes_keyboard_focus() {
             (ide.workspace.editor_focused(window.context()), action)
         };
         assert!(draw(vec![], true).0);
-        for key in [Key::Num2, Key::Num3] {
-            assert!(draw(primary(key), false).0);
-        }
+        assert!(draw(primary(Key::Num2), false).0);
+        assert!(matches!(draw(primary(Key::Num3), false), (false, None)));
+        assert!(window.context().text_edit_focused());
+        assert!(matches!(draw(vec![Event::Text("query".into())], false), (false, None)));
         assert!(matches!(draw(primary(Key::Num1), false), (false, None)));
         assert!(draw(press(Key::ArrowDown), false).1.is_none());
         assert!(draw(vec![], true).0);

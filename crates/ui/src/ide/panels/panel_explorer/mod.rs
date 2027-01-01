@@ -1,5 +1,7 @@
 mod activity_bar;
 mod project_view;
+mod search_view;
+pub(crate) use search_view::{Search, SearchStatus, Version};
 
 use crate::ide::ProjectAction;
 
@@ -14,12 +16,14 @@ pub(in crate::ide) struct Explorer {
     activity_bar: activity_bar::ActivityBar,
     pub(in crate::ide) shortcuts: [Option<Shortcut>; 3],
     project: project_view::ProjectView,
+    pub(in crate::ide) search: Search,
 }
 
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
         self.project.focus_requested = tab == View::Files;
+        self.search.focus = tab == View::Search;
     }
 
     pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
@@ -63,10 +67,17 @@ impl Explorer {
     ) -> Option<ProjectAction> {
         let heading = match self.activity_bar.show(ui, language, self.shortcuts) {
             View::Files => return self.project.panel(ui, language, tree, icons),
+            View::Search => {
+                self.search.visible = true;
+                View::Search.title()
+            }
             tab => tab.title(),
         };
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);
+        if self.activity_bar.active == View::Search {
+            self.search.show(ui, language, tree, icons);
+        }
         None
     }
 }

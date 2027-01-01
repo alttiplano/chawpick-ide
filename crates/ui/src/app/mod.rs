@@ -5,6 +5,7 @@ mod editor;
 pub(super) mod profile;
 mod project;
 mod restart;
+mod search;
 mod terminal;
 pub(super) mod voice;
 
@@ -26,6 +27,7 @@ pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    search: search::Coordinator,
     terminals: terminal::Terminals,
     editor: editor::Editor,
     expired: bool,
@@ -82,6 +84,7 @@ impl App {
             launch,
             ide: Ide::default(),
             project: app_project::Session::with_executor(&executor, wake()),
+            search: search::Coordinator::new(&executor, wake()),
             terminals: terminal::Terminals::new(&executor, wake()),
             expired: false,
             update_restart_allowed: false,
@@ -152,6 +155,7 @@ impl App {
             return false;
         }
         if had_session && self.account.session().is_none() {
+            self.search.reset();
             self.restart.cancel_wait();
             if self.editor.protected() || self.terminals.protected() {
                 self.expired = true;
@@ -296,7 +300,15 @@ impl App {
         if self.account.session().is_some() {
             self.terminals.schedule_cli_checks(ui.ctx());
         }
+        self.search.begin(self.ide.search(), self.project.tree());
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.search.update(
+            ui.ctx(),
+            self.ide.search(),
+            self.project.tree(),
+            &self.editor.documents,
+            std::time::Instant::now(),
+        );
         self.terminals
             .set_history(self.preference_store.preferences().terminal_history, self.language);
         self.terminals.dispatch(ui.ctx());
