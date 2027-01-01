@@ -1,5 +1,6 @@
 use super::Version;
 use crate::ide::file_icons::{self, Icons};
+use crate::ide::{OpenMode, ProjectAction, SearchTarget};
 use app_design::theme::{Accent, Palette};
 use app_search::{FileHits, Hit};
 use eframe::egui::{self, Align2, Key, Rect, Sense, Ui, vec2};
@@ -37,9 +38,9 @@ impl List {
         }
     }
 
-    fn keyboard(&mut self, ui: &Ui, focus: &egui::Response, files: &[FileHits<Version>]) {
+    fn keyboard(&mut self, ui: &Ui, focus: &egui::Response, files: &[FileHits<Version>]) -> Option<OpenMode> {
         if !focus.has_focus() {
-            return;
+            return None;
         }
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
@@ -65,6 +66,10 @@ impl List {
             .into_iter()
             .find(|k| i.consume_key(egui::Modifiers::NONE, *k))
         });
+        // The first arrow can arrive before egui applies the focus lock.
+        if key.is_some() {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         let (file, slot) = self.rows[self.selected];
         let closed = self.collapsed.contains(&file);
         match key {
@@ -77,11 +82,13 @@ impl List {
             Some(Key::Enter | Key::Space) if slot == 0 => self.toggle(file, files[file].hits.len()),
             Some(Key::ArrowLeft) if !closed => self.toggle(file, files[file].hits.len()),
             Some(Key::ArrowRight) if closed => self.toggle(file, files[file].hits.len()),
-            _ => return,
+            Some(Key::Enter) => return Some(OpenMode::Pin),
+            _ => return None,
         }
         let stride = row_height(ui) + ui.spacing().item_spacing.y;
         let top = self.selected as f32 * stride;
         self.offset = self.offset.max(top + stride - ui.available_height()).min(top);
+        None
     }
 
     pub(super) fn show(
@@ -90,10 +97,10 @@ impl List {
         root: app_project::NodeId,
         files: &[FileHits<Version>],
         icons: &mut Icons,
-    ) {
+    ) -> Option<ProjectAction> {
         let id = ui.scope_id().with(("search-results", root));
         let focus = ui.interact(ui.available_rect_before_wrap(), id, Sense::focusable_noninteractive());
-        self.keyboard(ui, &focus, files);
+        let mut mode = self.keyboard(ui, &focus, files);
         let height = row_height(ui);
         icons.begin(ui);
         let mut clicked = None;
@@ -116,6 +123,13 @@ impl List {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if r.clicked_by(egui::PointerButton::Primary) {
                         clicked = Some(index);
+                        if slot != 0 {
+                            // egui can count the preceding tab click as part of a triple click.
+                            let repeated = index == self.selected
+                                && (r.double_clicked_by(egui::PointerButton::Primary)
+                                    || r.triple_clicked_by(egui::PointerButton::Primary));
+                            mode = Some(if repeated { OpenMode::Pin } else { OpenMode::Preview });
+                        }
                     }
                     if self.selected == index && focus.has_focus() {
                         ui.painter()
@@ -143,10 +157,25 @@ impl List {
             let (file, slot) = self.rows[index];
             if slot == 0 {
                 self.toggle(file, files[file].hits.len());
+                focus.surrender_focus();
+            } else {
+                focus.request_focus();
             }
-            focus.surrender_focus();
             ui.ctx().request_repaint();
         }
+        let mode = mode?;
+        let (file, slot) = self.rows[self.selected];
+        let group = &files[file];
+        let hit = group.hits.get(slot.checked_sub(1)?)?;
+        Some(ProjectAction::OpenMatch(
+            Box::new(SearchTarget {
+                project: root,
+                relative: group.path.clone(),
+                version: group.version,
+                range: hit.range.clone(),
+            }),
+            mode,
+        ))
     }
 }
 

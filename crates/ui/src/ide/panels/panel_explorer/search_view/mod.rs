@@ -72,10 +72,10 @@ impl Search {
         language: Language,
         tree: Option<&app_project::Tree>,
         icons: &mut Icons,
-    ) {
+    ) -> Option<crate::ide::ProjectAction> {
         let Some(tree) = tree else {
             ui.label(language.text(Text::SearchFolder));
-            return;
+            return None;
         };
         self.field(ui, language, tree.root().id());
         if self.changed {
@@ -83,8 +83,9 @@ impl Search {
         }
         self.summary(ui, language);
         if !self.files.is_empty() {
-            self.list.show(ui, tree.root().id(), &self.files, icons);
+            return self.list.show(ui, tree.root().id(), &self.files, icons);
         }
+        None
     }
 
     fn field(&mut self, ui: &mut Ui, language: Language, root: app_project::NodeId) {
@@ -99,7 +100,10 @@ impl Search {
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
         {
             let results = ui.scope_id().with(("search-results", root));
-            ui.memory_mut(|m| m.request_focus(results));
+            ui.memory_mut(|m| {
+                m.move_focus(egui::FocusDirection::None);
+                m.request_focus(results);
+            });
         }
         let height = (ui.text_style_height(&egui::TextStyle::Body) + 10.).max(28.);
         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));

@@ -20,6 +20,11 @@ fn open_documents<'a>(
     documents: &'a Documents,
 ) -> impl Iterator<Item = (&'a Path, &'a app_editor::Document)> {
     documents.iter().filter_map(move |d| {
+        // A newly opened, untouched preview still represents the disk source.
+        // Restarting here would remove the row between a click and a double click.
+        if d.is_saved() && d.revision() == 0 {
+            return None;
+        }
         let path = d.path().strip_prefix(tree.root_path()).ok()?;
         Some((path, d))
     })

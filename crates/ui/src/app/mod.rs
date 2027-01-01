@@ -248,7 +248,12 @@ impl App {
         connectivity: OsConnectivity,
     ) -> Option<Clicked> {
         let code_size = self.preference_store.preferences().typography.code.size;
+        let jump = self.editor.take_match(self.project.tree()).unwrap_or_else(|()| {
+            self.ide.search().changed = true;
+            None
+        });
         let mut editor = self.editor.view(code_size);
+        editor.jump = jump;
         editor.blocked |= self.terminals.prompting();
         self.ide.show(
             ui,

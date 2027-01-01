@@ -876,3 +876,267 @@ fn returning_from_a_shorter_tab_preserves_scroll_with_the_caret_offscreen() {
         }
     }
 }
+
+#[test]
+fn project_match_waits_for_nested_file_then_checks_the_live_revision() {
+    use std::path::Path;
+    let root = project_tempdir();
+    let relative = Path::new("src/sample.rs");
+    let path = root.path().join(relative);
+    let mut project = app_project::Session::default();
+    load_project(&mut project, root.path());
+    std::fs::create_dir(root.path().join("src")).unwrap();
+    std::fs::write(&path, "\u{feff}中😀é\r\nhit hit").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    editor.poll(&project);
+    let tree = project.tree().unwrap();
+    let file = tree.files().request(relative).unwrap();
+    let disk = Version::Disk(file.read(|| false).unwrap().version);
+    let target = |version, range| {
+        Box::new(SearchTarget {
+            project: file.project(),
+            relative: relative.into(),
+            version,
+            range,
+        })
+    };
+    assert!(tree.find_path(&path).is_none());
+    editor.open_match(file.clone(), OpenMode::Preview, target(disk, 9..12));
+    assert_eq!(editor.take_match(project.tree()), Ok(None));
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    assert_eq!(editor.take_match(project.tree()), Ok(Some(9..12)));
+    assert_eq!(editor.take_match(project.tree()), Ok(None));
+    let doc = editor.documents.active().unwrap();
+    assert!(doc.has_bom());
+    assert_eq!(doc.text_range(9..12).unwrap(), "hit");
+    assert_eq!(editor.preview, Some(doc.id()));
+    let id = doc.id();
+    editor.open_match(file.clone(), OpenMode::Pin, target(disk, 5..8));
+    assert!(editor.focus && editor.preview.is_none());
+    assert_eq!(editor.take_match(project.tree()), Ok(Some(5..8)));
+    let doc = editor.documents.active_mut().unwrap();
+    doc.replace(0..0, "!");
+    let version = Version::Editor(id, doc.revision());
+    editor.open_match(file.clone(), OpenMode::Preview, target(version, 10..13));
+    assert_eq!(editor.take_match(project.tree()), Ok(Some(10..13)));
+    editor.open_match(file.clone(), OpenMode::Preview, target(version, 10..13));
+    editor.documents.active_mut().unwrap().replace(0..0, "?");
+    assert!(editor.take_match(project.tree()).is_err());
+    let doc = editor.documents.active().unwrap();
+    assert_eq!(doc.text_range(0..2).unwrap(), "?!");
+    assert!(!doc.is_saved());
+}
+
+#[test]
+fn late_pinned_result_never_replaces_the_latest_project_match() {
+    let dir = project_tempdir();
+    let mut project = app_project::Session::default();
+    for path in ["a", "b"] {
+        std::fs::write(dir.path().join(path), "hit hit").unwrap();
+    }
+    load_project(&mut project, dir.path());
+    let mut editor = Editor::new(&Executor::default(), || {});
+    editor.poll(&project);
+    let tree = project.tree().unwrap();
+    let mut start = |name: &str, range| {
+        let file = tree.files().request(name.as_ref()).unwrap();
+        let contents = file.read(|| false).unwrap();
+        let version = contents.version;
+        let (tx, result) = mpsc::channel();
+        editor.pending.push(Pending {
+            file: file.clone(),
+            mode: OpenMode::Preview,
+            foreground: false,
+            result,
+            _task: editor.executor.group(Priority::Interactive, 1),
+        });
+        editor.open_match(
+            file,
+            OpenMode::Pin,
+            Box::new(SearchTarget {
+                project: tree.root().id(),
+                relative: name.into(),
+                version: Version::Disk(version),
+                range,
+            }),
+        );
+        move || {
+            assert!(
+                tx.send(Ok((Buffer::build(contents.blocks, false, || false).unwrap(), version)))
+                    .is_ok()
+            )
+        }
+    };
+    let late = start("a", 0..3);
+    let first = start("b", 4..7);
+    first();
+    editor.poll(&project);
+    assert_eq!(editor.take_match(project.tree()), Ok(Some(4..7)));
+    let active = editor.documents.active().unwrap().id();
+    late();
+    editor.poll(&project);
+    assert_eq!(editor.take_match(project.tree()), Ok(None));
+    assert_eq!(editor.documents.active().unwrap().id(), active);
+    assert_eq!(editor.documents.iter().len(), 2);
+}
+
+#[test]
+fn stale_deleted_and_cross_project_matches_do_not_replace_the_current_document() {
+    use crate::ide::ProjectAction;
+    let dir = project_tempdir();
+    let other = project_tempdir();
+    let path = dir.path().join("item");
+    std::fs::write(&path, "hit").unwrap();
+    std::fs::write(other.path().join("item"), "hit").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    editor.poll(&project);
+    let files = project.tree().unwrap().files();
+    let file = files.request("item".as_ref()).unwrap();
+    let version = Version::Disk(file.read(|| false).unwrap().version);
+    let ctx = Arc::new(std::sync::Mutex::new(eframe::egui::Context::default()));
+    let action = |relative: &str| {
+        ProjectAction::OpenMatch(
+            Box::new(SearchTarget {
+                project: file.project(),
+                relative: relative.into(),
+                version,
+                range: 0..3,
+            }),
+            OpenMode::Preview,
+        )
+    };
+    super::super::project::handle(&mut project, &mut editor, action("../item"), &ctx);
+    assert!(editor.pending.is_empty());
+    for replace in [true, false] {
+        if replace {
+            std::fs::write(&path, "new").unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        super::super::project::handle(&mut project, &mut editor, action("item"), &ctx);
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        editor.poll(&project);
+        assert!(editor.take_match(project.tree()).is_err());
+        assert!(editor.documents.active().is_none());
+    }
+    load_project(&mut project, other.path());
+    editor.poll(&project);
+    super::super::project::handle(&mut project, &mut editor, action("item"), &ctx);
+    assert!(editor.pending.is_empty());
+    assert_eq!(editor.take_match(project.tree()), Ok(None));
+}
+
+#[test]
+fn search_rows_preview_pin_and_select_without_switching_to_files() {
+    use crate::ide::Ide;
+    use crate::test_support::{Window, find, press};
+    use app_i18n::{Language, Text};
+    use app_window::test_support::pointer;
+    use eframe::egui::{Key, Role};
+    let dir = project_tempdir();
+    let path = dir.path().join("nested/main.rs");
+    std::fs::create_dir(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "\u{feff}中😀é\r\nhit hit").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    editor.poll(&project);
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let repaint = Arc::new(std::sync::Mutex::new(window.context().clone()));
+    let mut ide = Ide::default();
+    let mut t = 0.;
+    let mut draw = |events, ide: &mut Ide, editor: &mut Editor, project: &mut app_project::Session| {
+        t += 0.03;
+        let mut action = None;
+        let output = window.run_at(t, events, |ui| {
+            let jump = editor.take_match(project.tree()).unwrap();
+            let mut view = editor.view(14);
+            view.jump = jump;
+            action = action
+                .take()
+                .or(ide.show_workspace(ui, Language::English, project, view).1);
+        });
+        if let Some(action) = action {
+            super::super::project::handle(project, editor, action, &repaint);
+        }
+        output.widgets
+    };
+    let initial = draw(vec![], &mut ide, &mut editor, &mut project);
+    let button = initial
+        .iter()
+        .find(|w| w.role == Role::Button && w.text == Language::English.text(Text::ExplorerSearch))
+        .unwrap()
+        .rect
+        .center();
+    for down in [true, false] {
+        draw(pointer(button, Some(down)), &mut ide, &mut editor, &mut project);
+    }
+    let files = project.tree().unwrap().files();
+    let search = ide.search();
+    search.text = "hit".into();
+    let query = app_search::Query::compile("hit", Default::default()).unwrap();
+    let outcome = app_search::search(
+        files.root(),
+        &query,
+        |relative, _| {
+            let data = files.read(relative, 1024, || false).unwrap();
+            Ok((data.blocks.concat(), Version::Disk(data.version)))
+        },
+        || false,
+        |batch| {
+            search.append(batch);
+            true
+        },
+    );
+    search.status = crate::ide::SearchStatus::Done(outcome);
+    let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
+    let points: Vec<_> = widgets
+        .iter()
+        .filter(|w| w.text == "2  hit hit")
+        .map(|w| w.rect.center())
+        .collect();
+    assert_eq!(points.len(), 2);
+    for down in [true, false] {
+        draw(pointer(points[1], Some(down)), &mut ide, &mut editor, &mut project);
+    }
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
+    find(&widgets, "nested/main.rs");
+    let doc = editor.documents.active().unwrap();
+    assert_eq!(editor.preview, Some(doc.id()));
+    assert_eq!((doc.view().anchor, doc.view().caret), (9, 12));
+    for down in [true, false] {
+        draw(pointer(points[1], Some(down)), &mut ide, &mut editor, &mut project);
+    }
+    assert!(editor.preview.is_none());
+    // Advance the simulated clock beyond the multi-click interval.
+    for _ in 0..12 {
+        draw(vec![], &mut ide, &mut editor, &mut project);
+    }
+    for down in [true, false] {
+        draw(pointer(points[1], Some(down)), &mut ide, &mut editor, &mut project);
+    }
+    let list_focus = window.context().memory(|m| m.focused()).unwrap();
+    draw(press(Key::ArrowUp), &mut ide, &mut editor, &mut project);
+    assert_eq!(window.context().memory(|m| m.focused()), Some(list_focus));
+    draw(press(Key::Enter), &mut ide, &mut editor, &mut project);
+    assert_eq!(editor.target.as_ref().map(|t| t.range.clone()), Some(5..8));
+    let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
+    find(&widgets, "nested/main.rs");
+    let doc = editor.documents.active().unwrap();
+    assert_eq!((doc.view().anchor, doc.view().caret), (5, 8));
+    assert!(editor.preview.is_none());
+}

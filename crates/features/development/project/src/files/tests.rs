@@ -122,6 +122,10 @@ fn project_reader_does_not_require_loaded_folders() {
     ] {
         assert_eq!(reader.read(bad, 10, || false).err(), Some(ReadError::UnsafeTarget));
     }
+    let request = reader.request(file).unwrap();
+    assert_eq!(request.project(), tree.root().id());
+    assert_eq!(request.path(), reader.root().join(file));
+    assert_eq!(request.read(|| false).unwrap().blocks, ["abc"]);
     assert_eq!(reader.root(), tree.root_path());
     assert_eq!(reader.read(file, 2, || false).err(), Some(ReadError::TooLarge));
     assert_eq!(reader.read(file, 3, || false).unwrap().blocks, ["abc"]);

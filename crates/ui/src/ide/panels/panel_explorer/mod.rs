@@ -76,7 +76,7 @@ impl Explorer {
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);
         if self.activity_bar.active == View::Search {
-            self.search.show(ui, language, tree, icons);
+            return self.search.show(ui, language, tree, icons);
         }
         None
     }

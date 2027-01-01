@@ -105,6 +105,12 @@ impl ProjectFiles {
     /// Read a native relative path without expanding a folder or retaining its listing.
     /// Blocking. The budget applies before allocation and cannot raise the project limit.
     pub fn read(&self, relative: &Path, budget: u64, cancelled: impl Fn() -> bool) -> Result<FileContents, ReadError> {
+        self.request(relative)?.read_with_budget(budget, cancelled)
+    }
+
+    /// Resolve a path discovered outside the visible tree. The read still checks
+    /// every component against links and file replacement on the worker.
+    pub fn request(&self, relative: &Path) -> Result<FileRequest, ReadError> {
         if relative.as_os_str().is_empty()
             || relative
                 .components()
@@ -112,13 +118,12 @@ impl ProjectFiles {
         {
             return Err(ReadError::UnsafeTarget);
         }
-        FileRequest {
+        Ok(FileRequest {
             root: self.root.clone(),
             path: self.root.join(relative),
             project: self.project,
             regular: true,
-        }
-        .read_with_budget(budget, cancelled)
+        })
     }
 }
 

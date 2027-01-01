@@ -33,6 +33,7 @@ pub(super) struct EditorView<'a> {
     pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
+    pub jump: Option<std::ops::Range<usize>>,
     pub focus: bool,
     pub blocked: bool,
     pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError, OpenMode)>,
@@ -56,7 +57,15 @@ pub(super) enum OpenMode {
     Pin,
 }
 
+pub(super) struct SearchTarget {
+    pub project: app_project::NodeId,
+    pub relative: std::path::PathBuf,
+    pub version: Version,
+    pub range: std::ops::Range<usize>,
+}
+
 pub(super) enum ProjectAction {
+    OpenMatch(Box<SearchTarget>, OpenMode),
     Open(Vec<std::path::PathBuf>),
     RemoveRecent(std::path::PathBuf),
     RetryHistory,
@@ -637,8 +646,10 @@ impl Ide {
             };
             // Finish the current layout before exposing the editor to the opening gesture.
             let action = match panel_action {
-                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) if self.mode == Mode::Zen => action,
-                Some(ProjectAction::OpenFile(_, _)) => {
+                Some(
+                    ProjectAction::OpenFile(_, OpenMode::Preview) | ProjectAction::OpenMatch(_, OpenMode::Preview),
+                ) if self.mode == Mode::Zen => action,
+                Some(ProjectAction::OpenFile(_, _) | ProjectAction::OpenMatch(_, _)) => {
                     self.panels.bottom_expanded = false;
                     self.select_mode(ui.ctx(), Mode::Code);
                     panel_action

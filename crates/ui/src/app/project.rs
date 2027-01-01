@@ -69,6 +69,14 @@ pub(super) fn dispatch(
         ProjectAction::RecoverSession => project.recover_session(),
         ProjectAction::Refresh => project.refresh(wake),
         ProjectAction::OpenFile(file, mode) => editor.open(file, mode),
+        ProjectAction::OpenMatch(target, mode) => {
+            if let Some(tree) = project.tree()
+                && tree.root().id() == target.project
+                && let Ok(file) = tree.files().request(&target.relative)
+            {
+                editor.open_match(file, mode, target);
+            }
+        }
         ProjectAction::ActivateTab(id, pin) => editor.activate(id, pin),
         ProjectAction::CloseTab(id, next) => editor.close(id, next),
         ProjectAction::CancelFile => editor.cancel(),
