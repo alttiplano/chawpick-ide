@@ -189,9 +189,10 @@ impl Recorder {
             label,
             title,
             value,
-            view.store.preferences().controls.is_customized(binding),
+            binding,
             if recording {
                 Some(super::shortcut_row::Capture {
+                    customized: view.store.preferences().controls.is_customized(binding),
                     rejected: self.rejected.as_ref(),
                     motion: view.motion,
                 })

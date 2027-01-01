@@ -238,6 +238,14 @@ pub enum Binding {
 }
 
 impl Binding {
+    /// Active across IDE panels, including text fields, shells and agent sessions.
+    pub fn is_global(self) -> bool {
+        match self {
+            Self::Explorer(_) | Self::ToggleMode | Self::StartMenu | Self::Wheel(_) => true,
+            Self::Panel(_) => false,
+        }
+    }
+
     /// Settings and reset share the same set of editable shortcuts.
     pub fn all(wheels: usize) -> impl Iterator<Item = Self> {
         std::iter::once(Self::ToggleMode)

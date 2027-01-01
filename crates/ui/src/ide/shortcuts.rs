@@ -145,14 +145,15 @@ enum Scope {
 fn take(ctx: &Context, controls: &Controls, scope: Scope) -> Option<Triggered> {
     let terminal = terminal_surface::focused_target(ctx);
     let editing = ctx.text_edit_focused();
-    let allowed = |binding| match scope {
+    let allowed = |binding: Binding| match scope {
         Scope::HeldOnly => false,
         Scope::StartMenu => binding == Binding::StartMenu,
-        Scope::Workspace => match binding {
-            Binding::Explorer(_) | Binding::ToggleMode | Binding::StartMenu | Binding::Wheel(_) => true,
-            Binding::Panel(app_preferences::Panel::Bottom) if terminal == Some(app_terminal::Target::Shell) => true,
-            Binding::Panel(_) => terminal.is_none() && !editing,
-        },
+        Scope::Workspace => {
+            binding.is_global()
+                || (terminal.is_none() && !editing)
+                || (terminal == Some(app_terminal::Target::Shell)
+                    && binding == Binding::Panel(app_preferences::Panel::Bottom))
+        }
     };
     // Track releases for terminal protocols and repeats while a wheel covers the focused field.
     let id = eframe::egui::Id::unique("held-global-keys");

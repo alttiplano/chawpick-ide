@@ -313,6 +313,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Shortcuts => "键盘快捷键",
         Text::Agents => "AI 智能体",
         Text::GlobalKeys => "全局",
+        Text::GlobalShortcutHint => "全局快捷键 · 在 IDE 的任何面板中均可使用",
         Text::ApplyToAllAgents => "应用于所有智能体",
         Text::AgentShortcutsFuture => "（即将推出）",
         Text::AgentShortcutSlot => "快捷键 {number}",

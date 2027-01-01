@@ -395,6 +395,7 @@ texts! {
     Shortcuts,
     Agents,
     GlobalKeys,
+    GlobalShortcutHint,
     ApplyToAllAgents,
     AgentShortcutsFuture,
     AgentShortcutSlot,

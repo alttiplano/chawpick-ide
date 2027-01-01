@@ -320,6 +320,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Shortcuts => "Keyboard shortcuts",
         Text::Agents => "AI agents",
         Text::GlobalKeys => "Global",
+        Text::GlobalShortcutHint => "Global shortcut · Works in any IDE panel",
         Text::ApplyToAllAgents => "Apply to all agents",
         Text::AgentShortcutsFuture => "(Future)",
         Text::AgentShortcutSlot => "Shortcut {number}",
