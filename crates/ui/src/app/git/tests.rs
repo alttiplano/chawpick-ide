@@ -222,6 +222,63 @@ fn checkout_completion_reconciles_only_the_original_project() {
 }
 
 #[test]
+fn footer_review_shows_confirmation_and_escape_resumes_monitoring() {
+    use crate::test_support::{Window, find, press};
+    let dir = project_tempdir();
+    let root = dir.path();
+    let git = root.join(".git");
+    for name in ["refs", "objects"] {
+        fs::create_dir_all(git.join(name)).unwrap();
+    }
+    fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let project = open(root);
+    let mut data = checkout(root, "main");
+    data.changes.push(app_git::Change {
+        path: "file".into(),
+        original: None,
+        index: '.',
+        worktree: 'M',
+        index_entry: vec![],
+        conflict: false,
+    });
+    let review = app_git::reset::prepare(root, &checkout(root, "main"), &data, &|| false);
+    if matches!(review, Err(Error::MissingGit)) {
+        return;
+    }
+    let mut c = Coordinator::new(&Executor::default(), || {});
+    let mut view = GitView::default();
+    c.bind(&mut view, project.tree());
+    view.footer = true;
+    let (tx, rx) = mpsc::sync_channel(1);
+    c.writing = Some(rx);
+    tx.send(Completion {
+        reset_review: Some(Ok(review.unwrap())),
+        reset: false,
+        publish: None,
+        remote: None,
+        commit: false,
+        outcome: Ok(()),
+        status: Ok(GitStatus::prepare(data, root)),
+    })
+    .unwrap();
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    for (frame, events) in [vec![], vec![], press(egui::Key::Escape)].into_iter().enumerate() {
+        let cancel = !events.is_empty();
+        c.bind(&mut view, project.tree());
+        view.footer = true;
+        assert!(!view.visible && view.reviewing_reset());
+        let widgets = window.frame(events, |ui| view.show_reset(ui, app_i18n::Language::English));
+        if frame == 1 {
+            find(&widgets, "git reset --hard HEAD");
+        }
+        assert!(view.take_action(|_| false).is_none());
+        c.update(window.context(), &mut view, project.tree());
+        assert_eq!(c.pending.is_some(), cancel);
+    }
+    assert!(!view.reviewing_reset());
+}
+
+#[test]
 fn unsaved_document_vetoes_a_switch_from_the_footer_before_dispatch() {
     let dir = project_tempdir();
     let path = dir.path().join("file");
@@ -253,8 +310,8 @@ fn unsaved_document_vetoes_a_switch_from_the_footer_before_dispatch() {
     }));
     c.dispatch(&egui::Context::default(), &mut view, &project, &editor, false);
     assert_eq!(view.picker.error, Some(Text::GitBranchSave));
-    view.visible = true;
-    view.request_reset_for_test();
+    assert!(!view.visible);
+    view.request_reset(&egui::Context::default());
     c.dispatch(&egui::Context::default(), &mut view, &project, &editor, false);
     assert_eq!(view.notice, Some(Text::GitResetSave));
     assert!(!c.switching && c.writing.is_none());

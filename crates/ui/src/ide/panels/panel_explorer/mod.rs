@@ -25,9 +25,6 @@ pub(in crate::ide) struct Explorer {
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
-        if tab == View::SourceControl {
-            self.git.select_source_control();
-        }
         self.project.focus_requested = tab == View::Files;
         self.search.focus = tab == View::Search;
     }

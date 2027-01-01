@@ -3,6 +3,123 @@ use app_git::{Change, Error, Repository, Snapshot};
 use app_preferences::ExplorerTab;
 use app_window::test_support::pointer;
 
+fn reset_keys() -> Vec<Event> {
+    [true, false]
+        .map(|pressed| Event::Key {
+            key: Key::Backspace,
+            physical_key: Some(Key::Backspace),
+            pressed,
+            repeat: false,
+            modifiers: app_window::test_support::PRIMARY_MODIFIER | Modifiers::SHIFT | Modifiers::ALT,
+        })
+        .to_vec()
+}
+
+#[test]
+fn global_reset_requests_only_review_with_both_sidebars_hidden() {
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let mut controls = Controls::default();
+    for (theme, size) in [(Theme::Dark, crate::MIN_SIZE), (Theme::Light, crate::INITIAL_SIZE)] {
+        let window = Window::new(size, 1., 1.);
+        window.set_theme(theme);
+        let mut ide = Ide::default();
+        ide.panels.visibility.left = false;
+        ide.panels.visibility.right = false;
+        ide.git().replace(Ok(Snapshot {
+            repository: Repository {
+                root: root.into(),
+                git_dir: root.join(".git"),
+                common_dir: root.join(".git"),
+            },
+            branch: Some("main".into()),
+            head: Some("abc".into()),
+            operation_pending: false,
+            upstream: None,
+            ahead_behind: None,
+            changes: vec![],
+        }));
+        let mut documents = app_editor::Session::default();
+        let path = root.join("file.rs");
+        std::fs::write(&path, "code").unwrap();
+        documents.open(
+            path.clone(),
+            app_editor::Buffer::build(["code"], false, || false).unwrap(),
+            app_project::inspect(&path).unwrap().unwrap(),
+        );
+        for events in [vec![], reset_keys()] {
+            let focus = events.is_empty();
+            window.frame(events, |ui| {
+                assert!(ide.workspace_shortcut(ui.ctx(), &project).is_none());
+                ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+                ide.show_workspace(
+                    ui,
+                    Language::English,
+                    &project,
+                    EditorView {
+                        documents: Some(&mut documents),
+                        focus,
+                        code_size: 14,
+                        ..Default::default()
+                    },
+                );
+            });
+            assert!(ide.workspace.editor_focused(window.context()));
+        }
+        assert!(matches!(
+            ide.git().take_action(|_| false),
+            Some(app_git::Action::ReviewReset)
+        ));
+        let doc = documents.active().unwrap();
+        assert_eq!(doc.text_range(0..doc.char_count()).unwrap(), "code");
+
+        let mut text = String::from("draft");
+        let mut draw = |events, controls: &Controls| {
+            window.frame(events, |ui| {
+                ide.handle_shortcuts(ui.ctx(), controls, &mut Default::default());
+                ui.text_edit_singleline(&mut text).request_focus();
+            });
+            assert!(!ide.panels.visibility.left && !ide.panels.visibility.right && !ide.git().visible);
+            ide.git().take_action(|_| false)
+        };
+        assert!(draw(vec![], &controls).is_none());
+        assert!(window.context().text_edit_focused());
+        // egui derives repeat from the previous frame's held keys.
+        let mut held = reset_keys();
+        held.pop();
+        assert!(matches!(draw(held, &controls), Some(app_git::Action::ReviewReset)));
+        assert!(draw(reset_keys(), &controls).is_none());
+        assert!(
+            draw(
+                vec![Event::Ime(egui::ImeEvent::Preedit {
+                    text: "ni".into(),
+                    active_range_chars: None
+                })],
+                &controls
+            )
+            .is_none()
+        );
+        assert!(draw(reset_keys(), &controls).is_none());
+        assert!(
+            draw(
+                vec![Event::Ime(egui::ImeEvent::Preedit {
+                    text: String::new(),
+                    active_range_chars: None
+                })],
+                &controls
+            )
+            .is_none()
+        );
+        assert!(matches!(
+            draw(reset_keys(), &controls),
+            Some(app_git::Action::ReviewReset)
+        ));
+        controls.set_shortcut(Binding::GitReset, None);
+        assert!(draw(reset_keys(), &controls).is_none());
+        controls.reset_shortcuts();
+    }
+}
+
 #[test]
 fn git_panel_load_retry_empty_and_changes() {
     let (_dir, project) = active_project();

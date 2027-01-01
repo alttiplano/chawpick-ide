@@ -103,7 +103,7 @@ impl Coordinator {
             *view = GitView::default();
         }
         self.setup.poll(view);
-        let was_visible = view.visible;
+        let was_visible = view.visible || view.footer;
         view.visible = false;
         view.files = false;
         view.footer = false;
@@ -126,10 +126,12 @@ impl Coordinator {
             view.busy = false;
             view.picker.busy = false;
             if let Some(prepared) = result.reset_review {
+                // A cancelled status worker may have taken the monitor with it.
+                view.refresh |= self.monitor.is_none();
                 match prepared {
                     Ok(review) if was_visible && matches!(view.status, Some(Ok(_))) => view.reviewed_reset(review),
                     Ok(_) | Err(Error::Cancelled) => {}
-                    Err(_) => view.notice = Some(Text::GitResetUnavailable),
+                    Err(_) => view.reset_notice(Text::GitResetUnavailable),
                 }
                 return;
             }
@@ -137,7 +139,7 @@ impl Coordinator {
                 self.switching = false;
                 self.reconcile = true;
                 view.refresh = true;
-                view.notice = Some(match result.outcome {
+                view.reset_notice(match result.outcome {
                     Ok(()) => Text::GitResetDone,
                     Err(Error::Changed) => Text::GitChanged,
                     Err(Error::TimedOut | Error::Cancelled) => Text::GitUnknown,
@@ -282,7 +284,7 @@ impl Coordinator {
                     view.picker.remote.block(reason);
                 }
                 if reset || reviewing {
-                    view.notice = Some(reason);
+                    view.reset_notice(reason);
                 } else {
                     view.picker.error = Some(reason);
                 }
@@ -306,18 +308,19 @@ impl Coordinator {
             .submit(move |token| {
                 let cancelled = || token.cancelled();
                 let stop = || cancelled() || cancel.load(Ordering::Acquire);
-                let mut reset_review = None;
                 let (outcome, remote) = match action {
-                    app_git::Action::ReviewReset => {
-                        reset_review = Some(app_git::reset::prepare(&path, &review, &stop));
-                        (Ok(()), None)
-                    }
+                    app_git::Action::ReviewReset => (Ok(()), None),
                     app_git::Action::Remote(job) => {
                         (Ok(()), Some(app_git::remotes::execute(&path, &review, *job, &stop)))
                     }
                     local => (app_git::apply(&path, &review, local, &stop), None),
                 };
-                let status = app_git::inspect(&path, &cancelled, |_| {}).map(|s| GitStatus::prepare(s, &path));
+                let status = app_git::inspect(&path, &cancelled, |_| {});
+                let reset_review = reviewing.then(|| match &status {
+                    Ok(current) => app_git::reset::prepare(&path, &review, current, &stop),
+                    Err(error) => Err(*error),
+                });
+                let status = status.map(|s| GitStatus::prepare(s, &path));
                 if tx
                     .send(Completion {
                         reset_review,
@@ -343,16 +346,18 @@ impl Coordinator {
             if remote {
                 view.picker.remote.block(Text::GitRemoteError);
             }
-            view.notice = Some(if reset || reviewing {
-                Text::GitResetUnavailable
-            } else if switching {
-                view.picker.error = Some(Text::GitBranchFailed);
-                Text::GitBranchFailed
-            } else if commit {
-                Text::GitCommitError
+            if reset || reviewing {
+                view.reset_notice(Text::GitResetUnavailable);
             } else {
-                Text::GitIndexError
-            });
+                view.notice = Some(if switching {
+                    view.picker.error = Some(Text::GitBranchFailed);
+                    Text::GitBranchFailed
+                } else if commit {
+                    Text::GitCommitError
+                } else {
+                    Text::GitIndexError
+                });
+            }
             view.refresh = true;
         }
         ctx.request_repaint();
@@ -370,7 +375,7 @@ impl Coordinator {
             }
             return;
         };
-        if self.writing.is_some() || self.setup.active() {
+        if self.writing.is_some() || self.setup.active() || (self.monitor.is_none() && view.reviewing_reset()) {
             return;
         }
         let watch_files = view.visible || view.files;

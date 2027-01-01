@@ -2,7 +2,7 @@ use super::{GitView, display_path};
 use app_design::theme::Palette;
 use app_git::{Action, Snapshot};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Event, Key, PointerButton, Ui};
+use eframe::egui::{self, PointerButton, Ui};
 
 #[derive(Default)]
 pub(super) struct Reset {
@@ -10,13 +10,19 @@ pub(super) struct Reset {
     review: Option<app_git::reset::Review>,
     focus: Option<egui::Id>,
     first: bool,
-    composing: bool,
-    pub(super) selected: bool,
+    feedback: Option<Text>,
 }
 
 impl GitView {
-    #[cfg(test)]
-    pub(crate) fn request_reset_for_test(&mut self) {
+    pub(crate) fn request_reset(&mut self, ctx: &egui::Context) {
+        if self.busy || self.reset.review.is_some() || self.disk.is_some() || self.changes.prompt.is_some() {
+            return;
+        }
+        if !matches!(self.status, Some(Ok(_))) {
+            self.reset_notice(Text::GitResetUnavailable);
+            return;
+        }
+        self.reset.focus = ctx.memory(|m| m.focused());
         self.reset.action = Some(Action::ReviewReset);
     }
 
@@ -25,86 +31,33 @@ impl GitView {
         self.reset.first = true;
     }
 
-    pub(in crate::ide::panels::panel_explorer) fn select_source_control(&mut self) {
-        self.reset.selected = true;
+    pub(crate) fn reset_notice(&mut self, text: Text) {
+        self.notice = Some(text);
+        self.reset.feedback = Some(text);
+    }
+
+    pub(in crate::ide) fn take_reset_feedback(&mut self) -> Option<Text> {
+        self.reset.feedback.take().filter(|_| !self.visible)
+    }
+
+    pub(crate) fn reviewing_reset(&self) -> bool {
+        self.reset.review.is_some()
+    }
+
+    pub(crate) fn show_reset(&mut self, ui: &Ui, lang: Language) {
+        if let Some(Ok(data)) = &self.status {
+            self.reset.dialog(ui, lang, data);
+        }
     }
 }
 
 impl Reset {
-    pub(super) fn shortcut(&mut self, ui: &Ui, data: &Snapshot, enabled: bool) -> Option<Text> {
-        let focus = ui.memory(|m| m.focused());
-        let panel = ui.max_rect();
-        if let Some(pos) = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed())) {
-            self.selected = panel.contains(pos);
-        }
-        let focused = match focus {
-            Some(id) => ui
-                .ctx()
-                .read_response(id)
-                .is_some_and(|r| r.layer_id == ui.layer_id() && panel.contains(r.rect.center())),
-            None => self.selected,
-        };
-        if !focused
-            || !enabled
-            || self.review.is_some()
-            || !ui.is_enabled()
-            || ui.memory(|m| m.top_modal_layer().is_some())
-            || egui::Popup::is_any_open(ui.ctx())
-        {
-            self.composing = false;
-            return None;
-        }
-        let pressed = ui.input_mut(|i| {
-            let mut ime = false;
-            for e in &i.events {
-                if let Event::Ime(event) = e {
-                    ime = true;
-                    self.composing = matches!(event,egui::ImeEvent::Preedit{text,..} if !text.is_empty());
-                }
-            }
-            if self.composing || ime || !i.focused {
-                return false;
-            }
-            let mut pressed = false;
-            crate::ide::shortcuts::retain_unhandled(&mut i.events, |event| {
-                if let Event::Key {
-                    key: Key::Backspace,
-                    modifiers: m,
-                    pressed: true,
-                    repeat,
-                    ..
-                } = event
-                {
-                    let primary = if cfg!(target_os = "macos") {
-                        m.mac_cmd && !m.ctrl
-                    } else {
-                        m.ctrl && !m.mac_cmd
-                    };
-                    if primary && m.shift && m.alt {
-                        pressed |= !*repeat;
-                        return false;
-                    }
-                }
-                true
-            });
-            pressed
-        });
-        if pressed {
-            if data.head.is_none()
-                || data.operation_pending
-                || data.changes.iter().any(|c| c.conflict)
-                || !data.changes.iter().any(|c| c.worktree != '?')
-            {
-                return Some(Text::GitResetUnavailable);
-            }
-            self.focus = focus;
-            self.action = Some(Action::ReviewReset);
-        }
-        None
-    }
-
-    pub(super) fn dialog(&mut self, ui: &Ui, lang: Language, data: &Snapshot) {
+    fn dialog(&mut self, ui: &Ui, lang: Language, data: &Snapshot) {
         if self.review.is_none() {
+            return;
+        }
+        if self.first && (egui::Popup::is_any_open(ui.ctx()) || ui.memory(|m| m.top_modal_layer().is_some())) {
+            self.invalidate();
             return;
         }
         let first = std::mem::take(&mut self.first);
@@ -167,6 +120,7 @@ mod tests {
     use super::*;
     use crate::test_support::{Window, find, press};
     use app_window::test_support::pointer;
+    use egui::Key;
     fn snapshot() -> Snapshot {
         Snapshot {
             repository: app_git::Repository {
@@ -188,48 +142,6 @@ mod tests {
                 conflict: false,
             }],
         }
-    }
-
-    #[test]
-    fn only_a_fresh_panel_chord_requests_review() {
-        let w = Window::new(crate::MIN_SIZE, 1., 1.);
-        let mut state = Reset::default();
-        let data = snapshot();
-        let mut draw = |selected, repeat| {
-            state.selected = selected;
-            let key = Event::Key {
-                key: Key::Backspace,
-                physical_key: None,
-                pressed: true,
-                repeat,
-                modifiers: egui::Modifiers {
-                    ctrl: !cfg!(target_os = "macos"),
-                    mac_cmd: cfg!(target_os = "macos"),
-                    shift: true,
-                    alt: true,
-                    ..Default::default()
-                },
-            };
-            w.frame(vec![key], |ui| {
-                state.shortcut(ui, &data, true);
-            });
-            if !selected {
-                w.frame(
-                    vec![Event::Key {
-                        key: Key::Backspace,
-                        physical_key: None,
-                        pressed: false,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    }],
-                    |_| {},
-                );
-            }
-            state.action.take()
-        };
-        assert!(draw(false, false).is_none());
-        assert!(matches!(draw(true, false), Some(Action::ReviewReset)));
-        assert!(draw(true, true).is_none());
     }
 
     #[test]

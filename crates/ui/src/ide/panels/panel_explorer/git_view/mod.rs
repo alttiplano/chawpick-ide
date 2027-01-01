@@ -135,16 +135,6 @@ impl GitView {
 
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, tree: Option<&Tree>, icons: &mut file_icons::Icons) {
         self.visible = true;
-        if let Some(Ok(data)) = &self.status {
-            if let Some(notice) = self.reset.shortcut(
-                ui,
-                data,
-                !self.busy && self.disk.is_none() && self.changes.prompt.is_none(),
-            ) {
-                self.notice = Some(notice);
-            }
-            self.reset.dialog(ui, language, data);
-        }
         let ready = matches!(self.status, Some(Ok(_)));
         ui.horizontal(|ui| {
             let controls = if ready {

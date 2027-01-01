@@ -146,6 +146,7 @@ texts! {
     GitDisk,
     GitChanged,
     GitIndexError,
+    GitResetShortcut,
     GitResetTitle,
     GitResetWarning,
     GitResetAction,

@@ -1,4 +1,4 @@
-use crate::{Error, ReadGit, Repository, Result, Snapshot, inspect, process::Git};
+use crate::{Error, ReadGit, Repository, Result, Snapshot, process::Git};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -14,12 +14,26 @@ pub struct Review {
     digest: [u8; 32],
 }
 
-pub fn prepare(project: &Path, expected: &Snapshot, cancelled: &dyn Fn() -> bool) -> Result<Review> {
-    let data = inspect(project, cancelled, |_| {})?;
-    if !expected.matches_review(&data) || expected.changes != data.changes {
+/// The footer watches Git metadata only. Review the fresh worktree before asking for approval.
+pub fn prepare(
+    project: &Path,
+    expected: &Snapshot,
+    current: &Snapshot,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Review> {
+    prepare_with(expected, current, &Git::new(project, cancelled)?, cancelled)
+}
+
+fn prepare_with(
+    expected: &Snapshot,
+    current: &Snapshot,
+    git: &impl ReadGit,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Review> {
+    if expected.repository != current.repository || expected.head != current.head || expected.branch != current.branch {
         return Err(Error::Changed);
     }
-    capture(&data, &Git::new(project, cancelled)?, cancelled)
+    capture(current, git, cancelled)
 }
 
 fn capture(data: &Snapshot, git: &impl ReadGit, cancelled: &dyn Fn() -> bool) -> Result<Review> {
@@ -132,6 +146,22 @@ mod tests {
             assert_eq!(args[0], "ls-files");
             Ok(b"H 100644 abc 0\ta\0".to_vec())
         }
+    }
+
+    #[test]
+    fn review_uses_fresh_changes_without_switching_checkouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cached = crate::changes::tests::sample('.', 'M');
+        cached.repository.root = dir.path().into();
+        cached.changes.clear();
+        let mut current = crate::changes::tests::sample('.', 'M');
+        current.repository.root = dir.path().into();
+        assert!(prepare_with(&cached, &current, &Fake, &|| false).is_ok());
+        current.branch = Some("different".into());
+        assert!(matches!(
+            prepare_with(&cached, &current, &Fake, &|| false),
+            Err(Error::Changed)
+        ));
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub(crate) const FLOATING_SUCCESS_DURATION: f64 = 3.0;
 pub(crate) enum FloatingId {
     BackOnline,
     VoiceInstalled,
+    GitReset(Text),
     #[cfg(test)]
     Custom(String),
 }
@@ -36,6 +37,25 @@ impl FloatingNotice {
             icon: NoticeIcon::CheckCircle,
             content: NotificationContent::Text(Text::BackOnline),
             duration: FLOATING_SUCCESS_DURATION,
+        }
+    }
+
+    pub(crate) fn git_reset(message: Text) -> Self {
+        let success = message == Text::GitResetDone;
+        Self {
+            id: FloatingId::GitReset(message),
+            tone: if success {
+                NoticeTone::Success
+            } else {
+                NoticeTone::Error
+            },
+            icon: if success {
+                NoticeIcon::CheckCircle
+            } else {
+                NoticeIcon::Error
+            },
+            content: NotificationContent::Text(message),
+            duration: if success { FLOATING_SUCCESS_DURATION } else { 6.0 },
         }
     }
 

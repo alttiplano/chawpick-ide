@@ -25,7 +25,7 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
                 StrokeKind::Middle,
             );
         }
-        Text::ExplorerSourceControl => {
+        Text::ExplorerSourceControl | Text::GitResetShortcut => {
             let stroke = (1.5 * scale, color);
             for node in [at(-4., -6.), at(4., -6.), at(-4., 6.)] {
                 p.circle_stroke(node, 2. * scale, stroke);

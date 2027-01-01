@@ -457,6 +457,33 @@ fn shortcut_search_filters_custom_wheels_and_leaves_agents_alone() {
 }
 
 #[test]
+fn global_git_reset_is_searchable_and_editable() {
+    use app_preferences::Controls;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let label = Language::English.text(Text::GitResetShortcut);
+    h.click("Global");
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(
+        &h.draw(vec![Event::Text("Ctrl + Shift + Alt + Backspace".into())]),
+        label,
+    );
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(&h.draw(vec![Event::Text("Git Reset".into())]), label);
+    h.click(label);
+    h.press(Key::J, PRIMARY_MODIFIER);
+    assert_eq!(h.store.preferences().controls.git_reset.unwrap().key, 'J');
+    h.click(label);
+    h.press(Key::Backspace, PRIMARY_MODIFIER | Modifiers::SHIFT | Modifiers::ALT);
+    assert_eq!(
+        h.store.preferences().controls.git_reset,
+        Some(Controls::DEFAULT_GIT_RESET)
+    );
+}
+
+#[test]
 fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     use app_preferences::Controls;
     use egui::{Key, Modifiers};

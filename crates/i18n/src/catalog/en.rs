@@ -133,6 +133,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDisk => "Unsaved edits. Stage the version on disk?",
         Text::GitChanged => "Git changed. Review the selection again.",
         Text::GitIndexError => "Could not update the index. Check permissions and locks.",
+        Text::GitResetShortcut => "Git Reset…",
         Text::GitResetTitle => "Discard all tracked changes in {repository}?",
         Text::GitResetWarning => {
             "Staged and unstaged changes will be lost. Untracked files in the way may be overwritten."

@@ -178,6 +178,11 @@ mod tests {
                 (K::Num3, primary, Binding::Explorer(ExplorerTab::Search)),
                 (K::Backtick, primary, Binding::ToggleMode),
                 (K::Backtick, primary | Modifiers::ALT, Binding::StartMenu),
+                (
+                    K::Backspace,
+                    primary | Modifiers::SHIFT | Modifiers::ALT,
+                    Binding::GitReset,
+                ),
                 (K::R, Modifiers::ALT, Binding::Wheel(0)),
                 (K::B, primary, Binding::Wheel(1)),
             ] {
