@@ -6,7 +6,7 @@ use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 
 #[derive(Default)]
 pub(super) struct Empty {
-    logo: Option<egui::TextureHandle>,
+    logo: Option<artwork::Emblem>,
 }
 
 impl Empty {
@@ -38,18 +38,8 @@ impl Empty {
         let map = egui::emath::TSTransform::new(bounds.min.to_vec2(), scale);
         let painter = ui.painter_at(visible);
         artwork::paint(&painter, map, ink, Accent::of(ui.ctx()));
-        let logo = self.logo.get_or_insert_with(|| {
-            let image =
-                crate::ide::svg::render(app_assets::logo!("chawpick/mark.svg"), 4.).expect("bundled Chawpick logo");
-            ui.ctx()
-                .load_texture("empty-project", image, egui::TextureOptions::LINEAR)
-        });
-        painter.image(
-            logo.id(),
-            emblem,
-            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            ink.gamma_multiply(0.78),
-        );
+        let logo = self.logo.get_or_insert_with(|| artwork::Emblem::new(ui.ctx()));
+        logo.paint(&painter, emblem, ink);
         artwork::fade_edges(&painter, visible, ui.visuals().panel_fill);
     }
 }
@@ -88,7 +78,7 @@ mod tests {
                     }
                     egui::CentralPanel::default().show(ui, |ui| empty.show(ui, Language::English, false));
                 });
-                let logo = empty.logo.as_ref().unwrap().id();
+                let logo = empty.logo.as_ref().unwrap().mark.id();
                 let artwork: Vec<_> = output
                     .shapes
                     .into_iter()
@@ -125,14 +115,20 @@ mod tests {
                 let logo = find(&first.widgets, "No file open").rect;
                 let corner = Rect::from_min_size(window.screen().max - egui::vec2(90., 100.), egui::vec2(90., 100.));
                 assert!(window.screen().contains_rect(logo) && !logo.intersects(corner));
+                let mark = empty.logo.as_ref().unwrap().mark.id();
+                assert!(first.shapes.iter().any(|item| {
+                    matches!(&item.shape, egui::Shape::Mesh(mesh)
+                        if mesh.texture_id == mark && mesh.vertices[0].color.b() > mesh.vertices[2].color.b())
+                }));
                 let second = draw(&mut empty);
                 assert_eq!(first.shapes, second.shapes);
                 let fill = window.context().style_of(theme).visuals.panel_fill;
                 assert!(first.shapes.iter().any(|item| {
                     matches!(&item.shape, egui::Shape::Mesh(mesh)
-                        if mesh.vertices.len() == 8
+                        if mesh.vertices.len() >= 12
                             && mesh.vertices[..4].iter().all(|v| v.color == fill)
-                            && mesh.vertices[4..].iter().all(|v| v.color == egui::Color32::TRANSPARENT))
+                            && mesh.vertices[mesh.vertices.len()-4..].iter().all(|v| v.color == egui::Color32::TRANSPARENT)
+                            && mesh.vertices.windows(5).all(|v| v[0].color.a() > v[4].color.a()))
                 }));
                 for mark in ["200", "404", "3222"] {
                     assert!(
