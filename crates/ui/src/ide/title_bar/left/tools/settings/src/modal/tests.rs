@@ -837,6 +837,7 @@ fn reset_highlights_only_when_shortcuts_differ() {
     for theme in [Theme::Dark, Theme::Light] {
         h.window.set_theme(theme);
         let palette = Palette::for_theme(theme);
+        let disabled = palette.muted.lerp_to_gamma(palette.background, 0.5);
         let check = |h: &mut Harness, hovered, color, highlighted: bool| {
             let pos = if hovered {
                 button.center()
@@ -860,14 +861,14 @@ fn reset_highlights_only_when_shortcuts_differ() {
                 Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
             )));
         };
-        check(&mut h, false, palette.muted, false);
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, false, disabled, false);
+        check(&mut h, true, disabled, false);
         h.click(Language::English.text(Text::ToggleLeft));
         h.click(Language::English.text(Text::ClearSlot));
         check(&mut h, false, palette.foreground, false);
         check(&mut h, true, Accent::Orange.color(theme), true);
         h.click(reset);
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
     }
 }
 
@@ -1309,6 +1310,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         h.window.set_theme(theme);
         h.click("Action wheel");
         let palette = Palette::for_theme(theme);
+        let disabled = palette.muted.lerp_to_gamma(palette.background, 0.5);
         let button = find(&h.draw(vec![]), "Reset").rect;
         let check = |h: &mut Harness, hover, ink, hand| {
             let pos = if hover {
@@ -1328,7 +1330,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
                 Shape::Rect(r) if r.rect == button && r.fill != Color32::TRANSPARENT
             )));
         };
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
         h.click("Reset");
         assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
         h.click("Terminal");
@@ -1354,7 +1356,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         check(&mut h, true, Accent::Orange.color(theme), true);
         h.click("Reset");
         h.click("Reset");
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
     }
 }
 

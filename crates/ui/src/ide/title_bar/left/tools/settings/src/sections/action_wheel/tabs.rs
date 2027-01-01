@@ -242,7 +242,9 @@ fn text_button(ui: &mut Ui, lang: Language, action: Text, enabled: bool) -> Resp
         if enabled { Sense::click() } else { Sense::hover() },
     );
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    let ink = if !enabled {
+    let ink = if !enabled && matches!(action, Text::ResetWheel) {
+        crate::components::disabled_reset_color(palette)
+    } else if !enabled {
         palette.muted
     } else if matches!(action, Text::Cancel) {
         if response.is_pointer_button_down_on() {

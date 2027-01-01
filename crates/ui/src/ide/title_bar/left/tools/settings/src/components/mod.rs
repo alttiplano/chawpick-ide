@@ -36,6 +36,10 @@ pub(crate) fn take_arrow(ui: &Ui) -> Option<egui::Key> {
     Some(key)
 }
 
+pub(crate) fn disabled_reset_color(palette: &Palette) -> Color32 {
+    palette.muted.lerp_to_gamma(palette.background, 0.5)
+}
+
 pub(crate) fn illuminated(ui: &Ui) -> Color32 {
     Accent::of(ui.ctx()).lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.25)
 }
