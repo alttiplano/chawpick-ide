@@ -97,9 +97,7 @@ fn shell_view(names: &[&str]) -> TerminalView {
     view
 }
 
-#[test]
-fn opening_focuses_the_selected_shell_once_and_accepts_typing_without_a_click() {
-    let window = Window::new(egui::vec2(540., 200.), 1., 1.);
+fn running_shell() -> TerminalView {
     let mut view = shell_view(&["shell"]);
     let tab = &mut view.sessions.tabs[0];
     tab.update.state = State::Running(app_terminal::Activity::Unknown);
@@ -119,6 +117,73 @@ fn opening_focuses_the_selected_shell_once_and_accepts_typing_without_a_click() 
         application_cursor: false,
         keyboard_flags: 0,
     }));
+    view
+}
+
+#[test]
+fn returning_from_the_shell_starts_selection_at_the_new_editor_press() {
+    use crate::ide::{EditorView, Ide, TerminalPanels, tests::active_project};
+
+    let (_dir, project) = active_project();
+    let path = project.root().unwrap().join("sample.rs");
+    let text = "first line\nsecond line\nthird line";
+    std::fs::write(&path, text).unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build([text], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    ide.panels.visibility.bottom = true;
+    let mut terminal = TerminalPanels {
+        bottom: running_shell(),
+        ..Default::default()
+    };
+    let mut draw = |events| {
+        let mut area = egui::Rect::NOTHING;
+        let widgets = window.frame(events, |ui| {
+            let editor = EditorView {
+                documents: Some(&mut docs),
+                code_size: 14,
+                ..Default::default()
+            };
+            area = ide
+                .layout_workspace(ui, Language::English, &project, editor, &mut terminal)
+                .0;
+        });
+        let code = find(&widgets, Language::English.text(Text::CodeEditor)).rect;
+        let view = docs.active().unwrap().view();
+        (code, area, view.anchor, view.caret)
+    };
+    draw(vec![]);
+    let (code, area, _, _) = draw(vec![]);
+    let shell = area.center_bottom() + egui::vec2(0., 60.);
+    let top = code.left_top() + egui::vec2(85., 9.);
+    let bottom = top + egui::vec2(0., 44.);
+    for drag in [false, true] {
+        for point in [bottom, shell] {
+            draw(pointer(point, Some(true)));
+            draw(pointer(point, Some(false)));
+        }
+        let (_, _, anchor, caret) = draw(pointer(top, None));
+        assert_eq!(anchor, caret);
+        let (_, _, start, pressed) = draw(pointer(top, Some(true)));
+        assert_eq!(start, pressed);
+        assert!(start < caret);
+        let end = if drag { bottom } else { top };
+        draw(pointer(end, None));
+        let (_, _, anchor, caret) = draw(pointer(end, Some(false)));
+        assert_eq!(anchor, start);
+        assert_eq!(anchor != caret, drag);
+    }
+}
+
+#[test]
+fn opening_focuses_the_selected_shell_once_and_accepts_typing_without_a_click() {
+    let window = Window::new(egui::vec2(540., 200.), 1., 1.);
+    let mut view = running_shell();
     for _ in 0..2 {
         let draw = |view: &mut TerminalView, events| {
             let mut consumed = false;

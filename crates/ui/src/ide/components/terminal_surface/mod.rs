@@ -62,6 +62,9 @@ impl TerminalSurface {
         if enabled {
             if response.is_pointer_button_down_on() || response.clicked_by(egui::PointerButton::Primary) {
                 response.request_focus();
+            } else if response.has_focus() && ui.input(|i| i.pointer.primary_pressed()) {
+                // The editor needs the initial press to set its selection anchor before release.
+                response.surrender_focus();
             }
             if !live
                 || !self
