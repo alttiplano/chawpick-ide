@@ -18,6 +18,14 @@ pub(crate) use components::terminal_surface::{Tab, Tabs};
 pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalPanels};
 pub(super) use title_bar::Updates;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum FileLoad {
+    #[default]
+    Idle,
+    Background,
+    Foreground,
+}
+
 #[derive(Default)]
 pub(super) struct EditorView<'a> {
     pub controls: Option<&'a Controls>,
@@ -27,7 +35,7 @@ pub(super) struct EditorView<'a> {
     pub focus: bool,
     pub blocked: bool,
     pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError, OpenMode)>,
-    pub loading: bool,
+    pub loading: FileLoad,
     pub code_size: u8,
 }
 
