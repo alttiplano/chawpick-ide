@@ -84,7 +84,7 @@ fn shell_view(names: &[&str]) -> TerminalView {
         let id = sessions
             .open(Target::Shell, Program::new("./missing"), Default::default())
             .unwrap();
-        view.sessions.add(
+        view.add(
             Update {
                 id,
                 target: Target::Shell,
@@ -312,13 +312,14 @@ fn shell_menu_separates_pointer_and_keyboard_focus() {
     let lang = Language::English;
     let mut picker = shell_picker::Picker::default();
     let shells = vec![PathBuf::from("bash"), PathBuf::from("fish")];
+    let view = shell_view(&["bash", "bash"]);
     let mut draw = |events| {
         let mut button = None;
         let mut action = None;
         window.frame(events, |ui| {
             let trigger = shell_picker::trigger(ui, lang, Some("fish"), ui.available_width());
             action = picker.show(&trigger, egui::RectAlign::BOTTOM_END, |ui, focus| {
-                shell_picker::choices(ui, lang, &shells, false, focus)
+                shell_picker::choices(ui, lang, &shells, &view.shell_paths, false, focus)
             });
             button = Some(trigger);
         });
@@ -408,6 +409,41 @@ fn cursor_and_session_rows_distinguish_focus_from_hover() {
             let output = draw(pointer(pos, None));
             assert!(output.shapes.iter().any(|s| matches!(&s.shape,
                 egui::Shape::Rect(r) if r.rect.contains(pos) && r.fill == fill && r.stroke.is_empty())));
+        }
+    }
+}
+
+#[test]
+fn shell_picker_counts_only_repeated_shells() {
+    use app_design::theme::Accent;
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let window = Window::new(egui::vec2(196., 200.), 1., 1.);
+        window.set_theme(theme);
+        Accent::Green.apply(window.context());
+        let fill = Accent::Green.color(theme).gamma_multiply(0.12);
+        let mut view = shell_view(&["bin/fish", "other/fish", "bash", "bin/fish", "bin/fish"]);
+        let shells = ["bin/fish".into(), "other/fish".into(), "bash".into()];
+        for expected in [Some("3"), Some("2"), None] {
+            let output = window.run(vec![], |ui| {
+                shell_picker::choices(ui, Language::English, &shells, &view.shell_paths, false, &mut false);
+            });
+            let counts: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text().parse::<usize>().is_ok() => {
+                        assert!(t.pos.x > 150.);
+                        assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                        egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(t.pos))));
+                        Some(t.galley.text())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(counts, expected.as_slice());
+            if expected.is_some() {
+                view.close(view.sessions.selected.unwrap());
+            }
         }
     }
 }

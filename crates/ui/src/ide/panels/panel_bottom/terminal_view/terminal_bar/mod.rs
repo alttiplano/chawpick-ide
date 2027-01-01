@@ -87,7 +87,7 @@ pub(super) fn show(
                 view.action = Some(TerminalAction::Discover);
             }
             if let Some(action) = view.picker.show(&trigger, egui::RectAlign::BOTTOM_END, |ui, focus| {
-                let choice = shell_picker::choices(ui, lang, &view.shells, view.searching, focus);
+                let choice = shell_picker::choices(ui, lang, &view.shells, &view.shell_paths, view.searching, focus);
                 if !multiple && let Some(id) = view.sessions.selected {
                     ui.separator();
                     if ui.button(lang.text(Text::TerminalClose)).clicked() {

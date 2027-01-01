@@ -1,8 +1,9 @@
 use super::TerminalAction;
-use app_design::theme::Palette;
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
+use app_terminal::SessionId;
 use eframe::egui::{self, Key, PointerButton, Popup, Response, Ui, vec2};
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 pub(super) fn trigger(ui: &mut Ui, lang: Language, active: Option<&str>, available: f32) -> Response {
     let label = lang.text(Text::TerminalShells);
@@ -89,6 +90,7 @@ pub(super) fn choices(
     ui: &mut Ui,
     lang: Language,
     shells: &[PathBuf],
+    paths: &HashMap<SessionId, PathBuf>,
     searching: bool,
     focus: &mut bool,
 ) -> Option<TerminalAction> {
@@ -108,9 +110,8 @@ pub(super) fn choices(
                 if i == 0 {
                     name = format!("{name} ({})", lang.text(Text::TerminalDefault));
                 }
-                let item = ui
-                    .add(egui::Button::new(name).truncate())
-                    .on_hover_text(path.display().to_string());
+                let count = paths.values().filter(|session| *session == path).count();
+                let item = shell_button(ui, name, count).on_hover_text(path.display().to_string());
                 if *focus && !ui.is_sizing_pass() {
                     item.request_focus();
                     *focus = false;
@@ -123,4 +124,28 @@ pub(super) fn choices(
             None
         })
         .inner
+}
+
+fn shell_button(ui: &mut Ui, name: String, count: usize) -> Response {
+    let button = egui::Button::new(name).truncate();
+    if count < 2 {
+        return ui.add(button);
+    }
+    let accent = Accent::of(ui.ctx());
+    let text = ui
+        .painter()
+        .layout_no_wrap(count.to_string(), egui::FontId::proportional(12.), accent);
+    let badge = egui::Atom::custom(egui::IdSalt::new("count"), text.size() + vec2(12., 4.));
+    let row = button
+        .min_size(vec2(ui.available_width(), 0.))
+        .right_text(badge)
+        .atom_ui(ui);
+    ui.ctx().accesskit_node_builder(row.response.id, |node| {
+        node.set_description(text.text());
+    });
+    if let Some((_, rect)) = row.custom_rects().next() {
+        ui.painter().rect_filled(rect, 5., accent.gamma_multiply(0.12));
+        ui.painter().galley(rect.center() - text.size() * 0.5, text, accent);
+    }
+    row.response
 }

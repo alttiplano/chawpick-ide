@@ -155,16 +155,15 @@ impl Terminals {
         let Some(path) = self.view.bottom.shells.get(index) else {
             return;
         };
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match self.sessions.open(Target::Shell, Program::new(path), Size::default()) {
-            Ok(id) => self.view.bottom.sessions.add(
+            Ok(id) => self.view.bottom.add(
                 Update {
                     id,
                     target: Target::Shell,
                     state: State::Starting,
                     screen: None,
                 },
-                name,
+                path.clone(),
             ),
             Err(_) => self.view.bottom.sessions.error = Some(app_i18n::Text::TerminalFailed),
         }

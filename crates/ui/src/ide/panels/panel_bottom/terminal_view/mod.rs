@@ -26,6 +26,7 @@ pub(crate) struct TerminalView {
     pub enabled: bool,
     pub shells: Vec<PathBuf>,
     pub searching: bool,
+    shell_paths: std::collections::HashMap<SessionId, PathBuf>,
     opened: bool,
     picker: shell_picker::Picker,
     compact: shell_picker::Picker,
@@ -46,7 +47,14 @@ impl TerminalView {
         }
     }
 
+    pub fn add(&mut self, update: app_terminal::Update, path: PathBuf) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.shell_paths.insert(update.id, path);
+        self.sessions.add(update, name);
+    }
+
     pub fn close(&mut self, id: SessionId) {
+        self.shell_paths.remove(&id);
         let selected = self.sessions.selected == Some(id);
         self.sessions.close(id);
         if selected {
