@@ -227,6 +227,10 @@ mod tests {
             repeat: false,
         };
         for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
+            controls.set_shortcut(
+                Binding::Explorer(tab),
+                app_settings::shortcut(key, None, Modifiers::ALT),
+            );
             let events = vec![
                 press(key, Modifiers::ALT),
                 Event::Text(key.symbol_or_name().into()),
@@ -286,8 +290,8 @@ mod tests {
         assert_eq!(draw(Key::Backtick, primary), Some(Binding::ToggleMode));
         assert_eq!(draw(Key::Backtick, primary), None);
         for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
-            assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Explorer(tab)));
-            assert_eq!(draw(key, Modifiers::ALT), None);
+            assert_eq!(draw(key, primary), Some(Binding::Explorer(tab)));
+            assert_eq!(draw(key, primary), None);
         }
         for (key, panel) in [Key::Q, Key::W, Key::E].into_iter().zip(Panel::ALL) {
             assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Panel(panel)));

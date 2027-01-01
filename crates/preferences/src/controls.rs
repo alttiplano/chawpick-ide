@@ -342,7 +342,14 @@ impl Controls {
     }
 
     pub fn default_explorer() -> [Option<Shortcut>; 3] {
-        ['1', '2', '3'].map(|key| Some(Shortcut::alt(key)))
+        ['1', '2', '3'].map(|key| {
+            Some(Shortcut {
+                key,
+                ctrl: true,
+                alt: false,
+                shift: false,
+            })
+        })
     }
 
     pub fn default_panels() -> [Option<Shortcut>; 3] {

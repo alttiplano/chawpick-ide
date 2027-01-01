@@ -62,7 +62,7 @@ fn mode_toggle_and_explorer_shortcuts_are_independent_on_both_sides() {
             (Key::Num2, "Source Control"),
             (Key::Num1, "Explorer"),
         ] {
-            let (code, widgets) = press(key, Modifiers::ALT);
+            let (code, widgets) = press(key, PRIMARY_MODIFIER);
             assert!(!code);
             let heading = widgets
                 .iter()
@@ -155,15 +155,15 @@ fn explorer_shortcuts_leave_code_untouched_and_files_takes_keyboard_focus() {
     ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     project.poll();
 
-    let alt = |key: Key| {
+    let primary = |key: Key| {
         let event = |pressed| Event::Key {
             key,
             pressed,
             physical_key: Some(key),
             repeat: false,
-            modifiers: Modifiers::ALT,
+            modifiers: app_window::test_support::PRIMARY_MODIFIER,
         };
-        vec![event(true), Event::Text(key.symbol_or_name().into()), event(false)]
+        vec![event(true), event(false)]
     };
     for (side, theme) in [(ExplorerSide::Left, Theme::Dark), (ExplorerSide::Right, Theme::Light)] {
         let mut documents = app_editor::Session::default();
@@ -200,12 +200,12 @@ fn explorer_shortcuts_leave_code_untouched_and_files_takes_keyboard_focus() {
         };
         assert!(draw(vec![], true).0);
         for key in [Key::Num2, Key::Num3] {
-            assert!(draw(alt(key), false).0);
+            assert!(draw(primary(key), false).0);
         }
-        assert!(matches!(draw(alt(Key::Num1), false), (false, None)));
+        assert!(matches!(draw(primary(Key::Num1), false), (false, None)));
         assert!(draw(press(Key::ArrowDown), false).1.is_none());
         assert!(draw(vec![], true).0);
-        assert!(matches!(draw(alt(Key::Num1), false), (false, None)));
+        assert!(matches!(draw(primary(Key::Num1), false), (false, None)));
         assert!(matches!(draw(press(Key::Enter), false).1,
             Some(ProjectAction::OpenFile(request, OpenMode::Pin)) if request.path() == file));
     }

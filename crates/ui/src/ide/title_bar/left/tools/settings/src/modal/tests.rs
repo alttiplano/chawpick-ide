@@ -527,11 +527,11 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
 
 #[test]
 fn mode_toggle_can_take_an_explorer_key_and_be_cleared_and_reset() {
-    use egui::{Key, Modifiers};
+    use egui::Key;
     let mut h = Harness::new();
     let toggle = Language::English.text(Text::ToggleMode);
     h.click(toggle);
-    h.press(Key::Num1, Modifiers::ALT);
+    h.press(Key::Num1, app_window::test_support::PRIMARY_MODIFIER);
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.toggle_mode, app_preferences::Controls::default_explorer()[0]);
     assert_eq!(controls.explorer[0], None);
