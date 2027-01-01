@@ -13,6 +13,7 @@ pub(crate) struct Todo {
     pub items: Vec<Arc<Task<Version>>>,
     height: Option<f32>,
     texture: Option<egui::TextureHandle>,
+    illustration: Option<egui::TextureHandle>,
     selected: usize,
     offset: f32,
 }
@@ -138,15 +139,41 @@ impl Todo {
             SearchStatus::Done(Outcome::Complete { skipped: 1.. }) => {
                 ui.label(lang.text(Text::SearchPartial));
             }
-            SearchStatus::Done(_) if count == 0 => {
-                ui.label(lang.text(Text::TodoEmpty));
-            }
+            SearchStatus::Done(Outcome::Complete { skipped: 0 }) if count == 0 => self.empty_state(ui, lang),
             _ => (),
         }
         if count == 0 {
             return None;
         }
         self.rows(ui, tree.root().id())
+    }
+
+    fn empty_state(&mut self, ui: &mut Ui, lang: Language) {
+        const ICON: &str = app_assets::icon!("layout/panels/explorer/todo-empty.svg");
+        let area = ui.max_rect();
+        let text = egui::RichText::new(lang.text(Text::TodoEmpty)).color(Palette::of(ui.ctx()).muted);
+        let label = egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            area.width(),
+            egui::TextStyle::Body,
+        );
+        let mut center = area.center();
+        if area.height() >= label.size().y + 42. && area.width() >= 48. {
+            let accent = Accent::of(ui.ctx());
+            let at = center - vec2(0., (label.size().y + 10.) / 2.);
+            let icon = Rect::from_center_size(at, vec2(32., 32.));
+            crate::ide::svg::paint_icon(ui, &mut self.illustration, ICON, 16., icon, accent);
+            for side in [-1., 1.] {
+                for slope in [-1., 1.] {
+                    let start = at + vec2(17. * side, 4. * slope);
+                    ui.painter()
+                        .line_segment([start, start + vec2(5. * side, 2. * slope)], (1.8, accent));
+                }
+            }
+            center.y += 21.;
+        }
+        ui.put(Rect::from_center_size(center, label.size()), egui::Label::new(label));
     }
 
     fn refresh_button(&mut self, ui: &mut Ui, lang: Language, rect: Rect) {
@@ -285,5 +312,41 @@ impl Todo {
             }),
             mode,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Window, find};
+
+    #[test]
+    fn empty_message_stays_centered_and_drops_the_icon_when_short() {
+        let mut window = Window::new(vec2(160., 120.), 1., 1.);
+        for (theme, scale) in [(egui::Theme::Light, 1.), (egui::Theme::Dark, 2.)] {
+            window.set_theme(theme);
+            for lang in Language::ALL {
+                let mut todo = Todo::default();
+                for (height, illustrated) in [(40., false), (120., true), (40., false)] {
+                    window.resize(vec2(160., height) * scale, scale, 1.);
+                    let mut center = egui::Pos2::ZERO;
+                    let widgets = window.frame(vec![], |ui| {
+                        center = ui.max_rect().center();
+                        todo.empty_state(ui, lang);
+                    });
+                    let label = find(&widgets, lang.text(Text::TodoEmpty));
+                    let expected = center + vec2(0., if illustrated { 21. } else { 0. });
+                    assert!(label.rect.center().distance(expected) <= 1.);
+                    if illustrated {
+                        assert_eq!(
+                            todo.illustration.as_ref().unwrap().resolution()[0],
+                            (32. * scale) as usize
+                        );
+                    } else {
+                        assert!(label.rect.height() <= height);
+                    }
+                }
+            }
+        }
     }
 }
