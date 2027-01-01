@@ -302,7 +302,7 @@ impl ProjectView {
                 label,
                 4.,
                 if selected {
-                    accent.gamma_multiply(0.24)
+                    crate::ide::panels::selection_fill(ui.ctx())
                 } else {
                     palette.control_hover
                 },

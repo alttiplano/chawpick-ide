@@ -10,6 +10,14 @@ use app_preferences::{ExplorerSide, Mode, PanelSizes};
 use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
+fn selection_fill(ctx: &egui::Context) -> egui::Color32 {
+    let accent = app_design::theme::Accent::of(ctx);
+    match ctx.theme() {
+        egui::Theme::Dark => accent.lerp_to_gamma(egui::Color32::WHITE, 0.10).gamma_multiply(0.40),
+        egui::Theme::Light => accent.gamma_multiply(0.18),
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct TerminalPanels {
     pub bottom: panel_bottom::TerminalView,

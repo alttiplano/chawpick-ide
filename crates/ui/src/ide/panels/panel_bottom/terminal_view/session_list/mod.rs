@@ -1,5 +1,5 @@
 use super::{Tab, TerminalAction, icons::Icon, terminal_bar};
-use app_design::theme::{Accent, Palette};
+use app_design::theme::Palette;
 use app_i18n::Language;
 use app_terminal::SessionId;
 use eframe::egui::{self, Atom, AtomExt as _, Ui, vec2};
@@ -53,7 +53,7 @@ pub(super) fn show(
                         let palette = Palette::of(ui.ctx());
                         if active {
                             let rect = row.rect.with_max_x(row.rect.left() + width);
-                            let fill = Accent::of(ui.ctx()).gamma_multiply(0.18);
+                            let fill = crate::ide::panels::selection_fill(ui.ctx());
                             ui.painter().set(background, egui::Shape::rect_filled(rect, 7., fill));
                         } else if row.hovered() {
                             ui.painter().set(

@@ -232,6 +232,10 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
         let color = Accent::of(window.context());
+        let fill = crate::ide::panels::selection_fill(window.context());
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(selected.center()) && r.fill == fill
+        )));
         assert!(out.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Path(p) if p.stroke.color==egui::epaint::ColorMode::Solid(color) && p.points.last().is_some_and(|point|point.y==selected.center().y))));
     }
     draw(&mut view, &session, press(egui::Key::ArrowLeft));

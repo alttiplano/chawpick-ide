@@ -411,7 +411,9 @@ fn only_the_terminal_heading_has_an_accent_border_after_switching_sessions() {
         }
         assert_eq!(tops.len(), 1);
         assert!(tops[0] < find(&out.widgets, "Terminal").rect.top());
-        let fill = accent.color(theme).gamma_multiply(0.18);
+        let fill = crate::ide::panels::selection_fill(window.context());
+        let palette = app_design::theme::Palette::of(window.context());
+        assert!(crate::test_support::contrast(palette.foreground, palette.background.blend(fill)) >= 4.5);
         assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(r) if r.rect.contains(pos) && r.fill == fill && r.stroke.is_empty()
         )));
@@ -443,7 +445,7 @@ fn cursor_and_session_rows_distinguish_focus_from_hover() {
         let mut draw = |events| window.run(events, |ui| view.show(ui, Language::English, true, &mut false));
         let widgets = draw(vec![]).widgets;
         for (name, fill) in [
-            ("bash", Accent::of(window.context()).gamma_multiply(0.18)),
+            ("bash", crate::ide::panels::selection_fill(window.context())),
             ("fish", Palette::of(window.context()).control_hover),
         ] {
             let pos = find(&widgets, name).rect.center();
