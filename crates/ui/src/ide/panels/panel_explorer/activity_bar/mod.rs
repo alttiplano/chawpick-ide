@@ -50,6 +50,7 @@ impl ActivityBar {
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
             let tab = response.rect;
             if selected {
+                ui.painter().add(rounded_tab::glow(tab, accent));
                 rounded_tab::paint_fading_bar(ui.painter(), bar, tab);
             }
             let highlighted = response.hovered() || response.has_focus();

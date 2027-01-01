@@ -133,7 +133,6 @@ impl Tabs {
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
-        let active_text = syntax.tab_text.lerp_to_gamma(syntax.text, 0.5);
         let modified = secondary_accent(syntax);
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
@@ -163,7 +162,7 @@ impl Tabs {
                         let relative = &tab.path;
                         let path = relative.to_string_lossy();
                         let name = relative.file_name().unwrap_or_default();
-                        let color = if selected { active_text } else { syntax.other_tab_text };
+                        let color = if selected { accent } else { syntax.other_tab_text };
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             tab.label.clone(),
                             egui::TextStyle::Body.resolve(ui.style()),
@@ -228,6 +227,7 @@ impl Tabs {
                         if selected {
                             selected_rect = Some(rect);
                             ui.painter().rect_filled(rect, rounded_tab::CORNERS, syntax.tab);
+                            ui.painter().add(rounded_tab::glow(rect, accent));
                         } else {
                             let fill = if button.hovered() {
                                 syntax.other_tab.blend(syntax.tab_hover)

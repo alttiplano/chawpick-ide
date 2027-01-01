@@ -1,6 +1,6 @@
 use super::{TerminalAction, TerminalView, icons::Icon, session_list, shell_picker};
 use crate::ide::components::rounded_tab;
-use app_design::theme::Palette;
+use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
 
@@ -22,18 +22,26 @@ pub(super) fn show(
         ui.spacing_mut().item_spacing.x = 2.;
         let row = ui.max_rect();
         let title = (!compact || !project).then(|| {
+            let accent = Accent::of(ui.ctx());
+            let glow = ui.painter().add(egui::Shape::Noop);
             let padding = 12.;
             ui.add_space(rounded_tab::MARGIN + padding);
             if !compact {
                 let (_, rect) = ui.allocate_space(vec2(18., 16.));
-                let color = Palette::of(ui.ctx()).foreground;
-                view.icons.terminal.paint(ui, rect.center(), color);
+                view.icons.terminal.paint(ui, rect.center(), accent);
                 ui.add_space(4.);
             }
-            let label = ui.strong(lang.text(view.icons.terminal.label));
+            let label = ui.label(
+                egui::RichText::new(lang.text(view.icons.terminal.label))
+                    .strong()
+                    .color(accent),
+            );
             ui.add_space(padding + rounded_tab::MARGIN);
-            row.with_min_x(row.left() + rounded_tab::MARGIN)
-                .with_max_x(label.rect.right() + padding)
+            let tab = row
+                .with_min_x(row.left() + rounded_tab::MARGIN)
+                .with_max_x(label.rect.right() + padding);
+            ui.painter().set(glow, rounded_tab::glow(tab, accent));
+            tab
         });
         rounded_tab::paint_bar(ui.painter(), row, title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

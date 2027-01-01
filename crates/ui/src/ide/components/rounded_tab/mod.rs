@@ -1,6 +1,6 @@
 use app_design::theme::{Accent, Palette};
 use eframe::egui::{
-    CornerRadius, Painter, Pos2, Rect, Shape,
+    Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape,
     emath::GuiRounding as _,
     epaint::{PathStroke, tessellator::path::add_circle_quadrant},
     pos2, vec2,
@@ -16,6 +16,27 @@ pub(in crate::ide) const CORNERS: CornerRadius = CornerRadius {
     sw: 0,
     se: 0,
 };
+
+pub(in crate::ide) fn glow(tab: Rect, accent: Color32) -> Mesh {
+    let radius = f32::from(CORNERS.nw);
+    let mut mesh = Mesh::default();
+    // Each horizontal strip follows the rounded top corners.
+    for i in 0..=FADE as u32 {
+        let depth = i as f32;
+        let dy = (radius - depth).max(0.);
+        let inset = radius - (radius * radius - dy * dy).sqrt();
+        let strength = 1. - depth / FADE;
+        let color = accent.gamma_multiply(0.25 * strength * strength);
+        mesh.colored_vertex(tab.left_top() + vec2(inset, depth), color);
+        mesh.colored_vertex(tab.right_top() + vec2(-inset, depth), color);
+        if i > 0 {
+            let n = 2 * i;
+            mesh.add_triangle(n - 2, n - 1, n);
+            mesh.add_triangle(n, n - 1, n + 1);
+        }
+    }
+    mesh
+}
 
 pub(in crate::ide) fn paint_bar(painter: &Painter, row: Rect, active: Option<Rect>) {
     paint(painter, row, active, 0.);
@@ -77,4 +98,22 @@ fn outline(rect: Rect) -> Vec<Pos2> {
         points.push(pos2(rect.right() - (p.x - rect.left()), p.y));
     }
     points
+}
+
+#[test]
+fn glow_follows_both_corners_and_fades_before_the_middle() {
+    for width in [36., 102., 254.] {
+        let tab = Rect::from_min_size(pos2(5., 4.), vec2(width, 30.));
+        let mesh = glow(tab, Color32::WHITE);
+        assert!(mesh.is_valid());
+        let mut alpha = 255;
+        for [left, right] in mesh.vertices.as_chunks::<2>().0 {
+            assert_eq!(left.color, right.color);
+            assert!((left.pos.x - tab.left() - (tab.right() - right.pos.x)).abs() < 0.001);
+            assert!(left.color.a() <= alpha);
+            alpha = left.color.a();
+        }
+        assert!(mesh.vertices[0].color.a() > 0);
+        assert_eq!(alpha, 0);
+    }
 }
