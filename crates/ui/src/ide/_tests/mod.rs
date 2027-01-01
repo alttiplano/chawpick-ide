@@ -1,5 +1,6 @@
 mod action_wheel;
 mod connectivity;
+mod git;
 mod panels;
 mod shortcuts;
 mod workspace;

@@ -16,6 +16,7 @@ impl App {
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
         self.terminals.reset();
         self.search.reset();
+        self.git.reset();
         self.project.leave_profile();
         self.editor.leave_profile();
         self.control_sync = Default::default();

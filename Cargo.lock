@@ -332,6 +332,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-git"
+version = "0.0.4"
+dependencies = [
+ "ignore",
+ "notify",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "app-i18n"
 version = "0.0.4"
 dependencies = [
@@ -462,6 +472,7 @@ dependencies = [
  "app-brand",
  "app-design",
  "app-editor",
+ "app-git",
  "app-i18n",
  "app-notes",
  "app-preferences",

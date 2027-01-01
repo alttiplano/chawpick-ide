@@ -1,4 +1,6 @@
 mod activity_bar;
+mod git_view;
+pub(crate) use git_view::GitView;
 mod project_view;
 mod search_view;
 pub(crate) use search_view::{Search, SearchStatus, Version};
@@ -16,6 +18,7 @@ pub(in crate::ide) struct Explorer {
     activity_bar: activity_bar::ActivityBar,
     pub(in crate::ide) shortcuts: [Option<Shortcut>; 3],
     project: project_view::ProjectView,
+    pub(in crate::ide) git: GitView,
     pub(in crate::ide) search: Search,
 }
 
@@ -75,7 +78,10 @@ impl Explorer {
                 self.search.visible = true;
                 View::Search.title()
             }
-            tab => tab.title(),
+            View::SourceControl => {
+                self.git.show(ui, language, tree);
+                return None;
+            }
         };
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);

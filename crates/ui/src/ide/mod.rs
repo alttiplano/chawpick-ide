@@ -1,6 +1,6 @@
 mod components;
 mod panels;
-pub(crate) use panels::{Search, SearchStatus, Version};
+pub(crate) use panels::{GitView, Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;
@@ -135,6 +135,10 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn git(&mut self) -> &mut GitView {
+        &mut self.panels.explorer.git
+    }
+
     pub(super) fn search(&mut self) -> &mut Search {
         &mut self.panels.explorer.search
     }
