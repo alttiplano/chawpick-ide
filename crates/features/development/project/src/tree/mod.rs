@@ -227,6 +227,14 @@ impl Tree {
         &self.root
     }
 
+    /// Captured by the listing worker. No filesystem access during drawing.
+    pub fn directory_id(&self) -> Option<DirectoryId> {
+        let Branch::Loaded(key) = self.branches.get(&self.root.id)? else {
+            return None;
+        };
+        self.listings.get(key)?.identity
+    }
+
     pub fn root_path(&self) -> &Path {
         &self.path
     }
@@ -302,6 +310,30 @@ impl Tree {
         };
         self.revision += 1;
     }
+}
+
+pub type DirectoryId = (u64, u64, Option<std::time::SystemTime>);
+
+pub(crate) fn directory_id(path: &Path) -> Option<DirectoryId> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    let (volume, index) = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
+    };
+    #[cfg(windows)]
+    let (volume, index) = {
+        let file = root_directory(path).ok()?;
+        let info = winapi_util::file::information(&file).ok()?;
+        if info.file_attributes() & 0x400 != 0 {
+            return None;
+        }
+        (info.volume_serial_number(), info.file_index())
+    };
+    (index != 0).then(|| (volume, index, meta.created().ok()))
 }
 
 fn root_directory(path: &Path) -> std::io::Result<File> {

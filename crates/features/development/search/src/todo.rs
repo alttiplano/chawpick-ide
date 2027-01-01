@@ -45,6 +45,25 @@ impl TodoScan {
         cancelled: impl Fn() -> bool,
         batch: &mut Vec<Task<V>>,
     ) -> Option<Outcome> {
+        self.advance_files(
+            |p| load(p, ReadKind::IgnoreRules).ok().map(|(text, _)| text),
+            |path| {
+                let (text, version) = load(path, ReadKind::Content)?;
+                Self::file_tasks(path, &text, version, &mut validate, &cancelled)
+            },
+            &cancelled,
+            batch,
+        )
+    }
+
+    /// The visitor may reuse verified results, but paths always come from the current walk.
+    pub fn advance_files<V>(
+        &mut self,
+        read_rules: impl Fn(&Path) -> Option<String>,
+        mut visit: impl FnMut(&Path) -> Result<Vec<Task<V>>, Skip>,
+        cancelled: impl Fn() -> bool,
+        batch: &mut Vec<Task<V>>,
+    ) -> Option<Outcome> {
         let start = Instant::now();
         for _ in 0..256 {
             if cancelled() {
@@ -59,65 +78,77 @@ impl TodoScan {
                 break;
             }
             let next = self.walk.step(&cancelled, |path| {
-                load(path, ReadKind::IgnoreRules)
-                    .ok()
-                    .map(|(text, _)| text)
-                    .filter(|s| s.len() <= MAX_FILE_BYTES)
+                read_rules(path).filter(|s| s.len() <= MAX_FILE_BYTES)
             });
             let path = match next {
                 Ok(Some(p)) => p,
                 Ok(None) => continue,
                 Err(()) => return Some(Outcome::Cancelled),
             };
-            let (text, version) = match load(&path, ReadKind::Content) {
-                Ok(source) if source.0.len() <= MAX_FILE_BYTES => source,
-                Err(Skip::NonText) => continue,
-                _ => {
-                    self.walk.skipped += 1;
-                    continue;
+            match visit(&path) {
+                Ok(mut tasks) => {
+                    let available = RESULT_LIMIT - self.count;
+                    if tasks.len() > available {
+                        batch.extend(tasks.drain(..available));
+                        return Some(Outcome::Truncated {
+                            skipped: self.walk.skipped,
+                        });
+                    }
+                    self.count += tasks.len();
+                    batch.append(&mut tasks);
                 }
-            };
-            let candidates = candidates(&text, &cancelled);
-            if candidates.is_empty() {
-                continue;
-            }
-            let Some(ends) = validate(&path, &text, &candidates).filter(|v| v.len() == candidates.len()) else {
-                self.walk.skipped += 1;
-                continue;
-            };
-            let path: Arc<Path> = path.into();
-            let mut offset = 0;
-            let mut chars = 0;
-            let mut line = 1;
-            for (marker, end) in candidates.iter().zip(ends) {
-                if cancelled() {
-                    return Some(Outcome::Cancelled);
-                }
-                let Some(end) = end else { continue };
-                if self.count == RESULT_LIMIT {
-                    return Some(Outcome::Truncated {
-                        skipped: self.walk.skipped,
-                    });
-                }
-                let prefix = &text[offset..marker.start];
-                chars += prefix.chars().count();
-                line += prefix.bytes().filter(|b| *b == b'\n').count();
-                offset = marker.start;
-                let description = description(&text, marker, end);
-                batch.push(Task {
-                    path: path.clone(),
-                    version: version.clone(),
-                    line,
-                    range: chars..chars + 4,
-                    description,
-                });
-                self.count += 1;
-            }
-            if candidates.len() > RESULT_LIMIT {
-                self.walk.skipped += 1;
+                Err(Skip::NonText) => (),
+                Err(Skip::Unavailable) => self.walk.skipped += 1,
             }
         }
         None
+    }
+
+    pub fn file_tasks<V: Clone>(
+        path: &Path,
+        text: &str,
+        version: V,
+        mut validate: impl FnMut(&Path, &str, &[Range<usize>]) -> Option<Vec<Option<usize>>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<Task<V>>, Skip> {
+        if text.len() > MAX_FILE_BYTES {
+            return Err(Skip::Unavailable);
+        }
+        let mut batch = Vec::new();
+        let candidates = candidates(text, &cancelled);
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(ends) = validate(path, text, &candidates).filter(|v| v.len() == candidates.len()) else {
+            return Err(Skip::Unavailable);
+        };
+        let path: Arc<Path> = path.into();
+        let mut offset = 0;
+        let mut chars = 0;
+        let mut line = 1;
+        for (marker, end) in candidates.iter().zip(ends) {
+            if cancelled() {
+                return Err(Skip::Unavailable);
+            }
+            let Some(end) = end else { continue };
+
+            let prefix = &text[offset..marker.start];
+            chars += prefix.chars().count();
+            line += prefix.bytes().filter(|b| *b == b'\n').count();
+            offset = marker.start;
+            let description = description(text, marker, end);
+            batch.push(Task {
+                path: path.clone(),
+                version: version.clone(),
+                line,
+                range: chars..chars + 4,
+                description,
+            });
+        }
+        if candidates.len() > RESULT_LIMIT && batch.len() <= RESULT_LIMIT {
+            return Err(Skip::Unavailable);
+        }
+        Ok(batch)
     }
 }
 

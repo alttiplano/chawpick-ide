@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_LISTING: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct Listing {
+    pub(super) identity: Option<super::DirectoryId>,
     pub(super) id: u64,
     pub(super) directory: PathBuf,
     pub(super) nodes: Vec<Node>,
@@ -54,6 +55,7 @@ impl Listing {
             node.id.index = index;
         }
         Ok(Self {
+            identity: (directory == root).then(|| super::directory_id(root)).flatten(),
             id,
             directory,
             nodes,

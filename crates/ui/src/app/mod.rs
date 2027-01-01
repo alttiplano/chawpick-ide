@@ -207,7 +207,12 @@ impl App {
             return;
         };
         match exit {
-            Exit::Project(action) => project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint),
+            Exit::Project(action) => {
+                project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint);
+                if self.project.tree().is_none() {
+                    self.search.sync_project(self.ide.search(), &self.project);
+                }
+            }
             Exit::SignOut | Exit::Expired => {
                 if !self.expired {
                     self.account.sign_out();
@@ -237,6 +242,9 @@ impl App {
             self.request_exit(Exit::Project(action), ctx);
         } else if !self.terminals.prompting() {
             project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
+            if self.project.tree().is_none() {
+                self.search.sync_project(self.ide.search(), &self.project);
+            }
         }
     }
 
@@ -308,7 +316,7 @@ impl App {
         if self.account.session().is_some() {
             self.terminals.schedule_cli_checks(ui.ctx());
         }
-        self.search.begin(self.ide.search(), self.project.tree());
+        self.search.sync_project(self.ide.search(), &self.project);
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
         self.search.update(
             ui.ctx(),

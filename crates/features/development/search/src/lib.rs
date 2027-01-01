@@ -1,3 +1,4 @@
+pub mod cache;
 mod todo;
 pub use todo::{Task, TodoScan};
 mod matcher;

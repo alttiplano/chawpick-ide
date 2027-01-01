@@ -165,7 +165,8 @@ fn remap(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
 
 impl Listing {
     fn same_as(&self, new: &Self) -> bool {
-        self.directory == new.directory
+        self.identity == new.identity
+            && self.directory == new.directory
             && self.nodes.len() == new.nodes.len()
             && self
                 .nodes

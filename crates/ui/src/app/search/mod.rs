@@ -27,6 +27,9 @@ pub(super) struct Coordinator {
     todo: todo::Coordinator,
     wake: Arc<dyn Fn() + Send + Sync>,
     root: Option<NodeId>,
+    path: Option<std::path::PathBuf>,
+    identity: Option<app_project::DirectoryId>,
+    missing: bool,
     revisions: Revisions,
     replies: Option<Receiver<Message>>,
     active: bool,
@@ -40,6 +43,9 @@ impl Coordinator {
             todo: todo::Coordinator::new(executor),
             wake: Arc::new(wake),
             root: None,
+            path: None,
+            identity: None,
+            missing: false,
             revisions: Revisions::default(),
             replies: None,
             active: false,
@@ -47,7 +53,20 @@ impl Coordinator {
         }
     }
 
+    pub(super) fn bind(&mut self, directory: Option<std::path::PathBuf>) {
+        self.reset();
+        self.todo.profile = directory.map(app_search::cache::Store::new);
+    }
+
     pub(super) fn reset(&mut self) {
+        self.todo.profile = None;
+        self.path = None;
+        self.identity = None;
+        self.missing = false;
+        self.reset_queries();
+    }
+
+    fn reset_queries(&mut self) {
         self.todo.reset();
         self.group.cancel();
         self.replies = None;
@@ -57,10 +76,45 @@ impl Coordinator {
         self.deadline = None;
     }
 
+    pub(super) fn sync_project(&mut self, view: &mut Search, project: &app_project::Session) {
+        if project.tree().is_none()
+            && let Some(path) = project.restoring_root()
+        {
+            let missing = matches!(project.status(),app_project::OpenStatus::Failed {
+                error:app_project::OpenError::NotFound, retry:Some(p)
+            } if p == path);
+            if missing && !self.missing {
+                self.todo.invalidate();
+            }
+            self.path.get_or_insert_with(|| path.to_owned());
+            self.missing = missing;
+            view.visible = false;
+            return;
+        }
+        self.begin(view, project.tree());
+    }
+
     pub(super) fn begin(&mut self, view: &mut Search, tree: Option<&Tree>) {
+        let path = tree.map(Tree::root_path);
+        let identity = tree.and_then(Tree::directory_id);
+        let missing = tree.is_some_and(Tree::root_missing);
+        let switched = self.path.as_deref() != path;
+        let replaced = self.identity.zip(identity).is_some_and(|(a, b)| a != b);
+        if (switched && self.path.is_some()) || replaced || (missing && !self.missing) {
+            self.todo.invalidate();
+        }
+        if switched {
+            self.path = path.map(ToOwned::to_owned);
+        }
+        if self.identity != identity || missing != self.missing {
+            self.todo.reset();
+            view.todo = Default::default();
+            self.identity = identity;
+            self.missing = missing;
+        }
         let root = tree.map(|tree| tree.root().id());
         if root != self.root {
-            self.reset();
+            self.reset_queries();
             self.root = root;
             *view = Search::default();
         }

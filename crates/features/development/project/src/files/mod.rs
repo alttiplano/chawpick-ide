@@ -98,6 +98,34 @@ impl Tree {
 }
 
 impl ProjectFiles {
+    /// Blocking. Only check paths produced by a fresh traversal, through the protected reader.
+    pub fn matches_version(&self, relative: &Path, saved: FileVersion) -> bool {
+        if self.request(relative).is_err() {
+            return false;
+        }
+        let Ok(file) = read::open(&self.root, relative) else {
+            return false;
+        };
+        if read::version_of(&file) != Ok(saved.stamp()) {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // A restored mtime can hide a same-size edit. Reread after a later inode change.
+            let Ok(meta) = file.metadata() else { return false };
+            if (meta.ctime(), meta.ctime_nsec()) > (meta.mtime(), meta.mtime_nsec()) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Blocking. Recheck the active directory before accepting or publishing a snapshot.
+    pub fn directory_id(&self) -> Option<crate::DirectoryId> {
+        crate::tree::directory_id(&self.root)
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -167,6 +195,10 @@ impl FileRequest {
 }
 
 impl FileVersion {
+    pub fn byte_len(self) -> u64 {
+        self.bytes
+    }
+
     pub(crate) fn stamp(self) -> Self {
         Self {
             digest: [0; 32],

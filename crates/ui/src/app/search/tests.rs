@@ -1,3 +1,4 @@
+mod persistence;
 use super::*;
 
 #[test]
@@ -361,4 +362,48 @@ fn visible_todo_follows_native_create_edit_rename_and_delete() {
     expect(Some(("b.rs", "other")));
     fs::remove_file(target).unwrap();
     expect(None);
+}
+
+fn finish_todo(c: &mut Coordinator, view: &mut Search, tree: &Tree, docs: &Documents, rx: &Receiver<()>) {
+    let ctx = egui::Context::default();
+    let now = Instant::now();
+    view.visible = true;
+    view.todo.open = true;
+    c.update(&ctx, view, Some(tree), docs, now);
+    c.update(&ctx, view, Some(tree), docs, now + DELAY);
+    while view.todo.status == SearchStatus::Pending {
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        c.update(&ctx, view, Some(tree), docs, now + DELAY);
+    }
+}
+
+#[test]
+fn reopening_enumerates_new_paths_removals_and_ignore_rules() {
+    use std::fs;
+    let (dir, project) = todo_project();
+    let profile = tempfile::tempdir().unwrap();
+    let tree = project.tree().unwrap();
+    let root = dir.path();
+    let docs = Documents::default();
+    let (tx, rx) = mpsc::channel();
+    let mut c = Coordinator::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    let mut view = Search::default();
+    c.begin(&mut view, Some(tree));
+    c.todo.profile = Some(app_search::cache::Store::new(profile.path().into()));
+    fs::write(root.join("a.rs"), "// TODO: saved").unwrap();
+    fs::write(root.join("b.rs"), "// TODO: ignored").unwrap();
+    fs::write(root.join("c.rs"), "").unwrap();
+    finish_todo(&mut c, &mut view, tree, &docs, &rx);
+    assert_eq!(view.todo.items.len(), 2);
+    view.todo.open = false;
+    c.update(&egui::Context::default(), &mut view, Some(tree), &docs, Instant::now());
+    fs::rename(root.join("a.rs"), root.join("moved.rs")).unwrap();
+    fs::write(root.join(".gitignore"), "b.rs\n").unwrap();
+    fs::write(root.join("c.rs"), "// TODO: new").unwrap();
+    finish_todo(&mut c, &mut view, tree, &docs, &rx);
+    assert_eq!(view.todo.items.len(), 2);
+    assert_eq!(view.todo.items[0].description, "new");
+    assert!(view.todo.items[1].path.ends_with("moved.rs"));
 }

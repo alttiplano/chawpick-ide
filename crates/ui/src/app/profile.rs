@@ -86,7 +86,7 @@ impl App {
         self.editor.watching = true;
         self.editor.profile = store.projects_directory();
         self.terminals.reset();
-        self.search.reset();
+        self.search.bind(store.projects_directory());
         self.terminals.profile = store.projects_directory();
         self.terminals
             .set_history(store.preferences().terminal_history, self.language);

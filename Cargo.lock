@@ -407,6 +407,8 @@ version = "0.0.4"
 dependencies = [
  "ignore",
  "regex",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

@@ -100,6 +100,10 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    pub fn has_buffer(&self, path: &Path) -> bool {
+        self.buffers.contains_key(path)
+    }
+
     pub fn read(&self, path: &Path, kind: ReadKind, cancelled: impl Fn() -> bool) -> Result<(String, Version), Skip> {
         if kind == ReadKind::Content
             && let Some((snapshot, bom)) = self.buffers.get(path)
@@ -116,6 +120,10 @@ impl Sources {
             }
             return Ok((text, Version::Editor(snapshot.id(), snapshot.revision())));
         }
+        self.disk(path, cancelled).map(|(s, v)| (s, Version::Disk(v)))
+    }
+
+    pub fn disk(&self, path: &Path, cancelled: impl Fn() -> bool) -> Result<(String, FileVersion), Skip> {
         let source = self
             .files
             .read(path, MAX_FILE_BYTES as u64, cancelled)
@@ -123,6 +131,6 @@ impl Sources {
                 ReadError::Binary | ReadError::InvalidUtf8 => Skip::NonText,
                 _ => Skip::Unavailable,
             })?;
-        Ok((source.blocks.concat(), Version::Disk(source.version)))
+        Ok((source.blocks.concat(), source.version))
     }
 }
