@@ -77,7 +77,9 @@ fn paint(ui: &Ui, response: &Response, label: &str, mode: Mode, selected: bool, 
     let painter = ui.painter();
     surface::mode(ui, response, mode, selected, motion);
 
-    let color = if selected || response.hovered() {
+    let color = if selected {
+        theme::Accent::of(ui.ctx())
+    } else if response.hovered() {
         palette.foreground
     } else {
         palette.muted
