@@ -62,6 +62,7 @@ pub(super) struct Panels {
     pub(super) visibility: Visibility,
     pub(super) sizes: PanelSizes,
     pub(super) bottom_expanded: bool,
+    pub(super) focus_terminal: bool,
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
@@ -214,6 +215,13 @@ impl Panels {
             );
         }
 
+        if std::mem::take(&mut self.focus_terminal) && self.visibility.bottom {
+            if let Some(id) = terminal.bottom.sessions.selected {
+                terminal.bottom.sessions.select(id);
+            } else {
+                self.visibility.bottom = false;
+            }
+        }
         terminal.bottom.set_visible(self.visibility.bottom && tree.is_some());
         if self.visibility.bottom && !matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
             panel_bottom::show(

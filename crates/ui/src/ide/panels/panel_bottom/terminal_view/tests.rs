@@ -121,6 +121,64 @@ fn running_shell() -> TerminalView {
 }
 
 #[test]
+fn bottom_shortcut_focuses_the_open_shell_from_code_then_hides_it() {
+    use crate::ide::{EditorView, Ide, TerminalPanels, tests::active_project};
+
+    let (_dir, project) = active_project();
+    let path = project.root().unwrap().join("sample.rs");
+    let text = "first line\nsecond line\nthird line";
+    std::fs::write(&path, text).unwrap();
+    let mut docs = app_editor::Session::default();
+    docs.open(
+        path.clone(),
+        app_editor::Buffer::build([text], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    ide.panels.visibility.bottom = true;
+    let mut terminal = TerminalPanels {
+        bottom: running_shell(),
+        ..Default::default()
+    };
+    let controls = app_preferences::Controls::default();
+    let mut draw = |events| {
+        let widgets = window.frame(events, |ui| {
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            let editor = EditorView {
+                documents: Some(&mut docs),
+                code_size: 14,
+                ..Default::default()
+            };
+            ide.layout_workspace(ui, Language::English, &project, editor, &mut terminal);
+        });
+        (
+            find(&widgets, Language::English.text(Text::CodeEditor)).rect,
+            ide.panels.visibility.bottom,
+            ide.workspace.editor_focused(window.context()),
+        )
+    };
+    draw(vec![]);
+    let point = draw(vec![]).0.center();
+    draw(pointer(point, Some(true)));
+    assert!(draw(pointer(point, Some(false))).2);
+    let shortcut = || crate::ide::tests::alt_press(egui::Key::W);
+    assert!(draw(shortcut()).1);
+    draw(vec![egui::Event::Key {
+        key: egui::Key::W,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::ALT,
+    }]);
+    assert_eq!(
+        crate::ide::components::terminal_surface::focused_target(window.context()),
+        Some(app_terminal::Target::Shell)
+    );
+    assert!(!draw(shortcut()).1);
+}
+
+#[test]
 fn returning_from_the_shell_starts_selection_at_the_new_editor_press() {
     use crate::ide::{EditorView, Ide, TerminalPanels, tests::active_project};
 

@@ -439,6 +439,11 @@ impl Ide {
                     self.select_mode(ctx, target);
                 }
                 Binding::Explorer(tab) => self.panels.select_explorer(tab),
+                Binding::Panel(app_preferences::Panel::Bottom)
+                    if self.panels.visibility.bottom && self.workspace.editor_focused(ctx) =>
+                {
+                    self.panels.focus_terminal = true;
+                }
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
                 Binding::StartMenu => {
                     if tools_open {

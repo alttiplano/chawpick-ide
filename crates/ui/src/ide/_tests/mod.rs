@@ -21,7 +21,7 @@ pub(super) fn active_project() -> (tempfile::TempDir, app_project::Session) {
     (dir, project)
 }
 
-fn alt_press(key: Key) -> Vec<Event> {
+pub(super) fn alt_press(key: Key) -> Vec<Event> {
     vec![
         Event::ModifiersChanged(Modifiers::ALT),
         Event::Key {
