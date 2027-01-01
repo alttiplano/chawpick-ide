@@ -1,5 +1,6 @@
 use super::Terminals;
 use crate::app::{App, Exit};
+use crate::ide::Tab;
 use app_design::{components::confirmation, theme::Palette};
 use app_i18n::{Language, Text};
 use app_terminal::{Activity, SessionId, State};
@@ -115,54 +116,22 @@ impl Terminals {
             };
             included && self.sessions.state(id).is_some_and(at_risk)
         };
-        if !self.view.tabs().any(|tab| affected(tab.update.id)) {
+        let mut tabs = self.view.tabs().filter(|tab| affected(tab.update.id)).peekable();
+        let Some(first) = tabs.next() else {
+            drop(tabs);
             return self.resolve(true, false, ctx);
-        }
+        };
         let mut opened = prompt.opened;
         let palette = Palette::of(ctx);
         let modal = egui::Modal::new(egui::Id::unique("terminal-close"))
             .frame(confirmation::frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 72.).clamp(200., 344.));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.;
-                    terminal_icon(ui, palette);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(lang.text(Text::TerminalConfirmTitle))
-                                .heading()
-                                .color(palette.foreground),
-                        )
-                        .wrap(),
-                    );
-                });
-                ui.add_space(8.);
-                ui.colored_label(palette.muted, lang.text(Text::TerminalConfirmBody));
-                ui.add_space(6.);
-                egui::Frame::new()
-                    .fill(palette.control_hover)
-                    .corner_radius(6)
-                    .inner_margin(10)
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        egui::ScrollArea::vertical()
-                            .max_height((ctx.content_rect().height() - 260.).clamp(40., 160.))
-                            .show(ui, |ui| {
-                                for tab in self.view.tabs().filter(|tab| affected(tab.update.id)) {
-                                    let name = if tab.update.target == app_terminal::Target::Agent {
-                                        lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)])
-                                    } else {
-                                        tab.name.clone()
-                                    };
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(name).monospace().color(palette.foreground),
-                                        )
-                                        .wrap(),
-                                    );
-                                }
-                            });
-                    });
+                if tabs.peek().is_none() {
+                    single_session(ui, lang, palette, &session_name(first, lang));
+                } else {
+                    multiple_sessions(ui, lang, palette, std::iter::once(first).chain(tabs));
+                }
                 let [cancel, confirm] =
                     confirmation::actions(ui, lang.text(Text::Cancel), lang.text(Text::TerminalConfirm));
                 if !opened && !ui.is_sizing_pass() {
@@ -207,6 +176,72 @@ impl Terminals {
             _ => None,
         }
     }
+}
+
+fn session_name(tab: &Tab, lang: Language) -> String {
+    if tab.update.target == app_terminal::Target::Agent {
+        lang.text_with(Text::AgentSessionTitle, &[("name", &tab.name)])
+    } else {
+        tab.name.clone()
+    }
+}
+
+fn single_session(ui: &mut egui::Ui, lang: Language, palette: &Palette, name: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        terminal_icon(ui, palette);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            let mut title = egui::text::LayoutJob::default();
+            let font = egui::TextStyle::Heading.resolve(ui.style());
+            let subtle = palette.foreground.lerp_to_gamma(palette.muted, 0.25);
+            let (before, after) = lang
+                .text(Text::TerminalCloseTitle)
+                .split_once("{name}")
+                .expect("localized session name");
+            for (text, color) in [(before, subtle), (name, palette.foreground), (after, subtle)] {
+                title.append(text, 0., egui::TextFormat::simple(font.clone(), color));
+            }
+            ui.add(egui::Label::new(title).wrap());
+            ui.colored_label(palette.muted, lang.text(Text::TerminalCloseBody));
+        });
+    });
+}
+
+fn multiple_sessions<'a>(ui: &mut egui::Ui, lang: Language, palette: &Palette, tabs: impl Iterator<Item = &'a Tab>) {
+    let ctx = ui.ctx().clone();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        terminal_icon(ui, palette);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(lang.text(Text::TerminalConfirmTitle))
+                    .heading()
+                    .color(palette.foreground),
+            )
+            .wrap(),
+        );
+    });
+    ui.add_space(8.);
+    ui.colored_label(palette.muted, lang.text(Text::TerminalConfirmBody));
+    ui.add_space(6.);
+    egui::Frame::new()
+        .fill(palette.control_hover)
+        .corner_radius(6)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 260.).clamp(40., 160.))
+                .show(ui, |ui| {
+                    for tab in tabs {
+                        let name = session_name(tab, lang);
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(name).monospace().color(palette.foreground)).wrap(),
+                        );
+                    }
+                });
+        });
 }
 
 fn terminal_icon(ui: &mut egui::Ui, palette: &Palette) {
@@ -283,6 +318,22 @@ mod tests {
             let window = Window::new(crate::MIN_SIZE, 1., 1.);
             window.set_theme(theme);
             let ctx = window.context();
+            terminals.request_close(b, ctx);
+            let mut draw_one = |events| {
+                window.frame(events, |ui| {
+                    assert!(terminals.review(ui.ctx(), lang).is_none());
+                })
+            };
+            draw_one(vec![]);
+            let widgets = draw_one(vec![]);
+            let title = lang.text_with(Text::TerminalCloseTitle, &[("name", "missing 2")]);
+            let heading = find(&widgets, &title).rect;
+            let body = find(&widgets, lang.text(Text::TerminalCloseBody)).rect;
+            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+            assert!(body.bottom() <= cancel.top());
+            assert!(body.bottom() - heading.top() <= 38., "{heading:?} {body:?}");
+            draw_one(press(egui::Key::Escape));
+            assert!(!terminals.prompting());
             assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
             let mut result = None;
             let mut draw = |events| {

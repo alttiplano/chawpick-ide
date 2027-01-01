@@ -446,6 +446,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TerminalDefault => "默认",
         Text::TerminalSearching => "正在查找 Shell…",
         Text::TerminalClose => "关闭终端",
+        Text::TerminalCloseTitle => "关闭“{name}”？",
+        Text::TerminalCloseBody => "所有正在运行的进程都将停止。",
         Text::TerminalConfirmTitle => "关闭正在运行的终端？",
         Text::TerminalConfirmBody => "继续操作将停止以下终端中的进程。",
         Text::TerminalConfirm => "仍然关闭",

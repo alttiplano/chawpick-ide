@@ -464,6 +464,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TerminalDefault => "Predeterminado",
         Text::TerminalSearching => "Buscando intérpretes…",
         Text::TerminalClose => "Cerrar terminal",
+        Text::TerminalCloseTitle => "¿Cerrar «{name}»?",
+        Text::TerminalCloseBody => "Se detendrán los procesos en ejecución.",
         Text::TerminalConfirmTitle => "¿Cerrar las terminales en ejecución?",
         Text::TerminalConfirmBody => "Si continúas, se detendrán los procesos de estas terminales.",
         Text::TerminalConfirm => "Cerrar de todos modos",

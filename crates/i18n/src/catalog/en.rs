@@ -453,6 +453,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TerminalDefault => "Default",
         Text::TerminalSearching => "Looking for shells…",
         Text::TerminalClose => "Close terminal",
+        Text::TerminalCloseTitle => "Close “{name}”?",
+        Text::TerminalCloseBody => "All running processes will stop.",
         Text::TerminalConfirmTitle => "Close running terminals?",
         Text::TerminalConfirmBody => "Continuing will stop the processes in these terminals.",
         Text::TerminalConfirm => "Close anyway",

@@ -528,6 +528,8 @@ texts! {
     TerminalDefault,
     TerminalSearching,
     TerminalClose,
+    TerminalCloseTitle,
+    TerminalCloseBody,
     TerminalConfirmTitle,
     TerminalConfirmBody,
     TerminalConfirm,
