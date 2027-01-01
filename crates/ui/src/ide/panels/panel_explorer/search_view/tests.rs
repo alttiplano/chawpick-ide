@@ -263,7 +263,7 @@ fn scrolling_either_list_leaves_the_other_in_place() {
 }
 
 #[test]
-fn todo_top_divider_fades_in_both_states() {
+fn todo_dividers_share_the_same_fade_and_color() {
     let (_dir, project) = active_project();
     let mut search = Search::default();
     for (theme, width, scale) in [(Theme::Light, 160., 1.), (Theme::Dark, 294., 2.)] {
@@ -276,22 +276,31 @@ fn todo_top_divider_fades_in_both_states() {
                 top = search.todo.bounds(ui, ui.available_rect_before_wrap()).top();
                 search.show(ui, Language::English, project.tree(), &mut Icons::default());
             });
-            assert!(output.shapes.iter().any(|item| {
-                let egui::Shape::Path(path) = &item.shape else {
-                    return false;
-                };
+            let mut lines = Vec::new();
+            for item in &output.shapes {
+                let egui::Shape::Path(path) = &item.shape else { continue };
                 let egui::epaint::ColorMode::UV(sample) = &path.stroke.color else {
-                    return false;
+                    continue;
                 };
                 let [left, a, b, right] = path.points.as_slice() else {
-                    return false;
+                    continue;
                 };
-                (left.y - top - 1.).abs() <= 0.5
-                    && sample(item.clip_rect, *left).a() == 0
-                    && sample(item.clip_rect, *right).a() == 0
-                    && sample(item.clip_rect, *a).a() > 0
-                    && sample(item.clip_rect, *a) == sample(item.clip_rect, *b)
-            }));
+                if left.y < top {
+                    continue;
+                }
+                let color = sample(item.clip_rect, *a);
+                assert!(color.a() > 0);
+                assert_eq!(color, sample(item.clip_rect, *b));
+                assert_eq!(sample(item.clip_rect, *left).a(), 0);
+                assert_eq!(sample(item.clip_rect, *right).a(), 0);
+                lines.push((left.y, color));
+            }
+            assert_eq!(lines.len(), if open { 2 } else { 1 });
+            assert!((lines[0].0 - top - 1.).abs() <= 0.5);
+            if open {
+                assert!(lines[1].0 > lines[0].0);
+                assert_eq!(lines[0].1, lines[1].1);
+            }
         }
     }
 }

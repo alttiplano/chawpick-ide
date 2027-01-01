@@ -115,8 +115,7 @@ impl Todo {
                 Rect::from_center_size(toggle.right_center() + vec2(16., 0.), vec2(24., 24.)),
             );
         }
-        ui.painter()
-            .hline(head.x_range(), head.bottom(), (1., palette.muted.gamma_multiply(0.2)));
+        super::super::paint_divider(ui, head.with_min_y(head.bottom()), style.stroke);
         let body = area.with_min_y(head.bottom() + 3.);
         if !body.is_positive() {
             return None;
