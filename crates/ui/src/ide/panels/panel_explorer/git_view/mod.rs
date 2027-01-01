@@ -1,5 +1,6 @@
 mod changes;
 mod commit;
+mod graph;
 mod reset;
 use super::project_view::Indicators;
 use crate::ide::components::branch_picker::Picker;
@@ -34,6 +35,7 @@ impl GitStatus {
 #[derive(Default)]
 pub(crate) struct GitView {
     pub(super) indicators: Arc<Indicators>,
+    pub(crate) graph: graph::Graph,
     changes: changes::Changes,
     composer: commit::Composer,
     reset: reset::Reset,
@@ -87,6 +89,16 @@ impl GitView {
             self.indicators = Arc::default();
         }
         let old = self.status.take().and_then(Result::ok).or_else(|| self.previous.take());
+        if let (Some(previous), Ok(current)) = (&old, &status)
+            && previous.repository == current.repository
+            && previous.head == current.head
+            && previous.branch == current.branch
+        {
+            self.graph.verify = true;
+        } else {
+            self.graph.clear();
+            self.graph.reload = true;
+        }
         if let (Some(old), Ok(new)) = (old, &status)
             && self.composer.has_message()
             && !old.matches_review(new)
@@ -235,7 +247,8 @@ impl GitView {
                     });
                 }
                 ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
-                    self.changes.show(ui, language, data, icons, self.partial_watch);
+                    self.changes
+                        .show(ui, language, data, icons, self.partial_watch, self.graph.expanded);
                     let id = eframe::egui::Id::unique((
                         "git-message",
                         tree.root().id(),
@@ -264,6 +277,7 @@ impl GitView {
                         self.picker.remote.begin(target);
                     }
                 });
+                self.graph.show(ui, language);
             }
         }
     }
@@ -283,3 +297,6 @@ fn display_path(path: &Path) -> Cow<'_, str> {
     }
     text
 }
+
+#[cfg(test)]
+mod tests;

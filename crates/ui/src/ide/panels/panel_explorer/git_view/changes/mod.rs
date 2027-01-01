@@ -153,6 +153,7 @@ impl Changes {
         data: &Snapshot,
         icons: &mut file_icons::Icons,
         partial: bool,
+        graph_open: bool,
     ) {
         let files = &data.changes;
         if self.rows.is_empty() {
@@ -174,9 +175,11 @@ impl Changes {
         }
         let height = ui.spacing().interact_size.y.max(20.);
         let mut toggle = None;
+        let remaining = (ui.available_height() - 134.).max(height);
+        let limit = if graph_open { remaining * 0.45 } else { remaining };
         icons.begin(ui);
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 98.).max(height))
+            .max_height(limit.max(height))
             .min_scrolled_height(height)
             .id_salt(("git-changes", !self.tree))
             .show_rows(ui, height, self.rows.len(), |ui, range| {

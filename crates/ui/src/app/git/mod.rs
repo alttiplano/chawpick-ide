@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod history;
 mod setup;
 
 const BATCH: Duration = Duration::from_millis(150);
@@ -38,6 +39,7 @@ struct Completion {
 }
 
 pub(super) struct Coordinator {
+    history: history::History,
     setup: setup::Setup,
     group: Group,
     writes: Group,
@@ -59,6 +61,7 @@ pub(super) struct Coordinator {
 impl Coordinator {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            history: history::History::new(executor),
             setup: setup::Setup::new(executor),
             switching: false,
             reconcile: false,
@@ -79,6 +82,7 @@ impl Coordinator {
     }
 
     pub(super) fn reset(&mut self) {
+        self.history.cancel();
         self.setup.detach();
         self.switching = false;
         self.reconcile = false;
@@ -102,6 +106,7 @@ impl Coordinator {
             self.root = root;
             *view = GitView::default();
         }
+        self.history.poll(view);
         self.setup.poll(view);
         let was_visible = view.visible || view.footer;
         view.visible = false;
@@ -364,6 +369,7 @@ impl Coordinator {
     }
 
     pub(super) fn update(&mut self, ctx: &egui::Context, view: &mut GitView, tree: Option<&Tree>) {
+        self.history.update(ctx, view, &self.wake);
         let Some(tree) = tree.filter(|_| (view.visible || view.files || view.footer) && self.root.is_some()) else {
             if self.visible {
                 self.group.cancel();

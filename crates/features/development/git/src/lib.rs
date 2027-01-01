@@ -1,4 +1,5 @@
 mod branches;
+pub mod history;
 pub mod remotes;
 pub use branches::{Branch, Switch, branches};
 mod changes;
