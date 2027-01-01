@@ -6,8 +6,12 @@ use super::{
 use app_project::FileVersion;
 use app_search::cache::{Index, Location, Store};
 use app_search::{Task, TodoScan};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
 use work::{DiskIndex, Work};
+
+const RESUME_DELAY: Duration = Duration::from_millis(300);
+const INDICATOR_DELAY: Duration = Duration::from_millis(200);
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 type Items = Vec<Arc<Task<Version>>>;
@@ -27,6 +31,8 @@ pub(super) struct Coordinator {
     index: Option<DiskIndex>,
     group: Group,
     active: bool,
+    returning: bool,
+    indicator_at: Option<Instant>,
     revisions: Revisions,
     replies: Option<Receiver<Reply>>,
     previous: Option<Items>,
@@ -45,6 +51,8 @@ impl Coordinator {
             index: None,
             group: executor.group(Priority::Background, 1),
             active: false,
+            returning: false,
+            indicator_at: None,
             revisions: Revisions::default(),
             replies: None,
             previous: None,
@@ -78,6 +86,8 @@ impl Coordinator {
         self.baseline = None;
         self.deadline = None;
         self.active = false;
+        self.returning = false;
+        self.indicator_at = None;
         self.revisions = Revisions::default();
     }
 
@@ -85,6 +95,8 @@ impl Coordinator {
         self.group.cancel();
         self.replies = None;
         self.deadline = None;
+        self.indicator_at = None;
+        view.todo.quiet = None;
         if let Some(previous) = self.previous.take() {
             view.todo.items = previous;
         }
@@ -102,12 +114,22 @@ impl Coordinator {
     ) {
         let refresh = std::mem::take(&mut view.todo.refresh);
         let Some(tree) = tree.filter(|_| view.visible && view.todo.open) else {
-            if self.active {
+            self.returning = (self.active || self.returning) && view.todo.open && tree.is_some();
+            if self.active || self.deadline.is_some() {
                 self.stop(view);
                 self.active = false;
             }
             return;
         };
+        // Only debounce tab returns. An explicit expansion or refresh starts immediately.
+        if self.returning && !refresh {
+            let at = *self.deadline.get_or_insert(now + RESUME_DELAY);
+            if now < at {
+                ctx.request_repaint_after(at - now);
+                return;
+            }
+        }
+        self.returning = false;
         let full = !self.active || refresh;
         if full {
             self.stop(view);
@@ -132,12 +154,13 @@ impl Coordinator {
                 .baseline
                 .as_ref()
                 .and_then(|old| old.dirty_paths(&self.revisions, tree));
-            let scan = if let Some(paths) = &dirty {
-                self.previous = Some(view.todo.items.clone());
-                view.todo.items.retain(|task| !paths.contains(task.path.as_ref()));
-                TodoScan::for_files(root, paths)
+            // Keep the displayed rows and scroll extent intact until the replacement is ready.
+            let (scan, verifying) = if let Some(paths) = &dirty {
+                let mut rows = view.todo.items.clone();
+                rows.retain(|task| !paths.contains(task.path.as_ref()));
+                (TodoScan::for_files(root, paths), Some(rows))
             } else {
-                TodoScan::new(root)
+                (TodoScan::new(root), (!view.todo.items.is_empty()).then(Items::new))
             };
             let identity = tree.directory_id();
             let location = self
@@ -147,7 +170,7 @@ impl Coordinator {
                 .filter(|_| dirty.is_none() || self.index.is_some())
                 .map(|(profile, id)| profile.location(root, id));
             let work = Box::new(Work {
-                verifying: None,
+                verifying,
                 skipped: 0,
                 restore: full
                     && !refresh
@@ -166,12 +189,26 @@ impl Coordinator {
                 sources,
                 analyzer: Default::default(),
             });
+            if !refresh {
+                self.indicator_at = Some(now + INDICATOR_DELAY);
+                view.todo.quiet = Some(std::mem::take(&mut view.todo.status));
+                ctx.request_repaint_after(INDICATOR_DELAY);
+            }
             view.todo.status = SearchStatus::Pending;
             self.submit(work, wake, view);
             ctx.request_repaint();
             return;
         }
         self.drain(view, ctx, wake, tree);
+        if let Some(at) = self.indicator_at {
+            if self.replies.is_none() || now >= at {
+                self.indicator_at = None;
+                view.todo.quiet = None;
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(at - now);
+            }
+        }
     }
 
     fn drain(&mut self, view: &mut Search, ctx: &egui::Context, wake: &Wake, tree: &Tree) {

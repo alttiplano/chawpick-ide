@@ -182,12 +182,14 @@ fn todo_only_requests_animation_while_open_busy_and_motion_is_enabled() {
     let (_dir, project) = active_project();
     let window = Window::new(vec2(160., 400.), 1., 1.);
     let mut view = Search::default();
-    for (open, busy, motion) in [
-        (true, true, true),
-        (true, true, false),
-        (true, false, true),
-        (false, true, true),
+    for (open, busy, motion, quiet) in [
+        (true, true, true, false),
+        (true, true, true, true),
+        (true, true, false, false),
+        (true, false, true, false),
+        (false, true, true, false),
     ] {
+        view.todo.quiet = quiet.then_some(SearchStatus::Done(Outcome::Complete { skipped: 0 }));
         view.todo.open = open;
         view.todo.animate = motion;
         view.todo.status = if busy {
@@ -203,7 +205,7 @@ fn todo_only_requests_animation_while_open_busy_and_motion_is_enabled() {
                 })
                 .repaint_delay;
         }
-        if open && busy && motion {
+        if open && busy && motion && !quiet {
             assert!(delay <= Duration::from_millis(33));
         } else {
             assert_eq!(delay, Duration::MAX);

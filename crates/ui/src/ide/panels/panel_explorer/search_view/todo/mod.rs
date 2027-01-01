@@ -10,6 +10,7 @@ pub(crate) struct Todo {
     pub refresh: bool,
     pub animate: bool,
     pub status: SearchStatus,
+    pub quiet: Option<SearchStatus>,
     pub items: Vec<Arc<Task<Version>>>,
     height: Option<f32>,
     texture: Option<egui::TextureHandle>,
@@ -127,11 +128,11 @@ impl Todo {
             ui.label(lang.text(Text::SearchFolder));
             return None;
         };
-        match self.status {
+        match self.quiet.as_ref().unwrap_or(&self.status) {
             SearchStatus::Failed => {
                 ui.label(lang.text(Text::TodoError));
             }
-            SearchStatus::Pending if count == 0 || !self.animate => {
+            SearchStatus::Pending if count == 0 => {
                 ui.label(lang.text(Text::TodoBusy));
             }
             SearchStatus::Done(Outcome::Truncated { .. }) => {
@@ -179,7 +180,7 @@ impl Todo {
 
     fn refresh_button(&mut self, ui: &mut Ui, lang: Language, rect: Rect) {
         const ICON: &str = app_assets::icon!("layout/panels/explorer/refresh.svg");
-        let busy = self.status == SearchStatus::Pending;
+        let busy = self.status == SearchStatus::Pending && self.quiet.is_none();
         let text = lang.text(if busy { Text::TodoBusy } else { Text::TodoRefresh });
         let r = ui
             .interact(

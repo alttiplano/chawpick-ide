@@ -192,10 +192,9 @@ fn todo_is_lazy_progressive_and_independent_of_query_and_discards_cancelled_batc
     view.text = "changed".into();
     view.changed = true;
     tick(&mut c, &mut view, now);
-    while view.todo.items.len() < 70 {
-        wait();
-        tick(&mut c, &mut view, now);
-    }
+    wait();
+    tick(&mut c, &mut view, now);
+    assert_eq!(view.todo.items.len(), 1);
     assert_eq!(view.todo.status, SearchStatus::Pending);
     view.visible = false;
     tick(&mut c, &mut view, now);
@@ -203,10 +202,11 @@ fn todo_is_lazy_progressive_and_independent_of_query_and_discards_cancelled_batc
     assert_eq!(view.todo.items[0].description, "original");
     view.visible = true;
     tick(&mut c, &mut view, now);
-    tick(&mut c, &mut view, now + DELAY);
+    let resumed = now + Duration::from_millis(300);
+    tick(&mut c, &mut view, resumed);
     while view.todo.status == SearchStatus::Pending || view.status == SearchStatus::Pending {
         wait();
-        tick(&mut c, &mut view, now + DELAY);
+        tick(&mut c, &mut view, resumed);
     }
     assert_eq!(view.total, 70);
     assert_eq!(view.todo.items.len(), 71);
@@ -221,10 +221,10 @@ fn todo_is_lazy_progressive_and_independent_of_query_and_discards_cancelled_batc
         .unwrap();
     fs::remove_file(nested.join("z.rs")).unwrap();
     view.todo.refresh = true;
-    tick(&mut c, &mut view, now + DELAY);
+    tick(&mut c, &mut view, resumed);
     while view.todo.status == SearchStatus::Pending {
         wait();
-        tick(&mut c, &mut view, now + DELAY);
+        tick(&mut c, &mut view, resumed);
     }
     assert_eq!(view.todo.items.len(), 70);
     assert_eq!(view.todo.items[0].description, "revised");
@@ -406,4 +406,69 @@ fn reopening_enumerates_new_paths_removals_and_ignore_rules() {
     assert_eq!(view.todo.items.len(), 2);
     assert_eq!(view.todo.items[0].description, "new");
     assert!(view.todo.items[1].path.ends_with("moved.rs"));
+}
+
+#[test]
+fn rapid_tab_returns_defer_verification_and_only_slow_checks_show_activity() {
+    let (dir, project) = todo_project();
+    let file = dir.path().join("a.rs");
+    std::fs::write(&file, "// TODO: original").unwrap();
+    let executor = Executor::new(1);
+    let (tx, rx) = mpsc::channel();
+    let mut c = Coordinator::new(&executor, move || {
+        let _ = tx.send(());
+    });
+    let tree = project.tree().unwrap();
+    let docs = Documents::default();
+    let mut view = Search::default();
+    c.begin(&mut view, Some(tree));
+    view.todo.open = true;
+    let ctx = egui::Context::default();
+    let start = Instant::now();
+    let mut tick = |view: &mut Search, visible, ms| {
+        view.visible = visible;
+        c.update(&ctx, view, Some(tree), &docs, start + Duration::from_millis(ms));
+    };
+    tick(&mut view, true, 0);
+    while view.todo.status == SearchStatus::Pending {
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        tick(&mut view, true, 1);
+    }
+    let original = view.todo.items[0].clone();
+    let done = SearchStatus::Done(Outcome::Complete { skipped: 0 });
+    let mut returned = 0;
+    for _ in 0..20 {
+        returned += 400;
+        tick(&mut view, false, returned - 50);
+        tick(&mut view, true, returned);
+        tick(&mut view, true, returned + 299);
+        assert_eq!(view.todo.status, done);
+        assert!(Arc::ptr_eq(&original, &view.todo.items[0]));
+    }
+    assert!(rx.try_recv().is_err());
+    let blocker = executor.group(Priority::Interactive, 1);
+    let (release, wait) = mpsc::channel();
+    blocker
+        .submit(move |_| wait.recv_timeout(Duration::from_secs(10)).unwrap())
+        .unwrap();
+    std::fs::write(&file, "// TODO: revised").unwrap();
+    tick(&mut view, true, returned + 300);
+    assert_eq!(view.todo.status, SearchStatus::Pending);
+    tick(&mut view, true, returned + 499);
+    assert_eq!(view.todo.quiet.as_ref(), Some(&done));
+    tick(&mut view, true, returned + 500);
+    assert!(view.todo.quiet.is_none());
+    assert!(Arc::ptr_eq(&original, &view.todo.items[0]));
+    release.send(()).unwrap();
+    while view.todo.status == SearchStatus::Pending {
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        tick(&mut view, true, returned + 501);
+    }
+    assert_eq!(view.todo.items[0].description, "revised");
+    tick(&mut view, false, returned + 550);
+    tick(&mut view, true, returned + 600);
+    view.todo.refresh = true;
+    tick(&mut view, true, returned + 601);
+    assert_eq!(view.todo.status, SearchStatus::Pending);
+    assert!(view.todo.quiet.is_none());
 }
