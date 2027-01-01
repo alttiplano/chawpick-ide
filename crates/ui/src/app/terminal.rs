@@ -90,6 +90,7 @@ impl Terminals {
     }
 
     pub(super) fn poll(&mut self) {
+        self.cache.poll();
         if let Some(loading) = &self.loading {
             match loading.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => (),

@@ -160,6 +160,12 @@ fn parse(text: &str) -> Preferences {
     parse_fields(&fields)
 }
 
+impl Default for Preferences {
+    fn default() -> Self {
+        parse_fields(&Map::new())
+    }
+}
+
 fn parse_fields(fields: &Map<String, Value>) -> Preferences {
     let panel_size = |name: &str| {
         let value = fields.get("panel_sizes")?.get(name)?.as_u64()?;
@@ -215,7 +221,7 @@ fn parse_fields(fields: &Map<String, Value>) -> Preferences {
         minimap_hidden: flag("minimap_hidden"),
         sticky_scroll_hidden: flag("sticky_scroll_hidden"),
         start_bottom: flag("start_bottom"),
-        terminal_history: flag("terminal_history"),
+        terminal_history: !fields.contains_key("terminal_history") || flag("terminal_history"),
         music_paused: flag("music_paused"),
     }
 }

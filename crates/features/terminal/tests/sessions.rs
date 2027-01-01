@@ -42,7 +42,12 @@ fn main() {
     sessions.bind_project(project.path(), dir.clone());
     let handles = fd_count();
     #[cfg(target_os = "linux")]
-    restore_layout(project.path(), dir.clone());
+    for shell in app_terminal::shells()
+        .into_iter()
+        .filter(|p| p.ends_with("bash") || p.ends_with("fish"))
+    {
+        restore_layout(project.path(), dir.clone(), &shell);
+    }
     wrong_working_directory(&mut sessions);
     #[cfg(unix)]
     native_shell(&mut sessions);
@@ -480,7 +485,7 @@ fn descendants(sessions: &mut Sessions, natural_exit: bool) {
 }
 
 #[cfg(target_os = "linux")]
-fn restore_layout(root: &std::path::Path, directory: Arc<std::fs::File>) {
+fn restore_layout(root: &std::path::Path, directory: Arc<std::fs::File>, shell: &std::path::Path) {
     let profile = tempfile::tempdir().unwrap();
     let executor = Executor::new(1);
     let mut cache = app_terminal::Cache::default();
@@ -494,35 +499,43 @@ fn restore_layout(root: &std::path::Path, directory: Arc<std::fs::File>) {
             .unwrap()
             .is_none()
     );
-    let Some(shell) = app_terminal::shells().into_iter().find(|p| p.ends_with("bash")) else {
-        return;
-    };
     let launch = |program: Program| {
+        let program = if shell.ends_with("fish") {
+            program.arg("--no-config")
+        } else {
+            program.arg("--noprofile").arg("--norc")
+        };
         program
-            .arg("--noprofile")
-            .arg("--norc")
             .arg("-i")
             .env("HOME", root)
             .env("HISTFILE", "/dev/null")
+            .env("XDG_CONFIG_HOME", root)
+            .env("XDG_DATA_HOME", root)
             .env("PS1", "READY> ")
     };
     let mut open = || {
         sessions
-            .open(Target::Shell, launch(Program::new(&shell)), Size::default())
+            .open(Target::Shell, launch(Program::new(shell)), Size::default())
             .unwrap()
     };
     let first = open();
     let second = open();
-    std::fs::create_dir(root.join("nested")).unwrap();
-    sessions.write(first, b"cd nested && printf 'HERE-%s\\n' OK\r").unwrap();
+    let third = open();
+    std::fs::create_dir_all(root.join("nested")).unwrap();
+    sessions
+        .write(first, b"cd nested && printf '\\033[1;32mHERE-%s\\033[0m\\n' OK\r")
+        .unwrap();
     wait_text(&sessions, first, "HERE-OK");
-    wait_text(&sessions, second, "READY>");
+    sessions.write(second, b"printf 'REMOVE-%s\\n' OK\r").unwrap();
+    sessions.write(third, b"printf 'KEEP-%s\\n' OK\r").unwrap();
+    wait_text(&sessions, second, "REMOVE-OK");
+    wait_text(&sessions, third, "KEEP-OK");
     cache.save_on_stop(
         &sessions,
         false,
         true,
         Some(first),
-        [first, second].into_iter().map(|id| (id, shell.as_path())),
+        [first, second, third].into_iter().map(|id| (id, shell)),
     );
     sessions.shutdown();
     cache.shutdown();
@@ -537,32 +550,81 @@ fn restore_layout(root: &std::path::Path, directory: Arc<std::fs::File>) {
         .unwrap()
         .unwrap();
     assert!(!layout.visible);
-    assert_eq!(layout.tabs.len(), 2);
+    assert_eq!(layout.tabs.len(), 3);
     assert!(layout.tabs[0].selected && !layout.tabs[1].selected);
-    let tab = layout.tabs.remove(0);
-    assert_eq!(tab.path(), shell);
-    let restored = sessions
-        .open(
-            Target::Shell,
-            launch(tab.program(Some("History restored"))),
-            Size::default(),
-        )
-        .unwrap();
+    let mut restore = || {
+        let tab = layout.tabs.remove(0);
+        assert_eq!(tab.path(), shell);
+        sessions
+            .open(
+                Target::Shell,
+                launch(tab.program(Some("History restored"))),
+                Size::default(),
+            )
+            .unwrap()
+    };
+    let restored = restore();
+    let remove = restore();
+    let keep = restore();
+    wait_text(&sessions, remove, "REMOVE-OK");
+    wait_text(&sessions, keep, "KEEP-OK");
     sessions
         .write(restored, b"test -d ../nested && printf 'RESTORED-%s\\n' OK\r")
         .unwrap();
     wait_text(&sessions, restored, "RESTORED-OK");
     assert!(contents(&sessions, restored).contains("HERE-OK"));
     assert!(contents(&sessions, restored).contains("History restored"));
-    cache.save_on_stop(&sessions, false, false, None, std::iter::empty());
+    let screen = sessions.screen(restored).unwrap();
+    assert!(screen.rows.iter().any(|row| {
+        row.iter()
+            .any(|cell| cell.text == "H" && cell.foreground == app_terminal::Color::Indexed(2) && cell.bold)
+    }));
+
+    // Inspect the on-disk layout while all other sessions are still live.
+    let saved = || {
+        let path = std::fs::read_dir(profile.path().join("terminals"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|e| e == "json"))?;
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).ok()?).ok()
+    };
+    sessions.close(remove);
+    wait_exit(&sessions, remove, Exit::Cancelled);
+    wait(|| {
+        cache.poll();
+        saved().is_some_and(|v| v["tabs"].as_array().unwrap().len() == 2)
+    });
     assert!(
-        cache
-            .load(profile.path(), &sessions)
+        saved().unwrap()["tabs"][1]["history"]
+            .as_str()
             .unwrap()
-            .recv_timeout(LIMIT)
+            .contains("KEEP-OK")
+    );
+    sessions.write(restored, b"clear\rprintf 'AFTER-%s\\n' OK\r").unwrap();
+    wait_text(&sessions, restored, "AFTER-OK");
+    assert!(!contents(&sessions, restored).contains("HERE-OK"));
+    wait(|| {
+        cache.poll();
+        saved().is_some_and(|v| v["tabs"][0]["history"].is_null())
+    });
+    assert!(
+        saved().unwrap()["tabs"][1]["history"]
+            .as_str()
             .unwrap()
-            .is_none()
+            .contains("KEEP-OK")
+    );
+    cache.save_on_stop(
+        &sessions,
+        true,
+        true,
+        Some(restored),
+        [restored, keep].into_iter().map(|id| (id, shell)),
     );
     sessions.shutdown();
     cache.shutdown();
+    let disk = saved().unwrap();
+    let text = disk["tabs"][0]["history"].as_str().unwrap();
+    assert!(text.contains("AFTER-OK") && !text.contains("HERE-OK") && !text.contains("History restored"));
+    assert!(disk["tabs"][1]["history"].as_str().unwrap().contains("KEEP-OK"));
 }

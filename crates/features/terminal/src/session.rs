@@ -44,6 +44,7 @@ impl Mailbox {
 
 struct Shared {
     mailbox: Mutex<Mailbox>,
+    cached: Option<super::cache::CachedTab>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -74,6 +75,11 @@ impl Shared {
             mailbox.update.screen = Some(screen);
         }
         if state.finished() {
+            if let State::Exited(Exit::Code(_) | Exit::Signalled) = state
+                && let Some(cached) = &self.cached
+            {
+                cached.remove();
+            }
             mailbox.probe = None;
             mailbox.signal = None;
             mailbox.input = VecDeque::new();
@@ -94,11 +100,13 @@ impl Handle {
     pub fn pair(
         id: SessionId,
         target: Target,
+        cached: Option<super::cache::CachedTab>,
         wake: Arc<dyn Fn() + Send + Sync>,
         lifetime: std::sync::mpsc::Sender<()>,
     ) -> Result<(Self, Worker), Error> {
         let (signal, receiver) = transport::channel()?;
         let shared = Arc::new(Shared {
+            cached,
             wake,
             mailbox: Mutex::new(Mailbox {
                 signal: Some(signal),
@@ -183,6 +191,11 @@ impl Handle {
 
     pub fn close(&self) {
         let mut mailbox = self.shared.mailbox.lock().unwrap();
+        if !matches!(mailbox.update.state, State::Closing | State::Exited(_))
+            && let Some(cached) = &self.shared.cached
+        {
+            cached.remove();
+        }
         if !mailbox.update.state.finished() && mailbox.update.state != State::Closing {
             mailbox.update.state = State::Closing;
             mailbox.notify();
@@ -270,6 +283,12 @@ impl Worker {
             let reading = active.write.len() < REPLY_HIGH_WATER;
             if reading && let read @ 1.. = pty.read(&mut buf)? {
                 active.vt.feed(&buf[..read], Some(&mut active.write))?;
+                if let Some(cached) = &self.shared.cached
+                    && active.vt.take_history_cleared()
+                {
+                    cached.clear();
+                    (self.shared.wake)();
+                }
                 active.dirty = true;
                 active.activity = Activity::Active;
                 progress = true;

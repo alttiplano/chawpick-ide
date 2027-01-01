@@ -536,7 +536,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::Startup => "Startup",
         Text::TerminalHistory => "Save terminal output locally",
         Text::TerminalHistoryHint => {
-            "Up to 500 lines per shell in plain text. Output may contain sensitive data. Turning this off clears saved output for this profile."
+            "Up to 500 lines or 64 KiB per terminal, stored unencrypted. Output may contain sensitive data. Turning this off clears saved output for this profile."
         }
         Text::TerminalHistoryRestored => "History restored",
         Text::StartBottom => "Open the bottom panel on startup",

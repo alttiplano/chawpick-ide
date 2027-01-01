@@ -74,6 +74,7 @@ impl From<ghostty_vt::error::Error> for Error {
 }
 
 pub(crate) struct Emulator {
+    marker: Option<ghostty_vt::screen::TrackedGridRef>,
     term: Terminal,
     encoders: Encoders,
     render: RenderState,
@@ -94,6 +95,7 @@ impl Emulator {
         term.set_clipboard_write_policy(ClipboardWritePolicy::Deny);
         term.resize(size.columns, size.rows, size.cell_width.into(), size.cell_height.into())?;
         Ok(Self {
+            marker: None,
             term,
             encoders: Encoders::new()?,
             render: RenderState::new()?,

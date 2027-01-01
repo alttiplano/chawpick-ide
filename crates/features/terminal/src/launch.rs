@@ -18,6 +18,7 @@ const IDENTITY: &str = "CHAWPICK_PTY_DIRECTORY_ID";
 pub struct Program {
     executable: Option<PathBuf>,
     pub(crate) cwd: Option<PathBuf>,
+    pub(crate) cached: Option<crate::cache::CachedTab>,
     pub(crate) history: Option<(String, String)>,
     args: Vec<OsString>,
     environment: Vec<(OsString, OsString)>,

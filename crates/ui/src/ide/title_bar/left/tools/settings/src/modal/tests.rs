@@ -814,9 +814,9 @@ fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
     h.click(label(Text::General));
     h.click(label(Text::StartBottom));
     assert!(h.store.preferences().start_bottom);
-    assert!(!h.store.preferences().terminal_history);
-    h.click(label(Text::TerminalHistory));
     assert!(h.store.preferences().terminal_history);
+    h.click(label(Text::TerminalHistory));
+    assert!(!h.store.preferences().terminal_history);
     h.click(label(Text::Account));
     h.click(label(Text::SignOut));
     assert_eq!(h.dialog.take_action(), None);

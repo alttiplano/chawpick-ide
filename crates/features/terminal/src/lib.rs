@@ -177,7 +177,7 @@ impl Sessions {
 
     /// Schedule an explicit launch. Only queued preparations are limited to 32.
     /// Preparation failures arrive as a terminal update.
-    pub fn open(&mut self, target: Target, program: Program, size: Size) -> Result<SessionId, Error> {
+    pub fn open(&mut self, target: Target, mut program: Program, size: Size) -> Result<SessionId, Error> {
         size.validate()?;
         let (root, directory) = self.project.clone().ok_or(Error::Directory)?;
         self.serial += 1;
@@ -185,7 +185,13 @@ impl Sessions {
             generation: self.generation,
             serial: self.serial,
         };
-        let (handle, worker) = Handle::pair(id, target, self.wake.clone(), self.workers.0.clone())?;
+        let (handle, worker) = Handle::pair(
+            id,
+            target,
+            program.cached.take(),
+            self.wake.clone(),
+            self.workers.0.clone(),
+        )?;
         self.tasks
             .submit(move |token| {
                 if !token.cancelled() {
