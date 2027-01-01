@@ -1424,6 +1424,8 @@ fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
     .unwrap();
     h.store = PreferenceStore::load_from(path);
     h.click("Action wheel");
+    h.press(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
     h.window.resize(app_window::MIN_SIZE, 1., 1.);
     h.draw(vec![]);
     let widgets = h.draw(vec![]);
@@ -1438,7 +1440,7 @@ fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
     let last = "Workspace 11";
     assert!(tab(&widgets, last).left() > reset.right());
     let mut reached = false;
-    for _ in 0..32 {
+    for _ in 0..48 {
         h.press(egui::Key::Tab, egui::Modifiers::NONE);
         let widgets = h.draw(vec![]);
         let current = find(&widgets, "Reset").rect;
@@ -1757,6 +1759,8 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     h.click("Action wheel");
+    h.press(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
     let default_tab = h
         .draw(vec![])
         .into_iter()
@@ -2183,6 +2187,56 @@ fn shortcut_warning_keeps_the_row_and_its_neighbor_in_place_until_the_next_attem
     h.press(Key::Escape, Modifiers::NONE);
     assert!(find(&h.draw(vec![]), left).description.is_none());
     assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'J');
+}
+
+#[test]
+fn sidebar_tab_selects_each_group_before_advancing_to_the_next_category() {
+    use crate::sections::Category;
+    use egui::{Key, Modifiers};
+    for (theme, size) in [
+        (Theme::Dark, app_window::INITIAL_SIZE),
+        (Theme::Light, app_window::MIN_SIZE),
+    ] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        for (category, group) in [
+            (Category::Keys, Text::GlobalKeys),
+            (Category::Keys, Text::FixedKeys),
+            (Category::Wheel, Text::Wheels),
+            (Category::Wheel, Text::WheelKey),
+            (Category::Appearance, Text::SetupTheme),
+            (Category::Appearance, Text::AccentColor),
+            (Category::Appearance, Text::Typography),
+            (Category::Appearance, Text::Motion),
+            (Category::Audio, Text::Music),
+            (Category::Audio, Text::Effects),
+            (Category::Audio, Text::Voice),
+            (Category::Chat, Text::SendMessage),
+            (Category::Pet, Text::Gallery),
+            (Category::Pet, Text::Customize),
+            (Category::Pet, Text::Behavior),
+            (Category::General, Text::SetupLanguage),
+            (Category::General, Text::Startup),
+            (Category::General, Text::Updates),
+            (Category::Account, Text::Profile),
+            (Category::Account, Text::SetupSession),
+            (Category::Keys, Text::Agents),
+        ] {
+            h.press(Key::Tab, Modifiers::NONE);
+            h.draw(vec![]);
+            assert_eq!((h.dialog.nav.category, h.dialog.nav.group), (category, group));
+            assert!(!h.dialog.nav.in_content);
+        }
+        h.press_in_frame(&[Key::ArrowDown, Key::ArrowDown, Key::ArrowLeft], Modifiers::NONE);
+        h.press(Key::Tab, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::SetupTheme);
+        h.press_in_frame(&[Key::Tab, Key::Tab], Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::Typography);
+        h.press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::Music);
+    }
 }
 
 #[test]

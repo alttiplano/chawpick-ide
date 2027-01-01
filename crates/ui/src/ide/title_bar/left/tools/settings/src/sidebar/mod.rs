@@ -61,12 +61,15 @@ impl Sidebar {
             return None;
         }
         let mut jump = None;
-        while let Some(key) = crate::components::take_arrow(ui) {
+        // Keep native Tab traversal when a control already owns keyboard focus.
+        let include_tab = ui.memory(|m| m.focused().is_none());
+        while let Some(key) = crate::components::take_navigation_key(ui, include_tab) {
             ui.memory_mut(|m| {
                 if let Some(id) = m.focused() {
                     m.surrender_focus(id);
                 }
             });
+            let was_expanded = self.expanded;
             self.expanded = key != Key::ArrowLeft;
             self.reveal = true;
             if key == Key::ArrowRight {
@@ -75,10 +78,23 @@ impl Sidebar {
                 // Leave the rest of this frame's arrows for the destination pane.
                 break;
             }
-            if matches!(key, Key::ArrowDown | Key::ArrowUp) {
+            if key == Key::Tab {
+                let items = groups(self.category);
+                let next = if was_expanded {
+                    items.iter().position(|&group| group == self.group)? + 1
+                } else {
+                    0
+                };
+                if let Some(&group) = items.get(next) {
+                    self.group = group;
+                    jump = Some(group);
+                    continue;
+                }
+            }
+            if matches!(key, Key::ArrowDown | Key::ArrowUp | Key::Tab) {
                 let index = SIDEBAR_ORDER.iter().position(|&c| c == self.category)?;
                 let count = SIDEBAR_ORDER.len();
-                let step = if key == Key::ArrowDown { 1 } else { count - 1 };
+                let step = if key == Key::ArrowUp { count - 1 } else { 1 };
                 self.category = SIDEBAR_ORDER[(index + step) % count];
                 self.group = groups(self.category)[0];
                 jump = Some(self.group);

@@ -8,9 +8,13 @@ use egui::{Color32, Frame, Mesh, Rect, TextEdit, Ui, epaint, vec2};
 pub(crate) use icon::icon;
 pub(crate) use scroll::{BottomGlow, at_bottom};
 
-/// Only bare arrow presses belong to local navigation. egui's consume_key
-/// also accepts extra modifiers and leaves its directional focus move queued.
 pub(crate) fn take_arrow(ui: &Ui) -> Option<egui::Key> {
+    take_navigation_key(ui, false)
+}
+
+/// Only unmodified keys belong to local navigation. egui's consume_key
+/// also accepts extra modifiers and leaves its directional focus move queued.
+pub(crate) fn take_navigation_key(ui: &Ui, include_tab: bool) -> Option<egui::Key> {
     use egui::{Event, FocusDirection, Key};
     if egui::Popup::is_any_open(ui.ctx()) || ui.memory(|m| m.top_modal_layer().is_some_and(|l| l != ui.layer_id())) {
         return None;
@@ -23,7 +27,8 @@ pub(crate) fn take_arrow(ui: &Ui) -> Option<egui::Key> {
                 modifiers,
                 ..
             } if !modifiers.any()
-                && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) =>
+                && (matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown)
+                    || (include_tab && *key == Key::Tab)) =>
             {
                 Some((index, *key))
             }
