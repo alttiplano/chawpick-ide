@@ -469,6 +469,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "tempfile",
+ "url",
  "vello_cpu",
 ]
 

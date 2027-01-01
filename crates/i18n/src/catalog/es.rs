@@ -459,6 +459,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TerminalFailed => "No se pudo abrir la terminal.",
         Text::TerminalEnded => "Proceso finalizado",
         Text::TerminalOverflow => "Entrada demasiado larga",
+        Text::TerminalFollowLink => "Seguir enlace ({modifier} + clic)",
         Text::TerminalShells => "Elegir intérprete",
         Text::TerminalSessions => "Sesiones de terminal",
         Text::TerminalDefault => "Predeterminado",

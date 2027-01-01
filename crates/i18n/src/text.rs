@@ -523,6 +523,7 @@ texts! {
     TerminalFailed,
     TerminalEnded,
     TerminalOverflow,
+    TerminalFollowLink,
     TerminalShells,
     TerminalSessions,
     TerminalDefault,

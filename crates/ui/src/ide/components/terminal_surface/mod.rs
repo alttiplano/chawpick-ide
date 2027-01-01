@@ -1,5 +1,6 @@
 mod grid;
 mod input;
+mod links;
 mod paint;
 mod selection;
 mod tabs;
@@ -16,6 +17,7 @@ pub struct TerminalSurface {
     id: SessionId,
     rows: paint::Rows,
     selection: Selection,
+    links: links::Links,
     input: Input,
 }
 
@@ -25,6 +27,7 @@ impl TerminalSurface {
             id,
             rows: Default::default(),
             selection: Default::default(),
+            links: Default::default(),
             input: Default::default(),
         }
     }
@@ -86,7 +89,12 @@ impl TerminalSurface {
         if focused && live && !self.input.prompt_open() {
             self.input.composition(ui, &grid, screen);
         }
-        Some(response.on_hover_cursor(egui::CursorIcon::Text))
+        if enabled && !self.input.prompt_open() && !(live && screen.mouse_tracking) {
+            Some(self.links.show(ui, response, &grid, screen, language))
+        } else {
+            self.links = Default::default();
+            Some(response.on_hover_cursor(egui::CursorIcon::Text))
+        }
     }
 
     /// Release keyboard capture before hiding the surface. Keep selection and scrollback.
@@ -94,6 +102,7 @@ impl TerminalSurface {
         ctx.memory_mut(|m| m.surrender_focus(Id::unique(("terminal-surface", self.id))));
         self.input.focus(false);
         self.input.cancel_paste();
+        self.links = Default::default();
     }
 
     /// Dispatch after layout. Busy requests stay with this ID until the next wake.

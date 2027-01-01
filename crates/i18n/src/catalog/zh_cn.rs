@@ -441,6 +441,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::TerminalFailed => "无法打开终端。",
         Text::TerminalEnded => "进程已结束",
         Text::TerminalOverflow => "输入过长",
+        Text::TerminalFollowLink => "打开链接（{modifier} + 单击）",
         Text::TerminalShells => "选择 Shell",
         Text::TerminalSessions => "终端会话",
         Text::TerminalDefault => "默认",
