@@ -1,7 +1,7 @@
 mod agents;
 mod cli_updates;
 mod closing;
-use crate::ide::{TerminalAction, TerminalView};
+use crate::ide::{TerminalAction, TerminalPanels};
 use app_project::{NodeId, Session};
 use app_terminal::{Error, Program, Sessions, Size, State, Target, Update};
 use eframe::egui;
@@ -19,7 +19,7 @@ pub(super) struct Terminals {
     sessions: Sessions,
     jobs: app_tasks::Group,
     discovery: Option<Discovery>,
-    pub(super) view: TerminalView,
+    pub(super) view: TerminalPanels,
 }
 
 impl Terminals {

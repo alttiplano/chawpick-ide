@@ -15,7 +15,7 @@ use eframe::egui;
 
 pub use components::terminal_surface::TerminalSurface;
 pub(crate) use components::terminal_surface::{Tab, Tabs};
-pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalView};
+pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalPanels};
 pub(super) use title_bar::Updates;
 
 #[derive(Default)]
@@ -33,7 +33,7 @@ pub(super) struct EditorView<'a> {
 pub(super) struct Services<'a> {
     pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
-    pub terminal: &'a mut TerminalView,
+    pub terminal: &'a mut TerminalPanels,
     pub editor: EditorView<'a>,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
@@ -565,7 +565,7 @@ impl Ide {
         project: &app_project::Session,
         editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
-        self.layout_workspace(ui, language, project, editor, &mut TerminalView::default())
+        self.layout_workspace(ui, language, project, editor, &mut TerminalPanels::default())
     }
 
     fn layout_workspace(
@@ -574,7 +574,7 @@ impl Ide {
         language: Language,
         project: &app_project::Session,
         editor: EditorView<'_>,
-        terminal: &mut TerminalView,
+        terminal: &mut TerminalPanels,
     ) -> (egui::Rect, Option<ProjectAction>) {
         if project.tree().is_none() {
             self.file_icons = Default::default();

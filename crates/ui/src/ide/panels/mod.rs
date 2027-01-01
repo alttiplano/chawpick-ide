@@ -11,12 +11,12 @@ use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
 
 #[derive(Default)]
-pub(crate) struct TerminalView {
+pub(crate) struct TerminalPanels {
     pub bottom: panel_bottom::TerminalView,
     pub code: Code,
 }
 
-impl TerminalView {
+impl TerminalPanels {
     pub fn tabs(&self) -> impl Iterator<Item = &super::Tab> {
         self.bottom.sessions.tabs.iter().chain(&self.code.sessions.tabs)
     }
@@ -110,7 +110,7 @@ impl Panels {
         mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
-        terminal: &mut TerminalView,
+        terminal: &mut TerminalPanels,
     ) -> Option<super::ProjectAction> {
         if mode == Mode::Zen {
             self.agents.track_project(tree.map(app_project::Tree::root_path));

@@ -347,7 +347,7 @@ fn bottom_session_survives_hidden_frames_and_mode_switches_without_launch_action
     let id = sessions
         .open(Target::Shell, Program::new("./missing"), Default::default())
         .unwrap();
-    let mut terminal = TerminalView::default();
+    let mut terminal = TerminalPanels::default();
     terminal.bottom.enabled = true;
     terminal.bottom.sessions.add(
         Update {
