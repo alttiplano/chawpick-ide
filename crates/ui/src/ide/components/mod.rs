@@ -1,3 +1,4 @@
+pub(super) mod branch_picker;
 pub(super) mod file_icons;
 pub(super) mod radar;
 pub(super) mod rounded_tab;

@@ -152,3 +152,63 @@ fn git_index_requires_a_choice_and_does_not_repeat_clicks() {
     click(&mut ide, stage);
     assert!(ide.git().take_action(|_| false).is_none());
 }
+
+#[test]
+fn branch_header_and_footer_share_the_updated_name_across_themes_and_sides() {
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let mut ide = Ide::default();
+    ide.panels.select_explorer(ExplorerTab::SourceControl);
+    let mut w = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (side, theme, size, scale) in [
+        (
+            app_preferences::ExplorerSide::Right,
+            Theme::Dark,
+            crate::INITIAL_SIZE,
+            1.,
+        ),
+        (app_preferences::ExplorerSide::Left, Theme::Light, crate::MIN_SIZE, 2.),
+    ] {
+        ide.panels.set_explorer_side(side);
+        w.set_theme(theme);
+        w.resize(size * scale, scale, 1.);
+        for language in Language::ALL {
+            for accent in app_design::theme::Accent::ALL {
+                accent.apply(w.context());
+                for name in ["main", "topic/中文-long-branch-name-that-does-not-fit-in-the-panel"] {
+                    ide.git().replace(Ok(Snapshot {
+                        repository: Repository {
+                            root: root.into(),
+                            git_dir: root.join(".git"),
+                            common_dir: root.join(".git"),
+                        },
+                        head: Some("abc".into()),
+                        branch: Some(name.into()),
+                        upstream: None,
+                        ahead_behind: None,
+                        operation_pending: false,
+                        changes: vec![],
+                    }));
+                    let widgets = w.frame(vec![], |ui| {
+                        ide.status_bar.show_with_git(
+                            ui,
+                            None,
+                            language,
+                            None,
+                            Default::default(),
+                            Some(&mut ide.panels.explorer.git),
+                        );
+                        ide.show_workspace(ui, language, &project, Default::default());
+                    });
+                    let triggers: Vec<_> = widgets
+                        .iter()
+                        .filter(|item| item.role == eframe::egui::Role::Button && item.text == name)
+                        .collect();
+                    assert_eq!(triggers.len(), 2);
+                    assert!(triggers.iter().all(|t| w.screen().contains(t.rect.center())));
+                    assert_eq!(triggers.iter().filter(|t| t.rect.center().y > size.y - 26.).count(), 1);
+                }
+            }
+        }
+    }
+}

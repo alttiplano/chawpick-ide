@@ -26,6 +26,19 @@ pub struct Monitor {
 impl Monitor {
     /// Blocking setup. Incomplete coverage still provides useful events for reachable directories.
     pub fn start(repo: &Repository, cancelled: &dyn Fn() -> bool, wake: Arc<dyn Fn() + Send + Sync>) -> Option<Self> {
+        Self::observe(repo, cancelled, wake, true)
+    }
+
+    pub fn metadata(repo: &Repository, wake: Arc<dyn Fn() + Send + Sync>) -> Option<Self> {
+        Self::observe(repo, &|| false, wake, false)
+    }
+
+    fn observe(
+        repo: &Repository,
+        cancelled: &dyn Fn() -> bool,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        worktree: bool,
+    ) -> Option<Self> {
         let flags = Arc::new(AtomicU8::new(0));
         let pending = flags.clone();
         let paths = repo.clone();
@@ -63,6 +76,15 @@ impl Monitor {
         }
         if repo.common_dir != repo.git_dir {
             complete &= backend.watch(&repo.common_dir, RecursiveMode::NonRecursive).is_ok();
+        }
+
+        if !worktree {
+            return Some(Self {
+                _backend: backend,
+                repo: repo.clone(),
+                flags,
+                complete,
+            });
         }
 
         // Recursive OS watches would also traverse .git/objects and ignored build outputs.

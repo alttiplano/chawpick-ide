@@ -3,6 +3,7 @@ use std::path::Path;
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
+    Switch(crate::Switch),
     Commit(String),
     Stage(usize),
     Unstage(usize),
@@ -34,6 +35,9 @@ impl Snapshot {
 pub fn apply(project: &Path, review: &Snapshot, action: Action, cancelled: &dyn Fn() -> bool) -> Result<()> {
     let current = inspect(project, cancelled, |_| {})?;
     let git = Git::new(project, cancelled)?;
+    if let Action::Switch(request) = action {
+        return crate::branches::apply(&git, review, &current, request);
+    }
     if let Action::Commit(message) = action {
         return crate::commits::commit(review, &current, message, |args, message| {
             git.run(&current.repository.root, args, &[], Some(message)).map(drop)
@@ -69,7 +73,7 @@ type IndexCommand<'a> = (&'static [&'static str], Vec<&'a Path>);
 
 fn index_command<'a>(review: &'a Snapshot, current: &Snapshot, action: Action) -> Result<IndexCommand<'a>> {
     let (slot, stage) = match action {
-        Action::Commit(_) => return Err(Error::Changed),
+        Action::Switch(_) | Action::Commit(_) => return Err(Error::Changed),
         Action::Stage(i) => (i, true),
         Action::Unstage(i) => (i, false),
     };

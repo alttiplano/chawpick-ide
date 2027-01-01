@@ -30,6 +30,7 @@ fn switching_roots_and_profiles_disconnects_old_workers() {
         c.bind(&mut view, next.and_then(|p| p.tree()));
         assert!(
             tx.send(Reading {
+                branches: None,
                 status: Err(Error::Failed),
                 monitor: None
             })
@@ -52,6 +53,7 @@ fn partial_coverage_allows_manual_retry_and_hidden_frames_do_nothing() {
     let (tx, rx) = mpsc::sync_channel(1);
     c.pending = Some(rx);
     tx.send(Reading {
+        branches: None,
         status: Err(Error::Failed),
         monitor: None,
     })
@@ -155,4 +157,100 @@ fn closing_the_panel_keeps_the_write_and_reports_its_result() {
         assert_eq!(view.notice, Some(notice));
         assert!(matches!(view.status, Some(Err(Error::NoRepository))));
     }
+}
+
+fn checkout(root: &std::path::Path, branch: &str) -> Snapshot {
+    Snapshot {
+        repository: app_git::Repository {
+            root: root.to_owned(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        branch: Some(branch.into()),
+        head: Some("abc".into()),
+        operation_pending: false,
+        upstream: None,
+        ahead_behind: None,
+        changes: vec![],
+    }
+}
+
+#[test]
+fn checkout_completion_reconciles_only_the_original_project() {
+    let a = project_tempdir();
+    let b = project_tempdir();
+    let first = open(a.path());
+    let second = open(b.path());
+    let mut c = Coordinator::new(&Executor::default(), || {});
+    let mut view = GitView::default();
+    for stale in [false, true] {
+        c.bind(&mut view, first.tree());
+        let (tx, rx) = mpsc::sync_channel(1);
+        c.writing = Some(rx);
+        c.switching = true;
+        view.busy = true;
+        tx.send(Completion {
+            commit: false,
+            outcome: Ok(()),
+            status: Ok(checkout(a.path(), "next")),
+        })
+        .unwrap();
+        c.bind(&mut view, if stale { second.tree() } else { first.tree() });
+        assert_eq!(std::mem::take(&mut c.reconcile), !stale);
+        assert!(!c.switching);
+        if stale {
+            assert!(view.status.is_none());
+        } else {
+            assert_eq!(
+                view.status.as_ref().unwrap().as_ref().unwrap().branch.as_deref(),
+                Some("next")
+            );
+        }
+    }
+}
+
+#[test]
+fn unsaved_document_vetoes_a_switch_from_the_footer_before_dispatch() {
+    let dir = project_tempdir();
+    let path = dir.path().join("file");
+    fs::write(&path, "original").unwrap();
+    let project = open(dir.path());
+    let tree = project.tree().unwrap();
+    let executor = Executor::default();
+    let (tx, rx) = mpsc::channel();
+    let mut editor = crate::app::editor::Editor::new(&executor, move || {
+        let _ = tx.send(());
+    });
+    editor.poll(&project);
+    editor.open(
+        tree.file_request(tree.find_path(&path).unwrap()).unwrap(),
+        crate::ide::OpenMode::Pin,
+    );
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    editor.poll(&project);
+    editor.documents.active_mut().unwrap().replace(0..0, "!");
+    let mut c = Coordinator::new(&executor, || {});
+    let mut view = GitView::default();
+    c.bind(&mut view, Some(tree));
+    view.footer = true;
+    view.replace(Ok(checkout(dir.path(), "main")));
+    view.picker.action = Some(app_git::Switch::Existing(app_git::Branch {
+        name: "dev".into(),
+        oid: "def".into(),
+        occupied: false,
+    }));
+    c.dispatch(&egui::Context::default(), &mut view, &project, &editor, false);
+    assert_eq!(view.picker.error, Some(Text::GitBranchSave));
+    assert!(!c.switching && c.writing.is_none());
+    assert_eq!(
+        editor
+            .documents
+            .active()
+            .unwrap()
+            .snapshot()
+            .blocks()
+            .collect::<String>(),
+        "!original"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "original");
 }

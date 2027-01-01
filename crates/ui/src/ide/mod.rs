@@ -260,9 +260,14 @@ impl Ide {
             session.retry_now();
         }
         self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
-        let status_action =
-            self.status_bar
-                .show(ui, session.map(Session::user_id), language, session.map(|_| view), menu);
+        let status_action = self.status_bar.show_with_git(
+            ui,
+            session.map(Session::user_id),
+            language,
+            session.map(|_| view),
+            menu,
+            session.and(project.tree()).map(|_| &mut self.panels.explorer.git),
+        );
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),

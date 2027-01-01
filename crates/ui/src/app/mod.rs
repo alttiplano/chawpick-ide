@@ -238,6 +238,18 @@ impl App {
 
     fn project_action(&mut self, action: ide::ProjectAction, ctx: &egui::Context) {
         use ide::ProjectAction;
+        if self.git.switching
+            && matches!(
+                action,
+                ProjectAction::SaveFile(..)
+                    | ProjectAction::Edit { .. }
+                    | ProjectAction::Transfer(..)
+                    | ProjectAction::OpenFile(..)
+                    | ProjectAction::OpenMatch(..)
+            )
+        {
+            return;
+        }
         if matches!(
             action,
             ProjectAction::Open(_) | ProjectAction::Close | ProjectAction::RecoverSession
@@ -322,14 +334,25 @@ impl App {
         }
         self.search.sync_project(self.ide.search(), &self.project);
         self.git.bind(self.ide.git(), self.project.tree());
+        self.editor.branch_switch = self.git.switching;
+        if std::mem::take(&mut self.git.reconcile) {
+            self.editor.checkout_changed();
+            project::dispatch(
+                &mut self.project,
+                &mut self.editor,
+                ide::ProjectAction::Refresh,
+                &self.repaint,
+            );
+        }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
-        self.git
-            .dispatch(ui.ctx(), self.ide.git(), self.project.tree(), |path| {
-                self.editor
-                    .documents
-                    .iter()
-                    .any(|doc| doc.path() == path && !doc.is_saved())
-            });
+        self.git.dispatch(
+            ui.ctx(),
+            self.ide.git(),
+            &self.project,
+            &self.editor,
+            clicked.is_some() || self.terminals.prompting(),
+        );
+        self.editor.branch_switch = self.git.switching;
         self.git.update(ui.ctx(), self.ide.git(), self.project.tree());
         self.search.update(
             ui.ctx(),

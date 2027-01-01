@@ -1,0 +1,219 @@
+use super::*;
+use crate::test_support::{Window, find};
+use app_window::test_support::pointer;
+
+fn rows() -> Vec<Branch> {
+    ["dev", "feature/中", "main"]
+        .map(|s| Branch {
+            name: s.into(),
+            oid: "abc".into(),
+            occupied: s == "main",
+        })
+        .to_vec()
+}
+
+#[test]
+fn filtering_preserves_the_active_branch_and_empty_state() {
+    assert_eq!(matches_query(&rows(), "", Some("main")), vec![2, 0, 1]);
+    assert_eq!(matches_query(&rows(), "TURE/中", Some("main")), vec![1]);
+    assert!(matches_query(&[], "", None).is_empty());
+}
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        operation_pending: false,
+        repository: app_git::Repository {
+            root: "repo".into(),
+            git_dir: "repo/.git".into(),
+            common_dir: "repo/.git".into(),
+        },
+        head: Some("abc".into()),
+        branch: Some("main".into()),
+        upstream: None,
+        ahead_behind: None,
+        changes: vec![],
+    }
+}
+
+#[test]
+fn opening_the_other_trigger_moves_one_popup_and_clicking_outside_dismisses() {
+    let w = Window::new(vec2(640., 400.), 1., 1.);
+    let mut picker = Picker::default();
+    let data = snapshot();
+    let draw = |p: &mut Picker, events| {
+        w.frame(events, |ui| {
+            for footer in [false, true] {
+                if footer {
+                    ui.add_space(320.);
+                }
+                ui.push_id(footer, |ui| {
+                    p.trigger(ui, Language::English, &data, footer);
+                });
+            }
+        })
+    };
+    let widgets = draw(&mut picker, vec![]);
+    let targets: Vec<_> = widgets
+        .iter()
+        .filter(|w| w.text == "main" && w.role == egui::Role::Button)
+        .map(|w| w.rect.center())
+        .collect();
+    assert_eq!(targets.len(), 2);
+    for pos in targets {
+        for down in [true, false] {
+            draw(&mut picker, pointer(pos, Some(down)));
+        }
+        assert!(picker.open(w.context()));
+        picker.rows = Some(Ok(rows()));
+        draw(&mut picker, vec![]);
+        let widgets = draw(&mut picker, vec![]);
+        assert_eq!(
+            widgets
+                .iter()
+                .filter(|w| w.role == egui::Role::Button && w.text == "dev")
+                .count(),
+            1
+        );
+        picker.rows = Some(Ok(vec![]));
+        find(&draw(&mut picker, vec![]), Language::English.text(Text::GitNoBranches));
+    }
+    for down in [true, false] {
+        draw(&mut picker, pointer(egui::pos2(500., 275.), Some(down)));
+    }
+    assert!(!picker.open(w.context()));
+    assert!(w.context().memory(|m| m.focused().is_none()));
+}
+
+#[test]
+fn name_switches_and_arrow_opens_the_selected_base_without_switching() {
+    let w = Window::new(vec2(640., 400.), 1., 1.);
+    let data = snapshot();
+    let mut p = Picker::default();
+    let draw = |picker: &mut Picker, events| {
+        w.frame(events, |ui| {
+            picker.trigger(ui, Language::English, &data, false);
+        })
+    };
+    let click = |picker: &mut Picker, pos| {
+        for down in [true, false] {
+            draw(picker, pointer(pos, Some(down)));
+        }
+    };
+    let pos = find(&draw(&mut p, vec![]), "main").rect.center();
+    click(&mut p, pos);
+    p.rows = Some(Ok(rows()));
+    draw(&mut p, vec![]);
+    let widgets = draw(&mut p, vec![]);
+    let arrow = find(&widgets, "Actions for dev").rect.center();
+    click(&mut p, arrow);
+    assert!(p.action.is_none() && p.menu.nested());
+    draw(&mut p, vec![]);
+    let action = find(&draw(&mut p, vec![]), "New branch from here…").rect.center();
+    click(&mut p, action);
+    assert!(p.action.is_none());
+    let form = draw(&mut p, vec![]);
+    find(&form, "Base: dev");
+    let cancel = find(&form, "Cancel").rect.center();
+    click(&mut p, cancel);
+    draw(&mut p, vec![]);
+    let name = find(&draw(&mut p, vec![]), "dev").rect.center();
+    click(&mut p, name);
+    assert!(p.open(w.context()), "popup dismissed at {name:?}");
+    assert!(matches!(p.action,Some(app_git::Switch::Existing(ref b)) if b.name=="dev"));
+}
+
+fn stroke(key: Key) -> Vec<egui::Event> {
+    [true, false]
+        .map(|pressed| egui::Event::Key {
+            key,
+            pressed,
+            physical_key: Some(key),
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        })
+        .to_vec()
+}
+
+#[test]
+fn keyboard_filter_submenu_repeat_and_escape_return_to_the_trigger() {
+    let w = Window::new(vec2(640., 400.), 1., 1.);
+    let mut p = Picker::default();
+    let data = snapshot();
+    let mut trigger = None;
+    let mut draw = |picker: &mut Picker, events| {
+        w.frame(events, |ui| {
+            trigger.get_or_insert_with(|| {
+                let id = ui.scope_id().with("branch-picker");
+                ui.memory_mut(|m| m.request_focus(id));
+                id
+            });
+            picker.trigger(ui, Language::English, &data, false);
+        })
+    };
+    draw(&mut p, vec![]);
+    draw(&mut p, stroke(Key::Enter));
+    assert!(p.open(w.context()));
+    p.rows = Some(Ok(rows()));
+    draw(&mut p, vec![]);
+    draw(&mut p, stroke(Key::ArrowDown));
+    draw(&mut p, stroke(Key::ArrowRight));
+    assert!(p.menu.nested());
+    find(&draw(&mut p, vec![]), "New branch from here…");
+    draw(&mut p, stroke(Key::ArrowLeft));
+    assert!(!p.menu.nested() && p.open(w.context()));
+    draw(&mut p, stroke(Key::ArrowRight));
+    draw(&mut p, stroke(Key::Enter));
+    find(&draw(&mut p, vec![]), "Base: dev");
+    draw(&mut p, stroke(Key::Escape));
+    assert!(p.open(w.context()));
+    draw(&mut p, vec![]);
+    let labels = draw(&mut p, vec![egui::Event::Text("fea".into())]);
+    find(&labels, "feature/中");
+    assert!(!labels.iter().any(|w| w.text == "dev"));
+    // egui derives repeat from keys still down at the start of the frame.
+    let mut first = stroke(Key::Enter);
+    first.pop();
+    draw(&mut p, first);
+    assert!(matches!(p.action.take(),Some(app_git::Switch::Existing(row)) if row.name=="feature/中"));
+    draw(&mut p, stroke(Key::Enter));
+    assert!(p.action.is_none());
+    draw(&mut p, stroke(Key::Escape));
+    assert!(!p.open(w.context()));
+    draw(&mut p, vec![]);
+    assert_eq!(w.context().memory(|m| m.focused()), trigger);
+}
+
+#[test]
+fn create_from_current_and_offer_switch_only_after_reviewing_duplicate() {
+    let data = snapshot();
+    let refs = rows();
+    for (name, exists) in [("dev", true), ("topic/新", false)] {
+        let w = Window::new(vec2(255., 350.), 1., 1.);
+        let mut menu = menu::Menu::default();
+        let draw = |m: &mut menu::Menu, events| {
+            w.frame(events, |ui| {
+                m.show(ui, Language::English, &data, &refs, true);
+            })
+        };
+        draw(&mut menu, vec![]);
+        draw(&mut menu, stroke(Key::ArrowUp));
+        draw(&mut menu, stroke(Key::Enter));
+        find(&draw(&mut menu, vec![]), "Base: main");
+        let widgets = draw(&mut menu, vec![egui::Event::Text(name.into())]);
+        if exists {
+            find(&widgets, "Switch branch");
+        }
+        assert!(menu.request.is_none());
+        draw(&mut menu, stroke(Key::Enter));
+        match menu.request.unwrap() {
+            app_git::Switch::Existing(branch) => assert!(exists && branch.name == name),
+            app_git::Switch::Create { name: new, base, oid } => {
+                assert!(!exists);
+                assert_eq!(
+                    (new.as_str(), base.as_deref(), oid.as_str()),
+                    (name, Some("main"), "abc")
+                );
+            }
+        }
+    }
+}

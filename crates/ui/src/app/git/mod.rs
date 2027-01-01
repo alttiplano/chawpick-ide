@@ -16,6 +16,7 @@ use std::{
 const BATCH: Duration = Duration::from_millis(150);
 
 struct Reading {
+    branches: Option<Result<Vec<app_git::Branch>, Error>>,
     status: Result<Snapshot, Error>,
     monitor: Option<Monitor>,
 }
@@ -29,6 +30,8 @@ struct Completion {
 pub(super) struct Coordinator {
     group: Group,
     writes: Group,
+    pub(super) switching: bool,
+    pub(super) reconcile: bool,
     cancel: Arc<AtomicBool>,
     writing: Option<Receiver<Completion>>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -36,6 +39,7 @@ pub(super) struct Coordinator {
     pending: Option<Receiver<Reading>>,
     monitor: Option<Monitor>,
     visible: bool,
+    panel: bool,
     focused: bool,
     revision: u64,
     deadline: Option<Instant>,
@@ -44,6 +48,8 @@ pub(super) struct Coordinator {
 impl Coordinator {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            switching: false,
+            reconcile: false,
             writes: executor.group(Priority::Interactive, 1),
             writing: None,
             cancel: Arc::default(),
@@ -53,6 +59,7 @@ impl Coordinator {
             pending: None,
             monitor: None,
             visible: false,
+            panel: false,
             focused: false,
             revision: 0,
             deadline: None,
@@ -60,6 +67,8 @@ impl Coordinator {
     }
 
     pub(super) fn reset(&mut self) {
+        self.switching = false;
+        self.reconcile = false;
         self.writes.cancel();
         self.writing = None;
         self.group.cancel();
@@ -81,6 +90,7 @@ impl Coordinator {
             *view = GitView::default();
         }
         view.visible = false;
+        view.footer = false;
         if let Some(rx) = &self.writing {
             let result = match rx.try_recv() {
                 Ok(result) => result,
@@ -94,6 +104,22 @@ impl Coordinator {
             self.writing = None;
             view.replace(result.status);
             view.busy = false;
+            view.picker.busy = false;
+            if std::mem::take(&mut self.switching) {
+                self.reconcile = true;
+                let error = result.outcome.err().map(|error| match error {
+                    Error::BranchOccupied => Text::GitBranchBusy,
+                    Error::InvalidBranch => Text::GitBranchInvalid,
+                    Error::BranchExists => Text::GitBranchExists,
+                    Error::Changed => Text::GitBranchChanged,
+                    Error::TimedOut | Error::Cancelled => Text::GitUnknown,
+                    _ => Text::GitBranchFailed,
+                });
+                view.picker.finish(error);
+                view.notice = error;
+                view.refresh = true;
+                return;
+            }
             view.notice = match result.outcome {
                 Ok(()) if result.commit => {
                     view.committed();
@@ -115,12 +141,16 @@ impl Coordinator {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => Reading {
+                    branches: None,
                     status: Err(Error::Failed),
                     monitor: None,
                 },
             };
             self.pending = None;
             self.monitor = result.monitor;
+            if let Some(rows) = result.branches {
+                view.picker.rows = Some(rows);
+            }
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);
             view.replace(result.status);
         }
@@ -130,20 +160,47 @@ impl Coordinator {
         &mut self,
         ctx: &egui::Context,
         view: &mut GitView,
-        tree: Option<&Tree>,
-        unsaved: impl FnOnce(&std::path::Path) -> bool,
+        project: &app_project::Session,
+        editor: &super::editor::Editor,
+        other_action: bool,
     ) {
         if std::mem::take(&mut view.cancel) {
             self.cancel.store(true, Ordering::Release);
         }
-        let Some(action) = view.take_action(unsaved) else {
+        let Some(action) =
+            view.take_action(|path| editor.documents.iter().any(|doc| doc.path() == path && !doc.is_saved()))
+        else {
             return;
         };
-        let (Some(tree), Some(Ok(review))) = (tree, &view.status) else {
+        let (Some(tree), Some(Ok(review))) = (project.tree(), &view.status) else {
             return;
         };
-        if self.writing.is_some() || !view.visible || self.root != Some((tree.root().id(), tree.directory_id())) {
+        if self.writing.is_some()
+            || !(view.visible || view.footer)
+            || self.root != Some((tree.root().id(), tree.directory_id()))
+        {
             return;
+        }
+        let switching = matches!(action, app_git::Action::Switch(_));
+        if switching {
+            let blocked = if editor.documents.iter().any(|doc| !doc.is_saved()) {
+                Some(Text::GitBranchSave)
+            } else if other_action
+                || project.mutating()
+                || project.status() == app_project::OpenStatus::Opening
+                || editor.branch_blocked()
+                || review.operation_pending
+                || review.changes.iter().any(|c| c.conflict)
+            {
+                Some(Text::GitBlocked)
+            } else {
+                None
+            };
+            if let Some(reason) = blocked {
+                view.picker.error = Some(reason);
+                ctx.request_repaint();
+                return;
+            }
         }
         self.cancel = Arc::default();
         let cancel = self.cancel.clone();
@@ -177,10 +234,15 @@ impl Coordinator {
             })
             .is_ok()
         {
+            self.switching = switching;
+            view.picker.busy = true;
             self.writing = Some(rx);
             view.busy = true;
         } else {
-            view.notice = Some(if commit {
+            view.notice = Some(if switching {
+                view.picker.error = Some(Text::GitBranchFailed);
+                Text::GitBranchFailed
+            } else if commit {
                 Text::GitCommitError
             } else {
                 Text::GitIndexError
@@ -191,7 +253,7 @@ impl Coordinator {
     }
 
     pub(super) fn update(&mut self, ctx: &egui::Context, view: &mut GitView, tree: Option<&Tree>) {
-        let Some(tree) = tree.filter(|_| view.visible && self.root.is_some()) else {
+        let Some(tree) = tree.filter(|_| (view.visible || view.footer) && self.root.is_some()) else {
             if self.visible {
                 self.group.cancel();
                 self.pending = None;
@@ -205,13 +267,21 @@ impl Coordinator {
         if self.writing.is_some() {
             return;
         }
+        let changed_panel = self.panel != view.visible;
+        if changed_panel {
+            self.panel = view.visible;
+            self.group.cancel();
+            self.pending = None;
+            self.monitor = None;
+        }
         let focused = ctx.input(|i| i.focused);
         let manual = std::mem::take(&mut view.refresh);
-        let immediate = manual || !self.visible || (focused && !self.focused);
+        let immediate = manual || changed_panel || !self.visible || (focused && !self.focused);
         self.visible = true;
         self.focused = focused;
         let revision = tree.content_revision();
-        let changed = self.monitor.as_ref().is_some_and(Monitor::take_changed) || self.revision != revision;
+        let changed =
+            self.monitor.as_ref().is_some_and(Monitor::take_changed) || (view.visible && self.revision != revision);
         self.revision = revision;
         let now = Instant::now();
         if immediate {
@@ -232,7 +302,7 @@ impl Coordinator {
         if immediate && view.partial_watch {
             self.monitor = None;
         }
-        if self.start(tree).is_err() {
+        if self.start(tree, view.picker.open(ctx)).is_err() {
             view.status = Some(Err(Error::Failed));
             ctx.request_repaint();
         } else if matches!(view.status, Some(Err(_))) {
@@ -241,19 +311,39 @@ impl Coordinator {
         }
     }
 
-    fn start(&mut self, tree: &Tree) -> std::io::Result<()> {
+    fn start(&mut self, tree: &Tree, list: bool) -> std::io::Result<()> {
         let path = tree.root_path().to_owned();
         let wake = self.wake.clone();
+        let panel = self.panel;
         let mut monitor = self.monitor.take();
         let (tx, rx) = mpsc::sync_channel(1);
         self.group.submit(move |token| {
             let cancelled = || token.cancelled();
             let status = app_git::inspect(&path, &cancelled, |repo| {
                 if !monitor.as_ref().is_some_and(|m| m.covers(repo)) {
-                    monitor = Monitor::start(repo, &cancelled, wake.clone());
+                    monitor = if panel {
+                        Monitor::start(repo, &cancelled, wake.clone())
+                    } else {
+                        Monitor::metadata(repo, wake.clone())
+                    };
                 }
             });
-            if tx.send(Reading { status, monitor }).is_ok() {
+            let branches = if list {
+                status
+                    .as_ref()
+                    .ok()
+                    .map(|data| app_git::branches(&path, &data.repository, &cancelled))
+            } else {
+                None
+            };
+            if tx
+                .send(Reading {
+                    status,
+                    monitor,
+                    branches,
+                })
+                .is_ok()
+            {
                 wake();
             }
         })?;

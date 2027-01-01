@@ -1,11 +1,11 @@
 mod changes;
 mod commit;
+use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
-use app_design::theme::Accent;
 use app_git::{Action, Error, Snapshot};
 use app_i18n::{Language, Text};
 use app_project::Tree;
-use eframe::egui::{Align, Label, Layout, RichText, Ui};
+use eframe::egui::{Align, Label, Layout, Ui};
 use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
@@ -15,6 +15,8 @@ pub(crate) struct GitView {
     composer: commit::Composer,
     commit: Option<String>,
     pub visible: bool,
+    pub footer: bool,
+    pub picker: Picker,
     pub refresh: bool,
     pub partial_watch: bool,
     pub status: Option<Result<Arc<Snapshot>, Error>>,
@@ -57,6 +59,9 @@ impl GitView {
     }
 
     pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+        if let Some(request) = self.picker.action.take() {
+            return Some(Action::Switch(request));
+        }
         if let Some(message) = self.commit.take() {
             return Some(Action::Commit(message));
         }
@@ -84,21 +89,8 @@ impl GitView {
             };
             super::title(ui, language.text(Text::ExplorerSourceControl), width);
             if let Some(data) = snapshot {
-                let branch = data.branch.as_deref().unwrap_or(language.text(Text::GitDetached));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let response = ui.add(Label::new(RichText::new(branch).color(Accent::of(ui.ctx()))).truncate());
-                    response.on_hover_ui(|ui| {
-                        ui.label(branch);
-                        if let Some(name) = &data.upstream {
-                            ui.label(name);
-                        }
-                        if let Some((ahead, behind)) = data.ahead_behind {
-                            ui.label(format!("↓ {behind}   ↑ {ahead}"));
-                        }
-                        if let Some(oid) = &data.head {
-                            ui.label(oid);
-                        }
-                    });
+                    self.refresh |= self.picker.trigger(ui, language, data, false);
                 });
             }
         });
@@ -121,9 +113,14 @@ impl GitView {
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,
-                    Error::Identity | Error::Changed | Error::Cancelled | Error::Failed | Error::InvalidOutput => {
-                        Text::GitFailed
-                    }
+                    Error::BranchExists
+                    | Error::BranchOccupied
+                    | Error::InvalidBranch
+                    | Error::Identity
+                    | Error::Changed
+                    | Error::Cancelled
+                    | Error::Failed
+                    | Error::InvalidOutput => Text::GitFailed,
                 };
                 ui.label(language.text(text));
                 self.refresh |= ui.button(language.text(Text::GitRetry)).clicked();

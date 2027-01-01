@@ -1,3 +1,5 @@
+mod branches;
+pub use branches::{Branch, Switch, branches};
 mod changes;
 mod commits;
 pub use changes::{Action, apply};
@@ -13,6 +15,9 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Identity,
+    InvalidBranch,
+    BranchExists,
+    BranchOccupied,
     Changed,
     MissingGit,
     NoRepository,

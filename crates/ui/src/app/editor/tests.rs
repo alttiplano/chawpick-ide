@@ -1146,3 +1146,63 @@ fn search_rows_preview_pin_and_select_without_switching_to_files() {
     assert_eq!((doc.view().anchor, doc.view().caret), (5, 8));
     assert!(editor.preview.is_none());
 }
+
+#[test]
+fn checkout_refresh_reloads_a_saved_tab_and_preserves_a_missing_one() {
+    let dir = project_tempdir();
+    let path = dir.path().join("file");
+    std::fs::write(&path, "before").unwrap();
+    let mut project = app_project::Session::default();
+    load_project(&mut project, dir.path());
+    let (tx, rx) = mpsc::channel();
+    let mut editor = Editor::new(&Executor::default(), move || {
+        let _ = tx.send(());
+    });
+    editor.watching = true;
+    editor.poll(&project);
+    editor.open(
+        FileRequest::at(editor.project.unwrap(), path.clone()).unwrap(),
+        OpenMode::Pin,
+    );
+    let poll = |editor: &mut Editor, project: &app_project::Session| {
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        editor.poll(project);
+    };
+    poll(&mut editor, &project);
+    let id = editor.documents.active().unwrap().id();
+    for removed in [false, true] {
+        editor.branch_switch = true;
+        if removed {
+            std::fs::remove_file(&path).unwrap();
+        } else {
+            std::fs::write(&path, "after!").unwrap();
+        }
+        editor.poll(&project);
+        assert!(editor.view(14).blocked);
+        editor.branch_switch = false;
+        editor.checkout_changed();
+        let (sent, ready) = mpsc::channel();
+        project.refresh(move || sent.send(()).unwrap());
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        project.poll();
+        assert_eq!(project.tree().unwrap().find_path(&path).is_none(), removed);
+        while if removed {
+            editor.external.conflicts.is_empty()
+        } else {
+            editor
+                .documents
+                .active()
+                .unwrap()
+                .snapshot()
+                .blocks()
+                .collect::<String>()
+                != "after!"
+        } {
+            poll(&mut editor, &project);
+        }
+        let doc = editor.documents.active().unwrap();
+        assert_eq!(doc.id(), id);
+        assert_eq!(doc.is_saved(), !removed);
+        assert_eq!(doc.snapshot().blocks().collect::<String>(), "after!");
+    }
+}
