@@ -312,12 +312,12 @@ fn shell_menu_separates_pointer_and_keyboard_focus() {
     let lang = Language::English;
     let mut picker = shell_picker::Picker::default();
     let shells = vec![PathBuf::from("bash"), PathBuf::from("fish")];
-    let view = shell_view(&["bash", "bash"]);
+    let mut view = shell_view(&["bash", "bash"]);
     let mut draw = |events| {
         let mut button = None;
         let mut action = None;
         window.frame(events, |ui| {
-            let trigger = shell_picker::trigger(ui, lang, Some("fish"), ui.available_width());
+            let trigger = shell_picker::trigger(ui, lang, Some("fish"), ui.available_width(), &mut view.icons.shells);
             action = picker.show(&trigger, egui::RectAlign::BOTTOM_END, |ui, focus| {
                 shell_picker::choices(ui, lang, &shells, &view.shell_paths, false, focus)
             });

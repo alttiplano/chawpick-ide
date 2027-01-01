@@ -1,4 +1,4 @@
-use super::{TerminalAction, TerminalView, session_list, shell_picker};
+use super::{TerminalAction, TerminalView, icons::Icon, session_list, shell_picker};
 use app_design::theme::Palette;
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
@@ -20,19 +20,10 @@ pub(super) fn show(
             if !compact {
                 let (_, rect) = ui.allocate_space(vec2(18., 16.));
                 let color = Palette::of(ui.ctx()).foreground;
-                let stroke = (1.4, color);
-                ui.painter()
-                    .rect_stroke(rect.shrink(1.), 2., stroke, egui::StrokeKind::Inside);
-                let c = rect.center();
-                ui.painter()
-                    .line_segment([c + vec2(-4., -2.5), c + vec2(-1.5, 0.)], stroke);
-                ui.painter()
-                    .line_segment([c + vec2(-1.5, 0.), c + vec2(-4., 2.5)], stroke);
-                ui.painter()
-                    .line_segment([c + vec2(0., 2.5), c + vec2(4., 2.5)], stroke);
+                view.icons.terminal.paint(ui, rect.center(), color);
                 ui.add_space(4.);
             }
-            ui.strong(lang.text(Text::FontTerminal));
+            ui.strong(lang.text(view.icons.terminal.label));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Leave room for the session menu and the arrow-only shell picker at minimum width.
@@ -42,16 +33,16 @@ pub(super) fn show(
                 4.
             };
             ui.spacing_mut().item_spacing.x = gap;
-            if button(ui, lang, Text::HideBottomPanel).clicked() {
+            if button(ui, lang, &mut view.icons.hide).clicked() {
                 view.action = Some(TerminalAction::Hide);
             }
             if !project {
                 return;
             }
             let toggle = if *expanded {
-                Text::TerminalRestore
+                &mut view.icons.restore
             } else {
-                Text::TerminalExpand
+                &mut view.icons.expand
             };
             let resize = button(ui, lang, toggle);
             if resize.clicked() {
@@ -68,9 +59,16 @@ pub(super) fn show(
                 .lerp_to_gamma(Palette::of(ui.ctx()).muted.gamma_multiply(0.72), 0.5);
             ui.painter().vline(divider.center().x, divider.y_range(), (1., color));
             if compact && multiple {
-                let trigger = button(ui, lang, Text::TerminalSessions);
+                let trigger = button(ui, lang, &mut view.icons.sessions);
                 if let Some(action) = view.compact.show(&trigger, egui::RectAlign::TOP_END, |ui, focus| {
-                    session_list::show(ui, lang, &view.sessions.tabs, view.sessions.selected, Some(focus))
+                    session_list::show(
+                        ui,
+                        lang,
+                        &view.sessions.tabs,
+                        view.sessions.selected,
+                        &mut view.icons.trash,
+                        Some(focus),
+                    )
                 }) {
                     view.action = Some(action);
                 }
@@ -82,7 +80,7 @@ pub(super) fn show(
                 .find(|tab| Some(tab.update.id) == view.sessions.selected)
                 .map(|tab| tab.name.as_str());
             let available = ui.available_width() - ICON_WIDTH - ui.spacing().item_spacing.x;
-            let trigger = shell_picker::trigger(ui, lang, active, available);
+            let trigger = shell_picker::trigger(ui, lang, active, available, &mut view.icons.shells);
             if trigger.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger)) {
                 view.action = Some(TerminalAction::Discover);
             }
@@ -99,14 +97,15 @@ pub(super) fn show(
             }) {
                 view.action = Some(action);
             }
-            if button(ui, lang, Text::TerminalNew).clicked() {
+            if button(ui, lang, &mut view.icons.add).clicked() {
                 view.action = Some(TerminalAction::New);
             }
         });
     });
 }
 
-pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
+pub(super) fn button(ui: &mut Ui, lang: Language, icon: &mut Icon) -> Response {
+    let key = icon.label;
     let label = lang.text(key);
     let id = if key == Text::TerminalRestore {
         Text::TerminalExpand
@@ -132,51 +131,6 @@ pub(super) fn button(ui: &mut Ui, lang: Language, key: Text) -> Response {
         ui.painter()
             .rect_stroke(r.rect, 4., (1., palette.muted), egui::StrokeKind::Inside);
     }
-    let ink = palette.muted;
-    let c = r.rect.center();
-    let line = |a, b, x, y| ui.painter().line_segment([c + vec2(a, b), c + vec2(x, y)], (1.5, ink));
-    match key {
-        Text::TerminalNew => {
-            line(-6., 0., 6., 0.);
-            line(0., -6., 0., 6.);
-        }
-        Text::TerminalExpand | Text::TerminalRestore => {
-            let (corner, end) = if key == Text::TerminalExpand {
-                (5.5, 2.)
-            } else {
-                (2., 5.5)
-            };
-            for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
-                let point = c + vec2(x * corner, y * corner);
-                let stroke = (1.25, ink);
-                ui.painter()
-                    .line_segment([point, c + vec2(x * end, y * corner)], stroke);
-                ui.painter()
-                    .line_segment([point, c + vec2(x * corner, y * end)], stroke);
-            }
-        }
-        Text::TerminalClose => {
-            let stroke = (1.2, ink);
-            let segment = |a, b, x, y| ui.painter().line_segment([c + vec2(a, b), c + vec2(x, y)], stroke);
-            segment(-6., -4., 6., -4.);
-            segment(-2., -4., -2., -6.);
-            segment(-2., -6., 2., -6.);
-            segment(2., -6., 2., -4.);
-            for side in [-1., 1.] {
-                segment(side * 4.5, -4., side * 3.8, 6.);
-                segment(side * 1.5, -1.5, side * 1.5, 3.5);
-            }
-            segment(-3.8, 6., 3.8, 6.);
-        }
-        Text::TerminalSessions => {
-            for y in [-4., 0., 4.] {
-                line(-6., y, 6., y);
-            }
-        }
-        _ => {
-            line(-4., -4., 4., 4.);
-            line(4., -4., -4., 4.);
-        }
-    }
+    icon.paint(ui, r.rect.center(), palette.muted);
     r
 }

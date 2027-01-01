@@ -1,6 +1,6 @@
-use super::{Tab, TerminalAction, terminal_bar};
+use super::{Tab, TerminalAction, icons::Icon, terminal_bar};
 use app_design::theme::{Accent, Palette};
-use app_i18n::{Language, Text};
+use app_i18n::Language;
 use app_terminal::SessionId;
 use eframe::egui::{self, Ui, vec2};
 
@@ -9,6 +9,7 @@ pub(super) fn show(
     lang: Language,
     tabs: &[Tab],
     selected: Option<SessionId>,
+    trash: &mut Icon,
     mut popup: Option<&mut bool>,
 ) -> Option<TerminalAction> {
     let mut action = None;
@@ -54,7 +55,7 @@ pub(super) fn show(
                         if row.clicked() {
                             action = Some(TerminalAction::Select(id));
                         }
-                        if terminal_bar::button(ui, lang, Text::TerminalClose).clicked() {
+                        if terminal_bar::button(ui, lang, trash).clicked() {
                             action = Some(TerminalAction::Close(id));
                         }
                     });

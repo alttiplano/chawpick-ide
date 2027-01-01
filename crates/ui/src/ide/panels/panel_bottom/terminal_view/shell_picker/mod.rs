@@ -1,12 +1,12 @@
-use super::TerminalAction;
+use super::{TerminalAction, icons::Icon};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_terminal::SessionId;
 use eframe::egui::{self, Key, PointerButton, Popup, Response, Ui, vec2};
 use std::{collections::HashMap, path::PathBuf};
 
-pub(super) fn trigger(ui: &mut Ui, lang: Language, active: Option<&str>, available: f32) -> Response {
-    let label = lang.text(Text::TerminalShells);
+pub(super) fn trigger(ui: &mut Ui, lang: Language, active: Option<&str>, available: f32, icon: &mut Icon) -> Response {
+    let label = lang.text(icon.label);
     let name = active.unwrap_or(label);
     let width = available.clamp(24., 152.);
     let (_, rect) = ui.allocate_space(vec2(width, 23.));
@@ -41,11 +41,7 @@ pub(super) fn trigger(ui: &mut Ui, lang: Language, active: Option<&str>, availab
         ui.painter()
             .galley_with_override_text_color(pos, text, palette.foreground);
     }
-    let stroke = (1.4, palette.foreground);
-    for dx in [-4., 4.] {
-        ui.painter()
-            .line_segment([arrow + vec2(dx, -2.), arrow + vec2(0., 2.)], stroke);
-    }
+    icon.paint(ui, arrow, palette.foreground);
     button
         .on_hover_text(label)
         .on_hover_cursor(egui::CursorIcon::PointingHand)

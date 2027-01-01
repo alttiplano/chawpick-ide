@@ -1,3 +1,4 @@
+mod icons;
 mod session_list;
 mod shell_picker;
 mod terminal_bar;
@@ -30,6 +31,7 @@ pub(crate) struct TerminalView {
     pub restoring: bool,
     pub restore_visible: Option<bool>,
     opened: bool,
+    icons: icons::Icons,
     picker: shell_picker::Picker,
     compact: shell_picker::Picker,
 }
@@ -120,9 +122,14 @@ impl TerminalView {
                 );
                 side.min.x += 5.;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
-                    if let Some(action) =
-                        session_list::show(ui, lang, &self.sessions.tabs, self.sessions.selected, None)
-                    {
+                    if let Some(action) = session_list::show(
+                        ui,
+                        lang,
+                        &self.sessions.tabs,
+                        self.sessions.selected,
+                        &mut self.icons.trash,
+                        None,
+                    ) {
                         self.action = Some(action);
                     }
                 });
