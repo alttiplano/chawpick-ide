@@ -113,9 +113,12 @@ pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
 }
 
 fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
-    if terminal_surface::focused(ctx) {
-        return None;
-    }
+    // The shell keeps all other chords. Agent CLIs keep their full keyboard input.
+    let only = match terminal_surface::focused_target(ctx) {
+        Some(app_terminal::Target::Shell) if !only_start_menu => Some(Binding::Panel(app_preferences::Panel::Bottom)),
+        Some(_) => return None,
+        None => only_start_menu.then_some(Binding::StartMenu),
+    };
     ctx.input_mut(|input| {
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.
@@ -135,7 +138,7 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             } = e
                 && let Some(shortcut) = app_settings::shortcut(*key, *physical_key, *modifiers)
                 && let Some(binding) = controls.lookup(shortcut)
-                && (!only_start_menu || binding == Binding::StartMenu)
+                && only.is_none_or(|allowed| binding == allowed)
             {
                 if !repeat {
                     triggered.get_or_insert(Triggered {

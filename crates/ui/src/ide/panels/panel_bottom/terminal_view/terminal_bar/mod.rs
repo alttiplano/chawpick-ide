@@ -3,7 +3,7 @@ use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Response, Ui, vec2};
 
-pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project: bool, compact: bool) {
+pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project: bool, compact: bool, multiple: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.;
         if !compact || !project {
@@ -31,7 +31,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project
             if !project {
                 return;
             }
-            if compact && view.sessions.selected.is_some() {
+            if compact && multiple {
                 let trigger = button(ui, lang, Text::TerminalSessions);
                 if let Some(action) = view.compact.show(&trigger, |ui, focus| {
                     session_list::show(ui, lang, &view.sessions.tabs, view.sessions.selected, Some(focus))
@@ -44,7 +44,15 @@ pub(super) fn show(ui: &mut Ui, lang: Language, view: &mut TerminalView, project
                 view.action = Some(TerminalAction::Discover);
             }
             if let Some(action) = view.picker.show(&trigger, |ui, focus| {
-                shell_picker::choices(ui, lang, &view.shells, view.searching, focus)
+                let choice = shell_picker::choices(ui, lang, &view.shells, view.searching, focus);
+                if !multiple && let Some(id) = view.sessions.selected {
+                    ui.separator();
+                    if ui.button(lang.text(Text::TerminalClose)).clicked() {
+                        ui.close();
+                        return Some(TerminalAction::Close(id));
+                    }
+                }
+                choice
             }) {
                 view.action = Some(action);
             }

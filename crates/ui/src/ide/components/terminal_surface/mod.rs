@@ -5,7 +5,7 @@ mod selection;
 mod tabs;
 pub(crate) use tabs::{Tab, Tabs};
 
-use app_terminal::{Error, Screen, SessionId, Sessions, Update};
+use app_terminal::{Error, Screen, SessionId, Sessions, Target, Update};
 use eframe::egui::{self, Id, Response, Sense, Ui};
 use grid::Grid;
 use input::Input;
@@ -74,7 +74,7 @@ impl TerminalSurface {
         let focused = enabled && response.has_focus();
         self.input.focus(live && focused);
         if focused {
-            lock_focus(ui.ctx(), id);
+            lock_focus(ui.ctx(), id, update.target);
             self.input
                 .keyboard(ui, screen.reports_key_releases(), &mut self.selection, live);
         }
@@ -99,8 +99,8 @@ impl TerminalSurface {
     }
 }
 
-fn lock_focus(ctx: &egui::Context, id: Id) {
-    ctx.data_mut(|d| d.insert_temp(Id::unique("terminal-focus"), id));
+fn lock_focus(ctx: &egui::Context, id: Id, target: Target) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("terminal-focus"), (id, target)));
     ctx.memory_mut(|m| {
         m.set_focus_lock_filter(
             id,
@@ -115,6 +115,11 @@ fn lock_focus(ctx: &egui::Context, id: Id) {
 }
 
 pub(in crate::ide) fn focused(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| m.focused())
-        .is_some_and(|id| ctx.data(|d| d.get_temp::<Id>(Id::unique("terminal-focus")) == Some(id)))
+    focused_target(ctx).is_some()
+}
+
+pub(in crate::ide) fn focused_target(ctx: &egui::Context) -> Option<Target> {
+    let focused = ctx.memory(|m| m.focused())?;
+    let (id, target) = ctx.data(|d| d.get_temp::<(Id, Target)>(Id::unique("terminal-focus")))?;
+    (focused == id).then_some(target)
 }

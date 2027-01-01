@@ -175,6 +175,43 @@ fn duplicate_shells_keep_identity_across_selection_close_resize_and_compact_layo
 }
 
 #[test]
+fn session_list_only_appears_with_two_open_shells() {
+    let lang = Language::English;
+    for (width, theme) in [(540., egui::Theme::Light), (240., egui::Theme::Dark)] {
+        let window = Window::new(egui::vec2(width, 300.), 1., 1.);
+        window.set_theme(theme);
+        let mut view = shell_view(&["fish", "bash"]);
+        let second = view.sessions.tabs.pop().unwrap();
+        view.sessions.select(view.sessions.tabs[0].update.id);
+        let draw = |view: &mut TerminalView, events| window.frame(events, |ui| view.show(ui, lang, true));
+        let list = if width < 340. {
+            lang.text(Text::TerminalSessions)
+        } else {
+            "fish"
+        };
+        assert!(!draw(&mut view, vec![]).iter().any(|w| w.text == list));
+        let id = second.update.id;
+        view.sessions.tabs.push(second);
+        find(&draw(&mut view, vec![]), list);
+        view.close(id);
+        let widgets = draw(&mut view, vec![]);
+        assert!(!widgets.iter().any(|w| w.text == list));
+        let menu = find(&widgets, lang.text(Text::TerminalShells)).rect.center();
+        for down in [true, false] {
+            draw(&mut view, pointer(menu, Some(down)));
+        }
+        assert!(matches!(view.action.take(), Some(TerminalAction::Discover)));
+        view.shells.push("fish".into());
+        let widgets = draw(&mut view, vec![]);
+        let close = find(&widgets, lang.text(Text::TerminalClose)).rect.center();
+        for down in [true, false] {
+            draw(&mut view, pointer(close, Some(down)));
+        }
+        assert!(matches!(view.action, Some(TerminalAction::Close(id)) if Some(id) == view.sessions.selected));
+    }
+}
+
+#[test]
 fn shell_menu_separates_pointer_and_keyboard_focus() {
     use crate::test_support::press;
     let window = Window::new(egui::vec2(460., 260.), 1., 1.);

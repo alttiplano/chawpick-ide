@@ -126,7 +126,7 @@ mod tests {
         shortcuts,
     };
     use crate::test_support::{Window, press};
-    use app_terminal::{Key, KeyAction};
+    use app_terminal::{Key, KeyAction, Target};
     use egui::{Event as E, Id, Key as K, Modifiers, Sense};
 
     fn chord(key: K, modifiers: Modifiers) -> E {
@@ -150,6 +150,42 @@ mod tests {
     }
 
     #[test]
+    fn bottom_shortcut_toggles_even_when_the_shell_has_keyboard_focus() {
+        use crate::ide::Ide;
+        use app_preferences::{Binding, Controls, Panel};
+
+        let window = Window::new(vec2(620., 300.), 1., 1.);
+        let id = Id::unique("bottom-shortcut");
+        let mut ide = Ide::default();
+        let mut controls = Controls::default();
+        let mut press = |key: K, controls: &Controls, handled: bool| {
+            let text = key.symbol_or_name().to_lowercase();
+            window.frame(vec![chord(key, Modifiers::ALT), E::Text(text), release(key)], |ui| {
+                ide.handle_shortcuts(ui.ctx(), controls, &mut Default::default());
+                assert_eq!(ui.input(|i| i.key_pressed(key)), !handled);
+                assert_eq!(ui.input(|i| i.events.iter().any(|e| matches!(e, E::Text(_)))), !handled);
+                if ide.panels.visibility.bottom {
+                    let rect = ui.allocate_space(vec2(80., 80.)).1;
+                    ui.interact(rect, id, Sense::click_and_drag()).request_focus();
+                    lock_focus(ui.ctx(), id, Target::Shell);
+                } else {
+                    ui.memory_mut(|m| m.surrender_focus(id));
+                }
+            });
+            ide.panels.visibility.bottom
+        };
+        assert!(press(K::W, &controls, true));
+        assert!(press(K::Q, &controls, false));
+        assert!(!press(K::W, &controls, true));
+        assert!(press(K::W, &controls, true));
+        let bottom = Binding::Panel(Panel::Bottom);
+        controls.set_shortcut(bottom, None);
+        assert!(press(K::W, &controls, false));
+        controls.set_shortcut(bottom, app_settings::shortcut(K::M, None, Modifiers::ALT));
+        assert!(!press(K::M, &controls, true));
+    }
+
+    #[test]
     fn only_the_focused_terminal_consumes_editor_and_workspace_keys() {
         let window = Window::new(vec2(620., 300.), 1., 1.);
         let id = Id::unique("keyboard-test");
@@ -161,7 +197,7 @@ mod tests {
             let response = ui.interact(rect, id, Sense::click_and_drag());
             if response.has_focus() {
                 assert!(shortcuts::workspace(ui.ctx(), true).is_none());
-                lock_focus(ui.ctx(), id);
+                lock_focus(ui.ctx(), id, Target::Agent);
                 input.keyboard(ui, false, &mut selection, true);
                 assert!(ui.input(|i| {
                     !i.events
@@ -176,6 +212,12 @@ mod tests {
             ui.memory_mut(|m| m.request_focus(id));
         });
         window.frame(vec![], &mut draw);
+        window.frame(vec![chord(K::W, Modifiers::ALT), release(K::W)], |ui| {
+            assert_eq!(super::super::focused_target(ui.ctx()), Some(Target::Agent));
+            assert!(shortcuts::pressed(ui.ctx(), &Default::default(), false).is_none());
+            assert!(ui.input(|i| i.key_pressed(K::W)));
+            draw(ui);
+        });
         for k in [K::ArrowUp, K::ArrowDown, K::ArrowLeft, K::ArrowRight, K::Tab, K::Escape] {
             window.frame(press(k), &mut draw);
             assert!(focused(window.context()));
@@ -205,6 +247,7 @@ mod tests {
         );
         assert!(editor.is_empty());
         let mut expected = vec![
+            Key::Character('w'),
             Key::ArrowUp,
             Key::ArrowDown,
             Key::ArrowLeft,

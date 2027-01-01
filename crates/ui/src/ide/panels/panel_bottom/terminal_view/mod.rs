@@ -61,7 +61,8 @@ impl TerminalView {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, lang: Language, project: bool) {
         ui.add_enabled_ui(self.enabled, |ui| {
             let compact = ui.available_width() < 340.;
-            terminal_bar::show(ui, lang, self, project, compact);
+            let multiple = self.sessions.tabs.iter().filter(|tab| !tab.closing).nth(1).is_some();
+            terminal_bar::show(ui, lang, self, project, compact, multiple);
             ui.separator();
             if let Some(key) = self.sessions.error {
                 ui.horizontal(|ui| {
@@ -87,7 +88,7 @@ impl TerminalView {
                 return;
             }
             let mut area = ui.available_rect_before_wrap();
-            if !compact {
+            if multiple && !compact {
                 let mut side = area;
                 side.min.x = side.max.x - (side.width() * 0.22).clamp(115., 192.);
                 area.max.x = side.min.x - 6.;
