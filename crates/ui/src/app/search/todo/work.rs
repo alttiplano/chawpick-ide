@@ -1,4 +1,5 @@
-use super::{FileVersion, Index, Items, Location, Outcome, Reply, Sources, TodoScan, Version};
+use super::{Index, Items, Location, Outcome, Reply, Sources, TodoScan, Version};
+use app_project::CachedFileVersion;
 use app_search::{ReadKind, Skip, Task, cache::Entry};
 use std::{
     collections::HashSet,
@@ -6,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-pub(super) type DiskIndex = Arc<Index<FileVersion>>;
+pub(super) type DiskIndex = Arc<Index<CachedFileVersion>>;
 
 pub(super) struct Work {
     pub sources: Sources,
@@ -18,7 +19,7 @@ pub(super) struct Work {
     pub identity: Option<app_project::DirectoryId>,
     pub base: DiskIndex,
     pub dirty: Option<HashSet<PathBuf>>,
-    pub disk: Index<FileVersion>,
+    pub disk: Index<CachedFileVersion>,
     pub analyzer: app_editor::syntax::Analyzer,
 }
 
@@ -28,7 +29,7 @@ impl Work {
         if self.sources.files.directory_id() != self.identity {
             return None;
         }
-        let index = location.load::<FileVersion>(|v| usize::try_from(v.byte_len()).ok())?;
+        let index = location.load::<CachedFileVersion>(|v| usize::try_from(v.0.byte_len()).ok())?;
         let mut batch = Items::new();
         for (path, entry) in &index {
             if cancelled() {
@@ -39,7 +40,7 @@ impl Work {
                     batch.extend(tasks.into_iter().map(Arc::new));
                 }
             } else {
-                batch.extend(entry.tasks(path, Version::Disk(entry.version)).map(Arc::new));
+                batch.extend(entry.tasks(path, Version::Disk(entry.version.0)).map(Arc::new));
             }
             if batch.len() >= app_search::RESULT_LIMIT {
                 batch.truncate(app_search::RESULT_LIMIT);
@@ -99,11 +100,12 @@ impl Work {
                 }
                 let entry = if let Some(entry) = base
                     .get(path)
-                    .filter(|e| sources.files.matches_version(path, e.version))
+                    .filter(|e| sources.files.matches_version(path, e.version.0))
                 {
                     Ok(entry.clone())
                 } else {
                     sources.disk(path, &cancelled).and_then(|(text, version)| {
+                        let version = CachedFileVersion(version);
                         let tasks = TodoScan::file_tasks(
                             path,
                             &text,
@@ -126,7 +128,7 @@ impl Work {
                 let tasks = if overlay {
                     visible_tasks(sources, analyzer, path, &cancelled)?
                 } else {
-                    entry.tasks(path, Version::Disk(entry.version)).collect()
+                    entry.tasks(path, Version::Disk(entry.version.0)).collect()
                 };
                 if disk.len() < app_search::cache::MAX_FILES {
                     disk.insert(path.to_owned(), entry);

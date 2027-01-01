@@ -18,6 +18,30 @@ fn fixture(data: &[u8]) -> (tempfile::TempDir, Session, FileRequest) {
 }
 
 #[test]
+fn compact_file_versions_keep_identity_digest_and_nanoseconds() {
+    let version = FileVersion {
+        identity: (u64::MAX, 123),
+        bytes: 77,
+        modified: SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 987_654_321),
+        digest: std::array::from_fn(|i| 255 - i as u8),
+    };
+    let original = serde_json::to_vec(&version).unwrap();
+    let compact = serde_json::to_vec(&CachedFileVersion(version)).unwrap();
+    assert!(compact.len() < original.len());
+    for bytes in [original, compact] {
+        let restored: CachedFileVersion = serde_json::from_slice(&bytes).unwrap();
+        assert!(restored.0 == version);
+    }
+    for malformed in [
+        "[[1,2],77,0,1000000000,[1,2,3,4]]",
+        "[[1,2],77,0,0,[1,2,3]]",
+        "[[1,2],77,18446744073709551615,0,[1,2,3,4]]",
+    ] {
+        assert!(serde_json::from_str::<CachedFileVersion>(malformed).is_err());
+    }
+}
+
+#[test]
 fn preserves_bom_line_endings_final_line_and_split_utf8() {
     for text in ["", "\u{feff}", "a\r\nb\nc\r\nlast", "last\n", "\u{feff}\u{feff}a"] {
         let (_dir, _session, file) = fixture(text.as_bytes());

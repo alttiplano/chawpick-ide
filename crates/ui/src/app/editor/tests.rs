@@ -1105,12 +1105,15 @@ fn search_rows_preview_pin_and_select_without_switching_to_files() {
     );
     search.status = crate::ide::SearchStatus::Done(outcome);
     let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
-    let points: Vec<_> = widgets
+    let mut points: Vec<_> = widgets
         .iter()
         .filter(|w| w.text == "2  hit hit")
         .map(|w| w.rect.center())
         .collect();
     assert_eq!(points.len(), 2);
+    // AccessKit enumerates widget IDs in map order, independent of the rows on screen.
+    points.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
+    assert!(points[0].y < points[1].y);
     for down in [true, false] {
         draw(pointer(points[1], Some(down)), &mut ide, &mut editor, &mut project);
     }

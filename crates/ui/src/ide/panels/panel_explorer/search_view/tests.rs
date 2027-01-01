@@ -306,3 +306,17 @@ fn todo_dividers_share_the_same_fade_and_color() {
         }
     }
 }
+
+impl Search {
+    pub(crate) fn benchmark_panel(tree: &app_project::Tree) -> impl FnMut(&mut Self, Vec<Event>) -> usize {
+        let window = Window::new(vec2(294., 480.), 1., 1.);
+        let mut icons = Icons::default();
+        move |view, events| {
+            let output = window.run(events, |ui| {
+                view.show(ui, Language::English, Some(tree), &mut icons);
+            });
+            std::hint::black_box(window.context().tessellate(output.shapes, 1.));
+            view.list.drawn
+        }
+    }
+}

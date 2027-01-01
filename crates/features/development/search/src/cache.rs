@@ -11,7 +11,7 @@ use std::{
     time::SystemTime,
 };
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 const RULES: u32 = 1;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_FILES: usize = 100_000;
@@ -53,6 +53,7 @@ struct Marker {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct Entry<V> {
     pub version: V,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     markers: Vec<Marker>,
 }
 
@@ -101,13 +102,20 @@ impl<V> Entry<V> {
 
 pub type Index<V> = BTreeMap<PathBuf, Entry<V>>;
 
-// OsString uses serde's native byte or wide-unit representation, including for non-UTF-8 paths.
+// Keep ordinary names compact, with the native representation for v1 and non-Unicode names.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Name<Text, Native> {
+    Text(Text),
+    Native(Native),
+}
+
 #[derive(Serialize, Deserialize)]
 struct Document<V> {
     schema: u32,
     rules: u32,
     location: Location,
-    files: Vec<(OsString, Entry<V>)>,
+    files: Vec<(Name<String, OsString>, Entry<V>)>,
 }
 
 fn relative(path: &Path) -> bool {
@@ -133,13 +141,20 @@ impl Location {
             return None;
         }
         let doc: Document<V> = serde_json::from_slice(&data).ok()?;
-        if doc.schema != SCHEMA || doc.rules != RULES || &doc.location != self || doc.files.len() > MAX_FILES {
+        if !matches!(doc.schema, 1 | SCHEMA)
+            || doc.rules != RULES
+            || &doc.location != self
+            || doc.files.len() > MAX_FILES
+        {
             return None;
         }
         let mut index = Index::new();
         let mut count = 0;
         for (name, entry) in doc.files {
-            let path = PathBuf::from(name);
+            let path = match name {
+                Name::Text(s) => PathBuf::from(s),
+                Name::Native(s) => PathBuf::from(s),
+            };
             count += entry.markers.len();
             if count > RESULT_LIMIT
                 || !relative(&path)
@@ -239,7 +254,13 @@ impl Store {
             schema: SCHEMA,
             rules: RULES,
             location,
-            files: index.iter().map(|(p, e)| (p.as_os_str(), e)).collect(),
+            files: index
+                .iter()
+                .map(|(p, e)| {
+                    let name = p.to_str().map_or_else(|| Name::Native(p.as_os_str()), Name::Text);
+                    (name, e)
+                })
+                .collect(),
         };
         let path = location.path();
         let dir = path.parent()?;
@@ -277,7 +298,7 @@ struct DocumentRef<'a, V> {
     schema: u32,
     rules: u32,
     location: &'a Location,
-    files: Vec<(&'a std::ffi::OsStr, &'a Entry<V>)>,
+    files: Vec<(Name<&'a str, &'a std::ffi::OsStr>, &'a Entry<V>)>,
 }
 
 #[cfg(test)]
@@ -311,7 +332,7 @@ mod tests {
             schema: SCHEMA,
             rules: RULES,
             location: location.clone(),
-            files: vec![("a.rs".into(), Entry::new(12u64, &[]))],
+            files: vec![(Name::Text("a.rs".into()), Entry::new(12u64, &[]))],
         };
         std::fs::create_dir(dir.path().join("search")).unwrap();
         let write = |doc: &Document<u64>| std::fs::write(location.path(), serde_json::to_vec(doc).unwrap()).unwrap();
@@ -389,7 +410,7 @@ mod tests {
                 schema,
                 rules: RULES,
                 location: location.clone(),
-                files: vec![(name.into(), Entry::new(4u64, &[]))],
+                files: vec![(Name::Text(name.into()), Entry::new(4u64, &[]))],
             };
             std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
             assert!(load().is_none());

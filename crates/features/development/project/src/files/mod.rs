@@ -1,5 +1,7 @@
+mod cached_version;
 mod read;
 mod save;
+pub use cached_version::CachedFileVersion;
 pub use save::{SaveError, inspect, save};
 
 use crate::{NodeId, NodeKind, Tree};

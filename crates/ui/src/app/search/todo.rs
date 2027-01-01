@@ -3,7 +3,6 @@ use super::{
     Documents, Executor, Group, Instant, Outcome, Priority, Receiver, Revisions, Search, SearchStatus, Tree,
     TryRecvError, Version, egui, mpsc, sources::Sources,
 };
-use app_project::FileVersion;
 use app_search::cache::{Index, Location, Store};
 use app_search::{Task, TodoScan};
 use std::{sync::Arc, time::Duration};

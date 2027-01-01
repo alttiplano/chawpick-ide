@@ -49,6 +49,36 @@ fn open(project: &mut app_project::Session, path: &Path) {
 }
 
 #[test]
+fn idle_search_and_hidden_or_folded_todos_request_no_work_or_repaints() {
+    let (dir, project) = todo_project();
+    fs::write(dir.path().join("a.rs"), "// TODO: original").unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let docs = Documents::default();
+    Client::new(Some(profile.path()), &project).finish(&project, &docs);
+    let mut client = Client::new(Some(profile.path()), &project);
+    let ctx = egui::Context::default();
+    ctx.set_repaint_observer(|_| panic!("idle search requested a repaint"));
+    let start = Instant::now();
+    for i in 0..100 {
+        client.c.sync_project(&mut client.view, &project);
+        client.view.visible = i % 2 == 0;
+        client.view.todo.open = !client.view.visible;
+        client.c.update(
+            &ctx,
+            &mut client.view,
+            project.tree(),
+            &docs,
+            start + Duration::from_secs(i),
+        );
+        assert!(client.c.deadline.is_none() && client.c.replies.is_none());
+        assert_eq!(client.view.todo.status, SearchStatus::Idle);
+        assert!(client.view.todo.items.is_empty());
+    }
+    client.flush();
+    assert!(client.rx.try_recv().is_err());
+}
+
+#[test]
 fn only_confirmed_transitions_discard_the_active_profiles_snapshot() {
     let dir = crate::test_support::project_tempdir();
     let a = dir.path().join("one/project");
@@ -103,6 +133,56 @@ fn only_confirmed_transitions_discard_the_active_profiles_snapshot() {
     assert_eq!(client.view.todo.items.len(), 1);
     assert!(!two.exists());
     assert_eq!(fs::read(one).unwrap(), original);
+}
+
+#[test]
+fn old_cache_restores_before_verification_and_is_rewritten_in_compact_form() {
+    let (dir, project) = todo_project();
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("search/todo.json");
+    let tree = project.tree().unwrap();
+    let file = Path::new("file.rs");
+    fs::write(dir.path().join(file), "// TODO: original").unwrap();
+    let version = tree.files().read(file, 100, || false).unwrap().version;
+    let location = app_search::cache::Location::new(profile.path(), dir.path(), tree.directory_id().unwrap());
+    let original = serde_json::json!({
+        "schema": 1, "rules": 1, "location": location,
+        "files": [[file.as_os_str(), {
+            "version": version, "markers": [{"start": 3, "line": 1, "description": "original"}]
+        }]]
+    });
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::write(&path, original.to_string()).unwrap();
+    fs::write(dir.path().join(file), "// TODO: changed").unwrap();
+
+    let mut client = Client::new(Some(profile.path()), &project);
+    let docs = Documents::default();
+    let ctx = egui::Context::default();
+    client.view.visible = true;
+    client.view.todo.open = true;
+    let tick = |client: &mut Client| {
+        client
+            .c
+            .update(&ctx, &mut client.view, Some(tree), &docs, Instant::now())
+    };
+    tick(&mut client);
+    client.rx.recv_timeout(TIMEOUT).unwrap();
+    tick(&mut client);
+    assert_eq!(client.view.todo.status, SearchStatus::Pending);
+    let task = &client.view.todo.items[0];
+    assert_eq!(task.description, "original");
+    assert_eq!(task.range, 3..7);
+    assert!(task.version == Version::Disk(version));
+
+    client.finish(&project, &docs);
+    assert_eq!(client.view.todo.items[0].description, "changed");
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["schema"], 2);
+    assert_eq!(saved["files"][0][0], "file.rs");
+    let reloaded = location
+        .load::<app_project::CachedFileVersion>(|v| usize::try_from(v.0.byte_len()).ok())
+        .unwrap();
+    assert!(client.view.todo.items[0].version == Version::Disk(reloaded[file].version.0));
 }
 
 #[test]
