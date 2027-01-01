@@ -209,6 +209,7 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     let mut session = open(dir.path());
     let mut view = ProjectView::default();
     let window = Window::new(vec2(220., 400.), 1., 1.);
+    window.set_theme(egui::Theme::Dark);
     let draw = |view: &mut ProjectView, session: &Session, events| {
         let tree = session.tree().unwrap();
         let mut action = None;
@@ -225,12 +226,20 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     draw(&mut view, &session, pointer(pos, Some(true)));
     let id = draw(&mut view, &session, pointer(pos, Some(false))).1.unwrap();
     finish(&mut session, Some(id));
+    let check_selected = |out: &crate::test_support::Output, name: &str| {
+        assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::Text(text) if text.galley.text() == name
+                && text.galley.job.sections[0].format.color == egui::Color32::from_rgb(245, 240, 235)
+        )));
+    };
+    check_selected(&draw(&mut view, &session, vec![]).0, "branch");
     draw(&mut view, &session, press(egui::Key::ArrowRight));
     assert_eq!(view.selected, Some(2));
     for accent in Accent::ALL {
         accent.apply(window.context());
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
+        check_selected(&out, "文件.d.ts");
         let color = Accent::of(window.context());
         let fill = crate::ide::panels::selection_fill(window.context());
         assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,

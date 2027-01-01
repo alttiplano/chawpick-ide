@@ -360,6 +360,8 @@ impl ProjectView {
             } else {
                 accent
             }
+        } else if dark && selected {
+            egui::Color32::from_rgb(245, 240, 235)
         } else if dark {
             egui::Color32::from_rgb(246, 245, 243)
         } else {
