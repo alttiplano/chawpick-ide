@@ -185,7 +185,8 @@ fn publication_requires_fresh_confirmation_and_tracks_only_after_success() {
         match case {
             "reject" => assert!(matches!(result, Ok(Reply::PushFailed))),
             "unverified" => assert!(matches!(result, Err(Error::Tracking))),
-            _ => assert!(matches!(result, Ok(Reply::Pushed))),
+            "existing" => assert!(matches!(result, Ok(Reply::Pushed))),
+            _ => assert!(matches!(result, Ok(Reply::Published))),
         }
         assert_eq!(writes[0].last().unwrap(), "abc:refs/heads/topic");
         assert_eq!(writes[0][2], "push");
@@ -492,11 +493,14 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
             }
             data
         };
-        let result = push_active(&git, &snapshot(), || Ok(snapshot()));
+        let result = push_active(&git, &snapshot(), None, || Ok(snapshot()));
         let writes = git.server.writes.borrow();
         match scenario {
             "ahead" | "single" => {
-                assert!(matches!(result, Ok(Reply::Pushed)));
+                assert!(matches!(
+                    (scenario, result),
+                    ("single", Ok(Reply::Published)) | ("ahead", Ok(Reply::Pushed))
+                ));
                 assert_eq!(writes.len(), if scenario == "single" { 2 } else { 1 });
                 assert_eq!(writes[0][2], "push");
                 assert_eq!(writes[0][writes[0].len() - 2], "team");
@@ -512,12 +516,118 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
                 continue;
             }
             "multiple" => assert!(matches!(result, Ok(Reply::Options(_)))),
-            "missing" => assert!(matches!(result, Ok(Reply::Names(..)))),
+            "missing" => assert!(matches!(result, Ok(Reply::NeedsOrigin(_, branch)) if branch.name == "topic")),
             "tracked" => assert!(matches!(result, Ok(Reply::UpToDate))),
             "blocked-history" => assert!(matches!(result, Err(Error::Diverged))),
             "denied" => assert!(matches!(result, Err(Error::Failed))),
             _ => assert!(matches!(result, Err(Error::Destination))),
         }
         assert!(writes.is_empty());
+    }
+}
+
+#[derive(Default)]
+struct FirstPush {
+    saved: std::cell::Cell<bool>,
+    offline: std::cell::Cell<bool>,
+    rewritten: bool,
+    server: Server,
+}
+
+const REPOSITORY_URL: &str = "https://code.example/group/project.git";
+
+impl ReadGit for FirstPush {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        let saved = self.saved.get();
+        match args {
+            ["remote"] => Ok(if saved { b"origin\n".to_vec() } else { vec![] }),
+            ["remote", "add", "--", "origin", REPOSITORY_URL] => {
+                assert!(!self.saved.replace(true));
+                Ok(vec![])
+            }
+            ["config", "--local", "--null", "--get-all", "remote.origin.url"] => {
+                Ok(format!("{REPOSITORY_URL}\0").into_bytes())
+            }
+            ["remote", "get-url", .., "origin"] if saved => {
+                let url = if self.rewritten {
+                    "https://other.example/project"
+                } else {
+                    REPOSITORY_URL
+                };
+                Ok(format!("{url}\n").into_bytes())
+            }
+            ["for-each-ref", ..] if self.server.writes.borrow().iter().any(|args| args[0] == "branch") => {
+                Ok(b"refs/heads/topic\0abc\0origin\0refs/heads/topic\n".to_vec())
+            }
+            ["ls-remote", ..] => {
+                assert!(saved && !self.rewritten);
+                if self.offline.get() {
+                    Err(Error::Failed)
+                } else {
+                    Ok(vec![])
+                }
+            }
+            _ => self.server.read(root, args),
+        }
+    }
+}
+
+fn publication_request(git: &FirstPush) -> (Branch, Addition) {
+    let Ok(Reply::NeedsOrigin(repo, branch)) = push_active(git, &sample(), None, || unreachable!()) else {
+        panic!("expected an offline request for a repository URL")
+    };
+    assert!(!git.saved.get() && git.server.writes.borrow().is_empty());
+    (branch, Addition::new(&repo, "origin", REPOSITORY_URL).unwrap())
+}
+
+#[test]
+fn first_publication_adds_origin_pushes_the_selected_commit_and_tracks_once() {
+    for offline in [false, true] {
+        let git = FirstPush::default();
+        git.offline.set(offline);
+        let request = publication_request(&git);
+        let mut result = push_active(&git, &sample(), Some(request), || Ok(sample()));
+        assert!(git.saved.get());
+        if offline {
+            assert!(matches!(result, Err(Error::Failed)));
+            assert!(git.server.writes.borrow().is_empty());
+            git.offline.set(false);
+            result = push_active(&git, &sample(), None, || Ok(sample()));
+        }
+        assert!(matches!(result, Ok(Reply::Published)));
+        let writes = git.server.writes.borrow();
+        assert_eq!(writes.len(), 2);
+        assert_eq!(
+            &writes[0][writes[0].len() - 3..],
+            ["--force-with-lease=refs/heads/topic:", "origin", "abc:refs/heads/topic"]
+        );
+        assert_eq!(
+            writes[1],
+            ["branch", "--set-upstream-to=refs/remotes/origin/topic", "--", "topic"]
+        );
+    }
+}
+
+#[test]
+fn publication_rejects_a_stale_dialog_or_changed_destination() {
+    for case in ["branch", "commit", "repository", "remote", "rewrite", "conflict"] {
+        let git = FirstPush {
+            rewritten: case == "rewrite",
+            ..Default::default()
+        };
+        let (mut source, addition) = publication_request(&git);
+        let mut data = sample();
+        match case {
+            "branch" => source.name = "other".into(),
+            "commit" => source.oid = "def".into(),
+            "repository" => data.repository.root = "elsewhere".into(),
+            "remote" => git.saved.set(true),
+            "conflict" => data.changes[0].conflict = true,
+            _ => {}
+        }
+        let result = push_active(&git, &data, Some((source, addition)), || unreachable!());
+        assert!(matches!(result, Err(Error::Changed | Error::Destination)), "{case}");
+        assert_eq!(git.saved.get(), matches!(case, "remote" | "rewrite"));
+        assert!(git.server.writes.borrow().is_empty());
     }
 }

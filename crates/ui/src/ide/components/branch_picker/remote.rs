@@ -1,4 +1,5 @@
 mod add;
+mod publish;
 use app_git::{
     Error, Snapshot,
     remotes::{Job, Operation, Options, Reply, Review, Scope, Target},
@@ -12,6 +13,8 @@ pub(crate) struct Remote {
     configuring: bool,
     dismissed_configuration: bool,
     form: Option<add::Form>,
+    publication: Option<publish::Form>,
+    push_focus: Option<egui::Id>,
     preferred: Option<String>,
     options: Option<Options>,
     review: Option<Review>,
@@ -30,6 +33,10 @@ impl Remote {
         self.start(Job::List);
         self.configuring = true;
     }
+    pub fn push_active(&mut self, focus: Option<egui::Id>) {
+        self.push_focus = focus;
+        self.job = Some(Job::PushActive);
+    }
     pub fn begin(&mut self, target: Target) {
         self.start(Job::Options(target));
     }
@@ -44,7 +51,7 @@ impl Remote {
     pub fn finish_push(&mut self, result: Result<Reply, Error>) -> Option<Text> {
         // A missing or ambiguous destination still needs user input.
         *self = Self {
-            configuring: matches!(result, Ok(Reply::Names(..))),
+            push_focus: self.push_focus.take(),
             preferred: self.preferred.take(),
             waiting: true,
             ..Default::default()
@@ -58,11 +65,19 @@ impl Remote {
         if std::mem::take(&mut self.dismissed_configuration) {
             return;
         }
-        if !self.waiting && matches!(result, Ok(Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))) {
+        if !self.waiting
+            && matches!(
+                result,
+                Ok(Reply::NeedsOrigin(..) | Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))
+            )
+        {
             return;
         }
         self.waiting = false;
         match result {
+            Ok(Reply::NeedsOrigin(repo, branch)) => {
+                self.publication = Some(publish::Form::new(repo, branch, self.push_focus.take()));
+            }
             Ok(Reply::Added(name)) => {
                 self.preferred = Some(name);
                 self.form = None;
@@ -95,11 +110,11 @@ impl Remote {
             Ok(Reply::UpToDate) => self.message = Some(Text::GitUpToDate),
             Ok(Reply::PushFailed) => self.message = Some(Text::GitPushFailed),
             Ok(Reply::PushUnknown) => self.message = Some(Text::GitPushUnknown),
-            Ok(reply @ (Reply::Pushed | Reply::Tracked)) => {
-                self.message = Some(if matches!(reply, Reply::Tracked) {
-                    Text::GitTracked
-                } else {
-                    Text::GitPushed
+            Ok(reply @ (Reply::Published | Reply::Pushed | Reply::Tracked)) => {
+                self.message = Some(match reply {
+                    Reply::Tracked => Text::GitTracked,
+                    Reply::Published => Text::GitPublished,
+                    _ => Text::GitPushed,
                 });
                 self.options = None;
             }
@@ -127,6 +142,21 @@ impl Remote {
         }
     }
     pub(in crate::ide) fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
+        if let Some(form) = &mut self.publication {
+            match form.show(ui, lang, data) {
+                publish::Action::Editing => return,
+                publish::Action::Dismiss => self.publication = None,
+                publish::Action::Changed => {
+                    self.publication = None;
+                    self.block(Text::GitBranchChanged);
+                }
+                publish::Action::Publish(plan) => {
+                    self.job = Some(Job::PublishOrigin(form.branch.clone(), plan));
+                    self.publication = None;
+                }
+            }
+            return;
+        }
         if self.form.is_none() && self.options.is_none() && self.message.is_none() && !self.waiting {
             return;
         }
@@ -315,6 +345,10 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
 
 fn confirm_button(ui: &mut Ui, label: &str) -> bool {
     let button = ui.push_id("confirm-git", |ui| ui.button(label)).inner;
+    confirmed(ui, &button)
+}
+
+fn confirmed(ui: &Ui, button: &egui::Response) -> bool {
     let pointer = button.clicked_by(PointerButton::Primary);
     if pointer {
         button.surrender_focus()

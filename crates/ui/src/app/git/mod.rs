@@ -1,7 +1,7 @@
 use crate::ide::{GitStatus, GitView};
 #[cfg(test)]
 use app_git::Snapshot;
-use app_git::{Error, Monitor};
+use app_git::{Error, Monitor, remotes::Job};
 use app_i18n::Text;
 use app_project::{DirectoryId, NodeId, Tree};
 use app_tasks::{Executor, Group, Priority};
@@ -179,6 +179,7 @@ impl Coordinator {
                 if matches!(
                     reply,
                     Ok(app_git::remotes::Reply::Fetched
+                        | app_git::remotes::Reply::Published
                         | app_git::remotes::Reply::Pushed
                         | app_git::remotes::Reply::Tracked
                         | app_git::remotes::Reply::PushUnknown)
@@ -273,7 +274,7 @@ impl Coordinator {
         }
         if let app_git::Action::Remote(job) = action {
             let reason = match **job {
-                app_git::remotes::Job::List | app_git::remotes::Job::Add(_) => Text::GitRemoteFailed,
+                Job::List | Job::Add(_) => Text::GitRemoteFailed,
                 _ => Text::GitBranchChanged,
             };
             view.picker.remote.block(reason);
@@ -330,7 +331,7 @@ impl Coordinator {
             return;
         };
         let remote = matches!(action, app_git::Action::Remote(_));
-        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, app_git::remotes::Job::Add(_)))
+        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, Job::Add(_) | Job::PublishOrigin(..)))
             && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
         {
             view.picker.remote.block(Text::GitBlocked);
@@ -341,7 +342,7 @@ impl Coordinator {
         let reviewing = matches!(action, app_git::Action::ReviewReset);
         let switching = reset
             || matches!(action, app_git::Action::Switch(_))
-            || matches!(&action,app_git::Action::Remote(job) if matches!(**job,app_git::remotes::Job::Pull(_)));
+            || matches!(&action,app_git::Action::Remote(job) if matches!(**job,Job::Pull(_)));
         if switching || reviewing {
             let blocked = if editor.documents.iter().any(|doc| !doc.is_saved()) {
                 Some(if reset || reviewing {

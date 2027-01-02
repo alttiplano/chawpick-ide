@@ -4,8 +4,8 @@ use url::Url;
 #[derive(PartialEq, Eq)]
 pub struct Addition {
     repository: Repository,
-    name: String,
-    destination: String,
+    pub(super) name: String,
+    pub(super) destination: String,
 }
 
 impl Addition {

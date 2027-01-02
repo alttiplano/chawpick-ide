@@ -676,7 +676,7 @@ fn clean_checkout_can_push_without_creating_another_commit() {
                 .iter()
                 .any(|w| w.text == lang.text(Text::GitAddRemote) || w.text == lang.text(Text::GitCommit))
         );
-        let pos = crate::test_support::find(&widgets, lang.text(Text::GitSend))
+        let pos = crate::test_support::find(&widgets, lang.text(Text::GitPublish))
             .rect
             .center();
         for down in [true, false] {

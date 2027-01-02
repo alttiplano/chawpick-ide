@@ -93,7 +93,8 @@ impl GitView {
 
     pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
         self.busy = true;
-        self.pushing = matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive));
+        self.pushing =
+            matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive | Job::PublishOrigin(..)));
         self.picker.busy = true;
         self.changes.feedback = None;
         if matches!(
@@ -412,9 +413,11 @@ impl GitView {
                 && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
                 && !data.operation_pending
                 && !self.changes.conflicts;
+            let publish = data.upstream.is_none();
             let primary = if self.pushing {
                 commit::Primary::Sending {
                     animate: self.animate_push,
+                    publish,
                 }
             } else if valid
                 && !self.changes.has_staged()
@@ -422,7 +425,7 @@ impl GitView {
                 && data.head.is_some()
                 && data.ahead_behind.is_none_or(|(ahead, _)| ahead > 0)
             {
-                commit::Primary::Push
+                commit::Primary::Push { publish }
             } else {
                 commit::Primary::Commit {
                     allowed: valid && self.changes.has_staged(),
@@ -434,7 +437,7 @@ impl GitView {
                     self.commit = Some(message);
                     self.publish_after = if publish { data.branch.clone() } else { None };
                 }
-                Some(commit::Intent::Push) => self.picker.remote.job = Some(Job::PushActive),
+                Some(commit::Intent::Push(focus)) => self.picker.remote.push_active(focus),
                 Some(commit::Intent::AddRemote) => self.picker.remote.configure(),
                 None => {}
             }
