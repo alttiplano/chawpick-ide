@@ -457,6 +457,57 @@ fn shortcut_search_filters_custom_wheels_and_leaves_agents_alone() {
 }
 
 #[test]
+fn source_control_commit_can_be_rebound_and_reset() {
+    use app_preferences::{Binding, GitCommand, Shortcut};
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let label = Language::English.text(Text::GitLocalCommit);
+    let binding = Binding::Git(GitCommand::Commit);
+    h.click("Global");
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(&h.draw(vec![Event::Text(label.into())]), label);
+    h.click(label);
+    h.press(Key::Enter, PRIMARY_MODIFIER);
+    let assigned = h.store.preferences().controls.shortcut(binding).unwrap();
+    assert_eq!(assigned.key, Shortcut::ENTER);
+    assert!(assigned.ctrl && !assigned.alt && !binding.is_global());
+    h.click(label);
+    h.press(Key::Backspace, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.shortcut(binding),
+        binding.default_shortcut()
+    );
+}
+
+#[test]
+fn global_git_reset_is_searchable_and_editable() {
+    use app_preferences::Controls;
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let label = Language::English.text(Text::GitResetShortcut);
+    h.click("Global");
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(
+        &h.draw(vec![Event::Text("Ctrl + Shift + Alt + Backspace".into())]),
+        label,
+    );
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(&h.draw(vec![Event::Text("Git Reset".into())]), label);
+    h.click(label);
+    h.press(Key::J, PRIMARY_MODIFIER);
+    assert_eq!(h.store.preferences().controls.git_reset.unwrap().key, 'J');
+    h.click(label);
+    h.press(Key::Backspace, PRIMARY_MODIFIER | Modifiers::SHIFT | Modifiers::ALT);
+    assert_eq!(
+        h.store.preferences().controls.git_reset,
+        Some(Controls::DEFAULT_GIT_RESET)
+    );
+}
+
+#[test]
 fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
     use app_preferences::Controls;
     use egui::{Key, Modifiers};
@@ -527,11 +578,11 @@ fn global_shortcuts_record_the_physical_backquote_and_keep_both_modifiers() {
 
 #[test]
 fn mode_toggle_can_take_an_explorer_key_and_be_cleared_and_reset() {
-    use egui::{Key, Modifiers};
+    use egui::Key;
     let mut h = Harness::new();
     let toggle = Language::English.text(Text::ToggleMode);
     h.click(toggle);
-    h.press(Key::Num1, Modifiers::ALT);
+    h.press(Key::Num1, app_window::test_support::PRIMARY_MODIFIER);
     let controls = &h.store.preferences().controls;
     assert_eq!(controls.toggle_mode, app_preferences::Controls::default_explorer()[0]);
     assert_eq!(controls.explorer[0], None);
@@ -814,6 +865,9 @@ fn pet_and_startup_preferences_apply_and_sign_out_requires_confirmation() {
     h.click(label(Text::General));
     h.click(label(Text::StartBottom));
     assert!(h.store.preferences().start_bottom);
+    assert!(h.store.preferences().terminal_history);
+    h.click(label(Text::TerminalHistory));
+    assert!(!h.store.preferences().terminal_history);
     h.click(label(Text::Account));
     h.click(label(Text::SignOut));
     assert_eq!(h.dialog.take_action(), None);
@@ -834,6 +888,7 @@ fn reset_highlights_only_when_shortcuts_differ() {
     for theme in [Theme::Dark, Theme::Light] {
         h.window.set_theme(theme);
         let palette = Palette::for_theme(theme);
+        let disabled = palette.muted.lerp_to_gamma(palette.background, 0.5);
         let check = |h: &mut Harness, hovered, color, highlighted: bool| {
             let pos = if hovered {
                 button.center()
@@ -857,14 +912,14 @@ fn reset_highlights_only_when_shortcuts_differ() {
                 Shape::Text(t) if t.galley.text() == reset && t.galley.job.sections[0].format.color == color
             )));
         };
-        check(&mut h, false, palette.muted, false);
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, false, disabled, false);
+        check(&mut h, true, disabled, false);
         h.click(Language::English.text(Text::ToggleLeft));
         h.click(Language::English.text(Text::ClearSlot));
         check(&mut h, false, palette.foreground, false);
         check(&mut h, true, Accent::Orange.color(theme), true);
         h.click(reset);
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
     }
 }
 
@@ -1123,7 +1178,8 @@ fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
         h.store.preferences().typography,
         Typography {
             interface,
-            code: FontChoice::CODE
+            code: FontChoice::CODE,
+            ..Default::default()
         }
     );
     h.click("Interface");
@@ -1132,10 +1188,29 @@ fn typography_previews_are_temporary_and_reset_only_affects_the_active_tab() {
 }
 
 #[test]
+fn terminal_typography_changes_and_resets_only_its_size() {
+    let mut h = Harness::new();
+    h.window.run(vec![], |ui| {
+        app_design::theme::fonts::install(ui.ctx(), Default::default())
+    });
+    h.click("Appearance");
+    h.click("Increase font size");
+    let before = h.store.preferences().typography;
+    h.click("Terminal");
+    h.click("Decrease font size");
+    let after = h.store.preferences().typography;
+    assert_eq!(after.terminal_size, before.terminal_size - 1);
+    assert_eq!(after.code, before.code);
+    h.click("Reset");
+    assert_eq!(h.store.preferences().typography, before);
+}
+
+#[test]
 fn typography_fits_narrow_and_wide_windows() {
     use app_preferences::{FontChoice, FontWeight, Typeface, Typography};
     let mut h = Harness::new();
     let fonts = Typography {
+        terminal_size: 20,
         interface: FontChoice {
             family: Typeface::PlexSans,
             weight: FontWeight::Bold,
@@ -1151,10 +1226,11 @@ fn typography_fits_narrow_and_wide_windows() {
     h.window
         .run(vec![], |ui| app_design::theme::fonts::install(ui.ctx(), fonts));
     h.click("Appearance");
-    for (size, scale, theme) in [
+    let sizes = [
         (app_window::INITIAL_SIZE, 1., Theme::Dark),
         (app_window::MIN_SIZE, 1.5, Theme::Light),
-    ] {
+    ];
+    for (size, scale, theme) in sizes {
         h.window.resize(size * scale, scale, 1.);
         h.window.set_theme(theme);
         for lang in Language::ALL {
@@ -1172,6 +1248,22 @@ fn typography_fits_narrow_and_wide_windows() {
             assert!(rect(Text::FontIncrease).right() <= size.x - 24.);
             let preview = rect(Text::FontSample);
             assert!(preview.left() > weight.right() || preview.top() > rect(Text::FontIncrease).bottom());
+        }
+    }
+    h.window.resize(app_window::INITIAL_SIZE, 1., 1.);
+    h.draw(vec![]);
+    h.click("Terminal");
+    for (size, scale, theme) in sizes {
+        h.window.resize(size * scale, scale, 1.);
+        h.window.set_theme(theme);
+        for lang in Language::ALL {
+            let widgets = h.window.frame(vec![], |ui| {
+                h.dialog.show(ui.ctx(), view(&mut h.store, lang));
+            });
+            let rect = |key| find(&widgets, lang.text(key)).rect;
+            assert!(rect(Text::FontTerminal).right() < rect(Text::FontReset).left());
+            assert!(rect(Text::TerminalTypeface).bottom() < rect(Text::FontIncrease).top());
+            assert!(rect(Text::FontIncrease).right() <= size.x - 24.);
         }
     }
 }
@@ -1269,6 +1361,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         h.window.set_theme(theme);
         h.click("Action wheel");
         let palette = Palette::for_theme(theme);
+        let disabled = palette.muted.lerp_to_gamma(palette.background, 0.5);
         let button = find(&h.draw(vec![]), "Reset").rect;
         let check = |h: &mut Harness, hover, ink, hand| {
             let pos = if hover {
@@ -1288,7 +1381,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
                 Shape::Rect(r) if r.rect == button && r.fill != Color32::TRANSPARENT
             )));
         };
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
         h.click("Reset");
         assert_eq!(h.draw(vec![]).iter().filter(|w| w.text == "Cancel").count(), 1);
         h.click("Terminal");
@@ -1314,7 +1407,7 @@ fn wheel_reset_tracks_slot_changes_and_uses_the_active_accent() {
         check(&mut h, true, Accent::Orange.color(theme), true);
         h.click("Reset");
         h.click("Reset");
-        check(&mut h, true, palette.muted, false);
+        check(&mut h, true, disabled, false);
     }
 }
 
@@ -1382,6 +1475,8 @@ fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
     .unwrap();
     h.store = PreferenceStore::load_from(path);
     h.click("Action wheel");
+    h.press(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
     h.window.resize(app_window::MIN_SIZE, 1., 1.);
     h.draw(vec![]);
     let widgets = h.draw(vec![]);
@@ -1396,7 +1491,7 @@ fn overflowing_wheel_tabs_scroll_with_keyboard_focus_and_keep_reset_in_place() {
     let last = "Workspace 11";
     assert!(tab(&widgets, last).left() > reset.right());
     let mut reached = false;
-    for _ in 0..32 {
+    for _ in 0..48 {
         h.press(egui::Key::Tab, egui::Modifiers::NONE);
         let widgets = h.draw(vec![]);
         let current = find(&widgets, "Reset").rect;
@@ -1715,6 +1810,8 @@ fn wheel_editor_keyboard_navigation_skips_outer_surface_and_assigns_actions() {
     use egui::{Key, Modifiers};
     let mut h = Harness::new();
     h.click("Action wheel");
+    h.press(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(h.dialog.nav.in_content);
     let default_tab = h
         .draw(vec![])
         .into_iter()
@@ -2141,6 +2238,56 @@ fn shortcut_warning_keeps_the_row_and_its_neighbor_in_place_until_the_next_attem
     h.press(Key::Escape, Modifiers::NONE);
     assert!(find(&h.draw(vec![]), left).description.is_none());
     assert_eq!(h.store.preferences().controls.panels[0].unwrap().key, 'J');
+}
+
+#[test]
+fn sidebar_tab_selects_each_group_before_advancing_to_the_next_category() {
+    use crate::sections::Category;
+    use egui::{Key, Modifiers};
+    for (theme, size) in [
+        (Theme::Dark, app_window::INITIAL_SIZE),
+        (Theme::Light, app_window::MIN_SIZE),
+    ] {
+        let mut h = Harness::new();
+        h.window.set_theme(theme);
+        h.window.resize(size, 1., 1.);
+        h.draw(vec![]);
+        for (category, group) in [
+            (Category::Keys, Text::GlobalKeys),
+            (Category::Keys, Text::FixedKeys),
+            (Category::Wheel, Text::Wheels),
+            (Category::Wheel, Text::WheelKey),
+            (Category::Appearance, Text::SetupTheme),
+            (Category::Appearance, Text::AccentColor),
+            (Category::Appearance, Text::Typography),
+            (Category::Appearance, Text::Motion),
+            (Category::Audio, Text::Music),
+            (Category::Audio, Text::Effects),
+            (Category::Audio, Text::Voice),
+            (Category::Chat, Text::SendMessage),
+            (Category::Pet, Text::Gallery),
+            (Category::Pet, Text::Customize),
+            (Category::Pet, Text::Behavior),
+            (Category::General, Text::SetupLanguage),
+            (Category::General, Text::Startup),
+            (Category::General, Text::Updates),
+            (Category::Account, Text::Profile),
+            (Category::Account, Text::SetupSession),
+            (Category::Keys, Text::Agents),
+        ] {
+            h.press(Key::Tab, Modifiers::NONE);
+            h.draw(vec![]);
+            assert_eq!((h.dialog.nav.category, h.dialog.nav.group), (category, group));
+            assert!(!h.dialog.nav.in_content);
+        }
+        h.press_in_frame(&[Key::ArrowDown, Key::ArrowDown, Key::ArrowLeft], Modifiers::NONE);
+        h.press(Key::Tab, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::SetupTheme);
+        h.press_in_frame(&[Key::Tab, Key::Tab], Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::Typography);
+        h.press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(h.dialog.nav.group, Text::Music);
+    }
 }
 
 #[test]

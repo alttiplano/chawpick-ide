@@ -1,7 +1,7 @@
 mod components;
 mod input;
 mod renderer;
-use super::{EditorView, ProjectAction};
+use super::{EditorView, FileLoad, ProjectAction};
 use app_design::theme::{Palette, syntax::Syntax};
 use app_editor::{Document, DocumentId};
 use app_i18n::{Language, Text};
@@ -17,6 +17,7 @@ fn secondary_accent(syntax: &Syntax) -> egui::Color32 {
 }
 
 pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> Option<ProjectAction> {
+    let loading = view.loading == FileLoad::Foreground;
     let (message, color, retry) = if let Some((file, error, mode)) = view.failure {
         let text = match error {
             ReadError::NotFound => Text::FileNotFound,
@@ -30,7 +31,7 @@ pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> 
             ReadError::Cancelled => return None,
         };
         (text, Palette::of(ui.ctx()).danger, Some((file, mode)))
-    } else if view.loading {
+    } else if loading {
         (Text::ReadingFile, Palette::of(ui.ctx()).muted, None)
     } else {
         return None;
@@ -49,7 +50,7 @@ pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> 
         {
             return Some(ProjectAction::OpenFile(file.clone(), mode));
         }
-        button(if view.loading { Text::Cancel } else { Text::Close }).then_some(ProjectAction::CancelFile)
+        button(if loading { Text::Cancel } else { Text::Close }).then_some(ProjectAction::CancelFile)
     })
     .inner
 }
@@ -57,7 +58,7 @@ pub(super) fn notice(ui: &mut Ui, language: Language, view: &EditorView<'_>) -> 
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) reveal: Option<std::path::PathBuf>,
-    pub(super) id: Option<egui::Id>,
+    id: Option<egui::Id>,
     input: Input,
     caret: renderer::Caret,
     find: Option<find::Find>,
@@ -79,6 +80,10 @@ pub(super) struct Reader {
 }
 
 impl Reader {
+    pub(super) fn focused(&self, ctx: &egui::Context) -> bool {
+        self.id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    }
+
     pub(super) fn hide_minimap(&mut self) {
         self.minimap = Default::default();
     }
@@ -101,7 +106,8 @@ impl Reader {
         }
         let blocked = view.blocked;
         view.blocked |= composing || self.field_focused(ui.ctx());
-        let (action, trigger) = self.tabs.show(ui, language, &view, root, icons);
+        let focused = self.focused(ui.ctx());
+        let (action, trigger) = self.tabs.show(ui, language, &view, root, icons, focused);
         view.blocked = blocked;
         let document = view.documents?.active_mut()?;
         self.blocked = view.blocked;
@@ -112,6 +118,7 @@ impl Reader {
             document,
             view.code_size,
             Some(menu::Menu { trigger, root, icons }),
+            view.jump,
         );
         self.positions.retain(|id, _| self.tabs.contains(*id));
         if !composing && !self.field_focused(ui.ctx()) && !self.blocked && !egui::Popup::is_any_open(ui.ctx()) {
@@ -122,7 +129,7 @@ impl Reader {
 
     #[cfg(test)]
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, document: &mut Document, size: u8) {
-        self.draw(ui, language, document, size, None);
+        self.draw(ui, language, document, size, None, None);
     }
 
     fn draw(
@@ -132,6 +139,7 @@ impl Reader {
         document: &mut Document,
         size: u8,
         menu: Option<menu::Menu<'_>>,
+        jump: Option<std::ops::Range<usize>>,
     ) {
         if self.document != Some(document.id()) {
             self.find = None;
@@ -189,6 +197,13 @@ impl Reader {
                 self.selection.anchor = view.anchor;
             }
             scroll = scroll.scroll_offset(self.offset);
+        }
+        // Apply the requested selection after restoring this tab's saved position.
+        let mut reveal = reveal;
+        if let Some(range) = jump {
+            self.selection = Selection::at(range.end);
+            self.selection.anchor = range.start;
+            reveal = true;
         }
         if reveal && let Some(offset) = self.selection.reveal(ui, &response, document, &layout, self.offset) {
             scroll = scroll.scroll_offset(offset);

@@ -27,3 +27,10 @@
 </div>
 
 <br>
+
+## Alpha
+
+- Onboarding
+- IDE
+- CLI
+- Terminal

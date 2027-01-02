@@ -1,5 +1,6 @@
 mod components;
 mod panels;
+pub(crate) use panels::{GitStatus, GitView, Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
 mod title_bar;
@@ -13,23 +14,37 @@ use app_preferences::{Binding, Controls, Mode, PreferenceStore, Wheel, WheelActi
 use components::{file_icons, radar, slanted_tab, svg};
 use eframe::egui;
 
+pub use components::terminal_surface::TerminalSurface;
+pub(crate) use components::terminal_surface::{Tab, Tabs};
+pub(crate) use panels::{AgentAction, CliAction, Code as AgentView, TerminalAction, TerminalPanels};
 pub(super) use title_bar::Updates;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum FileLoad {
+    #[default]
+    Idle,
+    Background,
+    Foreground,
+}
 
 #[derive(Default)]
 pub(super) struct EditorView<'a> {
+    pub controls: Option<&'a Controls>,
     pub executor: Option<&'a app_tasks::Executor>,
     pub documents: Option<&'a mut app_editor::Session<app_project::FileVersion>>,
     pub preview: Option<app_editor::DocumentId>,
+    pub jump: Option<std::ops::Range<usize>>,
     pub focus: bool,
     pub blocked: bool,
     pub failure: Option<(&'a app_project::FileRequest, app_project::ReadError, OpenMode)>,
-    pub loading: bool,
+    pub loading: FileLoad,
     pub code_size: u8,
 }
 
 pub(super) struct Services<'a> {
     pub frame: &'a eframe::Frame,
     pub project: &'a app_project::Session,
+    pub terminal: &'a mut TerminalPanels,
     pub editor: EditorView<'a>,
     pub updates: Option<&'a mut Updates>,
     pub radar: &'a mut app_radar::Monitor,
@@ -42,7 +57,22 @@ pub(super) enum OpenMode {
     Pin,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SearchChannel {
+    Query,
+    Todo,
+}
+
+pub(super) struct SearchTarget {
+    pub channel: SearchChannel,
+    pub project: app_project::NodeId,
+    pub relative: std::path::PathBuf,
+    pub version: Version,
+    pub range: std::ops::Range<usize>,
+}
+
 pub(super) enum ProjectAction {
+    OpenMatch(Box<SearchTarget>, OpenMode),
     Open(Vec<std::path::PathBuf>),
     RemoveRecent(std::path::PathBuf),
     RetryHistory,
@@ -83,6 +113,7 @@ pub(super) enum Clicked {
     SetTheme(app_preferences::ThemeChoice),
     SetAccent(app_preferences::AccentChoice),
     SetExplorerSide(app_preferences::ExplorerSide),
+    ResetPanelSizes,
     SignOut,
 }
 
@@ -100,10 +131,18 @@ pub(super) struct Ide {
     pub(super) voice: crate::app::voice::Recovery,
     connectivity: crate::app::connectivity::ConnectivityTracker,
     started: bool,
+    shortcut_composing: bool,
     wheel: Option<app_action_wheel::Session>,
 }
 
 impl Ide {
+    pub(super) fn git(&mut self) -> &mut GitView {
+        &mut self.panels.explorer.git
+    }
+
+    pub(super) fn search(&mut self) -> &mut Search {
+        &mut self.panels.explorer.search
+    }
     pub(super) fn notes_context(&self) -> (bool, bool) {
         (self.mini_app.is_some(), self.status_bar.alerts.no_internet)
     }
@@ -147,6 +186,7 @@ impl Ide {
         let Services {
             project,
             editor,
+            terminal,
             frame,
             mut updates,
             radar,
@@ -164,6 +204,9 @@ impl Ide {
             if !self.started {
                 self.started = true;
                 self.panels.visibility.bottom = preferences.start_bottom;
+            }
+            if let Some(visible) = terminal.bottom.restore_visible.take() {
+                self.panels.visibility.bottom = visible;
             }
             if !updates.as_ref().is_some_and(|u| u.is_open()) {
                 if !editor.blocked {
@@ -218,9 +261,17 @@ impl Ide {
             session.retry_now();
         }
         self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
-        let status_action =
-            self.status_bar
-                .show(ui, session.map(Session::user_id), language, session.map(|_| view), menu);
+        let status_action = self.status_bar.show_with_git(
+            ui,
+            session.map(Session::user_id),
+            language,
+            session.map(|_| view),
+            menu,
+            session.and(project.tree()).map(|_| &mut self.panels.explorer.git),
+        );
+        if session.is_some() && project.tree().is_some() {
+            self.git().show_reset(ui, language);
+        }
         let clicked = self.title_bar.overlays(
             ui,
             session.zip(triggers.avatar),
@@ -229,7 +280,7 @@ impl Ide {
                 language,
                 motion,
                 menu: title_bar::MenuSelection {
-                    project_open: project.root().is_some(),
+                    panel_sizes: preferences.panel_sizes,
                     voice: preferences.voice.as_deref(),
                     explorer_side: preferences.explorer_side,
                 },
@@ -267,20 +318,47 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
+            self.git().animate_push = motion == MotionPreference::Normal;
+            self.panels.explorer.search.todo.animate = motion == MotionPreference::Normal;
             let editor = EditorView {
+                controls: Some(&preferences.controls),
                 blocked: editor.blocked || updates.as_ref().is_some_and(|u| u.is_open()) || triggers.settings.is_some(),
                 ..editor
             };
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
-            let (bounds, action) = self.show_workspace(ui, language, project, editor);
+            terminal.code.updates.animate_installation = motion == MotionPreference::Normal;
+            terminal.bottom.typography = preferences.typography;
+            terminal.bottom.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
+            let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);
+            if matches!(terminal.bottom.action, Some(TerminalAction::Folder))
+                || matches!(terminal.code.action, Some(AgentAction::Folder))
+            {
+                terminal.code.action = None;
+                terminal.bottom.action = None;
+                self.workspace.welcome.pick(ui.ctx(), language);
+            }
             shortcut = match shortcut {
                 Some(Clicked::Restart) => action.map(Clicked::Project).or(shortcut),
                 _ => shortcut.or_else(|| action.map(Clicked::Project)),
             };
             if drawn_mode == Mode::Code {
                 workspace::companion(ui, bounds, &preferences.pet, motion);
+                let blocked = !terminal.bottom.enabled
+                    || self.settings.is_some()
+                    || self.title_bar.tools_open()
+                    || self.status_bar.start_menu_open()
+                    || self.notifications_open()
+                    || self.status_bar.floating_blocked;
+                if !blocked {
+                    terminal.code.show_update_notice(ui.ctx(), language);
+                }
+            }
+            if let Some(message) = self.git().take_reset_feedback() {
+                self.status_bar
+                    .push_floating(status_bar::FloatingNotice::git_reset(message));
+                ui.ctx().request_repaint();
             }
             self.show_wheel(ui.ctx(), language, motion, &preferences.controls.wheels);
             let sizes_changed = self.panels.sizes != preferences.panel_sizes;
@@ -354,6 +432,7 @@ impl Ide {
 
     fn workspace_blocked(&self, ctx: &egui::Context) -> bool {
         self.shortcuts_blocked()
+            || components::terminal_surface::focused(ctx)
             || self.settings.is_some()
             || self.title_bar.tools_open()
             || self.status_bar.start_menu_open()
@@ -381,6 +460,24 @@ impl Ide {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context, controls: &Controls, menu: &mut status_bar::MenuShortcut) {
+        let composing = ctx.input(|i| {
+            let mut ime = false;
+            for event in &i.events {
+                if let egui::Event::Ime(event) = event {
+                    ime = true;
+                    self.shortcut_composing = matches!(event, egui::ImeEvent::Preedit { text, .. } if !text.is_empty());
+                }
+            }
+            if !i.focused {
+                self.shortcut_composing = false;
+            }
+            ime || self.shortcut_composing || !i.focused
+        });
+        if self.wheel.is_some() {
+            // The wheel reads raw releases after the workspace has handled keyboard input.
+            shortcuts::consume_held(ctx, controls);
+            return;
+        }
         if self.shortcuts_blocked() || self.workspace.editor_composing(ctx) {
             return;
         }
@@ -404,8 +501,27 @@ impl Ide {
                     };
                     self.select_mode(ctx, target);
                 }
-                Binding::Explorer(tab) => self.panels.select_explorer(tab),
+                Binding::Explorer(tab) => {
+                    if tab == app_preferences::ExplorerTab::SourceControl
+                        && matches!(self.git().status, Some(Ok(_)))
+                        && let Some(id) = ctx.memory(|m| m.focused())
+                    {
+                        ctx.memory_mut(|m| m.surrender_focus(id));
+                    }
+                    self.panels.select_explorer(tab);
+                }
+                Binding::Panel(app_preferences::Panel::Bottom)
+                    if self.panels.visibility.bottom && self.workspace.editor_focused(ctx) =>
+                {
+                    self.panels.focus_terminal = true;
+                }
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::Git(_) => unreachable!("Source Control handles its own shortcuts"),
+                Binding::GitReset => {
+                    if !composing {
+                        self.git().request_reset(ctx);
+                    }
+                }
                 Binding::StartMenu => {
                     if tools_open {
                         self.title_bar.dismiss_tools();
@@ -533,6 +649,7 @@ impl Ide {
         self.workspace.welcome.poll()
     }
 
+    #[cfg(test)]
     pub(super) fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -540,22 +657,60 @@ impl Ide {
         project: &app_project::Session,
         editor: EditorView<'_>,
     ) -> (egui::Rect, Option<ProjectAction>) {
+        self.layout_workspace(ui, language, project, editor, &mut TerminalPanels::default())
+    }
+
+    fn layout_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        project: &app_project::Session,
+        editor: EditorView<'_>,
+        terminal: &mut TerminalPanels,
+    ) -> (egui::Rect, Option<ProjectAction>) {
         if project.tree().is_none() {
             self.file_icons = Default::default();
         }
+        // Keep project recovery and cancellation controls accessible.
+        if project.tree().is_none()
+            || project.status() != app_project::OpenStatus::Idle
+            || matches!(
+                project.save_status(),
+                app_project::SessionSave::Failed | app_project::SessionSave::Damaged
+            )
+        {
+            self.panels.bottom_expanded = false;
+        }
+        // A toolbar click changes the layout on the next frame.
+        let expanded = self.panels.bottom_expanded
+            && self.panels.visibility.bottom
+            && !matches!(terminal.bottom.action, Some(TerminalAction::Hide));
+        let blocked = editor.blocked
+            || self.workspace_blocked(ui.ctx())
+            || self.workspace.editor_focused(ui.ctx())
+            || project.status() != app_project::OpenStatus::Idle;
+        self.git().configure_shortcuts(editor.controls, blocked);
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
-            .show(ui, language, self.mode, project.tree(), &mut self.file_icons);
-        if self.mode == Mode::Zen {
-            let (bounds, action) = workspace::central(ui, language, project, project.status(), |ui| {
-                self.panels.show_zen(ui, language);
-                None
-            });
-            // Finish the ZEN layout before switching so the editor never receives the opening gesture.
+            .show(ui, language, self.mode, project.tree(), &mut self.file_icons, terminal);
+        if expanded || self.mode == Mode::Zen {
+            let (bounds, action) = if expanded {
+                self.workspace.hide_editor(ui.ctx());
+                (egui::Rect::NOTHING, None)
+            } else {
+                workspace::central(ui, language, project, project.status(), |ui| {
+                    self.panels.show_zen(ui, language);
+                    None
+                })
+            };
+            // Finish the current layout before exposing the editor to the opening gesture.
             let action = match panel_action {
-                Some(ProjectAction::OpenFile(_, OpenMode::Preview)) => action,
-                Some(ProjectAction::OpenFile(_, OpenMode::Pin)) => {
+                Some(
+                    ProjectAction::OpenFile(_, OpenMode::Preview) | ProjectAction::OpenMatch(_, OpenMode::Preview),
+                ) if self.mode == Mode::Zen => action,
+                Some(ProjectAction::OpenFile(_, _) | ProjectAction::OpenMatch(_, _)) => {
+                    self.panels.bottom_expanded = false;
                     self.select_mode(ui.ctx(), Mode::Code);
                     panel_action
                 }
@@ -579,4 +734,5 @@ impl Ide {
 }
 
 #[cfg(test)]
+#[path = "_tests/mod.rs"]
 mod tests;

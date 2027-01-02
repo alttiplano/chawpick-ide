@@ -1,13 +1,13 @@
+mod shortcuts;
+
 use super::super::{EditorView, ProjectAction, secondary_accent};
+use crate::ide::components::rounded_tab::{self, HEIGHT, MARGIN};
 use crate::ide::file_icons::{Icons, Kind, SIZE};
-use crate::ide::slanted_tab;
 use app_design::theme::{Accent, Palette};
 use app_editor::DocumentId;
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Color32, Rect, Ui, vec2};
+use eframe::egui::{self, Rect, Ui, vec2};
 use std::path::{Path, PathBuf};
-
-const HEIGHT: f32 = 32.;
 
 struct Tab {
     id: DocumentId,
@@ -76,47 +76,6 @@ impl Tabs {
         ProjectAction::CloseTab(id, next)
     }
 
-    fn shortcut(&self, ui: &Ui, active: DocumentId) -> Option<ProjectAction> {
-        let key = ui.input_mut(|input| {
-            let mut hit = None;
-            input.events.retain(|event| {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers: m,
-                    ..
-                } = event
-                    && !m.alt
-                    && ((*key == egui::Key::Tab && !m.shift && m.ctrl && !m.mac_cmd)
-                        || (*key == egui::Key::W
-                            && !m.shift
-                            && if cfg!(target_os = "macos") {
-                                m.mac_cmd && !m.ctrl
-                            } else {
-                                m.ctrl && !m.mac_cmd
-                            }))
-                {
-                    if !repeat {
-                        hit = Some(*key);
-                    }
-                    return false;
-                }
-                true
-            });
-            hit
-        })?;
-        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-        if key == egui::Key::W {
-            return Some(self.close(active));
-        }
-        let current = self.order.iter().position(|tab| tab.id == active)?;
-        Some(ProjectAction::ActivateTab(
-            self.order[(current + 1) % self.order.len()].id,
-            false,
-        ))
-    }
-
     pub(in crate::ide::workspace::code_editor) fn show(
         &mut self,
         ui: &mut Ui,
@@ -124,13 +83,15 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+        focused: bool,
     ) -> (Option<ProjectAction>, egui::Response) {
         let (_, row) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
         let button = row.with_min_x((row.right() - 30.).max(row.left()));
         let strip = row.with_max_x(button.left());
         let mut tabs = ui.new_child(egui::UiBuilder::new().max_rect(strip));
         tabs.shrink_clip_rect(strip);
-        let action = self.strip(&mut tabs, language, view, root, icons);
+        let action = self.strip(&mut tabs, language, view, root, icons, focused);
+        rounded_tab::paint_bar(ui.painter(), button, None);
         let menu = ui
             .place(button, egui::Button::new("").frame(false))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -165,18 +126,24 @@ impl Tabs {
         view: &EditorView<'_>,
         root: &Path,
         icons: &mut Icons,
+        focused: bool,
     ) -> Option<ProjectAction> {
         let session = view.documents.as_deref()?;
         let active = session.active()?.id();
         let palette = Palette::of(ui.ctx());
         let accent = Accent::of(ui.ctx());
         let syntax = app_design::theme::syntax::Syntax::of(ui.ctx());
-        let active_text = syntax.tab_text.lerp_to_gamma(syntax.text, 0.5);
         let modified = secondary_accent(syntax);
         let reveal = self.sync(session, root, active) || self.width != ui.available_width();
         self.width = ui.available_width();
-        let mut action = if view.blocked { None } else { self.shortcut(ui, active) };
+        let mut action = if view.blocked {
+            None
+        } else {
+            self.shortcut(ui, active, focused)
+        };
+        let hints = focused && !view.blocked && ui.input(|i| i.focused && i.modifiers == egui::Modifiers::ALT);
         let mut drag = None;
+        let mut selected_rect = None;
         let mut centers = Vec::with_capacity(self.order.len());
         icons.begin(ui);
         egui::ScrollArea::horizontal()
@@ -188,14 +155,14 @@ impl Tabs {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
-                    ui.add_space(slanted_tab::SLANT / 2.);
-                    for tab in &self.order {
+                    ui.add_space(MARGIN);
+                    for (index, tab) in self.order.iter().enumerate() {
                         let id = tab.id;
                         let selected = active == id;
                         let relative = &tab.path;
                         let path = relative.to_string_lossy();
                         let name = relative.file_name().unwrap_or_default();
-                        let color = if selected { active_text } else { syntax.other_tab_text };
+                        let color = if selected { accent } else { syntax.other_tab_text };
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             tab.label.clone(),
                             egui::TextStyle::Body.resolve(ui.style()),
@@ -250,39 +217,42 @@ impl Tabs {
                             }
                             action = Some(self.close(id));
                         }
+                        let bounds = rect.expand2(vec2(MARGIN, 0.));
                         if (selected && reveal) || button.gained_focus() || x.gained_focus() {
-                            ui.scroll_to_rect(rect, None);
+                            ui.scroll_to_rect(bounds, None);
                         }
-                        if !ui.is_rect_visible(rect) {
+                        if !ui.is_rect_visible(bounds) {
                             continue;
                         }
-                        let points = slanted_tab::points(rect);
-                        let fill = if selected {
-                            syntax.tab
-                        } else if button.hovered() {
-                            syntax.other_tab.blend(syntax.tab_hover)
-                        } else {
-                            syntax.other_tab
-                        };
-                        let edge = if selected {
-                            Color32::TRANSPARENT
-                        } else if button.has_focus() {
-                            accent
-                        } else {
-                            syntax.tab_border
-                        };
-                        ui.painter()
-                            .add(egui::Shape::convex_polygon(points.to_vec(), fill, (1., edge)));
                         if selected {
-                            slanted_tab::paint_accent(ui.painter(), points, accent);
-                            if button.has_focus() {
-                                let [bottom_left, left, _, bottom] = points;
-                                ui.painter()
-                                    .add(egui::Shape::line(vec![left, bottom_left, bottom], (1., accent)));
-                            }
+                            selected_rect = Some(rect);
+                            ui.painter().rect_filled(rect, rounded_tab::CORNERS, syntax.tab);
+                            ui.painter().add(rounded_tab::glow(rect, accent));
+                        } else {
+                            let fill = if button.hovered() {
+                                syntax.other_tab.blend(syntax.tab_hover)
+                            } else {
+                                syntax.other_tab
+                            };
+                            ui.painter().rect_filled(rect, rounded_tab::CORNERS, fill);
+                        }
+                        if button.has_focus() {
+                            ui.painter()
+                                .rect_stroke(rect.shrink(2.), 4., (1., accent), egui::StrokeKind::Inside);
                         }
                         let icon = Rect::from_center_size(rect.left_center() + vec2(19., 0.), egui::Vec2::splat(SIZE));
-                        icons.paint(ui, Kind::File, name, Some(relative), icon);
+                        if hints && let Some(digit) = shortcuts::hint(index, self.order.len(), view.controls) {
+                            ui.painter().rect_filled(icon, 4., palette.control_pressed);
+                            ui.painter().text(
+                                icon.center(),
+                                egui::Align2::CENTER_CENTER,
+                                digit,
+                                egui::TextStyle::Small.resolve(ui.style()),
+                                palette.foreground,
+                            );
+                        } else {
+                            icons.paint(ui, Kind::File, name, Some(relative), icon);
+                        }
                         let label_color = if !selected && button.hovered() {
                             syntax.tab_hover_text
                         } else {
@@ -316,9 +286,11 @@ impl Tabs {
                         button.on_hover_text(path.as_ref());
                         x.on_hover_text(language.text(Text::Close));
                     }
-                    ui.add_space(slanted_tab::SLANT / 2.);
+                    ui.add_space(MARGIN);
                 });
             });
+        // Paint last so neither neighbor covers the active tab's lower corners.
+        rounded_tab::paint_bar(ui.painter(), ui.max_rect(), selected_rect);
         if let Some((id, x)) = drag
             && let Some(from) = self.order.iter().position(|t| t.id == id)
         {

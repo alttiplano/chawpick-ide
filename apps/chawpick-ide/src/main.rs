@@ -10,6 +10,7 @@ use eframe::egui;
 const ICON_PNG: &[u8] = app_assets::app_icon!("app-icon.png");
 
 fn main() -> eframe::Result {
+    app_terminal::run_pty_child();
     let format = package::current();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
         println!(
@@ -64,7 +65,7 @@ fn main() -> eframe::Result {
             system_font_fallback: false,
             ..Default::default()
         };
-        eframe::run_native(
+        let result = eframe::run_native(
             app_brand::DISPLAY_NAME,
             options,
             Box::new(|cc| {
@@ -85,10 +86,13 @@ fn main() -> eframe::Result {
                 };
                 Ok(Box::new(current))
             }),
-        )?;
+        );
         onboarding_size = app.as_mut().and_then(app_ui::App::take_onboarding_size);
-        if onboarding_size.is_none() {
-            return Ok(());
+        if result.is_err() || onboarding_size.is_none() {
+            if let Some(app) = app {
+                app.shutdown();
+            }
+            return result;
         }
     }
 }

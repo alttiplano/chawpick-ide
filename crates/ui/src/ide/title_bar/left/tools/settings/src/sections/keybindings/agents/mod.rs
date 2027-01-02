@@ -7,7 +7,7 @@ use app_i18n::Language;
 use app_preferences::{Agent, PreferenceStore};
 use egui::{Sense, Ui, vec2};
 
-pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
+pub const AGENTS: [(Agent, &str, &str); 12] = [
     (Agent::Codex, "Codex", logo!("ai/codex.svg")),
     (Agent::ClaudeCode, "Claude Code", logo!("ai/claude-code.svg")),
     (Agent::OpenCode, "OpenCode", logo!("ai/opencode.svg")),
@@ -21,6 +21,19 @@ pub(super) const AGENTS: [(Agent, &str, &str); 12] = [
     (Agent::Qwen, "Qwen", logo!("ai/qwen.svg")),
     (Agent::Kimi, "Kimi", logo!("ai/kimi.svg")),
 ];
+
+pub fn agent_logo(agent: Agent, size: u16, ink: egui::Color32, available: bool) -> Option<egui::ColorImage> {
+    let (_, _, source) = AGENTS.iter().find(|(id, _, _)| *id == agent)?;
+    let mut image = logo::render(source, size.clamp(16, 384), ink)?;
+    if !available {
+        for pixel in image.pixels_mut() {
+            let [r, g, b, a] = pixel.to_array();
+            let gray = ((u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10) as u8;
+            *pixel = egui::Color32::from_rgba_premultiplied(gray, gray, gray, a).gamma_multiply(0.65);
+        }
+    }
+    Some(image)
+}
 
 #[derive(Default)]
 pub(crate) struct Agents {

@@ -148,7 +148,7 @@ impl App {
         if let Some(problem) = self.restart_problem() {
             self.restart.stage = Stage::Notice(problem);
         } else {
-            self.editor.request_exit(Exit::ManualRestart);
+            self.request_exit(Exit::ManualRestart, ctx);
         }
         ctx.request_repaint();
     }

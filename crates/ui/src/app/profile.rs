@@ -14,6 +14,9 @@ impl App {
     }
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
+        self.terminals.reset();
+        self.search.reset();
+        self.git.reset();
         self.project.leave_profile();
         self.editor.leave_profile();
         self.control_sync = Default::default();
@@ -83,6 +86,11 @@ impl App {
         }
         self.editor.watching = true;
         self.editor.profile = store.projects_directory();
+        self.terminals.reset();
+        self.search.bind(store.projects_directory());
+        self.terminals.profile = store.projects_directory();
+        self.terminals
+            .set_history(store.preferences().terminal_history, self.language);
         self.project.start_profile(store.projects_directory());
         self.apply_profile(ui.ctx());
         if let Some(Stage::Waiting(waiting)) = &mut self.onboarding {

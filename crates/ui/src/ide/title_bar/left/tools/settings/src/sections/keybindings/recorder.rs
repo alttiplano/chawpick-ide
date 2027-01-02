@@ -29,11 +29,14 @@ fn platform_shortcut(
         Some(_) if key == Key::Backtick => return Err(ShortcutIssue::Unsupported),
         _ => key,
     };
-    let [letter] = key.symbol_or_name().as_bytes() else {
-        return Err(ShortcutIssue::Unsupported);
+    let key = match key.symbol_or_name().as_bytes() {
+        _ if key == Key::Enter => Shortcut::ENTER,
+        _ if key == Key::Backspace => Shortcut::BACKSPACE,
+        [letter] => char::from(*letter),
+        _ => return Err(ShortcutIssue::Unsupported),
     };
     let shortcut = Shortcut {
-        key: char::from(*letter),
+        key,
         alt: modifiers.alt,
         ctrl: if mac { modifiers.mac_cmd } else { modifiers.ctrl },
         shift: modifiers.shift,
@@ -153,6 +156,13 @@ impl Recorder {
                 return;
             }
             match platform_shortcut(key, physical_key, mods, cfg!(target_os = "macos")) {
+                Ok(value) if value.key == Shortcut::ENTER && !matches!(target, Binding::Git(_)) => {
+                    self.rejected = Some(Rejection {
+                        issue: ShortcutIssue::Ide,
+                        label: rejected_label(key, mods),
+                        since: now,
+                    });
+                }
                 Ok(value) => self.apply(store, target, Some(value)),
                 Err(issue) => {
                     self.rejected = Some(Rejection {
@@ -189,9 +199,10 @@ impl Recorder {
             label,
             title,
             value,
-            view.store.preferences().controls.is_customized(binding),
+            binding,
             if recording {
                 Some(super::shortcut_row::Capture {
+                    customized: view.store.preferences().controls.is_customized(binding),
                     rejected: self.rejected.as_ref(),
                     motion: view.motion,
                 })
@@ -257,6 +268,34 @@ fn primary_keys_round_trip_between_desktops() {
         }
     }
     for (primary, mac) in [(ctrl, false), (cmd, true)] {
+        for (key, mods, action) in [
+            (Key::Num1, Modifiers::ALT, app_preferences::GitCommand::StageAll),
+            (Key::Num2, Modifiers::ALT, app_preferences::GitCommand::FocusMessage),
+            (Key::Num3, Modifiers::ALT, app_preferences::GitCommand::UnstageAll),
+            (Key::Enter, Modifiers::ALT, app_preferences::GitCommand::Commit),
+            (
+                Key::Enter,
+                primary | Modifiers::ALT,
+                app_preferences::GitCommand::ReviewPush,
+            ),
+        ] {
+            assert_eq!(platform_shortcut(key, None, mods, mac), Ok(action.default_shortcut()));
+        }
+        assert!(platform_shortcut(Key::Enter, None, Modifiers::NONE, mac).is_err());
+        let reset = primary | Modifiers::SHIFT | Modifiers::ALT;
+        assert_eq!(
+            platform_shortcut(Key::Backspace, None, reset, mac),
+            Ok(app_preferences::Controls::DEFAULT_GIT_RESET)
+        );
+        for mods in [
+            Modifiers::NONE,
+            primary,
+            primary | Modifiers::ALT,
+            primary | Modifiers::SHIFT,
+            Modifiers::ALT | Modifiers::SHIFT,
+        ] {
+            assert!(platform_shortcut(Key::Backspace, None, mods, mac).is_err());
+        }
         for key in [Key::Q, Key::W, Key::M, Key::H, Key::F, Key::Num0] {
             assert!(platform_shortcut(key, None, primary, mac).is_err());
         }

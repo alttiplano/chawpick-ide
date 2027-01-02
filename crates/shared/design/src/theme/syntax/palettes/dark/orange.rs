@@ -16,7 +16,6 @@ pub(super) static PALETTE: Syntax = Syntax {
     tab_text: rgb(0xFFFFFF),
     other_tab: super::INACTIVE_TAB,
     other_tab_text: rgb(0xA1A1A1),
-    tab_border: rgb(0x191917),
     tab_hover: rgba(0xFFFFFF14),
     tab_hover_text: rgb(0xE6E3DF),
     trail: super::BACKGROUND,

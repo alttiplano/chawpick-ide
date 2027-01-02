@@ -74,6 +74,7 @@ struct Inbox {
 }
 
 pub(crate) struct Batch {
+    pub paths: Option<Folders>,
     pub epoch: u64,
     pub stale: bool,
     pub listings: Vec<(PathBuf, Result<Listing, OpenError>)>,
@@ -245,6 +246,7 @@ impl Worker {
         }
         Batch {
             epoch: self.epoch,
+            paths: (!rescan).then_some(paths),
             stale,
             listings,
             moves,

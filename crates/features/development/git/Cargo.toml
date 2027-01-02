@@ -1,0 +1,23 @@
+[package]
+name = "app-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+url.workspace = true # Validate repository authorities before passing URLs to Git
+notify.workspace = true
+sha2.workspace = true # Detect edits between reset review and confirmation
+serde_json.workspace = true # Read Homebrew formula metadata
+ignore.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

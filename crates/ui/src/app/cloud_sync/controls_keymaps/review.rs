@@ -72,6 +72,8 @@ fn summary(ui: &mut Ui, lang: Language, data: &Controls, other: &Controls) {
             Binding::Panel(Panel::Left) => lang.text(Text::ToggleLeft),
             Binding::Panel(Panel::Bottom) => lang.text(Text::ToggleBottom),
             Binding::Panel(Panel::Right) => lang.text(Text::ToggleRight),
+            Binding::Git(action) => lang.text(action.title()),
+            Binding::GitReset => lang.text(Text::GitResetShortcut),
             Binding::StartMenu => lang.text(Text::ToggleStartMenu),
             Binding::Wheel(i) => &data.wheels[i].name,
         };

@@ -2,9 +2,12 @@ mod account;
 mod cloud_sync;
 pub(super) mod connectivity;
 mod editor;
+mod git;
 pub(super) mod profile;
 mod project;
 mod restart;
+mod search;
+mod terminal;
 pub(super) mod voice;
 
 use app_design::motion::MotionPreference;
@@ -25,6 +28,9 @@ pub struct App {
     launch: app_update::Launcher,
     ide: Ide,
     project: app_project::Session,
+    search: search::Coordinator,
+    git: git::Coordinator,
+    terminals: terminal::Terminals,
     editor: editor::Editor,
     expired: bool,
     update_restart_allowed: bool,
@@ -80,6 +86,9 @@ impl App {
             launch,
             ide: Ide::default(),
             project: app_project::Session::with_executor(&executor, wake()),
+            search: search::Coordinator::new(&executor, wake()),
+            git: git::Coordinator::new(&executor, wake()),
+            terminals: terminal::Terminals::new(&executor, wake()),
             expired: false,
             update_restart_allowed: false,
             restart: restart::Restart::new(relaunch, confirm),
@@ -99,6 +108,11 @@ impl App {
             next_window: None,
             repaint,
         }
+    }
+
+    /// Wait for managed children only after the final native event loop has returned.
+    pub fn shutdown(self) {
+        self.terminals.shutdown();
     }
 
     pub fn take_onboarding_size(&mut self) -> Option<egui::Vec2> {
@@ -144,10 +158,12 @@ impl App {
             return false;
         }
         if had_session && self.account.session().is_none() {
+            self.search.reset();
+            self.git.reset();
             self.restart.cancel_wait();
-            if self.editor.protected() {
+            if self.editor.protected() || self.terminals.protected() {
                 self.expired = true;
-                self.editor.request_exit(Exit::Expired);
+                self.request_exit(Exit::Expired, ui.ctx());
             } else {
                 self.leave_profile(ui.ctx());
             }
@@ -158,7 +174,7 @@ impl App {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.label(self.language.text(app_i18n::Text::EditorExpired));
                 if ui.button(self.language.text(app_i18n::Text::EditorSave)).clicked() {
-                    self.editor.request_exit(Exit::Expired);
+                    self.request_exit(Exit::Expired, ui.ctx());
                 }
             });
             self.resolve_exit(ui.ctx());
@@ -180,11 +196,27 @@ impl App {
     }
 
     fn resolve_exit(&mut self, ctx: &egui::Context) {
-        let Some(exit) = self.editor.dialogs(ctx, self.language) else {
+        let exit = if self.terminals.prompting() {
+            match self.terminals.review(ctx, self.language) {
+                Some(Exit::CancelRestart) => Exit::CancelRestart,
+                Some(exit) => {
+                    self.editor.request_exit(exit);
+                    return;
+                }
+                None => return,
+            }
+        } else if let Some(exit) = self.editor.dialogs(ctx, self.language) {
+            exit
+        } else {
             return;
         };
         match exit {
-            Exit::Project(action) => project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint),
+            Exit::Project(action) => {
+                project::dispatch(&mut self.project, &mut self.editor, action, &self.repaint);
+                if self.project.tree().is_none() {
+                    self.search.sync_project(self.ide.search(), &self.project);
+                }
+            }
             Exit::SignOut | Exit::Expired => {
                 if !self.expired {
                     self.account.sign_out();
@@ -204,6 +236,34 @@ impl App {
         ctx.request_repaint();
     }
 
+    fn project_action(&mut self, action: ide::ProjectAction, ctx: &egui::Context) {
+        use ide::ProjectAction;
+        if self.git.switching
+            && matches!(
+                action,
+                ProjectAction::SaveFile(..)
+                    | ProjectAction::Edit { .. }
+                    | ProjectAction::Transfer(..)
+                    | ProjectAction::OpenFile(..)
+                    | ProjectAction::OpenMatch(..)
+            )
+        {
+            return;
+        }
+        if matches!(
+            action,
+            ProjectAction::Open(_) | ProjectAction::Close | ProjectAction::RecoverSession
+        ) && self.terminals.protected()
+        {
+            self.request_exit(Exit::Project(action), ctx);
+        } else if !self.terminals.prompting() {
+            project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
+            if self.project.tree().is_none() {
+                self.search.sync_project(self.ide.search(), &self.project);
+            }
+        }
+    }
+
     fn draw_ide(
         &mut self,
         ui: &mut egui::Ui,
@@ -212,12 +272,23 @@ impl App {
         connectivity: OsConnectivity,
     ) -> Option<Clicked> {
         let code_size = self.preference_store.preferences().typography.code.size;
+        let jump = self.editor.take_match(self.project.tree()).unwrap_or_else(|channel| {
+            match channel {
+                crate::ide::SearchChannel::Query => self.ide.search().changed = true,
+                crate::ide::SearchChannel::Todo => self.ide.search().todo.refresh = true,
+            }
+            None
+        });
+        let mut editor = self.editor.view(code_size);
+        editor.jump = jump;
+        editor.blocked |= self.terminals.prompting();
         self.ide.show(
             ui,
             self.account.session(),
             ide::Services {
+                terminal: &mut self.terminals.view,
                 project: &self.project,
-                editor: self.editor.view(code_size),
+                editor,
                 frame,
                 updates: self.updates.as_mut(),
                 radar: &mut self.radar,
@@ -253,10 +324,46 @@ impl App {
         let previous = self.preference_store.preferences();
         let (theme, selected_accent) = (previous.theme, previous.accent);
         if let Some(action) = self.ide.picked_folder() {
-            project::handle(&mut self.project, &mut self.editor, action, &self.repaint);
+            self.project_action(action, ui.ctx());
         }
         project::poll(&mut self.project, &mut self.editor, &self.repaint);
+        self.terminals.sync(&self.project);
+        self.terminals.poll();
+        if self.account.session().is_some() {
+            self.terminals.schedule_cli_checks(ui.ctx());
+        }
+        self.search.sync_project(self.ide.search(), &self.project);
+        self.git.bind(self.ide.git(), self.project.tree());
+        self.editor.branch_switch = self.git.switching;
+        if std::mem::take(&mut self.git.reconcile) {
+            self.editor.checkout_changed();
+            project::dispatch(
+                &mut self.project,
+                &mut self.editor,
+                ide::ProjectAction::Refresh,
+                &self.repaint,
+            );
+        }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.git.dispatch(
+            ui.ctx(),
+            self.ide.git(),
+            &self.project,
+            &self.editor,
+            clicked.is_some() || self.terminals.prompting(),
+        );
+        self.editor.branch_switch = self.git.switching;
+        self.git.update(ui.ctx(), self.ide.git(), self.project.tree());
+        self.search.update(
+            ui.ctx(),
+            self.ide.search(),
+            self.project.tree(),
+            &self.editor.documents,
+            std::time::Instant::now(),
+        );
+        self.terminals
+            .set_history(self.preference_store.preferences().terminal_history, self.language);
+        self.terminals.dispatch(ui.ctx());
 
         self.editor.analyze_visible();
         self.ide.save_project(&mut self.project);
@@ -266,9 +373,7 @@ impl App {
         }
         match clicked {
             Some(Clicked::Restart) => self.request_restart(ui.ctx()),
-            Some(Clicked::Project(action)) => {
-                project::handle(&mut self.project, &mut self.editor, action, &self.repaint)
-            }
+            Some(Clicked::Project(action)) => self.project_action(action, ui.ctx()),
             Some(Clicked::CheckForUpdates) => {
                 self.preference_store.retry_failed_save();
                 if let Some(updates) = &mut self.updates {
@@ -306,11 +411,17 @@ impl App {
             Some(Clicked::SetAccent(choice)) => {
                 self.preference_store.set_accent(choice);
             }
+            Some(Clicked::ResetPanelSizes) => {
+                self.preference_store.set_panel_sizes(Default::default());
+                ui.ctx().request_repaint();
+            }
             Some(Clicked::SetExplorerSide(side)) => {
                 self.preference_store.set_explorer_side(side);
                 ui.ctx().request_repaint();
             }
-            Some(Clicked::SignOut) if self.editor.protected() => self.editor.request_exit(Exit::SignOut),
+            Some(Clicked::SignOut) if self.editor.protected() || self.terminals.protected() => {
+                self.request_exit(Exit::SignOut, ui.ctx())
+            }
             Some(Clicked::SignOut) => {
                 self.account.sign_out();
                 self.leave_profile(ui.ctx());
@@ -364,8 +475,7 @@ impl eframe::App for &mut App {
         self.restart.cancel_wait();
         if self.editor.intercept_close(self.next_window.is_some()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.editor
-                .request_exit(if self.expired { Exit::Expired } else { Exit::Window });
+            self.request_exit(if self.expired { Exit::Expired } else { Exit::Window }, ctx);
         }
     }
 
@@ -380,7 +490,8 @@ impl eframe::App for &mut App {
             return;
         }
         if let Some(root) = output.viewport_output.get_mut(&egui::ViewportId::ROOT) {
-            let mut close = ctx.input(|i| i.viewport().close_requested());
+            let mut close = ctx.input(|i| i.viewport().close_requested())
+                && !root.commands.contains(&egui::ViewportCommand::CancelClose);
             root.commands.retain(|cmd| {
                 if *cmd == egui::ViewportCommand::Close {
                     close = true;
@@ -391,8 +502,7 @@ impl eframe::App for &mut App {
             });
             if close {
                 root.commands.push(egui::ViewportCommand::CancelClose);
-                self.editor
-                    .request_exit(if self.expired { Exit::Expired } else { Exit::Window });
+                self.request_exit(if self.expired { Exit::Expired } else { Exit::Window }, ctx);
             }
         }
     }
@@ -431,7 +541,8 @@ impl eframe::App for &mut App {
                     project::restart_state(&self.project, self.preference_store.restart_save_state())
                 },
                 self.launch,
-                std::mem::take(&mut self.update_restart_allowed) || !self.editor.protected(),
+                std::mem::take(&mut self.update_restart_allowed)
+                    || (!self.editor.protected() && !self.terminals.protected()),
             ) {
                 self.radar.stop();
                 restart::status(ui, self.language);
@@ -450,8 +561,10 @@ impl eframe::App for &mut App {
             return;
         }
 
-        if self.updates.as_ref().is_some_and(Updates::waiting_for_editor) && self.editor.protected() {
-            self.editor.request_exit(Exit::Restart);
+        if self.updates.as_ref().is_some_and(Updates::waiting_for_editor)
+            && (self.editor.protected() || self.terminals.protected())
+        {
+            self.request_exit(Exit::Restart, ui.ctx());
         }
         let signed_in = self.account.session().is_some();
         if !signed_in && self.installed_fonts.take().is_some() {

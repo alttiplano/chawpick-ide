@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use app_i18n::Language;
 
 pub use controls::{
-    Binding, Controls, ExplorerTab, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction,
+    Binding, Controls, ExplorerTab, GitCommand, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel,
+    WheelAction,
 };
 use file::Change;
 pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};
@@ -190,6 +191,10 @@ impl PreferenceStore {
 
     pub fn set_effects_muted(&mut self, value: bool) {
         self.change(Change::EffectsMuted(value));
+    }
+
+    pub fn set_terminal_history(&mut self, value: bool) {
+        self.change(Change::TerminalHistory(value));
     }
 
     pub fn set_start_bottom(&mut self, value: bool) {
@@ -684,6 +689,7 @@ mod editor_tests {
             ..Pet::default()
         });
         let typography = Typography {
+            terminal_size: 19,
             interface: FontChoice {
                 family: Typeface::Inter,
                 size: 17,
@@ -696,6 +702,8 @@ mod editor_tests {
             },
         };
         store.set_typography(typography);
+        assert!(store.preferences().terminal_history);
+        store.set_terminal_history(false);
         store.set_start_bottom(true);
         store.set_effects_muted(true);
         store.set_reduce_motion(true);
@@ -706,6 +714,7 @@ mod editor_tests {
         assert_eq!(p.accent, AccentChoice::Orange);
         assert_eq!(p.controls, controls);
         assert_eq!(p.pet.companion, Companion::Orbit);
+        assert!(!p.terminal_history);
         assert!(p.start_bottom && p.effects_muted && p.reduce_motion);
         assert_eq!(p.typography, typography);
         assert!(std::fs::read_to_string(path).unwrap().contains("unknown"));
@@ -721,6 +730,7 @@ mod editor_tests {
         assert_eq!(fonts.interface.family, Typeface::Monospace);
         assert_eq!(fonts.interface.size, 17);
         assert_eq!(fonts.code, FontChoice::CODE);
+        assert_eq!(fonts.terminal_size, FontChoice::CODE.size);
         fonts.code.family = Typeface::JetBrainsMono;
         store.set_typography(fonts);
         drop(store);
@@ -736,6 +746,24 @@ mod editor_tests {
             let store = PreferenceStore::load_from(path.clone());
             assert_eq!(store.preferences().typography.interface.family, Typeface::Geist);
             assert_eq!(store.preferences().typography.code, FontChoice::CODE);
+        }
+    }
+
+    #[test]
+    fn terminal_size_migrates_without_changing_the_code_font() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        for extra in ["", r#","terminal_size":100"#, r#","terminal_size":"bad""#] {
+            let old = format!(r#"{{"typography":{{"code":{{"family":"monospace","size":19}}{extra}}}}}"#);
+            std::fs::write(&path, old).unwrap();
+            let mut store = PreferenceStore::load_from(path.clone());
+            let mut fonts = store.preferences().typography;
+            assert_eq!(fonts.code.size, 19);
+            assert_eq!(fonts.terminal_size, FontChoice::CODE.size);
+            fonts.terminal_size = 12;
+            store.set_typography(fonts);
+            drop(store);
+            assert_eq!(PreferenceStore::load_from(path.clone()).preferences().typography, fonts);
         }
     }
 

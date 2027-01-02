@@ -51,6 +51,7 @@ fn layout(window: &Window) -> impl FnMut(Vec<Event>) -> (Vec<Widget>, egui::Rect
                 app_preferences::Mode::Code,
                 project.tree(),
                 &mut Default::default(),
+                &mut Default::default(),
             );
             space = ui.available_rect_before_wrap();
             workspace.show(
@@ -74,11 +75,11 @@ fn bottom_panel_resizes_between_the_sides_and_restores_its_height() {
             let mut draw = layout(&window);
             let (initial, closed) = draw(vec![]);
             let toggle = find(&initial, "Show bottom panel").rect.center();
-            assert!(!initial.iter().any(|w| w.text == "Bottom panel"));
+            assert!(!initial.iter().any(|w| w.text == "Terminal"));
             draw(pointer(toggle, Some(true)));
             let (widgets, open) = draw(pointer(toggle, Some(false)));
             find(&widgets, "Hide bottom panel");
-            let heading = find(&widgets, "Bottom panel").rect;
+            let heading = find(&widgets, "Terminal").rect;
             assert!(heading.top() >= open.bottom() && heading.bottom() < closed.bottom());
             assert!(heading.left() >= closed.left() && heading.right() <= closed.right());
             assert_eq!(open.width(), closed.width());
@@ -130,7 +131,7 @@ fn side_buttons_release_space_independently_and_keep_the_empty_workspace() {
                 draw(pointer(pos, Some(true)));
                 draw(pointer(pos, Some(false)))
             };
-            click(find(&initial, "Second item").rect.center());
+            click(find(&initial, "Claude Code").rect.center());
 
             for (pos, show_left, show_right) in [
                 (left, false, true),
@@ -140,7 +141,7 @@ fn side_buttons_release_space_independently_and_keep_the_empty_workspace() {
             ] {
                 let (widgets, space) = click(pos);
                 let has = |text| widgets.iter().any(|w| w.text == text);
-                assert_eq!(has("Left panel"), show_left);
+                assert_eq!(has("Claude Code"), show_left);
                 assert_eq!(has("Explorer"), show_right);
                 assert!(has("Open Folder"));
                 assert_eq!(space.left(), if show_left { both.left() } else { 0. });

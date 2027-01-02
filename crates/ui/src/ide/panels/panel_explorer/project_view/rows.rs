@@ -1,4 +1,4 @@
-use super::{ProjectView, Row};
+use super::{ProjectView, Row, visible_children};
 use app_project::{Children, ExplorerState, NodeId, Tree};
 use std::collections::HashSet;
 
@@ -110,7 +110,7 @@ impl ProjectView {
             // Apply completed batches backwards so earlier indices stay valid.
             for index in (1..self.rows.len()).rev() {
                 let row = self.rows[index];
-                if row.status && matches!(tree.children(row.id), Some(Children::Ready(_))) {
+                if row.status && matches!(visible_children(tree, row.id), Some(Children::Ready(_))) {
                     self.update_branch(tree, index - 1);
                 }
             }
@@ -196,6 +196,7 @@ impl ProjectView {
             selection: self.selection_path.as_deref().and_then(relative),
             anchor,
             fraction,
+            todo_open: tree.explorer_state().todo_open,
         })
     }
 
@@ -274,7 +275,7 @@ impl ProjectView {
         let mut current = parent;
         loop {
             if self.expanded.contains_key(&current.id) {
-                match tree.children(current.id) {
+                match visible_children(tree, current.id) {
                     Some(Children::Ready(nodes)) => stack.push(nodes.iter()),
                     Some(_) => batch.push(Row {
                         id: current.id,
@@ -288,7 +289,7 @@ impl ProjectView {
                 let Some(level) = stack.last_mut() else {
                     return batch;
                 };
-                if let Some(node) = level.next() {
+                if let Some(node) = level.find(|node| node.name() != ".git") {
                     current = Row {
                         id: node.id(),
                         depth: parent.depth + stack.len(),

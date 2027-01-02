@@ -1,17 +1,18 @@
+mod cli_updates;
+pub(crate) use cli_updates::CliAction;
+mod code;
 mod sidebar;
 mod zen;
 
 use app_i18n::{Language, Text};
+pub(crate) use code::{AgentAction, Code};
 use eframe::egui;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const ITEMS: &[&str] = &["First item", "Second item", "Third item", "Fourth item"];
-
 #[derive(Default)]
 pub(super) struct AgentsPanel {
-    selected: Option<usize>,
     root: Option<PathBuf>,
     threads: Threads,
     inactive: HashMap<Option<PathBuf>, Threads>,
@@ -58,19 +59,6 @@ impl AgentsPanel {
 
     pub(super) fn show_zen(&self, ui: &mut egui::Ui, language: Language) {
         zen::show(ui, language, self.threads.active);
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, heading: &str) {
-        ui.heading(heading);
-        ui.separator();
-
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for (index, item) in ITEMS.iter().enumerate() {
-                if ui.selectable_label(self.selected == Some(index), *item).clicked() {
-                    self.selected = Some(index);
-                }
-            }
-        });
     }
 }
 

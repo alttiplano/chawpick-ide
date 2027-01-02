@@ -1,5 +1,6 @@
 mod analyzer;
 mod captures;
+mod comments;
 mod languages;
 mod scopes;
 mod symbols;

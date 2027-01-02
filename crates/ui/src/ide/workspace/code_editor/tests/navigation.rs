@@ -75,7 +75,7 @@ fn loading_can_be_cancelled_and_errors_offer_localized_retry_in_a_narrow_view() 
         for loading in [true, false] {
             let window = Window::new(vec2(190., 300.), 1., 1.);
             let view = EditorView {
-                loading,
+                loading: if loading { FileLoad::Foreground } else { FileLoad::Idle },
                 failure: (!loading).then_some((&file, ReadError::UnsafeTarget, crate::ide::OpenMode::Preview)),
                 ..Default::default()
             };
@@ -276,4 +276,32 @@ fn minimap_scrolls_a_million_lines_without_moving_the_selection() {
     draw(&window, pointer(top, None));
     let back = draw(&window, pointer(top, Some(false)));
     assert_eq!((back.1, back.2), (0..1, 0.));
+}
+
+#[test]
+fn project_match_overrides_restored_position_and_reveals_both_axes_without_local_find() {
+    for ending in ["\n", "\r\n"] {
+        let prefix = format!("{}{}中😀é hit ", format!("line{ending}").repeat(180), "x".repeat(250));
+        let start = prefix.chars().count();
+        let mut docs = session(&format!("{prefix}hit\nnext"));
+        let mut other = session("short");
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut reader = Reader::default();
+        let doc = docs.active_mut().unwrap();
+        window.frame(vec![], |ui| reader.show(ui, Language::English, doc, 14));
+        window.frame(vec![], |ui| {
+            reader.show(ui, Language::English, other.active_mut().unwrap(), 14)
+        });
+        window.frame(vec![], |ui| {
+            reader.draw(ui, Language::English, doc, 14, None, Some(start..start + 3))
+        });
+        assert_eq!(reader.selection.range(), start..start + 3);
+        assert_eq!(doc.text_range(reader.selection.range()).unwrap(), "hit");
+        assert!(reader.offset.x > 0. && reader.offset.y > 0.);
+        assert!(reader.find.is_none());
+        window.frame(vec![], |ui| {
+            reader.draw(ui, Language::English, doc, 14, None, Some(start - 4..start - 1))
+        });
+        assert_eq!(reader.selection.range(), start - 4..start - 1);
+    }
 }

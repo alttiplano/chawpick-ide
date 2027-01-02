@@ -1,10 +1,10 @@
-use crate::{Binding, Controls, ExplorerTab, Panel, SettingsCategory, Wheel, WheelAction};
+use crate::{Binding, Controls, ExplorerTab, GitCommand, Panel, SettingsCategory, Wheel, WheelAction};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Wire identifiers are independent of enum order, translations and UI modules.
-pub(super) const GLOBAL: [(&str, Binding); 8] = [
+pub(super) const GLOBAL: [(&str, Binding); 14] = [
     ("mode.toggle", Binding::ToggleMode),
     ("explorer.files", Binding::Explorer(ExplorerTab::Files)),
     ("explorer.source_control", Binding::Explorer(ExplorerTab::SourceControl)),
@@ -13,6 +13,12 @@ pub(super) const GLOBAL: [(&str, Binding); 8] = [
     ("panel.bottom", Binding::Panel(Panel::Bottom)),
     ("panel.right", Binding::Panel(Panel::Right)),
     ("start_menu", Binding::StartMenu),
+    ("git.stage_all", Binding::Git(GitCommand::StageAll)),
+    ("git.focus_message", Binding::Git(GitCommand::FocusMessage)),
+    ("git.unstage_all", Binding::Git(GitCommand::UnstageAll)),
+    ("git.commit", Binding::Git(GitCommand::Commit)),
+    ("git.review_push", Binding::Git(GitCommand::ReviewPush)),
+    ("git.reset", Binding::GitReset),
 ];
 
 fn action_id(action: WheelAction) -> &'static str {
@@ -240,7 +246,15 @@ pub(super) fn decode(value: &Value) -> Option<Controls> {
         if value.get("has_default_wheel").is_none() {
             c.migrate_wheels();
         }
-        // Retired direct mode commands no longer claim Alt+1 or Alt+2.
+        // A personal panel or wheel shortcut predates the Source Control defaults.
+        let owners: Vec<_> = Binding::all(c.wheels.len())
+            .filter(|b| matches!(b, Binding::Panel(_) | Binding::Wheel(_) | Binding::StartMenu))
+            .filter(|&b| {
+                c.shortcut(b)
+                    .is_some_and(|key| GitCommand::ALL.iter().any(|cmd| cmd.default_shortcut() == key))
+            })
+            .collect();
+        c.resolve_defaults(&owners);
         c.toggle_mode = Some(Controls::DEFAULT_TOGGLE_MODE).filter(|&key| c.lookup(key).is_none());
         c.explorer = Controls::default_explorer().map(|key| key.filter(|&key| c.lookup(key).is_none()));
         if value.get("start_menu").is_none() && c.lookup(Controls::DEFAULT_START_MENU).is_none() {
@@ -273,6 +287,44 @@ pub(super) fn decode(value: &Value) -> Option<Controls> {
 mod tests {
     use super::*;
     use crate::PreferenceStore;
+
+    #[test]
+    fn legacy_digit_assignments_take_priority_over_source_control_defaults() {
+        let mut controls = Controls::default();
+        controls.panels[0] = Some(GitCommand::StageAll.default_shortcut());
+        controls.wheels[0].shortcut = Some(GitCommand::FocusMessage.default_shortcut());
+        let old = json!({"panels":controls.panels,"wheels":controls.wheels,"has_default_wheel":true});
+        let restored = decode(&old).unwrap();
+        assert_eq!(restored.panels, controls.panels);
+        assert_eq!(restored.wheels, controls.wheels);
+        for action in [GitCommand::StageAll, GitCommand::FocusMessage] {
+            assert_eq!(restored.shortcut(Binding::Git(action)), None);
+        }
+        assert_eq!(decode(&encode(&restored)), Some(restored));
+    }
+
+    #[test]
+    fn git_reset_inherits_and_round_trips_custom_or_disabled_shortcuts() {
+        let mut controls = decode(&json!({"version": 2})).unwrap();
+        let default = Controls::DEFAULT_GIT_RESET;
+        assert_eq!(controls.lookup(default), Some(Binding::GitReset));
+        assert!(encode(&controls).get("git.reset").is_none());
+        for key in [
+            None,
+            Some(crate::Shortcut {
+                key: 'B',
+                alt: false,
+                ..default
+            }),
+        ] {
+            controls.set_shortcut(Binding::GitReset, key);
+            controls = decode(&encode(&controls)).unwrap();
+            assert_eq!(controls.git_reset, key);
+            assert_eq!(controls.lookup(default), None);
+        }
+        controls.reset_shortcuts();
+        assert_eq!(controls.lookup(default), Some(Binding::GitReset));
+    }
 
     #[test]
     fn reserved_bindings_round_trip_without_becoming_active_or_invalidating_other_keys() {

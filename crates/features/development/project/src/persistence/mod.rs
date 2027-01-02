@@ -21,6 +21,7 @@ pub struct ExplorerState {
     pub selection: Option<PathBuf>,
     pub anchor: Option<PathBuf>,
     pub fraction: f32,
+    pub todo_open: bool,
 }
 
 impl Default for ExplorerState {
@@ -30,6 +31,7 @@ impl Default for ExplorerState {
             selection: None,
             anchor: None,
             fraction: 0.,
+            todo_open: false,
         }
     }
 }

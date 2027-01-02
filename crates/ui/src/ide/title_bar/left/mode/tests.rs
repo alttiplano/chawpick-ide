@@ -155,6 +155,11 @@ fn only_the_selected_mode_has_a_fading_corner_accent() {
                 });
                 let selected = find(&output.widgets, if mode == Mode::Code { "CODE" } else { "ZEN" }).rect;
                 assert_eq!(selected.width(), width);
+                let accent = app_design::theme::Accent::of(window.context());
+                assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+                    egui::Shape::Text(text) if selected.contains(text.pos)
+                        && text.galley.job.sections[0].format.color == accent
+                )));
                 let mut accents = output.shapes.iter().filter_map(|item| match &item.shape {
                     egui::Shape::Path(path) if !path.closed => Some(path),
                     _ => None,
@@ -173,7 +178,6 @@ fn only_the_selected_mode_has_a_fading_corner_accent() {
                 let egui::epaint::ColorMode::UV(color) = &path.stroke.color else {
                     panic!("expected a fading accent");
                 };
-                let accent = app_design::theme::Accent::of(window.context());
                 assert_eq!(color(selected, path.points[0]), egui::Color32::TRANSPARENT);
                 assert_eq!(color(selected, path.points[1]), accent);
                 assert_eq!(color(selected, path.points[2]), egui::Color32::TRANSPARENT);

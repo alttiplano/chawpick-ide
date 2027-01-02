@@ -1,12 +1,39 @@
 mod panel_agents;
 mod panel_bottom;
 mod panel_explorer;
+pub(crate) use panel_explorer::{GitStatus, GitView, Search, SearchStatus, Version};
 mod sizing;
+pub(crate) use panel_agents::{AgentAction, CliAction, Code};
+pub(crate) use panel_bottom::TerminalAction;
 
-use app_i18n::{Language, Text};
+use app_i18n::Language;
 use app_preferences::{ExplorerSide, Mode, PanelSizes};
 use eframe::egui;
 use sizing::{CENTER_MIN, SIDE_MIN, Size};
+
+fn selection_fill(ctx: &egui::Context) -> egui::Color32 {
+    let accent = app_design::theme::Accent::of(ctx);
+    match ctx.theme() {
+        egui::Theme::Dark => accent.lerp_to_gamma(egui::Color32::WHITE, 0.10).gamma_multiply(0.40),
+        egui::Theme::Light => accent.gamma_multiply(0.18),
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TerminalPanels {
+    pub bottom: panel_bottom::TerminalView,
+    pub code: Code,
+}
+
+impl TerminalPanels {
+    pub fn tabs(&self) -> impl Iterator<Item = &super::Tab> {
+        self.bottom.sessions.tabs.iter().chain(&self.code.sessions.tabs)
+    }
+
+    pub fn panels_mut(&mut self) -> [&mut super::Tabs; 2] {
+        [&mut self.bottom.sessions, &mut self.code.sessions]
+    }
+}
 
 // Keep the original egui IDs so each panel carries its width across a swap.
 const AGENTS_ID: &str = "left_panel";
@@ -35,6 +62,8 @@ impl Default for Visibility {
 pub(super) struct Panels {
     pub(super) visibility: Visibility,
     pub(super) sizes: PanelSizes,
+    pub(super) bottom_expanded: bool,
+    pub(super) focus_terminal: bool,
     pub(super) explorer_anchor: Option<f32>,
     pub(super) animate_grips: bool,
     explorer_side: ExplorerSide,
@@ -45,6 +74,7 @@ pub(super) struct Panels {
 impl Panels {
     // Edge controls always operate on the visible mode, even after a side swap.
     pub(super) fn switch_mode(&mut self) {
+        self.bottom_expanded = false;
         let active = match self.explorer_side {
             ExplorerSide::Left => &mut self.visibility.right,
             ExplorerSide::Right => &mut self.visibility.left,
@@ -92,6 +122,7 @@ impl Panels {
         mode: Mode,
         tree: Option<&app_project::Tree>,
         icons: &mut super::file_icons::Icons,
+        terminal: &mut TerminalPanels,
     ) -> Option<super::ProjectAction> {
         if mode == Mode::Zen {
             self.agents.track_project(tree.map(app_project::Tree::root_path));
@@ -138,7 +169,15 @@ impl Panels {
                     Some(agents),
                     self.animate_grips,
                     &mut self.sizes.agents_width,
-                    |ui| self.agents.show(ui, agents.heading(language)),
+                    |ui| {
+                        terminal.code.show(
+                            ui,
+                            language,
+                            tree.map(app_project::Tree::root_path),
+                            terminal.bottom.enabled,
+                            terminal.bottom.typography,
+                        )
+                    },
                 ),
                 Mode::Zen => {
                     let bounds = agents
@@ -177,8 +216,33 @@ impl Panels {
             );
         }
 
-        if self.visibility.bottom {
-            panel_bottom::show(ui, language, self.animate_grips, &mut self.sizes.bottom_height);
+        if std::mem::take(&mut self.focus_terminal) && self.visibility.bottom {
+            if let Some(id) = terminal.bottom.sessions.selected {
+                terminal.bottom.sessions.select(id);
+            } else {
+                self.visibility.bottom = false;
+            }
+        }
+        terminal.bottom.set_visible(self.visibility.bottom && tree.is_some());
+        if self.visibility.bottom && !matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
+            panel_bottom::show(
+                ui,
+                language,
+                self.animate_grips,
+                &mut self.sizes.bottom_height,
+                &mut self.bottom_expanded,
+                &mut terminal.bottom,
+                tree.is_some(),
+            );
+        }
+        if matches!(terminal.bottom.action, Some(TerminalAction::Hide)) {
+            terminal.bottom.action = None;
+            terminal.bottom.set_visible(false);
+            self.visibility.bottom = false;
+            ui.ctx().request_repaint();
+        }
+        if !self.visibility.bottom {
+            self.bottom_expanded = false;
         }
         panel_action
     }
@@ -196,13 +260,6 @@ impl Side {
             Self::Left => visibility.left,
             Self::Right => visibility.right,
         }
-    }
-
-    fn heading(self, language: Language) -> &'static str {
-        language.text(match self {
-            Self::Left => Text::LeftPanel,
-            Self::Right => Text::RightPanel,
-        })
     }
 
     fn panel(self, id: &'static str) -> egui::Panel {

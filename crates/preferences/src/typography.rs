@@ -95,6 +95,7 @@ impl Default for FontChoice {
 pub struct Typography {
     pub interface: FontChoice,
     pub code: FontChoice,
+    pub terminal_size: u8,
 }
 
 impl Default for Typography {
@@ -102,13 +103,16 @@ impl Default for Typography {
         Self {
             interface: FontChoice::INTERFACE,
             code: FontChoice::CODE,
+            terminal_size: FontChoice::CODE.size,
         }
     }
 }
 
 impl Typography {
     pub(crate) fn valid(self) -> bool {
-        self.interface.valid(Typeface::INTERFACE) && self.code.valid(Typeface::CODE)
+        self.interface.valid(Typeface::INTERFACE)
+            && self.code.valid(Typeface::CODE)
+            && FontChoice::SIZES.contains(&self.terminal_size)
     }
 
     pub(crate) fn read(value: &Value) -> Self {
@@ -135,6 +139,11 @@ impl Typography {
             && font.valid(Typeface::CODE)
         {
             result.code = font;
+        }
+        if let Some(size) = value.get("terminal_size").and_then(|v| u8::deserialize(v).ok())
+            && FontChoice::SIZES.contains(&size)
+        {
+            result.terminal_size = size;
         }
         result
     }

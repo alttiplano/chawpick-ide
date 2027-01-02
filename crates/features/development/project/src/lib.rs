@@ -10,9 +10,11 @@ mod tasks;
 mod tree;
 mod watch;
 
-pub use files::{FileContents, FileRequest, FileVersion, ReadError, SaveError, inspect, save};
+pub use files::{
+    CachedFileVersion, FileContents, FileRequest, FileVersion, ProjectFiles, ReadError, SaveError, inspect, save,
+};
 pub use operations::{EditError, EditKind, Transfer, TransferError, TransferResult};
 pub use persistence::{ExplorerState, SessionSave};
 pub use session::{OpenError, OpenStatus, Session};
-pub use tree::{Children, Node, NodeId, NodeKind, Tree};
+pub use tree::{Children, DirectoryId, Node, NodeId, NodeKind, Tree};
 pub use watch::FileWatch;

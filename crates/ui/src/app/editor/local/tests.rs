@@ -44,6 +44,44 @@ fn open(editor: &mut Editor, path: &Path) {
 }
 
 #[test]
+fn reopening_a_project_keeps_the_workspace_blank_until_the_first_tab_is_ready() {
+    use crate::{ide::Ide, test_support::Window};
+    use app_i18n::Language;
+
+    let dir = project_tempdir();
+    let root = dir.path();
+    let profile = root.join("profile");
+    let path = root.join("sample.rs");
+    fs::write(&path, "fn main() {}").unwrap();
+    Store::new(&profile, root)
+        .save_layout(Layout {
+            tabs: vec![Tab {
+                path: path.into_os_string(),
+                view: View::default(),
+            }],
+            active: 0,
+        })
+        .unwrap();
+    let project = project(root);
+    let mut editor = editor(&profile);
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let mut draw = |editor: &mut Editor, ready: bool| {
+        let widgets = window.frame(vec![], |ui| {
+            ide.show_workspace(ui, Language::English, &project, editor.view(14));
+        });
+        let shown = |key| widgets.iter().any(|w| w.text == Language::English.text(key));
+        assert!(!shown(Text::NoFileOpen));
+        assert!(!shown(Text::ReadingFile));
+        assert_eq!(shown(Text::CodeEditor), ready);
+    };
+    wait(&mut editor, &project, |e| !e.pending.is_empty());
+    draw(&mut editor, false);
+    wait(&mut editor, &project, ready);
+    draw(&mut editor, true);
+}
+
+#[test]
 fn offline_reopen_reads_active_first_preserves_order_and_skips_missing_files() {
     let dir = project_tempdir();
     let root = dir.path();

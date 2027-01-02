@@ -65,6 +65,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-${{ runner.os }}-${{ runner.arch }}-debug
+      - run: python3 -B scripts/ci_zig.py
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   build:
@@ -76,6 +77,7 @@ jobs:
     steps:
       - *checkout
       - *cache
+      - run: python3 -B scripts/ci_zig.py
       - run: cargo build --locked --workspace
       - run: cargo run --locked -- --version
 
@@ -88,6 +90,7 @@ jobs:
     steps:
       - *checkout
       - *cache
+      - run: python3 -B scripts/ci_zig.py
       - name: Test release validation
         run: |
           python3 -B -m scripts.tests.test_release
@@ -145,6 +148,9 @@ jobs:
       - name: Install native Rust
         run: rustup toolchain install stable-${{ env.TARGET }} --profile minimal --no-self-update
       - *cache
+      - name: Prepare Zig for libghostty-vt
+        if: runner.os != 'macOS'
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/ci_zig.py
       - name: Verify runner and compiler
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B scripts/check_native.py host ${{ env.TARGET }}
       - name: Install libclang for miniaudio bindings

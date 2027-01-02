@@ -1,5 +1,7 @@
+mod cached_version;
 mod read;
 mod save;
+pub use cached_version::CachedFileVersion;
 pub use save::{SaveError, inspect, save};
 
 use crate::{NodeId, NodeKind, Tree};
@@ -81,6 +83,80 @@ impl FileRequest {
     }
 }
 
+/// A project-bound reader for paths discovered independently of the visible tree.
+#[derive(Clone)]
+pub struct ProjectFiles {
+    project: NodeId,
+    root: PathBuf,
+}
+
+impl Tree {
+    pub fn files(&self) -> ProjectFiles {
+        ProjectFiles {
+            project: self.root().id(),
+            root: self.root_path().to_owned(),
+        }
+    }
+}
+
+impl ProjectFiles {
+    /// Blocking. Only check paths produced by a fresh traversal, through the protected reader.
+    pub fn matches_version(&self, relative: &Path, saved: FileVersion) -> bool {
+        if self.request(relative).is_err() {
+            return false;
+        }
+        let Ok(file) = read::open(&self.root, relative) else {
+            return false;
+        };
+        if read::version_of(&file) != Ok(saved.stamp()) {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // A restored mtime can hide a same-size edit. Reread after a later inode change.
+            let Ok(meta) = file.metadata() else { return false };
+            if (meta.ctime(), meta.ctime_nsec()) > (meta.mtime(), meta.mtime_nsec()) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Blocking. Recheck the active directory before accepting or publishing a snapshot.
+    pub fn directory_id(&self) -> Option<crate::DirectoryId> {
+        crate::tree::directory_id(&self.root)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Read a native relative path without expanding a folder or retaining its listing.
+    /// Blocking. The budget applies before allocation and cannot raise the project limit.
+    pub fn read(&self, relative: &Path, budget: u64, cancelled: impl Fn() -> bool) -> Result<FileContents, ReadError> {
+        self.request(relative)?.read_with_budget(budget, cancelled)
+    }
+
+    /// Resolve a path discovered outside the visible tree. The read still checks
+    /// every component against links and file replacement on the worker.
+    pub fn request(&self, relative: &Path) -> Result<FileRequest, ReadError> {
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(ReadError::UnsafeTarget);
+        }
+        Ok(FileRequest {
+            root: self.root.clone(),
+            path: self.root.join(relative),
+            project: self.project,
+            regular: true,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -121,6 +197,10 @@ impl FileRequest {
 }
 
 impl FileVersion {
+    pub fn byte_len(self) -> u64 {
+        self.bytes
+    }
+
     pub(crate) fn stamp(self) -> Self {
         Self {
             digest: [0; 32],

@@ -13,10 +13,62 @@ fn draw(window: &Window, panels: &mut Panels, events: Vec<Event>) -> Rect {
             app_preferences::Mode::Code,
             None,
             &mut Default::default(),
+            &mut Default::default(),
         );
         center = ui.available_rect_before_wrap();
     });
     center
+}
+
+#[test]
+fn bottom_panel_requests_one_shell_per_opening_only_when_ready() {
+    let (_dir, project) = crate::ide::tests::active_project();
+    let mut panels = Panels::default();
+    let mut terminal = TerminalPanels::default();
+    let mut window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    for (theme, size) in [
+        (egui::Theme::Light, crate::INITIAL_SIZE),
+        (egui::Theme::Dark, crate::MIN_SIZE),
+    ] {
+        window.set_theme(theme);
+        window.resize(size, 1., 1.);
+        let draw = |panels: &mut Panels, terminal: &mut TerminalPanels, tree| {
+            window.frame(vec![], |ui| {
+                panels.show(
+                    ui,
+                    Language::English,
+                    Mode::Code,
+                    tree,
+                    &mut Default::default(),
+                    terminal,
+                );
+            });
+            terminal.bottom.action.take()
+        };
+        terminal.bottom.enabled = true;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        panels.visibility.toggle(app_preferences::Panel::Bottom);
+        assert!(draw(&mut panels, &mut terminal, None).is_none());
+        terminal.bottom.enabled = false;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        terminal.bottom.enabled = true;
+        assert!(matches!(
+            draw(&mut panels, &mut terminal, project.tree()),
+            Some(TerminalAction::New)
+        ));
+        for _ in 0..3 {
+            assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        }
+        terminal.bottom.searching = true;
+        panels.visibility.bottom = false;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        panels.visibility.bottom = true;
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        terminal.bottom.searching = false;
+        terminal.bottom.action = Some(TerminalAction::Hide);
+        assert!(draw(&mut panels, &mut terminal, project.tree()).is_none());
+        assert!(!panels.visibility.bottom);
+    }
 }
 
 #[test]
@@ -29,7 +81,14 @@ fn code_agents_scale_without_changing_the_explorer_or_zen_sidebar() {
         assert_eq!(center.left(), expected);
         assert_eq!(width - center.right(), 294.);
         window.frame(vec![], |ui| {
-            panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+            panels.show(
+                ui,
+                Language::English,
+                Mode::Zen,
+                None,
+                &mut Default::default(),
+                &mut Default::default(),
+            );
             let zen = ui.available_rect_before_wrap();
             assert_eq!(zen.left(), 276.);
             assert_eq!(zen.right(), center.right());
@@ -73,7 +132,7 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
         }
     );
     drop(store);
-    let restored = PreferenceStore::load_from(path);
+    let mut restored = PreferenceStore::load_from(path.clone());
     let mut panels = Panels {
         sizes: restored.preferences().panel_sizes,
         explorer_anchor: Some(900.),
@@ -95,6 +154,25 @@ fn panel_drag_commits_on_release_and_restores_after_restart_and_swap() {
     panels.visibility.left = true;
     panels.visibility.bottom = true;
     assert_eq!(draw(&window, &mut panels, vec![]), swapped);
+
+    restored.set_panel_sizes(PanelSizes::default());
+    panels.sizes = restored.preferences().panel_sizes;
+    let reset = draw(&window, &mut panels, vec![]);
+    assert_eq!(
+        reset.left(),
+        if app_window::frame::NATIVE_TITLE_BAR {
+            294.
+        } else {
+            300.
+        }
+    );
+    assert_eq!(reset.right(), crate::INITIAL_SIZE.x - initial.left());
+    assert_eq!(reset.bottom(), initial.bottom());
+    drop(restored);
+    assert_eq!(
+        PreferenceStore::load_from(path).preferences().panel_sizes,
+        PanelSizes::default()
+    );
 }
 
 #[test]
@@ -142,7 +220,14 @@ fn zen_sidebar_has_a_fixed_divider_on_either_edge() {
         ] {
             panels.set_explorer_side(side);
             let output = window.run(pointer(egui::pos2(x, 200.), None), |ui| {
-                panels.show(ui, Language::English, Mode::Zen, None, &mut Default::default());
+                panels.show(
+                    ui,
+                    Language::English,
+                    Mode::Zen,
+                    None,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                );
             });
             assert_ne!(output.cursor, egui::CursorIcon::ResizeHorizontal);
             let color = crate::ide::components::divider_color(window.context()).gamma_multiply(1.25);
@@ -171,6 +256,7 @@ fn visible_panels_cast_soft_shadows_into_the_workspace() {
                     Language::English,
                     app_preferences::Mode::Code,
                     None,
+                    &mut Default::default(),
                     &mut Default::default(),
                 );
                 center = ui.available_rect_before_wrap();
@@ -241,6 +327,7 @@ fn splitter_light_tapers_symmetrically_and_only_appears_during_interaction() {
                         Language::English,
                         app_preferences::Mode::Code,
                         None,
+                        &mut Default::default(),
                         &mut Default::default(),
                     );
                 });

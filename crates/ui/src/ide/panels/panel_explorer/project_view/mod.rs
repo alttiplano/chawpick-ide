@@ -1,6 +1,8 @@
 mod context_menu;
 mod guides;
 mod header;
+mod indicators;
+pub(super) use indicators::{Indicators, Mark};
 mod inline_edit;
 mod rows;
 mod selection;
@@ -16,6 +18,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Default)]
 pub(super) struct ProjectView {
+    pub(super) indicators: std::sync::Arc<Indicators>,
     header_icons: header::Icons,
     root: Option<NodeId>,
     generation: Option<u64>,
@@ -221,7 +224,7 @@ impl ProjectView {
                                 ui.horizontal(|ui| {
                                     ui.set_height(height);
                                     ui.add_space(guides::indent(ui.available_rect_before_wrap(), row.depth));
-                                    branch_status(ui, language, tree.children(row.id))
+                                    branch_status(ui, language, visible_children(tree, row.id))
                                 })
                                 .inner
                             })
@@ -233,7 +236,7 @@ impl ProjectView {
                     }
                     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
                     self.branches(ui, rect, index, stride);
-                    if self.node_row(ui, tree, index, rect, focus.has_focus(), icons) {
+                    if self.node_row(ui, tree, index, rect, focus.has_focus(), icons, language) {
                         clicked = Some(index);
                     }
                 }
@@ -278,6 +281,7 @@ impl ProjectView {
         load.or(reveal_load)
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn node_row(
         &mut self,
         ui: &Ui,
@@ -286,6 +290,7 @@ impl ProjectView {
         rect: egui::Rect,
         focused: bool,
         icons: &mut icons::Icons,
+        language: Language,
     ) -> bool {
         let row = self.rows[index];
         let Some(node) = tree.node(row.id) else { return false };
@@ -295,14 +300,26 @@ impl ProjectView {
         let accent = Accent::of(ui.ctx());
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
         let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name.as_ref()));
+        let mark = self.indicators.get(tree, node);
+        let folder = node.kind() == NodeKind::Folder;
+        let detail = mark.map(|m| {
+            if folder {
+                language.text(Text::GitChanges).to_owned()
+            } else {
+                m.detail(language)
+            }
+        });
+        response.widget_info(|| {
+            let title = detail.as_ref().map(|s| format!("{name} · {s}"));
+            egui::WidgetInfo::selected(egui::Role::Button, true, selected, title.as_deref().unwrap_or(&name))
+        });
         let mut label = rect.with_min_x(start.x + 17.);
         if selected || response.hovered() {
             ui.painter().rect_filled(
                 label,
                 4.,
                 if selected {
-                    accent.gamma_multiply(0.24)
+                    crate::ide::panels::selection_fill(ui.ctx())
                 } else {
                     palette.control_hover
                 },
@@ -360,11 +377,16 @@ impl ProjectView {
             } else {
                 accent
             }
+        } else if dark && selected {
+            egui::Color32::from_rgb(245, 240, 235)
         } else if dark {
-            egui::Color32::from_rgb(223, 220, 217)
+            egui::Color32::from_rgb(246, 245, 243)
         } else {
             palette.foreground
         };
+        if let Some(mark) = mark {
+            mark.paint(ui, &mut label, selected, folder);
+        }
         let mut job = egui::text::LayoutJob::simple_singleline(
             name.into_owned(),
             egui::TextStyle::Body.resolve(ui.style()),
@@ -379,10 +401,13 @@ impl ProjectView {
             self.menu.trigger(&response, Target::Row(row.id), selected && focused);
         }
         let clicked = response.clicked();
-        if truncated {
+        if truncated || detail.is_some() {
             response.on_hover_ui(|ui| {
                 ui.label(node.name().to_string_lossy());
-                if let Some(path) = tree.path(row.id) {
+                if let Some(detail) = detail {
+                    ui.label(detail);
+                }
+                if truncated && let Some(path) = tree.path(row.id) {
                     ui.label(path.to_string_lossy());
                 }
             });
@@ -408,6 +433,13 @@ fn missing_root(ui: &mut Ui, language: Language, tree: &Tree) {
             ui.add(egui::Label::new(name).selectable(false).truncate());
         });
     });
+}
+
+fn visible_children(tree: &Tree, id: NodeId) -> Option<Children<'_>> {
+    match tree.children(id) {
+        Some(Children::Ready([only])) if only.name() == ".git" => Some(Children::Empty),
+        children => children,
+    }
 }
 
 fn branch_status(ui: &mut Ui, language: Language, children: Option<Children<'_>>) -> bool {

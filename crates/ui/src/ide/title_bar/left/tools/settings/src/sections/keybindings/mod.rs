@@ -1,4 +1,5 @@
 mod agents;
+pub use agents::{AGENTS, agent_logo};
 mod global;
 mod recorder;
 mod shortcut_row;

@@ -56,6 +56,11 @@ impl Edit {
             (Some(Change::Typography(base)), Change::Typography(local)) => {
                 keep(&base.interface, &mut local.interface, &current.typography.interface);
                 keep(&base.code, &mut local.code, &current.typography.code);
+                keep(
+                    &base.terminal_size,
+                    &mut local.terminal_size,
+                    &current.typography.terminal_size,
+                );
             }
             (Some(Change::AgentShortcuts(base)), Change::AgentShortcuts(local)) => {
                 keep(&base.selected, &mut local.selected, &current.agent_shortcuts.selected);

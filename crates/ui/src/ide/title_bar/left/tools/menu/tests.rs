@@ -14,7 +14,7 @@ struct Harness {
     menu: Menu,
     language: Language,
     updates: bool,
-    project_open: bool,
+    panel_sizes: app_preferences::PanelSizes,
     explorer_side: ExplorerSide,
     action: Option<Clicked>,
 }
@@ -26,7 +26,7 @@ impl Harness {
             menu: Menu::default(),
             language,
             updates: true,
-            project_open: false,
+            panel_sizes: Default::default(),
             explorer_side: ExplorerSide::default(),
             action: None,
         }
@@ -43,7 +43,7 @@ impl Harness {
                 self.updates,
                 false,
                 MenuSelection {
-                    project_open: self.project_open,
+                    panel_sizes: self.panel_sizes,
                     voice: Some("en-2"),
                     explorer_side: self.explorer_side,
                 },
@@ -75,10 +75,17 @@ fn menu_fits_and_only_exposes_available_updates() {
                 h.window.resize(size * scale, scale, 1.);
                 h.window.set_theme(theme);
                 let out = h.open();
+                let reset = find(&out.widgets, language.text(Text::ResetPanelSizes)).rect;
+                let icon = egui::Rect::from_center_size(reset.left_center() + vec2(15., 0.), vec2(16., 16.));
+                let panels = out.shapes.iter().filter(|item| {
+                    matches!(&item.shape, egui::Shape::Rect(r) if icon.contains_rect(r.rect) && !r.stroke.is_empty())
+                });
+                assert_eq!(panels.count(), 3);
                 for text in [
                     Text::AccentColor,
                     Text::MenuAgents,
                     Text::SetupLanguage,
+                    Text::ResetPanelSizes,
                     Text::CheckForUpdates,
                 ] {
                     assert!(
@@ -468,28 +475,34 @@ fn language_click_keyboard_and_escape_work_one_level_at_a_time() {
 }
 
 #[test]
-fn close_project_is_only_available_for_an_open_root_and_restores_keyboard_focus() {
+fn reset_panel_sizes_requires_a_custom_dimension_and_restores_only_keyboard_focus() {
     for language in Language::ALL {
-        let label = language.text(Text::CloseProject);
+        let label = language.text(Text::ResetPanelSizes);
         let mut h = Harness::new(language);
-        assert!(!h.open().widgets.iter().any(|w| w.text == label));
-        h.project_open = true;
-        let out = h.draw(vec![]);
+        let out = h.open();
+        assert!(!out.widgets.iter().any(|w| w.text == language.text(Text::CloseProject)));
         let trigger = find(&out.widgets, language.text(Text::QuickMenu)).rect;
-        let close = find(&out.widgets, label).rect;
-        assert!(h.window.screen().contains_rect(close));
-        assert!(
-            h.window
-                .screen()
-                .contains_rect(find(&out.widgets, &about::title(language)).rect)
-        );
-        h.click(close.center());
-        assert!(matches!(h.action.take(), Some(Clicked::Project(ProjectAction::Close))));
+        let reset = find(&out.widgets, label).rect;
+        h.click(reset.center());
+        assert!(h.action.is_none() && h.menu.open);
+        h.panel_sizes.agents_width = Some(380);
+        h.draw(vec![]);
+        h.click(reset.center());
+        assert!(matches!(h.action.take(), Some(Clicked::ResetPanelSizes)));
         assert!(!h.menu.open);
         assert!(!outlined(&h.draw(vec![]), trigger));
 
+        h.panel_sizes = Default::default();
+        h.open();
+        h.click(reset.center());
+        assert!(h.action.is_none() && h.menu.open);
+        h.panel_sizes.explorer_width = Some(350);
+        h.draw(vec![]);
+        h.click(reset.center());
+        assert!(matches!(h.action.take(), Some(Clicked::ResetPanelSizes)));
+
         let mut h = Harness::new(language);
-        h.project_open = true;
+        h.panel_sizes.bottom_height = Some(300);
         h.updates = false;
         h.draw(vec![]);
         h.draw(press(Key::Tab));
@@ -498,7 +511,7 @@ fn close_project_is_only_available_for_an_open_root_and_restores_keyboard_focus(
         h.draw(press(Key::ArrowUp));
         h.draw(press(Key::ArrowUp));
         h.draw(press(Key::Enter));
-        assert!(matches!(h.action.take(), Some(Clicked::Project(ProjectAction::Close))));
+        assert!(matches!(h.action.take(), Some(Clicked::ResetPanelSizes)));
         assert!(!h.menu.open);
         assert!(outlined(&h.draw(vec![]), trigger));
     }

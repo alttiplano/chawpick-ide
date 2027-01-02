@@ -72,6 +72,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - run: python3 -B scripts/ci_zig.py
       - name: Check the unmarked release build
         env:
           VERSION: ${{ needs.validate.outputs.version }}
@@ -90,6 +91,7 @@ jobs:
         format: [appimage, deb]
     steps:
       - *checkout
+      - run: python3 -B scripts/ci_zig.py
       - name: Prepare packaging tools
         env:
           FORMAT: ${{ matrix.format }}
@@ -135,6 +137,7 @@ jobs:
     steps:
       - *checkout
       - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - run: python -B scripts/ci_zig.py
       - run: ./scripts/windows/prepare-inno.ps1
       - name: Restore reviewed Windows voice input
         env:

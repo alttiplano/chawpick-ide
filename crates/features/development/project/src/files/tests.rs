@@ -18,6 +18,30 @@ fn fixture(data: &[u8]) -> (tempfile::TempDir, Session, FileRequest) {
 }
 
 #[test]
+fn compact_file_versions_keep_identity_digest_and_nanoseconds() {
+    let version = FileVersion {
+        identity: (u64::MAX, 123),
+        bytes: 77,
+        modified: SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 987_654_321),
+        digest: std::array::from_fn(|i| 255 - i as u8),
+    };
+    let original = serde_json::to_vec(&version).unwrap();
+    let compact = serde_json::to_vec(&CachedFileVersion(version)).unwrap();
+    assert!(compact.len() < original.len());
+    for bytes in [original, compact] {
+        let restored: CachedFileVersion = serde_json::from_slice(&bytes).unwrap();
+        assert!(restored.0 == version);
+    }
+    for malformed in [
+        "[[1,2],77,0,1000000000,[1,2,3,4]]",
+        "[[1,2],77,0,0,[1,2,3]]",
+        "[[1,2],77,18446744073709551615,0,[1,2,3,4]]",
+    ] {
+        assert!(serde_json::from_str::<CachedFileVersion>(malformed).is_err());
+    }
+}
+
+#[test]
 fn preserves_bom_line_endings_final_line_and_split_utf8() {
     for text in ["", "\u{feff}", "a\r\nb\nc\r\nlast", "last\n", "\u{feff}\u{feff}a"] {
         let (_dir, _session, file) = fixture(text.as_bytes());
@@ -104,4 +128,30 @@ fn insufficient_budget_never_exposes_a_partial_document() {
     let (_dir, _session, file) = fixture(text.as_bytes());
     assert_eq!(file.read_with_budget(65536, || false).err(), Some(ReadError::TooLarge));
     assert_eq!(file.read(|| false).unwrap().blocks.concat(), text);
+}
+
+#[test]
+fn project_reader_does_not_require_loaded_folders() {
+    let (dir, session, _) = fixture(b"");
+    let tree = session.tree().unwrap();
+    let reader = tree.files();
+    let file = Path::new("nested/item");
+    fs::create_dir(dir.path().join("nested")).unwrap();
+    fs::write(dir.path().join(file), b"abc").unwrap();
+    for bad in [
+        Path::new(""),
+        Path::new("../item"),
+        dir.path(),
+        Path::new("nested/../input"),
+    ] {
+        assert_eq!(reader.read(bad, 10, || false).err(), Some(ReadError::UnsafeTarget));
+    }
+    let request = reader.request(file).unwrap();
+    assert_eq!(request.project(), tree.root().id());
+    assert_eq!(request.path(), reader.root().join(file));
+    assert_eq!(request.read(|| false).unwrap().blocks, ["abc"]);
+    assert_eq!(reader.root(), tree.root_path());
+    assert_eq!(reader.read(file, 2, || false).err(), Some(ReadError::TooLarge));
+    assert_eq!(reader.read(file, 3, || false).unwrap().blocks, ["abc"]);
+    assert!(tree.find_path(&reader.root().join(file)).is_none());
 }

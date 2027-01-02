@@ -1,5 +1,10 @@
 mod activity_bar;
+mod git_view;
+mod section_header;
+pub(crate) use git_view::{GitStatus, GitView};
 mod project_view;
+mod search_view;
+pub(crate) use search_view::{Search, SearchStatus, Version};
 
 use crate::ide::ProjectAction;
 
@@ -14,12 +19,16 @@ pub(in crate::ide) struct Explorer {
     activity_bar: activity_bar::ActivityBar,
     pub(in crate::ide) shortcuts: [Option<Shortcut>; 3],
     project: project_view::ProjectView,
+    pub(in crate::ide) git: GitView,
+    pub(in crate::ide) search: Search,
 }
 
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
+        self.git.select(tab == View::SourceControl);
         self.project.focus_requested = tab == View::Files;
+        self.search.focus = tab == View::Search;
     }
 
     pub(super) fn create(&mut self, tree: &Tree, kind: app_project::EditKind) {
@@ -40,9 +49,13 @@ impl Explorer {
     }
 
     pub(in crate::ide) fn save_state(&mut self, project: &mut app_project::Session) {
-        if let Some(tree) = project.tree()
-            && let Some(state) = self.project.take_state(tree)
-        {
+        let Some(tree) = project.tree() else { return };
+        let mut state = self.project.take_state(tree);
+        let saved = tree.explorer_state();
+        if self.search.visible && self.search.todo.open != saved.todo_open {
+            state.get_or_insert_with(|| saved.clone()).todo_open = self.search.todo.open;
+        }
+        if let Some(state) = state {
             project.save_explorer(tree.root().id(), state);
         }
     }
@@ -61,12 +74,35 @@ impl Explorer {
         tree: Option<&Tree>,
         icons: &mut crate::ide::file_icons::Icons,
     ) -> Option<ProjectAction> {
-        let heading = match self.activity_bar.show(ui, language, self.shortcuts) {
-            View::Files => return self.project.panel(ui, language, tree, icons),
-            tab => tab.title(),
+        // The change badge needs worktree updates even while Search is active.
+        self.git.files = true;
+        let changes = match (&self.git.status, tree) {
+            (Some(Ok(data)), Some(tree)) if !tree.root_missing() => data.changes.len(),
+            _ => 0,
+        };
+        self.git.track_focus(ui);
+        let heading = match self.activity_bar.show(ui, language, self.shortcuts, changes) {
+            View::Files => {
+                if let Some(tree) = tree {
+                    self.project.set_root(Some(tree.root().id()));
+                    self.project.indicators = self.git.indicators.clone();
+                }
+                return self.project.panel(ui, language, tree, icons);
+            }
+            View::Search => {
+                self.search.visible = true;
+                View::Search.title()
+            }
+            View::SourceControl => {
+                self.git.show(ui, language, tree, icons);
+                return None;
+            }
         };
         ui.horizontal(|ui| title(ui, language.text(heading), 0.));
         divider(ui);
+        if self.activity_bar.active == View::Search {
+            return self.search.show(ui, language, tree, icons);
+        }
         None
     }
 }
@@ -89,6 +125,10 @@ fn divider(ui: &mut Ui) {
         ui.widget_style(ui.next_auto_id(), &Default::default());
     // Register the response that widget_style looks up on the next frame.
     let (rect, _) = ui.allocate_at_least(vec2(ui.available_width(), spacing), egui::Sense::hover());
+    paint_divider(ui, rect, stroke);
+}
+
+fn paint_divider(ui: &Ui, rect: egui::Rect, stroke: egui::Stroke) {
     let mut y = rect.center().y;
     stroke.round_center_to_pixel(ui.pixels_per_point(), &mut y);
     let fade = (rect.width() * 0.25).clamp(1., 64.);

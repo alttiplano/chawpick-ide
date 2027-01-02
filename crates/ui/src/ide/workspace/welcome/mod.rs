@@ -21,6 +21,12 @@ pub(in crate::ide) struct Welcome {
     animate_drop: bool,
 }
 
+fn pick_folder(language: Language) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(language.text(Text::OpenFolder))
+        .pick_folder()
+}
+
 impl Welcome {
     pub(in crate::ide) fn prepare_drop(
         &mut self,
@@ -40,12 +46,12 @@ impl Welcome {
         Some(ProjectAction::Open(vec![path]))
     }
 
+    pub(in crate::ide) fn pick(&mut self, ctx: &egui::Context, language: Language) {
+        self.picker.start(ctx, move || pick_folder(language));
+    }
+
     pub(super) fn show(&mut self, ui: &mut Ui, language: Language, recent: &[PathBuf]) -> Option<ProjectAction> {
-        self.show_with(ui, language, recent, move || {
-            rfd::FileDialog::new()
-                .set_title(language.text(Text::OpenFolder))
-                .pick_folder()
-        })
+        self.show_with(ui, language, recent, move || pick_folder(language))
     }
 
     fn show_with(

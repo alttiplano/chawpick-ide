@@ -19,6 +19,14 @@ pub(super) struct Closing {
 }
 
 impl Editor {
+    pub(in crate::app) fn can_request_exit(&mut self, exit: &Exit) -> bool {
+        // Session expiry supersedes pending tab and workspace decisions.
+        if matches!(exit, Exit::Expired) {
+            self.closing = None;
+        }
+        self.closing.is_none()
+    }
+
     pub(in crate::app) fn protected(&self) -> bool {
         self.closing.is_some()
             || self.waiting_for_files()
@@ -217,6 +225,9 @@ mod tests {
             e.documents.active_mut().unwrap().replace(0..0, "edit");
         }
         let id = e.documents.active().unwrap().id();
+        e.request_exit(Exit::Project(ProjectAction::Close));
+        assert!(e.decide(Text::Cancel).is_none());
+        assert!(e.closing.is_none() && e.protected());
         e.request_exit(Exit::Project(ProjectAction::CloseTab(id, None)));
         assert!(matches!(e.decide(Text::EditorDiscard), Some(Exit::Project(_))));
         e.request_exit(Exit::Restart);

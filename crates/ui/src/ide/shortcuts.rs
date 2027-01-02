@@ -1,14 +1,8 @@
+use super::components::terminal_surface;
 use app_i18n::{Language, Text};
 use app_preferences::{Binding, Controls, Shortcut};
 use app_project::EditKind;
 use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Ui};
-
-// Delete is a fixed workspace command outside the character-based shortcut store.
-pub(super) const CLOSE_PROJECT: &str = if cfg!(target_os = "macos") {
-    "⌘+Delete"
-} else {
-    "Ctrl+Delete"
-};
 
 fn close_chord(key: Key, modifiers: Modifiers, mac: bool) -> bool {
     !modifiers.alt
@@ -29,21 +23,40 @@ pub(super) enum Workspace {
 
 // winit can emit text immediately after an Alt keypress. Consume the pair
 // only when the shortcut was handled, including automatic repeats.
-fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
-    let mut skip_text = false;
+pub(super) fn retain_unhandled(events: &mut Vec<Event>, mut keep: impl FnMut(&Event) -> bool) {
+    let mut handled = None;
     events.retain(|event| {
-        if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
+        if let Some((key, layout_text)) = handled.take()
+            && let Event::Text(text) = event
+            && (layout_text || text.eq_ignore_ascii_case(key))
+        {
             return false;
         }
         let retained = keep(event);
-        skip_text = !retained
-            && matches!(event, Event::Key { modifiers, .. }
-            if modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd);
+        if !retained
+            && let Event::Key {
+                key,
+                modifiers,
+                physical_key,
+                pressed: true,
+                ..
+            } = event
+        {
+            let alt = modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd;
+            if !matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+                // The physical backquote can produce a different character on each layout.
+                let backquote = physical_key.unwrap_or(*key) == Key::Backtick;
+                handled = Some((key.symbol_or_name(), alt || backquote));
+            }
+        }
         retained
     });
 }
 
 pub(super) fn workspace(ctx: &Context, project_open: bool) -> Option<Workspace> {
+    if terminal_surface::focused(ctx) {
+        return None;
+    }
     ctx.input_mut(|input| {
         let mut action = None;
         retain_unhandled(&mut input.events, |event| {
@@ -97,19 +110,52 @@ pub(super) struct Triggered {
 }
 
 pub(super) fn pressed(ctx: &Context, controls: &Controls, start_menu_open: bool) -> Option<Triggered> {
-    if eframe::egui::Popup::is_any_open(ctx) || ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some())
-    {
+    if eframe::egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return None;
     }
-    take(ctx, controls, start_menu_open)
+    let scope = if start_menu_open {
+        Scope::StartMenu
+    } else {
+        Scope::Workspace
+    };
+    take(ctx, controls, scope)
 }
 
 pub(super) fn start_menu_pressed(ctx: &Context, controls: &Controls) -> bool {
-    take(ctx, controls, true).is_some()
+    take(ctx, controls, Scope::StartMenu).is_some()
 }
 
-fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Triggered> {
-    ctx.input_mut(|input| {
+pub(super) fn consume_held(ctx: &Context, controls: &Controls) {
+    take(ctx, controls, Scope::HeldOnly);
+}
+
+enum Scope {
+    Workspace,
+    StartMenu,
+    HeldOnly,
+}
+
+fn take(ctx: &Context, controls: &Controls, scope: Scope) -> Option<Triggered> {
+    let terminal = terminal_surface::focused_target(ctx);
+    let editing = ctx.text_edit_focused();
+    let allowed = |binding: Binding| {
+        !matches!(binding, Binding::Git(_))
+            && match scope {
+                Scope::HeldOnly => false,
+                Scope::StartMenu => binding == Binding::StartMenu,
+                Scope::Workspace => {
+                    binding.is_global()
+                        || (terminal.is_none() && !editing)
+                        || (terminal == Some(app_terminal::Target::Shell)
+                            && binding == Binding::Panel(app_preferences::Panel::Bottom))
+                }
+            }
+    };
+    // Track releases for terminal protocols and repeats while a wheel covers the focused field.
+    let id = eframe::egui::Id::unique("held-global-keys");
+    let mut held = ctx.data(|d| d.get_temp::<Vec<Key>>(id)).unwrap_or_default();
+    let was_held = !held.is_empty();
+    let result = ctx.input_mut(|input| {
         let mut triggered = None;
         // The pointer can already have moved between the shortcut and the end of this frame.
         let mut pointer = input.pointer.latest_pos().map(|pos| pos - input.pointer.delta());
@@ -117,6 +163,23 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             match e {
                 Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => pointer = Some(*pos),
                 Event::PointerGone => pointer = None,
+                Event::Key {
+                    key,
+                    physical_key,
+                    pressed,
+                    repeat,
+                    ..
+                } if !held.is_empty() => {
+                    let code = physical_key.unwrap_or(*key);
+                    if held.contains(&code) {
+                        if !repeat {
+                            held.retain(|k| *k != code);
+                        }
+                        if !pressed || *repeat {
+                            return false;
+                        }
+                    }
+                }
                 _ => {}
             }
             if let Event::Key {
@@ -128,8 +191,11 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             } = e
                 && let Some(shortcut) = app_settings::shortcut(*key, *physical_key, *modifiers)
                 && let Some(binding) = controls.lookup(shortcut)
-                && (!only_start_menu || binding == Binding::StartMenu)
+                && allowed(binding)
             {
+                if terminal.is_some() || matches!(binding, Binding::Wheel(_)) {
+                    held.push(physical_key.unwrap_or(*key));
+                }
                 if !repeat {
                     triggered.get_or_insert(Triggered {
                         binding,
@@ -143,7 +209,11 @@ fn take(ctx: &Context, controls: &Controls, only_start_menu: bool) -> Option<Tri
             true
         });
         triggered
-    })
+    });
+    if was_held || !held.is_empty() {
+        ctx.data_mut(|d| d.insert_temp(id, held));
+    }
+    result
 }
 
 #[cfg(test)]
@@ -166,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn backquote_respects_text_input_and_only_the_toggle_runs_inside_the_menu() {
+    fn backquote_follows_the_binding_in_text_fields_and_only_the_launcher_runs_inside_the_menu() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         let mut controls = Controls::default();
         let ctrl = Shortcut {
@@ -195,14 +265,21 @@ mod tests {
             assert!(pressed(ui.ctx(), &controls, true).is_none());
             ui.text_edit_singleline(&mut String::new()).request_focus();
         });
-        window.frame(
-            event(app_window::test_support::PRIMARY_MODIFIER | Modifiers::ALT),
-            |ui| {
+        let primary = app_window::test_support::PRIMARY_MODIFIER;
+        let mut draft = String::from("draft");
+        for (modifiers, bindings, expected) in [
+            (primary, &controls, None),
+            (primary, &Controls::default(), Some(Binding::ToggleMode)),
+            (primary | Modifiers::ALT, &controls, Some(Binding::StartMenu)),
+        ] {
+            window.frame(event(modifiers), |ui| {
                 assert!(ui.ctx().text_edit_focused());
-                assert!(pressed(ui.ctx(), &controls, false).is_none());
-                assert!(ui.input(|i| i.key_pressed(Key::Quote)));
-            },
-        );
+                assert_eq!(pressed(ui.ctx(), bindings, false).map(|t| t.binding), expected);
+                assert_eq!(ui.input(|i| i.key_pressed(Key::Quote)), expected.is_none());
+                ui.text_edit_singleline(&mut draft);
+            });
+        }
+        assert_eq!(draft, "draft");
     }
 
     #[test]
@@ -217,6 +294,10 @@ mod tests {
             repeat: false,
         };
         for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
+            controls.set_shortcut(
+                Binding::Explorer(tab),
+                app_settings::shortcut(key, None, Modifiers::ALT),
+            );
             let events = vec![
                 press(key, Modifiers::ALT),
                 Event::Text(key.symbol_or_name().into()),
@@ -276,8 +357,8 @@ mod tests {
         assert_eq!(draw(Key::Backtick, primary), Some(Binding::ToggleMode));
         assert_eq!(draw(Key::Backtick, primary), None);
         for (key, tab) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(ExplorerTab::ALL) {
-            assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Explorer(tab)));
-            assert_eq!(draw(key, Modifiers::ALT), None);
+            assert_eq!(draw(key, primary), Some(Binding::Explorer(tab)));
+            assert_eq!(draw(key, primary), None);
         }
         for (key, panel) in [Key::Q, Key::W, Key::E].into_iter().zip(Panel::ALL) {
             assert_eq!(draw(key, Modifiers::ALT), Some(Binding::Panel(panel)));

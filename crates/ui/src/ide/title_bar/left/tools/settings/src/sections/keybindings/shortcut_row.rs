@@ -3,13 +3,16 @@ use crate::components::icon;
 use app_design::motion::MotionPreference;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
-use app_preferences::{Shortcut, ShortcutIssue};
+use app_preferences::{Binding, Shortcut, ShortcutIssue};
 use egui::{Align2, FontId, Rect, Role, Sense, Shape, StrokeKind, Ui, WidgetInfo, epaint, vec2};
 
 pub(super) struct Capture<'a> {
+    pub customized: bool,
     pub rejected: Option<&'a Rejection>,
     pub motion: MotionPreference,
 }
+
+const BACKSPACE_WIDTH: f32 = 354.;
 
 fn message(issue: ShortcutIssue) -> (Text, Text) {
     match issue {
@@ -25,7 +28,7 @@ pub(super) fn show(
     label: Text,
     title: &str,
     value: Option<Shortcut>,
-    customized: bool,
+    binding: Binding,
     capture: Option<Capture<'_>>,
 ) -> (egui::Response, bool, bool) {
     let recording = capture.is_some();
@@ -37,7 +40,9 @@ pub(super) fn show(
     };
     let p = Palette::of(ui.ctx());
     let accent = Accent::of(ui.ctx());
-    let shortcut_width = if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
+    let shortcut_width = if value.is_some_and(|k| k.key == Shortcut::BACKSPACE) {
+        BACKSPACE_WIDTH
+    } else if value.is_some_and(|k| k.ctrl && k.alt && k.shift) {
         288.
     } else {
         220.
@@ -105,7 +110,7 @@ pub(super) fn show(
         app_design::components::paint_pencil_icon(painter, pen, ink);
     }
     let mut end = pen - vec2(23., 0.);
-    if recording && customized {
+    if capture.as_ref().is_some_and(|c| c.customized) {
         let label = lang.text(Text::ResetShortcut);
         let font = FontId::proportional(13.);
         let text = painter.layout_no_wrap(label.into(), font, p.foreground);
@@ -151,7 +156,7 @@ pub(super) fn show(
             p.muted,
         );
     } else if let Some(key) = value {
-        paint_keycaps(ui, key, end);
+        paint_keycaps(ui, key, end, binding.is_global() && issue.is_none(), &button, lang);
     }
     // Keep the original row geometry even if the preview has more modifiers.
     let title_start = start + vec2(20., 0.);
@@ -187,6 +192,7 @@ fn warning(ui: &Ui, button: &egui::Response, description: &str, capture: Option<
     let Some(Capture {
         rejected: Some(rejected),
         motion,
+        ..
     }) = capture
     else {
         button.clone().on_hover_text(description);
@@ -205,9 +211,49 @@ fn warning(ui: &Ui, button: &egui::Response, description: &str, capture: Option<
     p.foreground.lerp_to_gamma(p.danger, t)
 }
 
-fn paint_keycaps(ui: &Ui, key: Shortcut, end: egui::Pos2) {
+fn paint_keycaps(ui: &Ui, key: Shortcut, end: egui::Pos2, global: bool, button: &egui::Response, lang: Language) {
     let mut buf = [0; 4];
-    paint_keys(ui, key.key.encode_utf8(&mut buf), key.modifiers(), end);
+    let name = if key.key == Shortcut::BACKSPACE && button.rect.width() < BACKSPACE_WIDTH {
+        "Bksp"
+    } else {
+        key.key_name(&mut buf)
+    };
+    let caps = paint_keys(ui, name, key.modifiers(), end);
+    if !global {
+        return;
+    }
+    let hint = lang.text(Text::GlobalShortcutHint);
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_description(hint));
+    let bounds = caps.expand2(vec2(5., 3.));
+    if ui.is_rect_visible(bounds) {
+        global_corners(ui.painter(), bounds, Accent::of(ui.ctx()));
+        if button.hovered() && ui.rect_contains_pointer(bounds) {
+            button.clone().on_hover_text(hint);
+        }
+    }
+}
+
+fn global_corners(painter: &egui::Painter, rect: Rect, accent: egui::Color32) {
+    for (corner, x, y) in [
+        (rect.left_top(), 1., 1.),
+        (rect.right_top(), -1., 1.),
+        (rect.left_bottom(), 1., -1.),
+        (rect.right_bottom(), -1., -1.),
+    ] {
+        let at = |u: f32, v: f32| corner + vec2(u * x, v * y);
+        painter.add(Shape::line(
+            vec![
+                at(5.5, 0.),
+                at(2.5, 0.),
+                at(1.25, 0.33),
+                at(0.33, 1.25),
+                at(0., 2.5),
+                at(0., 5.5),
+            ],
+            (1.5, accent),
+        ));
+    }
 }
 
 pub(super) fn paint_keys<'a>(
@@ -215,7 +261,8 @@ pub(super) fn paint_keys<'a>(
     key: &'a str,
     modifiers: impl DoubleEndedIterator<Item = &'a str>,
     mut end: egui::Pos2,
-) {
+) -> Rect {
+    let mut bounds = Rect::NOTHING;
     let painter = ui.painter();
     let p = Palette::of(ui.ctx());
     for (i, part) in std::iter::once(key).chain(modifiers.rev()).enumerate() {
@@ -244,14 +291,97 @@ pub(super) fn paint_keys<'a>(
             FontId::monospace(13.5),
             p.foreground,
         );
+        bounds = bounds.union(cap);
         end.x -= width;
     }
+    bounds
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use app_window::test_support::Window;
+
+    #[test]
+    fn global_corners_follow_the_active_accent_and_wrap_only_assigned_keys() {
+        use app_preferences::{Controls, ExplorerTab, Panel};
+        use app_window::test_support::find;
+        let mut window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        let mode = Some(Controls::DEFAULT_TOGGLE_MODE);
+        let menu = Some(Controls::DEFAULT_START_MENU);
+        let reserved = Some(Shortcut {
+            key: 'W',
+            ..Controls::DEFAULT_TOGGLE_MODE
+        });
+        for (size, theme, width) in [
+            (app_window::MIN_SIZE, egui::Theme::Light, 300.),
+            (app_window::INITIAL_SIZE, egui::Theme::Dark, 760.),
+        ] {
+            window.resize(size, 1., 1.);
+            window.set_theme(theme);
+            for accent in Accent::ALL {
+                accent.apply(window.context());
+                for (binding, value, recording, marked) in [
+                    (Binding::ToggleMode, mode, false, true),
+                    (Binding::StartMenu, menu, false, true),
+                    (Binding::GitReset, Some(Controls::DEFAULT_GIT_RESET), false, true),
+                    (
+                        Binding::Explorer(ExplorerTab::Files),
+                        Controls::default_explorer()[0],
+                        false,
+                        true,
+                    ),
+                    (Binding::Wheel(2), menu, false, true),
+                    (Binding::Panel(Panel::Bottom), mode, false, false),
+                    (Binding::Wheel(2), None, false, false),
+                    (Binding::ToggleMode, reserved, false, false),
+                    (Binding::ToggleMode, mode, true, false),
+                ] {
+                    let lang = Language::English;
+                    let title = lang.text(Text::ToggleMode);
+                    let out = window.run(vec![], |ui| {
+                        ui.set_width(width);
+                        show(
+                            ui,
+                            lang,
+                            Text::ToggleMode,
+                            title,
+                            value,
+                            binding,
+                            recording.then_some(Capture {
+                                customized: false,
+                                rejected: None,
+                                motion: MotionPreference::Reduced,
+                            }),
+                        );
+                    });
+                    let row = find(&out.widgets, title);
+                    let mut caps = Rect::NOTHING;
+                    let mut corners = Rect::NOTHING;
+                    let mut count = 0;
+                    for item in &out.shapes {
+                        match &item.shape {
+                            Shape::Rect(r) if r.rect.height() == 26. => caps = caps.union(r.rect),
+                            Shape::Path(path) if path.stroke.color == epaint::ColorMode::Solid(accent.color(theme)) => {
+                                corners = corners.union(Rect::from_points(&path.points));
+                                count += 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert_eq!(count, if marked { 4 } else { 0 });
+                    assert_eq!(
+                        row.description.as_deref() == Some(lang.text(Text::GlobalShortcutHint)),
+                        marked
+                    );
+                    if marked {
+                        assert!(row.rect.contains_rect(corners));
+                        assert_eq!(corners, caps.expand2(vec2(5., 3.)));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn pencil_uses_accent_on_hover_and_disappears_during_capture() {
@@ -268,8 +398,9 @@ mod tests {
                         Text::ToggleLeft,
                         Language::English.text(Text::ToggleLeft),
                         None,
-                        false,
+                        Binding::Panel(app_preferences::Panel::Left),
                         recording.then_some(Capture {
+                            customized: false,
                             rejected: None,
                             motion: MotionPreference::Reduced,
                         }),
@@ -319,8 +450,9 @@ mod tests {
                         Text::ToggleLeft,
                         Language::English.text(Text::ToggleLeft),
                         None,
-                        false,
+                        Binding::Panel(app_preferences::Panel::Left),
                         recording.then_some(Capture {
+                            customized: false,
                             rejected: None,
                             motion: MotionPreference::Reduced,
                         }),
@@ -365,8 +497,9 @@ mod warning_tests {
                                 Text::ToggleLeft,
                                 title,
                                 None,
-                                true,
+                                Binding::Panel(app_preferences::Panel::Left),
                                 Some(Capture {
+                                    customized: true,
                                     rejected,
                                     motion: MotionPreference::Reduced,
                                 }),
@@ -377,7 +510,7 @@ mod warning_tests {
                                 Text::ToggleBottom,
                                 lang.text(Text::ToggleBottom),
                                 None,
-                                false,
+                                Binding::Panel(app_preferences::Panel::Bottom),
                                 None,
                             );
                         })

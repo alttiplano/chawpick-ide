@@ -16,6 +16,8 @@ fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
             Binding::Panel(Panel::Bottom) => (Text::ShortcutPanels, Text::ToggleBottom),
             Binding::Panel(Panel::Right) => (Text::ShortcutPanels, Text::ToggleRight),
             Binding::Wheel(_) => (Text::ShortcutWheels, Text::Wheel),
+            Binding::Git(action) => (Text::GitPanelShortcuts, action.title()),
+            Binding::GitReset => (Text::ExplorerSourceControl, Text::GitResetShortcut),
             Binding::StartMenu => (Text::MiniApps, Text::ToggleStartMenu),
         };
         (group, binding, label)
@@ -25,7 +27,7 @@ fn rows(wheels: usize) -> impl Iterator<Item = (Text, Binding, Text)> {
 fn includes(view: &View<'_>, query: &str, (group, binding, label): (Text, Binding, Text)) -> bool {
     let lang = view.language;
     if query.is_empty()
-        || lang.text(Text::GlobalKeys).to_lowercase().contains(query)
+        || (!matches!(binding, Binding::Git(_)) && lang.text(Text::GlobalKeys).to_lowercase().contains(query))
         || lang.text(group).to_lowercase().contains(query)
     {
         return true;

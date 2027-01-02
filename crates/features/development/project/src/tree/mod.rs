@@ -9,6 +9,7 @@ pub(crate) use ignore_rules::Rules;
 pub(crate) use loading::Listing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
@@ -72,12 +73,15 @@ pub struct Tree {
     pub(crate) explorer: Arc<crate::ExplorerState>,
     root: Node,
     path: PathBuf,
+    directory: Option<Arc<File>>,
     listings: HashMap<u64, Listing>,
     branches: HashMap<NodeId, Branch>,
     revision: u64,
     generation: u64,
     pub(crate) stale: bool,
     external: u64,
+    content_revision: u64,
+    changed_paths: Option<HashSet<PathBuf>>,
     moves: Vec<(PathBuf, PathBuf)>,
     pub(crate) progress: Option<std::sync::Arc<crate::operations::Progress>>,
     pub(crate) transfer: Option<Result<crate::TransferResult, crate::TransferError>>,
@@ -89,6 +93,9 @@ impl Tree {
         if !path.metadata()?.is_dir() {
             return Err(OpenError::ChooseOneFolder);
         }
+        // Pin the original folder before listing it. Callers launching processes
+        // can reject path replacements without doing filesystem I/O on the UI.
+        let directory = root_directory(path).ok().map(Arc::new);
         let listing = Listing::read(path, path.to_owned(), owner)?;
         let id = NodeId {
             listing: listing.id,
@@ -103,12 +110,15 @@ impl Tree {
                 ignored: false,
             },
             path: path.to_owned(),
+            directory,
             listings: HashMap::from([(listing.id, listing)]),
             branches: HashMap::from([(id, Branch::Loaded(id.listing))]),
             revision: 0,
             generation: id.listing,
             stale: false,
             external: 0,
+            content_revision: 0,
+            changed_paths: None,
             moves: Vec::new(),
             progress: None,
             transfer: None,
@@ -217,8 +227,21 @@ impl Tree {
         &self.root
     }
 
+    /// Captured by the listing worker. No filesystem access during drawing.
+    pub fn directory_id(&self) -> Option<DirectoryId> {
+        let Branch::Loaded(key) = self.branches.get(&self.root.id)? else {
+            return None;
+        };
+        self.listings.get(key)?.identity
+    }
+
     pub fn root_path(&self) -> &Path {
         &self.path
+    }
+
+    /// A directory handle for this listing, when available on the host.
+    pub fn root_directory(&self) -> Option<Arc<File>> {
+        self.directory.clone()
     }
 
     /// Compare within one generation to detect changes without walking loaded branches.
@@ -287,4 +310,43 @@ impl Tree {
         };
         self.revision += 1;
     }
+}
+
+pub type DirectoryId = (u64, u64, Option<std::time::SystemTime>);
+
+pub(crate) fn directory_id(path: &Path) -> Option<DirectoryId> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    let (volume, index) = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
+    };
+    #[cfg(windows)]
+    let (volume, index) = {
+        let file = root_directory(path).ok()?;
+        let info = winapi_util::file::information(&file).ok()?;
+        if info.file_attributes() & 0x400 != 0 {
+            return None;
+        }
+        (info.volume_serial_number(), info.file_index())
+    };
+    (index != 0).then(|| (volume, index, meta.created().ok()))
+}
+
+fn root_directory(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::DIRECTORY.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    options.read(true).open(path)
 }

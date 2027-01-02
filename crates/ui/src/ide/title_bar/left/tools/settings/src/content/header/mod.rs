@@ -63,7 +63,7 @@ fn reset_button(ui: &mut Ui, lang: Language, compact: bool, can_reset: bool) -> 
     let response = control.interact(button, control.scope_id().with("button"), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), reset));
     let ink = if !can_reset {
-        palette.muted
+        crate::components::disabled_reset_color(palette)
     } else if response.hovered() || response.has_focus() {
         Accent::of(ui.ctx())
     } else {

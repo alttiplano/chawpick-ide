@@ -209,6 +209,7 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     let mut session = open(dir.path());
     let mut view = ProjectView::default();
     let window = Window::new(vec2(220., 400.), 1., 1.);
+    window.set_theme(egui::Theme::Dark);
     let draw = |view: &mut ProjectView, session: &Session, events| {
         let tree = session.tree().unwrap();
         let mut action = None;
@@ -225,13 +226,25 @@ fn pointer_and_arrows_follow_the_selected_branch_and_live_accent() {
     draw(&mut view, &session, pointer(pos, Some(true)));
     let id = draw(&mut view, &session, pointer(pos, Some(false))).1.unwrap();
     finish(&mut session, Some(id));
+    let check_selected = |out: &crate::test_support::Output, name: &str| {
+        assert!(out.shapes.iter().any(|item| matches!(&item.shape,
+            egui::Shape::Text(text) if text.galley.text() == name
+                && text.galley.job.sections[0].format.color == egui::Color32::from_rgb(245, 240, 235)
+        )));
+    };
+    check_selected(&draw(&mut view, &session, vec![]).0, "branch");
     draw(&mut view, &session, press(egui::Key::ArrowRight));
     assert_eq!(view.selected, Some(2));
     for accent in Accent::ALL {
         accent.apply(window.context());
         let out = draw(&mut view, &session, vec![]).0;
         let selected = find(&out.widgets, "文件.d.ts").rect;
+        check_selected(&out, "文件.d.ts");
         let color = Accent::of(window.context());
+        let fill = crate::ide::panels::selection_fill(window.context());
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.rect.contains(selected.center()) && r.fill == fill
+        )));
         assert!(out.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Path(p) if p.stroke.color==egui::epaint::ColorMode::Solid(color) && p.points.last().is_some_and(|point|point.y==selected.center().y))));
     }
     draw(&mut view, &session, press(egui::Key::ArrowLeft));
@@ -263,6 +276,7 @@ fn scrolling_reuses_rows_and_keeps_the_selection_across_panel_changes() {
                 Language::English,
                 app_preferences::Mode::Code,
                 session.tree(),
+                &mut Default::default(),
                 &mut Default::default(),
             ) {
                 load = Some(id);
@@ -331,16 +345,44 @@ fn measure_explorer_scroll() {
     for n in 0..10000 {
         std::fs::write(folder.join(format!("module{n}.rs")), []).unwrap();
     }
+    let mut git = super::super::GitView::default();
+    let root = dir.path().to_owned();
+    let data = app_git::Snapshot {
+        repository: app_git::Repository {
+            root: root.clone(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: None,
+        branch: Some("main".into()),
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: (0..10000)
+            .map(|n| app_git::Change {
+                path: format!("branch/module{n}.rs").into(),
+                original: None,
+                index_entry: vec![],
+                index: '.',
+                worktree: '?',
+                conflict: false,
+            })
+            .collect(),
+    };
+    let start = Instant::now();
     let mut session = open(dir.path());
     let mut view = ProjectView::default();
     let tree = session.tree().unwrap();
+    git.replace(Ok(data));
     view.set_root(Some(tree.root().id()));
+    view.indicators = git.indicators.clone();
     view.sync(tree);
     let id = view.activate(tree, 1).unwrap();
     finish(&mut session, Some(id));
     let tree = session.tree().unwrap();
     view.sync(tree);
     assert_eq!(view.rows.len(), 10002);
+    eprintln!("open {:?}", start.elapsed());
     let mut cached = Vec::new();
     for _ in 0..30 {
         view.activate(tree, 1);
@@ -355,7 +397,7 @@ fn measure_explorer_scroll() {
     let mut icons = Default::default();
     let mut frame = |view: &mut ProjectView, time: f64| {
         let out = window.run_at(time, vec![], |ui| {
-            bar.show(ui, Language::English, [None; 3]);
+            bar.show(ui, Language::English, [None; 3], 10000);
             view.panel(ui, Language::English, Some(tree), &mut icons);
         });
         assert!(out.widgets.len() < 60);
@@ -363,6 +405,7 @@ fn measure_explorer_scroll() {
     };
     frame(&mut view, 0.);
     let updates = view.updates;
+    std::thread::sleep(Duration::from_secs(2));
     let mut samples = Vec::new();
     let start = Instant::now();
     for n in 1..=1800 {
@@ -999,6 +1042,7 @@ fn new_window_restores_selection_and_fractional_scroll_after_rows_move() {
                 app_preferences::Mode::Code,
                 session.tree(),
                 &mut Default::default(),
+                &mut Default::default(),
             ) {
                 load = Some(id);
             }
@@ -1120,6 +1164,7 @@ fn reveal_loads_each_missing_ancestor_on_either_side_without_opening_the_file() 
                     app_preferences::Mode::Code,
                     project.tree(),
                     &mut icons,
+                    &mut Default::default(),
                 ) {
                     Some(ProjectAction::LoadChildren(id)) => load = Some(id),
                     None => {}
@@ -1350,7 +1395,7 @@ fn ignored_names_use_muted_text_in_both_themes() {
         });
         let palette = Palette::of(window.context());
         let (ignored, normal) = match theme {
-            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(223, 220, 217)),
+            egui::Theme::Dark => (egui::Color32::from_gray(128), egui::Color32::from_rgb(246, 245, 243)),
             egui::Theme::Light => (palette.muted, palette.foreground),
         };
         for (name, color) in [("node_modules", ignored), (".gitignore", normal)] {
@@ -1360,4 +1405,149 @@ fn ignored_names_use_muted_text_in_both_themes() {
             )));
         }
     }
+}
+
+#[test]
+fn git_metadata_is_hidden_across_expansion_keyboard_navigation_and_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::create_dir(root.join(".github")).unwrap();
+    std::fs::write(root.join(".github/.git"), []).unwrap();
+    std::fs::write(root.join(".gitignore"), []).unwrap();
+    std::fs::write(root.join(".env"), []).unwrap();
+    let mut session = open(root);
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    let mut view = ProjectView::default();
+    let draw = |view: &mut ProjectView, session: &Session, events| {
+        let tree = session.tree().unwrap();
+        let mut load = None;
+        let widgets = window.frame(events, |ui| {
+            view.set_root(Some(tree.root().id()));
+            load = load.or(view.show(ui, Language::English, tree, &mut Default::default()));
+        });
+        assert!(!widgets.iter().any(|w| w.text == ".git"));
+        (widgets, load)
+    };
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    for name in [".github", ".gitignore", ".env"] {
+        find(&widgets, name);
+    }
+    draw(&mut view, &session, press(egui::Key::Tab));
+    draw(&mut view, &session, press(egui::Key::ArrowDown));
+    let (_, load) = draw(&mut view, &session, press(egui::Key::ArrowRight));
+    let id = load.unwrap();
+    assert_eq!(session.tree().unwrap().node(id).unwrap().name(), ".github");
+    finish(&mut session, Some(id));
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    find(&widgets, Language::English.text(Text::EmptyFolder));
+    draw(&mut view, &session, press(egui::Key::ArrowRight));
+    assert_eq!(view.selected, Some(1));
+    finish(&mut session, None);
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    find(&widgets, ".github");
+    assert!(root.join(".git").is_dir() && root.join(".github/.git").is_file());
+}
+
+#[test]
+fn git_status_contrast_covers_hover_and_every_selection_accent() {
+    use crate::test_support::contrast;
+    use app_design::theme::GitColor;
+
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let bg = palette.background;
+        for role in [
+            GitColor::Added,
+            GitColor::Modified,
+            GitColor::Renamed,
+            GitColor::Deleted,
+        ] {
+            let normal = role.color(theme, false);
+            assert!(contrast(normal, bg) >= 4.5);
+            assert!(contrast(normal, bg.blend(palette.control_hover)) >= 4.5);
+            for accent in Accent::ALL {
+                accent.apply(window.context());
+                let selection = bg.blend(crate::ide::panels::selection_fill(window.context()));
+                let ink = role.color(theme, true);
+                assert!(
+                    contrast(ink, selection) >= 4.5,
+                    "{theme:?} {accent:?} {ink:?} on {selection:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("folded")).unwrap();
+    std::fs::write(dir.path().join("a.rs"), []).unwrap();
+    std::fs::write(dir.path().join("clean"), []).unwrap();
+    std::fs::write(dir.path().join("folded/other"), []).unwrap();
+    let mut session = open(dir.path());
+    let folded = session.tree().unwrap().find_path(&dir.path().join("folded")).unwrap();
+    finish(&mut session, Some(folded));
+    let tree = session.tree().unwrap();
+    let root = tree.root_path();
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    let mut explorer = super::super::Explorer::default();
+    explorer.select(super::super::View::Files);
+    let draw = |ex: &mut super::super::Explorer| {
+        window.run(vec![], |ui| {
+            ex.show(ui, Language::English, Some(tree), &mut Default::default());
+        })
+    };
+    explorer.git.replace(Ok(app_git::Snapshot {
+        repository: app_git::Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: None,
+        branch: None,
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: [("a.rs", 'A', 'M'), ("folded/other", '.', '?')]
+            .map(|(path, index, worktree)| app_git::Change {
+                path: path.into(),
+                index,
+                worktree,
+                original: None,
+                index_entry: vec![],
+                conflict: false,
+            })
+            .into(),
+    }));
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        window.set_theme(theme);
+        for expanded in [false, true] {
+            let output = draw(&mut explorer);
+            let widgets = &output.widgets;
+            find(widgets, "clean");
+            find(widgets, "a.rs · Index: A · Working tree: M");
+            let folder = find(widgets, "folded · Changes").rect;
+            find(widgets, &tree.root().name().to_string_lossy());
+            assert_eq!(widgets.iter().any(|w| w.text == "other · Untracked"), expanded);
+            let dot = app_design::theme::GitColor::Added
+                .color(theme, false)
+                .gamma_multiply(0.55);
+            let dots = output.shapes.iter().filter(|shape| {
+                matches!(&shape.shape,
+                    egui::Shape::Circle(c) if c.radius == 3. && c.fill == dot && folder.contains(c.center)
+                )
+            });
+            assert_eq!(dots.count(), 1);
+            assert!(explorer.git.files && !explorer.git.visible);
+            explorer.project.toggle(tree, 1);
+        }
+    }
+    explorer.git.replace(Err(app_git::Error::NoRepository));
+    let widgets = draw(&mut explorer).widgets;
+    find(&widgets, "folded");
+    find(&widgets, "a.rs");
 }
