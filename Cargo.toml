@@ -35,7 +35,7 @@ smithay-clipboard = { path = "crates/shared/window/vendor/smithay-clipboard" }
 
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
 [workspace.package]
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 rust-version = "1.96"
 license = "GPL-3.0-or-later"
