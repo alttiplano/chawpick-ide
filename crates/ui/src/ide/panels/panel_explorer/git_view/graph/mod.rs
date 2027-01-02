@@ -1,9 +1,10 @@
+use super::super::section_header;
 mod details;
 mod lanes;
 mod paint;
 use app_git::history::{Commit, Page};
 use app_i18n::{Language, Text};
-use eframe::egui::{self, Button, RichText, ScrollArea, Ui};
+use eframe::egui::{self, ScrollArea, Ui};
 
 #[derive(Default)]
 pub(crate) struct Graph {
@@ -15,6 +16,7 @@ pub(crate) struct Graph {
     pub(crate) failed: bool,
     pub(crate) detail: Option<String>,
     pub(crate) stats: Option<(String, Option<app_git::history::Stats>)>,
+    height: Option<f32>,
     top: bool,
     rows: Vec<(Commit, lanes::Row)>,
     lanes: lanes::Lanes,
@@ -25,9 +27,24 @@ pub(crate) struct Graph {
 }
 
 impl Graph {
+    pub(super) fn bounds(&self, ui: &Ui, area: egui::Rect) -> egui::Rect {
+        let header = section_header::height(ui);
+        let height = if self.expanded {
+            // Leave room for both section headers, a row each and a multiline draft.
+            let worktree = 4. * ui.spacing().interact_size.y.max(22.) + 122.;
+            let minimum = header + if self.failed { 56. } else { 32. };
+            let max = (area.height() - worktree).max(minimum);
+            self.height.unwrap_or(area.height() * 0.4).clamp(minimum, max)
+        } else {
+            header
+        };
+        area.with_min_y((area.bottom() - height).max(area.top()))
+    }
+
     pub(crate) fn clear(&mut self) {
         *self = Self {
             expanded: self.expanded,
+            height: self.height,
             visible: self.visible,
             ..Default::default()
         };
@@ -50,27 +67,38 @@ impl Graph {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, lang: Language) {
-        super::super::divider(ui);
-        ui.horizontal(|ui| {
-            let marker = if self.expanded { "⌄" } else { "›" };
-            let title = lang.text(Text::GitGraph);
-            let toggle = ui.add(Button::new(RichText::new(format!("{marker}  {title}")).strong()).frame(false));
-            toggle.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.expanded, title));
-            if toggle.clicked_by(egui::PointerButton::Primary) {
-                toggle.surrender_focus();
-            }
-            if toggle.clicked() {
-                self.expanded = !self.expanded;
-                ui.ctx().request_repaint();
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if details::menu(ui, lang) {
-                    self.expanded = true;
-                    self.reload = true;
-                    ui.ctx().request_repaint();
-                }
-            });
-        });
+        let area = ui.available_rect_before_wrap();
+        let head = area.with_max_y(area.top() + section_header::height(ui));
+        let header = section_header::show(
+            ui,
+            ui.scope_id().with("graph"),
+            head,
+            lang.text(Text::GitGraph),
+            self.expanded,
+            true,
+        );
+        if let Some(handle) = header.resize
+            && handle.dragged()
+        {
+            self.height = Some(area.height() - handle.drag_delta().y);
+            ui.ctx().request_repaint();
+        }
+        if header.toggle.clicked() {
+            self.expanded = !self.expanded;
+            ui.ctx().request_repaint();
+        }
+        let menu = egui::Rect::from_min_max(header.toggle.rect.right_top(), head.max);
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(menu)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        if details::menu(&mut actions, lang) {
+            self.expanded = true;
+            self.reload = true;
+            ui.ctx().request_repaint();
+        }
+        ui.advance_cursor_after_rect(head);
         self.visible = self.expanded;
         if !self.expanded {
             return;

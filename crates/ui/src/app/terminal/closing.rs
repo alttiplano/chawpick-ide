@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn cancel_then_confirm_only_the_affected_sessions() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_support::project_tempdir();
         let mut project = app_project::Session::default();
         super::super::tests::open(&mut project, root.path());
         let executor = Executor::new(1);
@@ -328,97 +328,117 @@ mod tests {
         {
             let window = Window::new(crate::MIN_SIZE, 1., 1.);
             window.set_theme(theme);
-            let ctx = window.context();
-            terminals.request_close(b, ctx);
-            let mut draw_one = |events| {
-                window.frame(events, |ui| {
-                    assert!(terminals.review(ui.ctx(), lang).is_none());
-                })
-            };
-            draw_one(vec![]);
-            let widgets = draw_one(vec![]);
-            let title = lang.text_with(Text::TerminalCloseTitle, &[("name", "missing 2")]);
-            let heading = find(&widgets, &title).rect;
-            let body = find(&widgets, lang.text(Text::TerminalCloseBody)).rect;
-            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
-            assert!(body.bottom() <= cancel.top());
-            assert!(body.bottom() - heading.top() <= 38., "{heading:?} {body:?}");
-            draw_one(press(egui::Key::Escape));
-            assert!(!terminals.prompting());
-            assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
-            let mut result = None;
-            let mut draw = |events| {
-                window.frame(events, |ui| {
-                    if let Some(exit) = terminals.review(ui.ctx(), lang) {
-                        result = Some(exit);
-                    }
-                })
-            };
-            draw(vec![]);
-            let widgets = draw(vec![]);
-            find(&widgets, "missing");
-            find(&widgets, "missing 2");
-            find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")]));
-            draw(press(egui::Key::Escape));
-            assert!(matches!(result, Some(Exit::CancelRestart)));
-            terminals.request_close(a, ctx);
-            assert!(terminals.prompting());
-            let window_exit = terminals.request_exit(Exit::Window, ctx);
-            assert!(matches!(window_exit, Some(Exit::Window)));
-            assert!(!terminals.prompting());
-            assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
-            assert!(terminals.request_exit(Exit::SignOut, ctx).is_none());
-            let mut result = None;
-            let mut draw = |events| {
-                window.frame(events, |ui| {
-                    if let Some(exit) = terminals.review(ui.ctx(), lang) {
-                        result = Some(exit);
-                    }
-                })
-            };
-            draw(vec![]);
-            let widgets = draw(vec![]);
-            let confirm = find(&widgets, lang.text(Text::TerminalConfirm)).rect;
-            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
-            let last = find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")])).rect;
-            assert!(last.bottom() < cancel.top());
-            assert!(cancel.right() < confirm.left());
-            assert_eq!(cancel.height(), app_design::theme::BUTTON_HEIGHT);
-            assert_eq!(cancel.y_range(), confirm.y_range());
-            assert!(window.screen().contains_rect(confirm));
-            for down in [true, false] {
-                draw(pointer(confirm.center(), Some(down)));
-            }
-            assert!(matches!(result, Some(Exit::Restart)));
-            let mut editor = crate::app::editor::Editor::new(&Executor::default(), || {});
-            let path = root.path().join("draft");
-            std::fs::write(&path, "original").unwrap();
-            let docs = editor.view(14).documents.unwrap();
-            docs.open(
-                path.clone(),
-                app_editor::Buffer::build(["original"], false, || false).unwrap(),
-                app_project::inspect(&path).unwrap().unwrap(),
-            );
-            docs.active_mut().unwrap().replace(0..0, "edit");
-            editor.request_exit(window_exit.unwrap());
-            let mut draw = |events| {
-                window.frame(events, |ui| {
-                    assert!(editor.dialogs(ui.ctx(), lang).is_none());
-                })
-            };
-            draw(vec![]);
-            let controls = draw(vec![]);
-            let cancel = find(&controls, lang.text(Text::Cancel)).rect.center();
-            for down in [true, false] {
-                draw(pointer(cancel, Some(down)));
-            }
-            assert!(editor.protected());
-            assert!(editor.can_request_exit(&Exit::Window));
-            assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+            let exit = review_close_prompts(&mut terminals, &window, lang, a, b);
+            cancel_editor_exit(&window, lang, root.path().join("draft"), exit);
             for id in [a, b, agent] {
                 assert_eq!(terminals.sessions.state(id), Some(State::Starting));
             }
         }
+        close_individual_sessions(&mut terminals, agent, a, b);
+        drop(release);
+        terminals.shutdown();
+    }
+
+    fn review_close_prompts(
+        terminals: &mut Terminals,
+        window: &Window,
+        lang: Language,
+        a: SessionId,
+        b: SessionId,
+    ) -> Exit {
+        let ctx = window.context();
+        terminals.request_close(b, ctx);
+        let mut draw_one = |events| {
+            window.frame(events, |ui| {
+                assert!(terminals.review(ui.ctx(), lang).is_none());
+            })
+        };
+        draw_one(vec![]);
+        let widgets = draw_one(vec![]);
+        let title = lang.text_with(Text::TerminalCloseTitle, &[("name", "missing 2")]);
+        let heading = find(&widgets, &title).rect;
+        let body = find(&widgets, lang.text(Text::TerminalCloseBody)).rect;
+        let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+        assert!(body.bottom() <= cancel.top());
+        assert!(body.bottom() - heading.top() <= 38., "{heading:?} {body:?}");
+        draw_one(press(egui::Key::Escape));
+        assert!(!terminals.prompting());
+        assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
+        let mut result = None;
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                if let Some(exit) = terminals.review(ui.ctx(), lang) {
+                    result = Some(exit);
+                }
+            })
+        };
+        draw(vec![]);
+        let widgets = draw(vec![]);
+        find(&widgets, "missing");
+        find(&widgets, "missing 2");
+        find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")]));
+        draw(press(egui::Key::Escape));
+        assert!(matches!(result, Some(Exit::CancelRestart)));
+        terminals.request_close(a, ctx);
+        assert!(terminals.prompting());
+        let window_exit = terminals.request_exit(Exit::Window, ctx);
+        assert!(matches!(window_exit, Some(Exit::Window)));
+        assert!(!terminals.prompting());
+        assert!(terminals.request_exit(Exit::Restart, ctx).is_none());
+        assert!(terminals.request_exit(Exit::SignOut, ctx).is_none());
+        let mut result = None;
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                if let Some(exit) = terminals.review(ui.ctx(), lang) {
+                    result = Some(exit);
+                }
+            })
+        };
+        draw(vec![]);
+        let widgets = draw(vec![]);
+        let confirm = find(&widgets, lang.text(Text::TerminalConfirm)).rect;
+        let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+        let last = find(&widgets, &lang.text_with(Text::AgentSessionTitle, &[("name", "Codex")])).rect;
+        assert!(last.bottom() < cancel.top());
+        assert!(cancel.right() < confirm.left());
+        assert_eq!(cancel.height(), app_design::theme::BUTTON_HEIGHT);
+        assert_eq!(cancel.y_range(), confirm.y_range());
+        assert!(window.screen().contains_rect(confirm));
+        for down in [true, false] {
+            draw(pointer(confirm.center(), Some(down)));
+        }
+        assert!(matches!(result, Some(Exit::Restart)));
+        window_exit.unwrap()
+    }
+
+    fn cancel_editor_exit(window: &Window, lang: Language, path: std::path::PathBuf, exit: Exit) {
+        let mut editor = crate::app::editor::Editor::new(&Executor::default(), || {});
+        std::fs::write(&path, "original").unwrap();
+        let docs = editor.view(14).documents.unwrap();
+        docs.open(
+            path.clone(),
+            app_editor::Buffer::build(["original"], false, || false).unwrap(),
+            app_project::inspect(&path).unwrap().unwrap(),
+        );
+        docs.active_mut().unwrap().replace(0..0, "edit");
+        editor.request_exit(exit);
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                assert!(editor.dialogs(ui.ctx(), lang).is_none());
+            })
+        };
+        draw(vec![]);
+        let controls = draw(vec![]);
+        let cancel = find(&controls, lang.text(Text::Cancel)).rect.center();
+        for down in [true, false] {
+            draw(pointer(cancel, Some(down)));
+        }
+        assert!(editor.protected());
+        assert!(editor.can_request_exit(&Exit::Window));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+    }
+
+    fn close_individual_sessions(terminals: &mut Terminals, agent: SessionId, a: SessionId, b: SessionId) {
         let ctx = egui::Context::default();
         terminals.request_close(agent, &ctx);
         terminals.resolve(false, true, &ctx);
@@ -449,7 +469,5 @@ mod tests {
             terminals.view.bottom.action,
             Some(crate::ide::TerminalAction::Hide)
         ));
-        drop(release);
-        terminals.shutdown();
     }
 }

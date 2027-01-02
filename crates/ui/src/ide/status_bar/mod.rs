@@ -92,16 +92,15 @@ impl StatusBar {
                     );
                     left.spacing_mut().item_spacing.x = 6.;
                     if let Some(data) = data {
+                        left.add_space(6.);
                         let width = (bar.width() * 0.25).min(192.);
                         left.scope(|ui| {
                             ui.set_max_width(width);
+                            ui.spacing_mut().item_spacing.x = 0.;
                             view.refresh |= view.picker.trigger(ui, language, data);
                         });
                     }
-                    view.refresh |= view
-                        .picker
-                        .remote
-                        .footer(&mut left, language, data.map(|d| d.as_ref()), view.busy);
+                    view.picker.remote.dialog(&mut left, language, data.map(|d| d.as_ref()));
                     view.cancel |= std::mem::take(&mut view.picker.remote.cancel);
                     let missing = matches!(view.status, Some(Err(app_git::Error::MissingGit)));
                     if missing {

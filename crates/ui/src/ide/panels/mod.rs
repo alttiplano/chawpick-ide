@@ -173,7 +173,7 @@ impl Panels {
                         terminal.code.show(
                             ui,
                             language,
-                            tree.is_some(),
+                            tree.map(app_project::Tree::root_path),
                             terminal.bottom.enabled,
                             terminal.bottom.typography,
                         )

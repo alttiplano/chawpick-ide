@@ -6,6 +6,18 @@
 <!-- --- -->
 
 ---
+## [0.0.5] - 2027-01-01
+
+### Open a project, edit code and push changes from Chawpick (Alpha)
+
+- **Projects** — Drop a folder onto the welcome screen or reopen a recent project. Create, rename, copy and move files in the explorer.
+- **Code editor** — Work across tabs with syntax highlighting, breadcrumbs and a minimap. Recover unsaved drafts when you reopen a project.
+- **Project search** — Search across files or browse TODO comments. Select a result to jump to the matching line in the editor.
+- **Git** — Initialize a repository, switch branches and review commit history. Stage changes, commit and push to a remote.
+- **Terminal** — Choose a shell and switch between terminal sessions in the bottom panel.
+- **CLI agents** — Launch a supported coding agent in the CODE panel. If its CLI is missing, you can approve installation from the IDE.
+
+---
 ## [0.0.4] - 2026-12-28
 
 ### Markdown notes, a customizable action wheel and Radar

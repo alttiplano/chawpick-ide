@@ -30,6 +30,7 @@ fn switching_roots_and_profiles_disconnects_old_workers() {
         c.bind(&mut view, next.and_then(|p| p.tree()));
         assert!(
             tx.send(Reading {
+                initial_branch: None,
                 version: None,
                 tracking: Vec::new(),
                 branches: None,
@@ -55,6 +56,7 @@ fn partial_coverage_allows_manual_retry_and_hidden_frames_do_nothing() {
     let (tx, rx) = mpsc::sync_channel(1);
     c.pending = Some(rx);
     tx.send(Reading {
+        initial_branch: None,
         version: None,
         tracking: Vec::new(),
         branches: None,
@@ -370,4 +372,41 @@ fn commit_and_push_can_only_open_options_once_and_never_replays_a_failed_send() 
         actions.extend(view.take_action(|_| false));
     }
     assert!(actions.is_empty());
+}
+
+mod index;
+mod initialize;
+
+#[test]
+fn reopening_after_interrupted_push_keeps_the_local_commit_and_waits_for_review() {
+    use app_git::remotes::{Job, Operation, Reply, Target};
+    let dir = project_tempdir();
+    let project = open(dir.path());
+    let root = project.tree().unwrap().root_path();
+    let mut coordinator = Coordinator::new(&Executor::default(), || {});
+    let mut view = GitView::default();
+    coordinator.bind(&mut view, project.tree());
+    let data = checkout(root, "topic");
+    let target = Target::active(&data, Operation::Push).unwrap();
+    view.replace(Ok(data));
+    view.hide();
+    let (tx, rx) = mpsc::sync_channel(1);
+    coordinator.writing = Some(rx);
+    tx.send(Completion {
+        reset_review: None,
+        reset: false,
+        publish: None,
+        remote: Some(Ok(Reply::PushUnknown)),
+        commit: false,
+        outcome: Ok(()),
+        status: Ok(GitStatus::prepare(checkout(root, "topic"), root)),
+    })
+    .unwrap();
+    coordinator.bind(&mut view, project.tree());
+    view.visible = true;
+    let data = view.status.as_ref().unwrap().as_ref().unwrap();
+    assert_eq!(Target::active(data, Operation::Push), Some(target.clone()));
+    assert!(view.take_action(|_| false).is_none());
+    view.picker.remote.begin(target.clone());
+    assert!(matches!(view.take_action(|_| false), Some(app_git::Action::Remote(job)) if *job == Job::Options(target)));
 }

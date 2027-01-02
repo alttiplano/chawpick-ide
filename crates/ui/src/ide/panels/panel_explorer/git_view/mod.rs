@@ -1,17 +1,17 @@
 mod changes;
 mod commit;
 mod graph;
+mod initialize;
+use initialize::Initialization;
 mod reset;
-use super::project_view::Indicators;
+mod shortcut;
+use super::project_view::{Indicators, Mark};
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
-use app_git::{
-    Action, Error, Snapshot,
-    remotes::{Operation, Target},
-};
+use app_git::{Action, Error, Snapshot, remotes::Job};
 use app_i18n::{Language, Text};
 use app_project::Tree;
-use eframe::egui::{Label, Ui};
+use eframe::egui::{self, Label, Ui};
 use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
@@ -21,10 +21,9 @@ pub(crate) struct GitStatus {
 }
 
 impl GitStatus {
-    // Build the ancestor map on the same worker as the status read.
+    // Build the file indicators on the same worker as the status read.
     pub(crate) fn prepare(snapshot: Snapshot, root: &Path) -> Self {
-        let mut indicators = Indicators::default();
-        indicators.update(Some(&snapshot), root);
+        let indicators = Indicators::new(&snapshot, root);
         Self {
             snapshot,
             indicators: Arc::new(indicators),
@@ -32,10 +31,18 @@ impl GitStatus {
     }
 }
 
+struct BatchWarning {
+    stage: bool,
+    partial: bool,
+    disk: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct GitView {
     pub(super) indicators: Arc<Indicators>,
     pub(crate) graph: graph::Graph,
+    initialization: Initialization,
+    shortcuts: shortcut::Shortcuts,
     changes: changes::Changes,
     composer: commit::Composer,
     reset: reset::Reset,
@@ -49,14 +56,69 @@ pub(crate) struct GitView {
     pub partial_watch: bool,
     pub status: Option<Result<Arc<Snapshot>, Error>>,
     pub busy: bool,
+    pub pushing: bool,
+    pub(in crate::ide) animate_push: bool,
     pub cancel: bool,
     pub notice: Option<Text>,
+    batch: Option<BatchWarning>,
     disk: Option<usize>,
     approved: bool,
     previous: Option<Arc<Snapshot>>,
 }
 
 impl GitView {
+    pub(in crate::ide) fn configure_shortcuts(&mut self, controls: Option<&app_preferences::Controls>, blocked: bool) {
+        if let Some(controls) = controls {
+            self.shortcuts.keys = controls.git;
+        }
+        self.shortcuts.blocked = blocked;
+    }
+
+    pub(super) fn track_focus(&mut self, ui: &Ui) {
+        // Pointer clicks on panel controls deliberately surrender keyboard focus.
+        let area = ui.available_rect_before_wrap();
+        if let Some(pos) = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+            self.shortcuts.active = area.contains(pos) && ui.rect_contains_pointer(area);
+        } else if let Some(id) = ui.memory(|m| m.focused()) {
+            self.shortcuts.active = ui
+                .ctx()
+                .read_response(id)
+                .is_some_and(|r| r.layer_id == ui.layer_id() && area.contains(r.rect.center()));
+        }
+    }
+
+    pub(super) fn select(&mut self, active: bool) {
+        self.shortcuts.active = active;
+    }
+
+    pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
+        self.busy = true;
+        self.pushing = matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive));
+        self.picker.busy = true;
+        self.changes.feedback = None;
+        if matches!(
+            action,
+            Action::Stage(_) | Action::Unstage(_) | Action::StageAll | Action::UnstageAll
+        ) {
+            self.changes.begin_index(ctx, action);
+        } else {
+            self.notice = None;
+        }
+    }
+
+    pub(crate) fn updating_index(&self) -> bool {
+        self.changes.pending.is_some()
+    }
+
+    pub(crate) fn finish_index(&mut self, outcome: Result<(), Error>) {
+        self.changes.pending = None;
+        self.changes.feedback = outcome.err().map(|error| match error {
+            Error::Changed => Text::GitChanged,
+            Error::TimedOut | Error::Cancelled => Text::GitUnknown,
+            _ => Text::GitIndexError,
+        });
+    }
+
     pub(crate) fn committed(&mut self) {
         self.composer.clear();
     }
@@ -70,6 +132,7 @@ impl GitView {
         }
         self.reset.invalidate();
         self.changes.invalidate();
+        self.clear_selection();
     }
 
     #[cfg(test)]
@@ -81,6 +144,9 @@ impl GitView {
     }
 
     pub(crate) fn receive(&mut self, status: Result<GitStatus, Error>) {
+        if !matches!(status, Err(Error::NoRepository)) {
+            self.initialization = Initialization::Closed;
+        }
         let status = status.map(|data| {
             self.indicators = data.indicators;
             data.snapshot
@@ -108,13 +174,19 @@ impl GitView {
         }
         self.reset.invalidate();
         self.changes.invalidate();
-        self.changes.prompt = None;
-        self.disk = None;
-        self.approved = false;
+        self.clear_selection();
         self.status = Some(status.map(Arc::new));
     }
 
-    pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+    fn clear_selection(&mut self) {
+        self.batch = None;
+        self.changes.intent = None;
+        self.changes.prompt = None;
+        self.disk = None;
+        self.approved = false;
+    }
+
+    pub(crate) fn take_action(&mut self, mut unsaved: impl FnMut(&Path) -> bool) -> Option<Action> {
         if let Some(action) = self.reset.action.take() {
             return Some(action);
         }
@@ -133,14 +205,34 @@ impl GitView {
             return Some(Action::Commit(message));
         }
         let action = self.changes.intent.take()?;
-        if let Action::Stage(i) = action
-            && !std::mem::take(&mut self.approved)
-        {
-            let data = self.status.as_ref()?.as_ref().ok()?;
-            if unsaved(&data.repository.root.join(&data.changes[i].path)) {
+        if std::mem::take(&mut self.approved) {
+            return Some(action);
+        }
+        let data = self.status.as_ref()?.as_ref().ok()?;
+        let mut dirty = |c: &app_git::Change| {
+            unsaved(&data.repository.root.join(&c.path))
+                || c.original
+                    .as_ref()
+                    .is_some_and(|p| unsaved(&data.repository.root.join(p)))
+        };
+        match action {
+            Action::Stage(i) if dirty(data.changes.get(i)?) => {
                 self.disk = Some(i);
                 return None;
             }
+            Action::StageAll | Action::UnstageAll => {
+                let stage = action == Action::StageAll;
+                let confirmed = self.batch.take();
+                let partial = confirmed.is_none() && data.changes.iter().any(app_git::Change::partial);
+                let disk = stage
+                    && !confirmed.is_some_and(|w| w.disk)
+                    && data.changes.iter().filter(|c| c.worktree != '.').any(&mut dirty);
+                if partial || disk {
+                    self.batch = Some(BatchWarning { stage, partial, disk });
+                    return None;
+                }
+            }
+            _ => {}
         }
         Some(action)
     }
@@ -174,7 +266,7 @@ impl GitView {
             }
             Some(Err(error)) => {
                 let text = match error {
-                    Error::NoRepository => Text::GitOutside,
+                    Error::NoRepository => return self.show_initialization(ui, language, tree.root_path()),
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,
@@ -196,90 +288,160 @@ impl GitView {
                 self.refresh |= ui.button(language.text(Text::GitRetry)).clicked();
             }
             Some(Ok(data)) => {
-                if tree.root_path() != data.repository.root {
-                    let label = language.text_with(Text::GitRoot, &[("path", &display_path(&data.repository.root))]);
-                    ui.add(Label::new(label.clone()).truncate()).on_hover_text(label);
-                }
-                if data.head.is_none() {
-                    ui.label(language.text(Text::GitUnborn));
-                }
-                if self.busy {
-                    ui.horizontal_wrapped(|ui| {
-                        if self.picker.setup.applying {
-                            ui.label(language.text(Text::GitSetupBusy));
-                        } else if self.picker.setup.waiting {
-                            ui.label(language.text(Text::GitChecking));
-                        } else {
-                            ui.label(language.text(Text::GitBusy));
-                            self.cancel |= ui.button(language.text(Text::Cancel)).clicked();
-                        }
-                    });
-                } else if let Some(text) = self.notice {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(language.text(text));
-                        if matches!(text, Text::GitChanged | Text::GitUnknown)
-                            && ui.button(language.text(Text::Continue)).clicked()
-                        {
-                            self.notice = None;
-                        }
-                    });
-                }
-                let prompt = self.disk.or(self.changes.prompt);
-                if let Some(i) = prompt {
-                    let disk = self.disk.is_some();
-                    ui.label(language.text(if disk { Text::GitDisk } else { Text::GitPartial }));
-                    ui.add(Label::new(display_path(&data.changes[i].path).into_owned()).truncate());
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(language.text(Text::GitStage)).clicked() {
-                            self.approved = disk;
-                            self.changes.intent = Some(Action::Stage(i));
-                        }
-                        if !disk && ui.button(language.text(Text::GitUnstage)).clicked() {
-                            self.changes.intent = Some(Action::Unstage(i));
-                        }
-                        if ui.button(language.text(Text::Cancel)).clicked()
-                            || ui.input(|i| i.key_pressed(eframe::egui::Key::Escape))
-                            || self.changes.intent.is_some()
-                        {
-                            self.disk = None;
-                            self.changes.prompt = None;
-                        }
-                    });
-                }
-                ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
-                    self.changes
-                        .show(ui, language, data, icons, self.partial_watch, self.graph.expanded);
-                    let id = eframe::egui::Id::unique((
-                        "git-message",
-                        tree.root().id(),
-                        &data.repository.git_dir,
-                        &data.branch,
-                        data.branch.is_none().then_some(&data.head),
-                    ));
-                    if let Some(message) = self.composer.show(
-                        ui,
-                        language,
-                        id,
-                        !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
-                            && !data.operation_pending
-                            && self.changes.staged > 0
-                            && !self.changes.conflicts,
-                    ) {
-                        self.commit = Some(message);
-                        self.publish_after = if self.composer.publish {
-                            data.branch.clone()
-                        } else {
-                            None
-                        };
-                    } else if self.composer.review
-                        && let Some(target) = Target::active(data, Operation::Push)
-                    {
-                        self.picker.remote.begin(target);
-                    }
-                });
-                self.graph.show(ui, language);
+                let area = ui.available_rect_before_wrap();
+                let bottom = self.graph.bounds(ui, area);
+                let upper = area.with_max_y(bottom.top());
+                let mut top = ui.new_child(egui::UiBuilder::new().max_rect(upper));
+                top.set_clip_rect(ui.clip_rect().intersect(upper));
+                // Notices and confirmations can exceed the viewport on short panels.
+                let data = Arc::clone(data);
+                egui::ScrollArea::vertical()
+                    .id_salt("git-worktree")
+                    .min_scrolled_height(0.)
+                    .show(&mut top, |ui| self.worktree(ui, language, tree, icons, &data));
+                let mut graph = ui.new_child(egui::UiBuilder::new().max_rect(bottom));
+                graph.set_clip_rect(ui.clip_rect().intersect(bottom));
+                self.graph.show(&mut graph, language);
+                ui.expand_to_include_rect(area);
             }
         }
+    }
+
+    fn worktree(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        tree: &Tree,
+        icons: &mut file_icons::Icons,
+        data: &Snapshot,
+    ) {
+        if tree.root_path() != data.repository.root {
+            let label = language.text_with(Text::GitRoot, &[("path", &display_path(&data.repository.root))]);
+            ui.add(Label::new(label.clone()).truncate()).on_hover_text(label);
+        }
+        if data.head.is_none() {
+            ui.label(language.text(Text::GitUnborn));
+        }
+        let updating_index = self.updating_index();
+        let blocking = self.busy && !updating_index;
+        if self.pushing {
+            if self.shortcuts.active && !self.shortcuts.blocked {
+                self.cancel |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            }
+        } else if blocking {
+            ui.horizontal_wrapped(|ui| {
+                if self.picker.setup.applying {
+                    ui.label(language.text(Text::GitSetupBusy));
+                } else if self.picker.setup.waiting {
+                    ui.label(language.text(Text::GitChecking));
+                } else {
+                    ui.label(language.text(Text::GitBusy));
+                    self.cancel |= ui.button(language.text(Text::Cancel)).clicked();
+                }
+            });
+        } else if let Some(text) = self.notice {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language.text(text));
+                if matches!(text, Text::GitChanged | Text::GitUnknown)
+                    && ui.button(language.text(Text::Continue)).clicked()
+                {
+                    self.notice = None;
+                }
+            });
+        }
+        let confirming = self.batch.is_some();
+        if let Some(warning) = &self.batch {
+            let stage = warning.stage;
+            if warning.partial {
+                ui.label(language.text(if stage {
+                    Text::GitPartial
+                } else {
+                    Text::GitUnstagePartial
+                }));
+            }
+            if warning.disk {
+                ui.label(language.text(Text::GitDisk));
+            }
+            ui.horizontal_wrapped(|ui| {
+                let key = if stage { Text::GitStage } else { Text::GitUnstage };
+                if ui.button(language.text(key)).clicked() {
+                    self.changes.intent = Some(if stage { Action::StageAll } else { Action::UnstageAll });
+                } else if ui.button(language.text(Text::Cancel)).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    self.batch = None;
+                }
+            });
+        }
+        let prompt = self.disk.or(self.changes.prompt);
+        if let Some(i) = prompt {
+            let disk = self.disk.is_some();
+            ui.label(language.text(if disk { Text::GitDisk } else { Text::GitPartial }));
+            ui.add(Label::new(display_path(&data.changes[i].path).into_owned()).truncate());
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(language.text(Text::GitStage)).clicked() {
+                    self.approved = disk;
+                    self.changes.intent = Some(Action::Stage(i));
+                }
+                if !disk && ui.button(language.text(Text::GitUnstage)).clicked() {
+                    self.changes.intent = Some(Action::Unstage(i));
+                }
+                if ui.button(language.text(Text::Cancel)).clicked()
+                    || ui.input(|i| i.key_pressed(eframe::egui::Key::Escape))
+                    || self.changes.intent.is_some()
+                {
+                    self.disk = None;
+                    self.changes.prompt = None;
+                }
+            });
+        }
+        ui.add_enabled_ui(!blocking && !confirming && prompt.is_none(), |ui| {
+            let id = egui::Id::unique((
+                "git-message",
+                tree.root().id(),
+                &data.repository.git_dir,
+                &data.branch,
+                data.branch.is_none().then_some(&data.head),
+            ));
+            let command = self.shortcuts.pressed(ui, id);
+            self.changes
+                .show(ui, language, data, icons, self.partial_watch, command);
+            self.refresh |= std::mem::take(&mut self.changes.refresh);
+            self.cancel |= std::mem::take(&mut self.changes.cancel);
+            let valid = !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
+                && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
+                && !data.operation_pending
+                && !self.changes.conflicts;
+            let primary = if self.pushing {
+                commit::Primary::Sending {
+                    animate: self.animate_push,
+                }
+            } else if valid
+                && !self.changes.has_staged()
+                && data.branch.is_some()
+                && data.head.is_some()
+                && data.ahead_behind.is_none_or(|(ahead, _)| ahead > 0)
+            {
+                commit::Primary::Push
+            } else {
+                commit::Primary::Commit {
+                    allowed: valid && self.changes.has_staged(),
+                }
+            };
+            self.composer.primary_key = self.shortcuts.keys[primary.command() as usize];
+            match self.composer.show(ui, language, id, primary, updating_index, command) {
+                Some(commit::Intent::Commit(message, publish)) => {
+                    self.commit = Some(message);
+                    self.publish_after = if publish { data.branch.clone() } else { None };
+                }
+                Some(commit::Intent::Push) => self.picker.remote.job = Some(Job::PushActive),
+                Some(commit::Intent::AddRemote) => self.picker.remote.configure(),
+                None => {}
+            }
+            if data.head.is_some() && data.branch.is_none() {
+                ui.label(language.text(Text::GitChooseBranch));
+            }
+        });
     }
 }
 

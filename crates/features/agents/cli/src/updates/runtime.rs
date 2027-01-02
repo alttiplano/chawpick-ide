@@ -45,17 +45,29 @@ impl Runtime {
 }
 
 pub(super) fn run(cmd: &mut Command, timeout: Duration, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
-    if cancel() {
-        return Err(Error::Cancelled);
-    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(cmd, 0);
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Error::Runtime)?;
+    cmd.stdin(Stdio::null()).stderr(Stdio::null());
     let start = Instant::now();
+    let mut retries = 0;
+    let mut child = loop {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+        match cmd.spawn() {
+            Ok(child) => break child,
+            // A concurrent fork may briefly inherit a writer to the staged executable.
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && retries < 3 => {
+                let delay = Duration::from_millis(10);
+                if start.elapsed() + delay >= timeout {
+                    return Err(Error::Runtime);
+                }
+                retries += 1;
+                std::thread::sleep(delay);
+            }
+            Err(_) => return Err(Error::Runtime),
+        }
+    };
     loop {
         let cancelled = cancel();
         let status = child.try_wait();
@@ -89,4 +101,46 @@ pub(super) fn run(cmd: &mut Command, timeout: Duration, cancel: &dyn Fn() -> boo
             }
         }
     }
+}
+
+pub(super) fn verify(mut cmd: Command, dir: &Path, version: &Version, cancel: &dyn Fn() -> bool) -> Result<()> {
+    let temp = tempfile::tempdir_in(dir).map_err(|_| Error::Storage)?;
+    let work = temp.path();
+    cmd.arg("--version")
+        .current_dir(work)
+        .env_clear()
+        .env("HOME", work)
+        .env("USERPROFILE", work)
+        .env("NO_COLOR", "1")
+        .env("COPILOT_AUTO_UPDATE", "false")
+        .env("DISABLE_AUTOUPDATER", "1")
+        .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
+    #[cfg(unix)]
+    cmd.env("PATH", "/usr/bin:/bin");
+    #[cfg(windows)]
+    cmd.env("SystemRoot", std::env::var_os("SystemRoot").ok_or(Error::Runtime)?)
+        .env("TEMP", work)
+        .env("APPDATA", work)
+        .env("LOCALAPPDATA", work);
+
+    // A descendant holding a pipe open must not defeat the verification deadline.
+    let output = work.join("version");
+    cmd.stdout(std::fs::File::create_new(&output).map_err(|_| Error::Storage)?);
+    run(&mut cmd, Duration::from_secs(30), cancel).map_err(|e| if e == Error::Runtime { Error::Install } else { e })?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(output)
+        .and_then(|f| f.take(512).read_to_end(&mut bytes))
+        .map_err(|_| Error::Storage)?;
+    let line = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|s| s.lines().next())
+        .ok_or(Error::Invalid)?;
+    let found = line
+        .split_whitespace()
+        .find_map(|v| stable(v.trim_start_matches('v').trim_end_matches('.')).ok());
+    if found.as_ref() != Some(version) {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }

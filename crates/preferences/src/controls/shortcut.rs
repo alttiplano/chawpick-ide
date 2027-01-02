@@ -9,10 +9,12 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
+    pub const ENTER: char = '↵';
     pub const BACKSPACE: char = '⌫';
 
     pub fn key_name(self, buffer: &mut [u8; 4]) -> &str {
         match self.key {
+            Self::ENTER => "Enter",
             Self::BACKSPACE => "Backspace",
             key => key.encode_utf8(buffer),
         }
@@ -31,6 +33,7 @@ impl Shortcut {
     pub fn valid(self) -> bool {
         // Reserve Ctrl+Alt on letters and digits for layouts that use AltGr.
         match self.key {
+            Self::ENTER => !self.shift && (self.ctrl || self.alt),
             Self::BACKSPACE => self.ctrl && self.shift && self.alt,
             '`' => self.ctrl || self.alt,
             'A'..='Z' | '0'..='9' => self.alt != self.ctrl,

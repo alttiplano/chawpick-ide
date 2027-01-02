@@ -19,7 +19,8 @@ pub(super) fn hint(index: usize, count: usize, controls: Option<&Controls>) -> O
     // Global shortcuts run first, so only advertise keys that reach the editor.
     let available = |key: &Key| {
         controls.is_none_or(|controls| {
-            app_settings::shortcut(*key, None, Modifiers::ALT).is_some_and(|key| controls.lookup(key).is_none())
+            app_settings::shortcut(*key, None, Modifiers::ALT)
+                .is_some_and(|key| matches!(controls.lookup(key), None | Some(app_preferences::Binding::Git(_))))
         })
     };
     POSITIONS

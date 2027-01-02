@@ -1,4 +1,4 @@
-use app_design::theme::{Accent, Palette};
+use app_design::theme::GitColor;
 use app_git::{Change, Snapshot};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Ui};
@@ -13,14 +13,14 @@ pub(in crate::ide::panels::panel_explorer) struct Indicators {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Mark {
+pub(in crate::ide::panels::panel_explorer) struct Mark {
     code: char,
     index: char,
     worktree: char,
 }
 
 impl Mark {
-    fn new(change: &Change) -> Self {
+    pub(in crate::ide::panels::panel_explorer) fn new(change: &Change) -> Self {
         let code = if change.conflict {
             '!'
         } else {
@@ -35,10 +35,18 @@ impl Mark {
             worktree: change.worktree,
         }
     }
-    fn priority(self) -> usize {
-        "!DRMAU".find(self.code).unwrap_or(6)
+
+    pub(in crate::ide::panels::panel_explorer) fn color(self, theme: egui::Theme, selected: bool) -> egui::Color32 {
+        let role = match self.code {
+            '!' | 'D' => GitColor::Deleted,
+            'R' => GitColor::Renamed,
+            'A' | 'U' => GitColor::Added,
+            _ => GitColor::Modified,
+        };
+        role.color(theme, selected)
     }
-    pub(super) fn detail(self, lang: Language) -> String {
+
+    pub(in crate::ide::panels::panel_explorer) fn detail(self, lang: Language) -> String {
         match self.code {
             '!' => lang.text(Text::GitConflict).into(),
             'U' => lang.text(Text::GitUntracked).into(),
@@ -51,17 +59,16 @@ impl Mark {
             ),
         }
     }
-    pub(super) fn paint(self, ui: &Ui, rect: &mut egui::Rect, folder: bool) {
-        let p = Palette::of(ui.ctx());
-        let color = match self.code {
-            '!' | 'D' => p.danger,
-            'R' => p.info,
-            'A' | 'U' => p.success,
-            _ => Accent::Orange.color(ui.ctx().theme()),
-        };
+
+    fn priority(self) -> usize {
+        "!DMRAU".find(self.code).unwrap_or(6)
+    }
+
+    pub(super) fn paint(self, ui: &Ui, rect: &mut egui::Rect, selected: bool, folder: bool) {
         let center = rect.right_center() - egui::vec2(11., 0.);
+        let color = self.color(ui.ctx().theme(), selected);
         if folder {
-            ui.painter().circle_filled(center, 3.2, color);
+            ui.painter().circle_filled(center, 3., color.gamma_multiply(0.55));
         } else {
             ui.painter().text(
                 center,
@@ -76,35 +83,45 @@ impl Mark {
 }
 
 impl Indicators {
-    pub(in crate::ide::panels::panel_explorer) fn update(&mut self, data: Option<&Snapshot>, root: &Path) {
-        let Some(data) = data else {
-            *self = Self::default();
-            return;
-        };
-        self.paths = HashMap::new();
+    pub(in crate::ide::panels::panel_explorer) fn new(data: &Snapshot, root: &Path) -> Self {
+        let mut marks = Self::default();
         for change in &data.changes {
             let mark = Mark::new(change);
-            for path in std::iter::once(&change.path).chain(change.original.iter()) {
-                let full = data.repository.root.join(path);
-                for ancestor in full.ancestors().take_while(|p| p.starts_with(root)) {
-                    if self
-                        .paths
-                        .get(ancestor)
-                        .is_some_and(|old| old.priority() <= mark.priority())
-                    {
-                        break;
-                    }
-                    self.paths.insert(ancestor.to_owned(), mark);
-                }
+            let path = data.repository.root.join(&change.path);
+            if path != root && path.starts_with(root) {
+                marks.mark_parents(&path, root, mark);
+                marks.paths.insert(path, mark);
             }
+            if let Some(original) = &change.original {
+                marks.mark_parents(&data.repository.root.join(original), root, mark);
+            }
+        }
+        marks
+    }
+
+    fn mark_parents(&mut self, path: &Path, root: &Path, mark: Mark) {
+        for parent in path
+            .ancestors()
+            .skip(1)
+            .take_while(|p| *p != root && p.starts_with(root))
+        {
+            // A stronger mark has already reached every higher folder.
+            if self
+                .paths
+                .get(parent)
+                .is_some_and(|old| old.priority() <= mark.priority())
+            {
+                break;
+            }
+            self.paths.insert(parent.to_owned(), mark);
         }
     }
 
-    pub(super) fn get(&self, tree: &app_project::Tree, id: app_project::NodeId) -> Option<Mark> {
-        if self.paths.is_empty() {
+    pub(super) fn get(&self, tree: &app_project::Tree, node: &app_project::Node) -> Option<Mark> {
+        if self.paths.is_empty() || node.id() == tree.root().id() {
             return None;
         }
-        self.paths.get(&tree.path(id)?).copied()
+        self.paths.get(&tree.path(node.id())?).copied()
     }
 }
 
@@ -113,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nested_changes_include_both_rename_parents_and_clear_on_replacement() {
+    fn folder_marks_follow_renames_and_stop_before_the_open_root() {
         let root = Path::new("repo/src");
         let data = Snapshot {
             repository: app_git::Repository {
@@ -128,6 +145,8 @@ mod tests {
             operation_pending: false,
             changes: [
                 ("src/a/new", 'R', '.'),
+                ("src/a/edited", '.', 'M'),
+                ("src/old/other", '.', '?'),
                 ("src/b/x", 'A', 'M'),
                 ("src/b/deep/file", '.', 'D'),
                 ("sibling/x", '.', '?'),
@@ -145,22 +164,36 @@ mod tests {
             })
             .into(),
         };
-        let mut marks = Indicators::default();
-        marks.update(Some(&data), root);
-        for (path, code) in [
-            ("src", '!'),
-            ("src/a", 'R'),
-            ("src/old", 'R'),
-            ("src/b", 'D'),
-            ("src/b/x", 'M'),
-            ("src/c", 'U'),
-            ("src/d/a", 'A'),
+        let marks = Indicators::new(&data, root);
+        for absent in [
+            "repo",
+            "repo/src",
+            "repo/sibling",
+            "repo/sibling/x",
+            "repo/src/old/name",
         ] {
-            assert_eq!(marks.paths[&Path::new("repo").join(path)].code, code);
+            assert!(!marks.paths.contains_key(Path::new(absent)));
         }
-        assert!(!marks.paths.contains_key(Path::new("repo/sibling")));
-        assert!(!marks.paths.contains_key(Path::new("repo")));
-        marks.update(None, root);
-        assert!(marks.paths.is_empty());
+        for (path, code, role) in [
+            ("src/a", 'M', GitColor::Modified),
+            ("src/old", 'R', GitColor::Renamed),
+            ("src/b", 'D', GitColor::Deleted),
+            ("src/b/deep", 'D', GitColor::Deleted),
+            ("src/c", 'U', GitColor::Added),
+            ("src/d", '!', GitColor::Deleted),
+            ("src/a/new", 'R', GitColor::Renamed),
+            ("src/b/x", 'M', GitColor::Modified),
+            ("src/b/deep/file", 'D', GitColor::Deleted),
+            ("src/c/new", 'U', GitColor::Added),
+            ("src/d/a", 'A', GitColor::Added),
+            ("src/d/b", '!', GitColor::Deleted),
+        ] {
+            let mark = marks.paths[&Path::new("repo").join(path)];
+            assert_eq!(mark.code, code);
+            assert_eq!(
+                mark.color(egui::Theme::Dark, false),
+                role.color(egui::Theme::Dark, false)
+            );
+        }
     }
 }

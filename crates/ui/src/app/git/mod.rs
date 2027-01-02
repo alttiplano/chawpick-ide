@@ -16,14 +16,16 @@ use std::{
 };
 
 mod history;
+mod initialize;
 mod setup;
 
 const BATCH: Duration = Duration::from_millis(150);
 
 struct Reading {
+    initial_branch: Option<Result<String, Error>>,
     version: Option<String>,
     tracking: Vec<app_git::remotes::Tracking>,
-    branches: Option<Result<Vec<app_git::Branch>, Error>>,
+    branches: Option<Result<app_git::BranchListing, Error>>,
     status: Result<GitStatus, Error>,
     monitor: Option<Monitor>,
 }
@@ -127,9 +129,21 @@ impl Coordinator {
                 },
             };
             self.writing = None;
+            let pushing = std::mem::take(&mut view.pushing);
+            let initialized = view.finish_initialization(result.outcome);
             view.receive(result.status);
             view.busy = false;
             view.picker.busy = false;
+            if initialized {
+                self.monitor = None;
+                view.refresh = true;
+                return;
+            }
+            if view.updating_index() {
+                view.finish_index(result.outcome);
+                view.refresh |= self.monitor.is_none();
+                return;
+            }
             if let Some(prepared) = result.reset_review {
                 // A cancelled status worker may have taken the monitor with it.
                 view.refresh |= self.monitor.is_none();
@@ -162,7 +176,21 @@ impl Coordinator {
                 view.picker.remote.committed = result.commit;
             }
             if let Some(reply) = result.remote {
-                view.picker.remote.finish(reply);
+                if matches!(
+                    reply,
+                    Ok(app_git::remotes::Reply::Fetched
+                        | app_git::remotes::Reply::Pushed
+                        | app_git::remotes::Reply::Tracked
+                        | app_git::remotes::Reply::PushUnknown)
+                        | Err(Error::Tracking)
+                ) {
+                    view.picker.rows = None;
+                }
+                if pushing {
+                    view.notice = view.picker.remote.finish_push(reply);
+                } else {
+                    view.picker.remote.finish(reply);
+                }
                 self.reconcile = std::mem::take(&mut self.switching);
                 view.refresh = true;
                 return;
@@ -185,6 +213,8 @@ impl Coordinator {
             view.notice = match result.outcome {
                 Ok(()) if result.commit => {
                     view.committed();
+                    view.picker.rows = None;
+                    view.refresh = true;
                     Some(Text::GitCommitted)
                 }
                 Ok(()) => None,
@@ -203,6 +233,7 @@ impl Coordinator {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => Reading {
+                    initial_branch: None,
                     version: None,
                     tracking: Vec::new(),
                     branches: None,
@@ -214,12 +245,42 @@ impl Coordinator {
             self.monitor = result.monitor;
             if let Some(rows) = result.branches {
                 view.picker.setup.version = result.version;
-                view.picker.rows = Some(rows);
+                view.picker.listed(rows);
                 view.picker.set_tracking(result.tracking);
             }
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);
             view.receive(result.status);
+            if let Some(branch) = result.initial_branch {
+                view.suggested_branch(branch);
+            }
         }
+    }
+
+    fn action_context<'a>(
+        &self,
+        ctx: &egui::Context,
+        view: &'a mut GitView,
+        project: &'a app_project::Session,
+        action: &app_git::Action,
+    ) -> Option<(&'a Tree, &'a Arc<app_git::Snapshot>)> {
+        let tree = project.tree();
+        if self.writing.is_none()
+            && (view.visible || view.footer)
+            && let (Some(tree), Some(Ok(review))) = (tree, &view.status)
+            && self.root == Some((tree.root().id(), tree.directory_id()))
+        {
+            return Some((tree, review));
+        }
+        if let app_git::Action::Remote(job) = action {
+            let reason = match **job {
+                app_git::remotes::Job::List | app_git::remotes::Job::Add(_) => Text::GitRemoteFailed,
+                _ => Text::GitBranchChanged,
+            };
+            view.picker.remote.block(reason);
+            view.refresh = true;
+            ctx.request_repaint();
+        }
+        None
     }
 
     pub(super) fn dispatch(
@@ -245,22 +306,37 @@ impl Coordinator {
         if std::mem::take(&mut view.cancel) {
             self.cancel.store(true, Ordering::Release);
         }
-        let Some(action) =
-            view.take_action(|path| editor.documents.iter().any(|doc| doc.path() == path && !doc.is_saved()))
-        else {
+        if let Some(branch) = view.take_initialization() {
+            self.initialize(ctx, view, project, other_action, branch, app_git::initialize);
+            return;
+        }
+        let mut unsaved = None;
+        let Some(action) = view.take_action(|path| {
+            unsaved
+                .get_or_insert_with(|| {
+                    editor
+                        .documents
+                        .iter()
+                        .filter(|doc| !doc.is_saved())
+                        .map(|doc| doc.path())
+                        .collect::<std::collections::HashSet<_>>()
+                })
+                .contains(path)
+        }) else {
             return;
         };
         let publish = view.publish_after.take();
-        let (Some(tree), Some(Ok(review))) = (project.tree(), &view.status) else {
+        let Some((tree, review)) = self.action_context(ctx, view, project, &action) else {
             return;
         };
-        if self.writing.is_some()
-            || !(view.visible || view.footer)
-            || self.root != Some((tree.root().id(), tree.directory_id()))
+        let remote = matches!(action, app_git::Action::Remote(_));
+        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, app_git::remotes::Job::Add(_)))
+            && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
         {
+            view.picker.remote.block(Text::GitBlocked);
+            ctx.request_repaint();
             return;
         }
-        let remote = matches!(action, app_git::Action::Remote(_));
         let reset = matches!(action, app_git::Action::Reset(_));
         let reviewing = matches!(action, app_git::Action::ReviewReset);
         let switching = reset
@@ -307,7 +383,7 @@ impl Coordinator {
         self.group.cancel();
         self.pending = None;
         self.deadline = None;
-        view.notice = None;
+        view.begin_write(ctx, &action);
         if self
             .writes
             .submit(move |token| {
@@ -344,14 +420,22 @@ impl Coordinator {
             .is_ok()
         {
             self.switching = switching;
-            view.picker.busy = true;
             self.writing = Some(rx);
-            view.busy = true;
         } else {
+            view.busy = false;
+            view.picker.busy = false;
+            if std::mem::take(&mut view.pushing) {
+                view.notice = Some(Text::GitRemoteError);
+                view.refresh = true;
+                ctx.request_repaint();
+                return;
+            }
             if remote {
                 view.picker.remote.block(Text::GitRemoteError);
             }
-            if reset || reviewing {
+            if view.updating_index() {
+                view.finish_index(Err(Error::Failed));
+            } else if reset || reviewing {
                 view.reset_notice(Text::GitResetUnavailable);
             } else {
                 view.notice = Some(if switching {
@@ -420,16 +504,19 @@ impl Coordinator {
         if immediate && view.partial_watch {
             self.monitor = None;
         }
-        if self.start(tree, view.picker.open(ctx)).is_err() {
+        if self
+            .start(tree, view.picker.open(ctx), view.needs_initial_branch())
+            .is_err()
+        {
             view.receive(Err(Error::Failed));
             ctx.request_repaint();
-        } else if matches!(view.status, Some(Err(_))) {
+        } else if matches!(view.status, Some(Err(error)) if error != Error::NoRepository) {
             view.status = None;
             ctx.request_repaint();
         }
     }
 
-    fn start(&mut self, tree: &Tree, list: bool) -> std::io::Result<()> {
+    fn start(&mut self, tree: &Tree, list: bool, suggest: bool) -> std::io::Result<()> {
         let path = tree.root_path().to_owned();
         let wake = self.wake.clone();
         let panel = self.panel;
@@ -446,6 +533,8 @@ impl Coordinator {
                     };
                 }
             });
+            let initial_branch = (suggest && matches!(status, Err(Error::NoRepository)))
+                .then(|| app_git::initial_branch(&path, &cancelled));
             let version = if list && status.is_ok() {
                 app_git::setup::installed_version(&path, &cancelled).ok()
             } else {
@@ -470,6 +559,7 @@ impl Coordinator {
             };
             if tx
                 .send(Reading {
+                    initial_branch,
                     version,
                     tracking,
                     status: status.map(|s| GitStatus::prepare(s, &path)),

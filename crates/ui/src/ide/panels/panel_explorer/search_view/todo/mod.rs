@@ -1,3 +1,4 @@
+use super::super::section_header;
 use super::{Accent, Language, Palette, SearchStatus, Text, Version};
 use crate::ide::{OpenMode, ProjectAction, SearchTarget};
 use app_search::{Outcome, Task};
@@ -19,13 +20,9 @@ pub(crate) struct Todo {
     offset: f32,
 }
 
-fn header_height(ui: &Ui) -> f32 {
-    (ui.text_style_height(&egui::TextStyle::Body) + 13.).max(30.)
-}
-
 impl Todo {
     pub(super) fn bounds(&self, ui: &Ui, area: Rect) -> Rect {
-        let header = header_height(ui);
+        let header = section_header::height(ui);
         let max = (area.height() - header * 2.).max(header).min(area.height().max(0.));
         let height = if self.open {
             self.height.unwrap_or(area.height() * 0.4).max(header * 3.).min(max)
@@ -46,55 +43,19 @@ impl Todo {
             return None;
         }
         let palette = Palette::of(ui.ctx());
-        let accent = Accent::of(ui.ctx());
         let id = ui.scope_id().with("todo");
-        let head = area.with_max_y((area.top() + header_height(ui)).min(area.bottom()));
-        let style: egui::widget_style::SeparatorStyle = ui.widget_style(id, &Default::default());
-        super::super::paint_divider(ui, head.with_max_y(head.top() + 2.), style.stroke);
-        if self.open {
-            let handle = ui
-                .interact(head.with_max_y(head.top() + 5.), id.with("resize"), Sense::drag())
-                .on_hover_cursor(egui::CursorIcon::ResizeVertical)
-                .on_hover_text(lang.text(Text::TodoResize));
+        let head = area.with_max_y((area.top() + section_header::height(ui)).min(area.bottom()));
+        let header = section_header::show(ui, id, head, lang.text(Text::TodoTitle), self.open, self.open);
+        if let Some(handle) = header.resize {
+            let handle = handle.on_hover_text(lang.text(Text::TodoResize));
             if handle.dragged() {
                 self.height = Some(area.height() - handle.drag_delta().y);
                 ui.ctx().request_repaint();
             }
         }
-        let toggle = head
-            .with_min_y(head.top() + if self.open { 5. } else { 2. })
-            .with_max_x(head.right() - if self.open { 30. } else { 0. });
-        let button = ui
-            .interact(toggle, id, Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        button.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, self.open, lang.text(Text::TodoTitle))
-        });
-        if button.has_focus() {
-            ui.painter()
-                .rect_stroke(toggle, 3., (1., accent), egui::StrokeKind::Inside);
-        }
-        let center = toggle.left_center() + vec2(8., 0.);
-        let points = if self.open {
-            [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
-        } else {
-            [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
-        };
-        ui.painter()
-            .add(egui::Shape::line(points.map(|p| center + p).to_vec(), (1.3, accent)));
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        ui.painter().text(
-            center + vec2(12., 0.),
-            Align2::LEFT_CENTER,
-            lang.text(Text::TodoTitle),
-            font.clone(),
-            accent,
-        );
-        if button.clicked() {
+        let toggle = header.toggle.rect;
+        if header.toggle.clicked() {
             self.open = !self.open;
-            if button.clicked_by(egui::PointerButton::Primary) {
-                button.surrender_focus();
-            }
             ui.ctx().request_repaint();
             return None;
         }
@@ -106,7 +67,7 @@ impl Todo {
             toggle.right_center(),
             Align2::RIGHT_CENTER,
             count.to_string(),
-            font,
+            egui::TextStyle::Body.resolve(ui.style()),
             palette.muted,
         );
         if tree.is_some() {
@@ -116,7 +77,7 @@ impl Todo {
                 Rect::from_center_size(toggle.right_center() + vec2(16., 0.), vec2(24., 24.)),
             );
         }
-        super::super::paint_divider(ui, head.with_min_y(head.bottom()), style.stroke);
+        super::super::paint_divider(ui, head.with_min_y(head.bottom()), header.stroke);
         let body = area.with_min_y(head.bottom() + 3.);
         if !body.is_positive() {
             return None;
@@ -190,6 +151,11 @@ impl Todo {
             )
             .on_hover_text(text);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !busy, text));
+        let r = if busy {
+            r
+        } else {
+            r.on_hover_cursor(egui::CursorIcon::PointingHand)
+        };
         if !busy && r.clicked() {
             self.refresh = true;
             if r.clicked_by(egui::PointerButton::Primary) {

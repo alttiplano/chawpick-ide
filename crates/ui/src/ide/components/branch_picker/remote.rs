@@ -1,3 +1,4 @@
+mod add;
 use app_git::{
     Error, Snapshot,
     remotes::{Job, Operation, Options, Reply, Review, Scope, Target},
@@ -8,23 +9,16 @@ use eframe::egui::{self, Button, PointerButton, Ui};
 #[derive(Default)]
 pub(crate) struct Remote {
     pub job: Option<Job>,
+    configuring: bool,
+    dismissed_configuration: bool,
+    form: Option<add::Form>,
+    preferred: Option<String>,
     options: Option<Options>,
     review: Option<Review>,
     pub committed: bool,
     message: Option<Text>,
     waiting: bool,
     pub cancel: bool,
-    icons: [Option<egui::TextureHandle>; 3],
-}
-
-fn counts(data: &Snapshot) -> [String; 2] {
-    if data.upstream.is_none() {
-        return ["–".into(), "–".into()];
-    }
-    match data.ahead_behind {
-        Some((up, down)) => [down.to_string(), up.to_string()],
-        None => ["?".into(), "?".into()],
-    }
 }
 
 impl Remote {
@@ -32,33 +26,90 @@ impl Remote {
         self.waiting = false;
         self.message = Some(reason)
     }
+    pub fn configure(&mut self) {
+        self.start(Job::List);
+        self.configuring = true;
+    }
     pub fn begin(&mut self, target: Target) {
+        self.start(Job::Options(target));
+    }
+    pub(super) fn start(&mut self, job: Job) {
         *self = Self {
-            icons: std::mem::take(&mut self.icons),
-            job: Some(Job::Options(target)),
+            preferred: self.preferred.take(),
+            job: Some(job),
             waiting: true,
             ..Default::default()
         };
     }
+    pub fn finish_push(&mut self, result: Result<Reply, Error>) -> Option<Text> {
+        // A missing or ambiguous destination still needs user input.
+        *self = Self {
+            configuring: matches!(result, Ok(Reply::Names(..))),
+            preferred: self.preferred.take(),
+            waiting: true,
+            ..Default::default()
+        };
+        self.finish(result);
+        self.message.take()
+    }
+
     pub fn finish(&mut self, result: Result<Reply, Error>) {
-        if !self.waiting && matches!(result, Ok(Reply::Options(_) | Reply::Reviewed(_))) {
+        // The coordinator still refreshes repository status after cancellation.
+        if std::mem::take(&mut self.dismissed_configuration) {
+            return;
+        }
+        if !self.waiting && matches!(result, Ok(Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))) {
             return;
         }
         self.waiting = false;
         match result {
-            Ok(Reply::Options(options)) => self.options = Some(options),
+            Ok(Reply::Added(name)) => {
+                self.preferred = Some(name);
+                self.form = None;
+                self.configuring = false;
+                self.message = Some(Text::GitRemoteSaved);
+            }
+            Ok(Reply::Names(repo, names)) => self.form = Some(add::Form::new(repo, names)),
+            Ok(Reply::Options(mut options)) => {
+                if let Some(previous) = &self.options
+                    && previous.target == options.target
+                    && options.remotes.contains(&previous.remote)
+                    && !options.tracked
+                {
+                    options.remote.clone_from(&previous.remote);
+                    options.destination.clone_from(&previous.destination);
+                } else if !options.tracked
+                    && options.target.operation == Operation::Push
+                    && let Some(name) = &self.preferred
+                    && options.remotes.contains(name)
+                {
+                    options.remote.clone_from(name);
+                }
+                self.options = Some(options);
+            }
             Ok(Reply::Reviewed(plan)) => self.review = Some(plan),
             Ok(Reply::Deleted) => {
                 self.message = Some(Text::GitDeleted);
                 self.options = None;
             }
-            Ok(Reply::Pushed) => {
-                self.message = Some(Text::GitPushed);
+            Ok(Reply::UpToDate) => self.message = Some(Text::GitUpToDate),
+            Ok(Reply::PushFailed) => self.message = Some(Text::GitPushFailed),
+            Ok(Reply::PushUnknown) => self.message = Some(Text::GitPushUnknown),
+            Ok(reply @ (Reply::Pushed | Reply::Tracked)) => {
+                self.message = Some(if matches!(reply, Reply::Tracked) {
+                    Text::GitTracked
+                } else {
+                    Text::GitPushed
+                });
                 self.options = None;
             }
+            Ok(Reply::Fetched) => {}
             Ok(Reply::Pulled) => {
                 self.message = Some(Text::GitPulled);
                 self.options = None;
+            }
+            Err(_) if self.configuring => {
+                self.message = Some(Text::GitRemoteFailed);
             }
             Err(e) => {
                 self.message = Some(match e {
@@ -75,100 +126,8 @@ impl Remote {
             }
         }
     }
-    pub fn footer(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>, busy: bool) -> bool {
-        let mut refresh = false;
-        if let Some(data) = data {
-            let [down, up] = counts(data);
-            let hint = data.upstream.as_deref().unwrap_or(lang.text(Text::GitNoTracking));
-            for (slot, action, count, key, icon) in [
-                (
-                    0,
-                    None,
-                    String::new(),
-                    Text::RefreshExplorer,
-                    app_assets::icon!("layout/status-bar/git-refresh.svg"),
-                ),
-                (
-                    1,
-                    Some(Operation::Pull),
-                    down,
-                    Text::GitPull,
-                    app_assets::icon!("layout/status-bar/git-incoming.svg"),
-                ),
-                (
-                    2,
-                    Some(Operation::Push),
-                    up,
-                    Text::GitPush,
-                    app_assets::icon!("layout/status-bar/git-outgoing.svg"),
-                ),
-            ] {
-                let label = lang.text(key);
-                let enabled = !busy && (action.is_none() || data.head.is_some() && data.branch.is_some());
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                let muted = app_design::theme::Palette::of(ui.ctx()).muted;
-                let galley = ui.painter().layout_no_wrap(count.clone(), font, muted);
-                let size = egui::vec2((galley.size().x + 19.).max(22.), 22.);
-                let button = ui
-                    .add_enabled(enabled, Button::new("").frame(false).min_size(size))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(if action.is_some() {
-                        format!("{label} · {hint}")
-                    } else {
-                        label.to_owned()
-                    })
-                    .on_disabled_hover_text(lang.text(if busy {
-                        Text::GitBusy
-                    } else if data.head.is_none() {
-                        Text::GitUnborn
-                    } else {
-                        Text::GitDetached
-                    }));
-                button.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} {count}").trim_end())
-                });
-                let color = if button.hovered() || button.has_focus() {
-                    let palette = app_design::theme::Palette::of(ui.ctx());
-                    ui.painter().rect_filled(button.rect, 4., palette.control_hover);
-                    palette.foreground
-                } else {
-                    muted
-                };
-                let center = button.rect.center();
-                if action.is_some() {
-                    let pos = egui::pos2(button.rect.left() + 2., center.y - galley.size().y / 2.);
-                    ui.painter().galley_with_override_text_color(pos, galley, color);
-                }
-                let side = if action.is_some() { 12. } else { 15. };
-                let rect = egui::Rect::from_center_size(
-                    if action.is_some() {
-                        egui::pos2(button.rect.right() - 8., center.y)
-                    } else {
-                        center
-                    },
-                    egui::vec2(side, side),
-                );
-                crate::ide::svg::paint_icon(ui, &mut self.icons[slot], icon, 16., rect, color);
-                if button.clicked_by(PointerButton::Primary) {
-                    button.surrender_focus()
-                }
-                if button.clicked() {
-                    if let Some(op) = action {
-                        if let Some(target) = Target::active(data, op) {
-                            self.begin(target)
-                        }
-                    } else {
-                        refresh = true
-                    }
-                }
-            }
-        }
-        self.dialog(ui, lang, data);
-        refresh
-    }
-
-    fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
-        if self.options.is_none() && self.message.is_none() && !self.waiting {
+    pub(in crate::ide) fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
+        if self.form.is_none() && self.options.is_none() && self.message.is_none() && !self.waiting {
             return;
         }
         let modal = egui::Modal::new(egui::Id::unique("git-remote")).show(ui.ctx(), |ui| {
@@ -180,23 +139,51 @@ impl Remote {
                 ui.label(lang.text(Text::GitBusy));
             } else if let Some(msg) = self.message {
                 ui.label(lang.text(msg));
-                if self.options.is_some()
-                    && !matches!(msg, Text::GitTrackFailed | Text::GitPartialDelete)
+                if self.configuring && ui.button(lang.text(Text::GitRetry)).clicked() {
+                    self.configure();
+                }
+                if let Some(choice) = &self.options
+                    && msg != Text::GitPartialDelete
                     && ui.button(lang.text(Text::GitRetry)).clicked()
                 {
                     self.message = None;
                     self.review = None;
+                    if choice.target.operation == Operation::Push {
+                        self.job = Some(Job::Options(choice.target.clone()));
+                        self.waiting = true;
+                    }
+                }
+            } else if let Some(form) = &mut self.form {
+                let action = egui::ScrollArea::vertical()
+                    .max_height((ui.ctx().content_rect().height() - 120.).max(80.))
+                    .show(ui, |ui| form.show(ui, lang))
+                    .inner;
+                match action {
+                    Some(add::Action::Reuse(name)) => {
+                        self.preferred = Some(name);
+                        return true;
+                    }
+                    Some(add::Action::Save(plan)) => {
+                        self.job = Some(Job::Add(plan));
+                        self.waiting = true;
+                    }
+                    None => {}
                 }
             } else if let Some(plan) = &self.review {
                 if confirmation(ui, lang, plan) {
                     self.job = self.review.take().map(Job::Confirm);
                     self.waiting = true;
                 }
-            } else if let Some(choice) = &mut self.options
-                && let Some(job) = destination(ui, lang, choice, data)
-            {
-                self.job = Some(job);
-                self.waiting = true;
+            } else if let Some(choice) = &mut self.options {
+                if let Some(job) = destination(ui, lang, choice, data) {
+                    self.job = Some(job);
+                    self.waiting = true;
+                } else if choice.target.operation == Operation::Push
+                    && choice.remotes.is_empty()
+                    && ui.button(lang.text(Text::GitAddRemote)).clicked()
+                {
+                    self.configure();
+                }
             }
             if let Some(data) = data {
                 ui.label(lang.text_with(
@@ -213,7 +200,8 @@ impl Remote {
         });
         if modal.should_close() || modal.inner {
             *self = Self {
-                icons: std::mem::take(&mut self.icons),
+                preferred: self.preferred.take(),
+                dismissed_configuration: self.configuring && self.waiting,
                 cancel: self.waiting,
                 ..Default::default()
             };
@@ -307,6 +295,10 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
     }
     if !delete {
         ui.label(lang.text_with(Text::GitOutgoing, &[("count", &plan.outgoing().to_string())]));
+        if plan.already_published() {
+            ui.label(lang.text(Text::GitUpToDate));
+            return !choice.tracked && confirm_button(ui, lang.text(Text::GitSetTracking));
+        }
         if !choice.tracked {
             ui.label(lang.text(Text::GitTracking));
         }
@@ -318,7 +310,11 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
     } else {
         Text::GitSend
     };
-    let button = ui.push_id("confirm-git", |ui| ui.button(lang.text(label))).inner;
+    confirm_button(ui, lang.text(label))
+}
+
+fn confirm_button(ui: &mut Ui, label: &str) -> bool {
+    let button = ui.push_id("confirm-git", |ui| ui.button(label)).inner;
     let pointer = button.clicked_by(PointerButton::Primary);
     if pointer {
         button.surrender_focus()
@@ -331,30 +327,4 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
         })
     });
     button.clicked() && !button.double_clicked() && !button.triple_clicked() && (pointer || key)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unknown_is_distinct_from_zero_and_untracked() {
-        let mut s = Snapshot {
-            operation_pending: false,
-            repository: app_git::Repository {
-                root: ".".into(),
-                git_dir: ".".into(),
-                common_dir: ".".into(),
-            },
-            head: None,
-            branch: None,
-            upstream: None,
-            ahead_behind: None,
-            changes: vec![],
-        };
-        assert_eq!(counts(&s), ["–", "–"]);
-        s.upstream = Some("team/main".into());
-        assert_eq!(counts(&s), ["?", "?"]);
-        s.ahead_behind = Some((0, 3));
-        assert_eq!(counts(&s), ["3", "0"]);
-    }
 }

@@ -1,5 +1,6 @@
 mod activity_bar;
 mod git_view;
+mod section_header;
 pub(crate) use git_view::{GitStatus, GitView};
 mod project_view;
 mod search_view;
@@ -25,6 +26,7 @@ pub(in crate::ide) struct Explorer {
 impl Explorer {
     pub(super) fn select(&mut self, tab: View) {
         self.activity_bar.active = tab;
+        self.git.select(tab == View::SourceControl);
         self.project.focus_requested = tab == View::Files;
         self.search.focus = tab == View::Search;
     }
@@ -78,6 +80,7 @@ impl Explorer {
             (Some(Ok(data)), Some(tree)) if !tree.root_missing() => data.changes.len(),
             _ => 0,
         };
+        self.git.track_focus(ui);
         let heading = match self.activity_bar.show(ui, language, self.shortcuts, changes) {
             View::Files => {
                 if let Some(tree) = tree {

@@ -1,6 +1,6 @@
-mod shortcut;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
+use app_preferences::{GitCommand, Shortcut};
 use eframe::egui::{
     self, Button, Id, PointerButton, Popup, RichText, ScrollArea, TextEdit, Ui,
     text::{CCursor, CCursorRange},
@@ -8,11 +8,31 @@ use eframe::egui::{
 };
 use std::collections::HashMap;
 
+#[derive(Clone, Copy)]
+pub(super) enum Primary {
+    Commit { allowed: bool },
+    Push,
+    Sending { animate: bool },
+}
+
+impl Primary {
+    pub(super) fn command(self) -> GitCommand {
+        match self {
+            Self::Commit { .. } => GitCommand::Commit,
+            Self::Push | Self::Sending { .. } => GitCommand::ReviewPush,
+        }
+    }
+}
+
+pub(super) enum Intent {
+    Commit(String, bool),
+    Push,
+    AddRemote,
+}
+
 #[derive(Default)]
 pub(super) struct Composer {
-    shortcut: shortcut::Shortcut,
-    pub(super) publish: bool,
-    pub(super) review: bool,
+    pub(super) primary_key: Option<Shortcut>,
     drafts: HashMap<Id, String>,
     active: Option<Id>,
     smile: Option<egui::TextureHandle>,
@@ -31,11 +51,19 @@ impl Composer {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, lang: Language, id: Id, allowed: bool) -> Option<String> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        lang: Language,
+        id: Id,
+        primary: Primary,
+        updating_index: bool,
+        command: Option<GitCommand>,
+    ) -> Option<Intent> {
         self.active = Some(id);
-        let submit = self.shortcut.pressed(ui, id);
-        self.review = self.shortcut.review;
-        self.publish = false;
+        if command == Some(GitCommand::FocusMessage) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         let message = self.drafts.entry(id).or_default();
         ui.horizontal_top(|ui| {
             let width = (ui.available_width() - 32. - ui.spacing().item_spacing.x).max(20.);
@@ -53,6 +81,9 @@ impl Composer {
                         .show(ui)
                 })
                 .inner;
+            if command == Some(GitCommand::FocusMessage) {
+                output.response.scroll_to_me(None);
+            }
             let trigger = ui
                 .add(Button::new("").frame(false).min_size(vec2(24., 24.)))
                 .on_hover_text(lang.text(Text::GitEmoji));
@@ -118,30 +149,46 @@ impl Composer {
         });
         let accent = Accent::current(ui.ctx());
         let theme = ui.ctx().theme();
-        let button = Button::new(
-            RichText::new(lang.text(Text::GitCommit))
-                .strong()
-                .color(accent.on_color(theme)),
-        )
-        .fill(accent.color(theme))
-        .min_size(vec2((ui.available_width() - 32.).max(20.), 28.));
-        let ready = allowed && !message.trim().is_empty() && !message.contains('\0');
-        let hint = if cfg!(target_os = "macos") {
-            "⌥Enter"
-        } else {
-            "Alt+Enter"
+        let color = accent.on_color(theme);
+        let label = match primary {
+            Primary::Commit { .. } => Text::GitCommit,
+            Primary::Push => Text::GitSend,
+            Primary::Sending { .. } => Text::GitPushing,
         };
-        let mut local = submit;
+        let button = Button::new(RichText::new(lang.text(label)).strong().color(color))
+            .fill(accent.color(theme))
+            .min_size(vec2((ui.available_width() - 32.).max(20.), 28.));
+        let ready = match primary {
+            Primary::Commit { allowed } => allowed && !message.trim().is_empty() && !message.contains('\0'),
+            Primary::Push => true,
+            Primary::Sending { .. } => false,
+        };
+        let mut activate = command == Some(primary.command());
+        let mut selected = None;
         ui.horizontal(|ui| {
+            if matches!(primary, Primary::Sending { .. }) {
+                ui.set_opacity(1.);
+            }
+            if updating_index {
+                let opacity = ui.opacity();
+                ui.disable();
+                ui.set_opacity(opacity);
+            }
             ui.spacing_mut().item_spacing.x = 2.;
-            let r = ui.add_enabled(ready, button).on_hover_text(hint);
+            let r = ui.push_id(label, |ui| ui.add_enabled(ready, button)).inner;
+            if matches!(primary, Primary::Sending { animate: true }) && app_window::frame::is_visible(ui) {
+                let rect = egui::Rect::from_center_size(r.rect.left_center() + vec2(15., 0.), vec2(16., 16.));
+                egui::Spinner::new().color(color).paint_at(ui, rect);
+            }
+            if let Some(key) = self.primary_key {
+                r.clone().on_hover_text(key.to_string());
+            }
             if r.clicked_by(PointerButton::Primary) {
                 r.surrender_focus()
             }
-            local |= r.clicked() && !r.double_clicked() && !r.triple_clicked();
-            let arrow = ui.add_enabled(
-                ready,
-                Button::new(RichText::new("⌄").color(accent.on_color(theme)))
+            activate |= r.clicked() && !r.double_clicked() && !r.triple_clicked();
+            let arrow = ui.add(
+                Button::new(RichText::new("⌄").color(color))
                     .fill(accent.color(theme))
                     .min_size(vec2(28., 28.)),
             );
@@ -151,17 +198,20 @@ impl Composer {
             }
             let mut escape = false;
             Popup::menu(&arrow).align(egui::RectAlign::TOP_END).show(|ui| {
-                for key in [Text::GitCommit, Text::GitCommitPush] {
+                let commit = matches!(primary, Primary::Commit { .. }) && ready;
+                for key in [Text::GitCommit, Text::GitCommitPush, Text::GitAddRemote] {
+                    if !commit && key != Text::GitAddRemote {
+                        continue;
+                    }
                     let item = ui.button(lang.text(key));
-                    if key == Text::GitCommit && arrow.clicked() && !pointer {
+                    if arrow.clicked() && !pointer && (key == Text::GitCommit || !commit) {
                         item.request_focus()
                     }
                     if item.clicked() {
                         if item.clicked_by(PointerButton::Primary) {
                             item.surrender_focus()
                         }
-                        self.publish = key == Text::GitCommitPush;
-                        local = true;
+                        selected = Some(key);
                         ui.close()
                     }
                     escape |= (item.has_focus() || item.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -171,7 +221,20 @@ impl Composer {
                 arrow.request_focus()
             }
         });
-        (ready && local).then(|| message.clone())
+        if updating_index || !ui.is_enabled() {
+            return None;
+        }
+        if selected == Some(Text::GitAddRemote) {
+            return Some(Intent::AddRemote);
+        }
+        if !ready || (!activate && selected.is_none()) {
+            return None;
+        }
+        match primary {
+            Primary::Commit { .. } => Some(Intent::Commit(message.clone(), selected == Some(Text::GitCommitPush))),
+            Primary::Push => Some(Intent::Push),
+            Primary::Sending { .. } => None,
+        }
     }
 }
 
@@ -211,7 +274,11 @@ mod interaction {
         let draw = |c: &mut Composer, key, events| {
             let mut submitted = None;
             let widgets = window.frame(events, |ui| {
-                submitted = c.show(ui, lang, key, true).or(submitted.take());
+                if let Some(Intent::Commit(text, false)) =
+                    c.show(ui, lang, key, Primary::Commit { allowed: true }, false, None)
+                {
+                    submitted = Some(text);
+                }
             });
             (widgets, submitted)
         };

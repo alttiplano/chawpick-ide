@@ -163,6 +163,7 @@ pub struct Controls {
     pub explorer: [Option<Shortcut>; 3],
     pub panels: [Option<Shortcut>; 3],
     pub start_menu: Option<Shortcut>,
+    pub git: [Option<Shortcut>; GitCommand::ALL.len()],
     pub git_reset: Option<Shortcut>,
     pub wheels: Vec<Wheel>,
     #[cfg_attr(test, serde(skip))]
@@ -196,6 +197,7 @@ impl Default for Controls {
             explorer: Self::default_explorer(),
             panels: Self::default_panels(),
             start_menu: Some(Self::DEFAULT_START_MENU),
+            git: GitCommand::ALL.map(|action| Some(action.default_shortcut())),
             git_reset: Some(Self::DEFAULT_GIT_RESET),
             wheels: vec![Wheel::default()],
             exceptions: Vec::new(),
@@ -231,7 +233,51 @@ impl ExplorerTab {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitCommand {
+    StageAll,
+    FocusMessage,
+    UnstageAll,
+    Commit,
+    ReviewPush,
+}
+
+impl GitCommand {
+    pub const ALL: [Self; 5] = [
+        Self::StageAll,
+        Self::FocusMessage,
+        Self::UnstageAll,
+        Self::Commit,
+        Self::ReviewPush,
+    ];
+
+    pub fn title(self) -> Text {
+        match self {
+            Self::StageAll => Text::GitStageAll,
+            Self::UnstageAll => Text::GitUnstageAll,
+            Self::FocusMessage => Text::GitFocusMessage,
+            Self::Commit => Text::GitLocalCommit,
+            Self::ReviewPush => Text::GitReviewPush,
+        }
+    }
+
+    pub fn default_shortcut(self) -> Shortcut {
+        match self {
+            Self::StageAll => Shortcut::alt('1'),
+            Self::FocusMessage => Shortcut::alt('2'),
+            Self::UnstageAll => Shortcut::alt('3'),
+            Self::Commit | Self::ReviewPush => Shortcut {
+                key: Shortcut::ENTER,
+                ctrl: self == Self::ReviewPush,
+                alt: true,
+                shift: false,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
+    Git(GitCommand),
     ToggleMode,
     Explorer(ExplorerTab),
     Panel(Panel),
@@ -245,7 +291,7 @@ impl Binding {
     pub fn is_global(self) -> bool {
         match self {
             Self::Explorer(_) | Self::ToggleMode | Self::StartMenu | Self::GitReset | Self::Wheel(_) => true,
-            Self::Panel(_) => false,
+            Self::Panel(_) | Self::Git(_) => false,
         }
     }
 
@@ -257,6 +303,7 @@ impl Binding {
             .chain([Self::StartMenu])
             .chain(ExplorerTab::ALL.into_iter().map(Self::Explorer))
             .chain([Self::GitReset])
+            .chain(GitCommand::ALL.map(Self::Git))
     }
 
     pub fn default_shortcut(self) -> Option<Shortcut> {
@@ -265,6 +312,7 @@ impl Binding {
             Self::Explorer(tab) => Controls::default_explorer()[tab as usize],
             Self::Panel(panel) => Controls::default_panels()[panel as usize],
             Self::StartMenu => Some(Controls::DEFAULT_START_MENU),
+            Self::Git(action) => Some(action.default_shortcut()),
             Self::GitReset => Some(Controls::DEFAULT_GIT_RESET),
             Self::Wheel(0) => Wheel::DEFAULT_SHORTCUT,
             Self::Wheel(_) => None,
@@ -381,6 +429,7 @@ impl Controls {
             Binding::Explorer(tab) => self.explorer[tab as usize],
             Binding::Panel(panel) => self.panels[panel as usize],
             Binding::StartMenu => self.start_menu,
+            Binding::Git(action) => self.git[action as usize],
             Binding::GitReset => self.git_reset,
             Binding::Wheel(index) => self.wheels[index].shortcut,
         }
@@ -459,6 +508,7 @@ impl Controls {
             Binding::Explorer(tab) => &mut self.explorer[tab as usize],
             Binding::Panel(panel) => &mut self.panels[panel as usize],
             Binding::StartMenu => &mut self.start_menu,
+            Binding::Git(action) => &mut self.git[action as usize],
             Binding::GitReset => &mut self.git_reset,
             Binding::Wheel(index) => &mut self.wheels[index].shortcut,
         }

@@ -1,5 +1,5 @@
 use crate::ide::{AgentAction, AgentView};
-use app_agents_cli::{Detector, Launch, Unavailable};
+use app_agents_cli::{Detector, Launch, Unavailable, updates::InstallOptions};
 use app_i18n::Text;
 use app_preferences::Agent;
 use app_terminal::{Program, Sessions, State, Target, Update};
@@ -19,7 +19,7 @@ pub(super) struct Agents {
     pending: Option<Pending>,
     jobs: app_tasks::Group,
     project: Option<PathBuf>,
-    scan: Option<mpsc::Receiver<Inventory>>,
+    scan: Option<mpsc::Receiver<(Inventory, InstallOptions)>>,
 }
 
 impl Agents {
@@ -50,7 +50,10 @@ impl Agents {
                 result => {
                     self.scan = None;
                     // An explicit launch may already have checked a newer executable.
-                    for (agent, status) in result.unwrap_or_else(|_| failed_inventory()) {
+                    let (inventory, options) =
+                        result.unwrap_or_else(|_| (failed_inventory(), InstallOptions::default()));
+                    view.updates.options = options;
+                    for (agent, status) in inventory {
                         view.availability.entry(agent).or_insert(status);
                     }
                 }
@@ -136,7 +139,6 @@ impl Agents {
                 }
                 let launch = Detector::new(Some(&root)).and_then(|detector| match request {
                     AgentAction::Known(agent) => detector.agent(agent),
-                    AgentAction::Custom(name) => detector.custom(&name),
                     AgentAction::Folder => Err(Unavailable::Unverified),
                 });
                 if tx.send(launch).is_ok() {
@@ -187,7 +189,17 @@ impl Agents {
                         .and_then(|d| d.agent(agent).map(|_| ()));
                     inventory.insert(agent, status);
                 }
-                if send.send(inventory).is_ok() {
+                let options = match detector {
+                    Ok(d)
+                        if [Agent::Codex, Agent::Qwen]
+                            .iter()
+                            .any(|a| inventory.get(a) == Some(&Err(Unavailable::Missing))) =>
+                    {
+                        InstallOptions::detect(&d, &|| token.cancelled())
+                    }
+                    _ => InstallOptions::default(),
+                };
+                if send.send((inventory, options)).is_ok() {
                     wake.request_repaint();
                 }
             })
@@ -248,7 +260,7 @@ mod tests {
         let fake = || {
             Ok(Launch {
                 executable: "./missing".into(),
-                args: &[],
+                args: vec![],
                 search_path: Default::default(),
             })
         };
@@ -269,7 +281,8 @@ mod tests {
         assert_eq!(terminals.view.code.sessions.selected, Some(first));
         let (send, scan) = mpsc::channel();
         terminals.agents.scan = Some(scan);
-        send.send(Inventory::from([(Agent::Codex, Ok(()))])).unwrap();
+        send.send((Inventory::from([(Agent::Codex, Ok(()))]), InstallOptions::default()))
+            .unwrap();
         terminals.poll();
         assert_eq!(
             terminals.view.code.availability[&Agent::Codex],

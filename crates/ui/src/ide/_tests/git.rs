@@ -140,11 +140,16 @@ fn git_panel_load_retry_empty_and_changes() {
         });
         find(&widgets, language.text(Text::GitFolder));
         find(&draw(&mut ide, &window, vec![]), language.text(Text::GitLoading));
-        ide.git().status = Some(Err(Error::MissingGit));
-        find(&draw(&mut ide, &window, vec![]), language.text(Text::GitMissing));
+        for (error, label) in [(Error::MissingGit, Text::GitMissing), (Error::Failed, Text::GitFailed)] {
+            ide.git().status = Some(Err(error));
+            let widgets = draw(&mut ide, &window, vec![]);
+            find(&widgets, language.text(label));
+            assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitInitialize)));
+        }
         ide.git().status = Some(Err(Error::NoRepository));
         let widgets = draw(&mut ide, &window, vec![]);
         find(&widgets, language.text(Text::GitOutside));
+        find(&widgets, language.text(Text::GitInitialize));
         let retry = find(&widgets, language.text(Text::GitRetry)).rect.center();
         draw(&mut ide, &window, pointer(retry, Some(true)));
         draw(&mut ide, &window, pointer(retry, Some(false)));
@@ -168,6 +173,7 @@ fn git_panel_load_retry_empty_and_changes() {
         find(&widgets, language.text(Text::GitTree));
         assert!(!widgets.iter().any(|w| w.text == "dev"));
         find(&widgets, language.text(Text::GitUnborn));
+        assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitInitialize)));
         find(&widgets, language.text(Text::GitClean));
         data = std::sync::Arc::try_unwrap(ide.git().status.take().unwrap().unwrap()).unwrap();
         data.head = Some("acb123".into());
@@ -205,7 +211,8 @@ fn git_panel_load_retry_empty_and_changes() {
         find(&widgets, "file-0");
         let button = find(&widgets, language.text(Text::GitCommit));
         assert!(window.screen().contains(button.rect.center()), "{:?}", button.rect);
-        assert!(widgets.iter().any(|w| w.text == "MM"));
+        find(&widgets, "M");
+        find(&widgets, language.text(Text::GitStagedChanges));
         assert!(!widgets.iter().any(|w| w.text == "file-499"));
     }
 }
@@ -245,10 +252,7 @@ fn git_index_requires_a_choice_and_does_not_repeat_clicks() {
     }));
     draw(&mut ide, vec![]);
     let widgets = draw(&mut ide, vec![]);
-    let check = widgets
-        .iter()
-        .find(|w| w.role == eframe::egui::Role::CheckBox)
-        .unwrap()
+    let check = find(&widgets, &lang.text_with(Text::GitStageFile, &[("path", "a")]))
         .rect
         .center();
     let click = |ide: &mut Ide, pos| {
@@ -391,7 +395,7 @@ fn network_recovery_panel_reopen_and_external_changes_do_not_issue_git_actions()
 }
 
 #[test]
-fn git_controls_stay_apart_at_minimum_width_with_pins_and_large_counts() {
+fn git_footer_is_a_single_target_with_pins_and_large_counts() {
     use app_radar::{History, Metric, Reading};
     let w = Window::new(crate::MIN_SIZE, 1., 1.);
     let mut ide = Ide::default();
@@ -437,27 +441,24 @@ fn git_controls_stay_apart_at_minimum_width_with_pins_and_large_counts() {
         })
     };
     let out = draw(vec![], false);
-    let mut last = 0.;
-    for label in [
-        name,
-        lang.text(Text::RefreshExplorer).into(),
-        format!("{} 987654", lang.text(Text::GitPull)),
-        format!("{} 123456", lang.text(Text::GitPush)),
-    ] {
-        let rect = find(&out.widgets, &label).rect;
-        assert!(rect.left() >= last + 5. && rect.right() < crate::MIN_SIZE.x - 26.);
-        last = rect.right();
-        assert_eq!(
-            draw(pointer(rect.center(), None), false).cursor,
-            eframe::egui::CursorIcon::PointingHand
-        );
-    }
-    let refresh = find(&out.widgets, lang.text(Text::RefreshExplorer)).rect.center();
-    draw(pointer(refresh, None), true);
-    assert_ne!(
-        draw(pointer(refresh, None), true).cursor,
-        eframe::egui::CursorIcon::PointingHand
+    let prefix = find(&out.widgets, lang.text(Text::GitFooter)).rect;
+    let button = find(&out.widgets, &name).rect;
+    assert!(prefix.right() <= button.left() && button.right() < crate::MIN_SIZE.x - 26.);
+    assert!(
+        !out.widgets.iter().any(|w| w.text == lang.text(Text::RefreshExplorer)
+            || w.text.contains("987654")
+            || w.text.contains("123456"))
     );
+    assert_ne!(
+        draw(pointer(prefix.center(), None), false).cursor,
+        egui::CursorIcon::PointingHand
+    );
+    for pos in [
+        button.left_center() + egui::vec2(6., 0.),
+        button.right_center() - egui::vec2(12., 0.),
+    ] {
+        assert_eq!(draw(pointer(pos, None), false).cursor, egui::CursorIcon::PointingHand);
+    }
 }
 
 #[test]
@@ -493,4 +494,196 @@ fn installation_is_only_offered_for_missing_git_and_needs_review() {
         ));
         assert!(ide.git().take_action(|_| false).is_none());
     }
+}
+
+#[test]
+fn panel_shortcuts_respect_focus_and_batch_review() {
+    use app_git::Action;
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let controls = Controls::default();
+    ide.git().replace(Ok(Snapshot {
+        repository: Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: Some("a".repeat(40)),
+        branch: Some("main".into()),
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: vec![Change {
+            index: 'M',
+            worktree: 'M',
+            path: "a.rs".into(),
+            index_entry: vec![],
+            original: None,
+            conflict: false,
+        }],
+    }));
+    let draw = |ide: &mut Ide, events| {
+        window.frame(events, |ui| {
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                EditorView {
+                    controls: Some(&controls),
+                    ..Default::default()
+                },
+            );
+        })
+    };
+    let alt = |key: Key| {
+        let mut events = alt_press(key);
+        events.push(Event::Text(key.symbol_or_name().into()));
+        events.push(Event::Key {
+            key,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+            physical_key: None,
+        });
+        events
+    };
+    let widgets = draw(&mut ide, vec![]);
+    let tab = find(&widgets, "Source Control").rect.center();
+    draw(&mut ide, alt(Key::Num1));
+    assert!(ide.git().take_action(|_| false).is_none());
+    for down in [true, false] {
+        draw(&mut ide, pointer(tab, Some(down)));
+    }
+    draw(&mut ide, alt(Key::Num2));
+    assert!(window.context().text_edit_focused());
+    draw(&mut ide, vec![Event::Text("Draft".into())]);
+    draw(&mut ide, alt(Key::Num2));
+    find(&draw(&mut ide, vec![]), "Draft");
+    draw(&mut ide, crate::test_support::press(Key::Enter));
+    draw(&mut ide, vec![Event::Text("next".into())]);
+    find(&draw(&mut ide, vec![]), "Draft\nnext");
+    assert!(ide.git().take_action(|_| false).is_none());
+    for (key, warning, confirm, action) in [
+        (Key::Num1, Text::GitPartial, Text::GitStage, Action::StageAll),
+        (Key::Num3, Text::GitUnstagePartial, Text::GitUnstage, Action::UnstageAll),
+    ] {
+        draw(&mut ide, alt(key));
+        assert!(ide.git().take_action(|_| false).is_none());
+        let prompt = draw(&mut ide, vec![]);
+        find(&prompt, Language::English.text(warning));
+        let approve = find(&prompt, Language::English.text(confirm)).rect.center();
+        for down in [true, false] {
+            draw(&mut ide, pointer(approve, Some(down)));
+        }
+        assert!(ide.git().take_action(|_| false) == Some(action));
+        assert!(ide.git().take_action(|_| false).is_none());
+    }
+    for down in [true, false] {
+        draw(&mut ide, pointer(window.screen().center(), Some(down)));
+    }
+    draw(&mut ide, alt(Key::Num2));
+    assert!(!window.context().text_edit_focused());
+}
+
+#[test]
+fn editor_to_stage_message_commit_and_direct_push_by_keyboard() {
+    use app_git::{Action, remotes::Job};
+    use app_window::test_support::PRIMARY_MODIFIER;
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let path = root.join("file.rs");
+    std::fs::write(&path, "code").unwrap();
+    let mut documents = app_editor::Session::default();
+    documents.open(
+        path.clone(),
+        app_editor::Buffer::build(["code"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let status = |staged: bool, ahead: u64| Snapshot {
+        repository: Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        branch: Some("main".into()),
+        head: Some(if ahead == 0 { "abc" } else { "def" }.into()),
+        upstream: Some("origin/main".into()),
+        ahead_behind: Some((ahead, 0)),
+        operation_pending: false,
+        changes: if ahead > 0 {
+            vec![]
+        } else {
+            vec![Change {
+                index: if staged { 'M' } else { '.' },
+                worktree: if staged { '.' } else { 'M' },
+                path: "file.rs".into(),
+                index_entry: vec![],
+                original: None,
+                conflict: false,
+            }]
+        },
+    };
+    let key = |key, modifiers| {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    };
+    let mut ide = Ide::default();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let controls = Controls::default();
+    let mut focus = true;
+    let mut draw = |ide: &mut Ide, events| {
+        window.frame(events, |ui| {
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                EditorView {
+                    documents: Some(&mut documents),
+                    controls: Some(&controls),
+                    focus: std::mem::take(&mut focus),
+                    code_size: 14,
+                    ..Default::default()
+                },
+            );
+        })
+    };
+    ide.git().replace(Ok(status(false, 0)));
+    draw(&mut ide, vec![]);
+    assert!(ide.workspace.editor_focused(window.context()));
+    draw(&mut ide, key(Key::Num2, PRIMARY_MODIFIER));
+    draw(&mut ide, key(Key::Num1, Modifiers::ALT));
+    assert!(matches!(ide.git().take_action(|_| false), Some(Action::StageAll)));
+    ide.git().replace(Ok(status(true, 0)));
+    draw(&mut ide, key(Key::Num2, Modifiers::ALT));
+    draw(&mut ide, vec![Event::Text("🌱 Test".into())]);
+    draw(&mut ide, key(Key::Enter, Modifiers::ALT));
+    let commit = ide.git().take_action(|_| false).unwrap();
+    assert!(matches!(&commit, Action::Commit(text) if text == "🌱 Test"));
+    ide.git().begin_write(window.context(), &commit);
+    draw(&mut ide, vec![]);
+    ide.git().replace(Ok(status(false, 1)));
+    ide.git().committed();
+    ide.git().busy = false;
+    let ready = draw(&mut ide, vec![]);
+    find(&ready, "Push commits");
+    let send = || key(Key::Enter, PRIMARY_MODIFIER | Modifiers::ALT);
+    draw(&mut ide, send());
+    let push = ide.git().take_action(|_| false).unwrap();
+    assert!(matches!(&push, Action::Remote(job) if matches!(**job, Job::PushActive)));
+    ide.git().begin_write(window.context(), &push);
+    ide.git().animate_push = true;
+    let sending = draw(&mut ide, send());
+    find(&sending, "Pushing…");
+    assert!(ide.git().take_action(|_| false).is_none());
 }

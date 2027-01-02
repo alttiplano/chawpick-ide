@@ -30,6 +30,7 @@ fn platform_shortcut(
         _ => key,
     };
     let key = match key.symbol_or_name().as_bytes() {
+        _ if key == Key::Enter => Shortcut::ENTER,
         _ if key == Key::Backspace => Shortcut::BACKSPACE,
         [letter] => char::from(*letter),
         _ => return Err(ShortcutIssue::Unsupported),
@@ -155,6 +156,13 @@ impl Recorder {
                 return;
             }
             match platform_shortcut(key, physical_key, mods, cfg!(target_os = "macos")) {
+                Ok(value) if value.key == Shortcut::ENTER && !matches!(target, Binding::Git(_)) => {
+                    self.rejected = Some(Rejection {
+                        issue: ShortcutIssue::Ide,
+                        label: rejected_label(key, mods),
+                        since: now,
+                    });
+                }
                 Ok(value) => self.apply(store, target, Some(value)),
                 Err(issue) => {
                     self.rejected = Some(Rejection {
@@ -260,6 +268,20 @@ fn primary_keys_round_trip_between_desktops() {
         }
     }
     for (primary, mac) in [(ctrl, false), (cmd, true)] {
+        for (key, mods, action) in [
+            (Key::Num1, Modifiers::ALT, app_preferences::GitCommand::StageAll),
+            (Key::Num2, Modifiers::ALT, app_preferences::GitCommand::FocusMessage),
+            (Key::Num3, Modifiers::ALT, app_preferences::GitCommand::UnstageAll),
+            (Key::Enter, Modifiers::ALT, app_preferences::GitCommand::Commit),
+            (
+                Key::Enter,
+                primary | Modifiers::ALT,
+                app_preferences::GitCommand::ReviewPush,
+            ),
+        ] {
+            assert_eq!(platform_shortcut(key, None, mods, mac), Ok(action.default_shortcut()));
+        }
+        assert!(platform_shortcut(Key::Enter, None, Modifiers::NONE, mac).is_err());
         let reset = primary | Modifiers::SHIFT | Modifiers::ALT;
         assert_eq!(
             platform_shortcut(Key::Backspace, None, reset, mac),

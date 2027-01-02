@@ -42,10 +42,12 @@ pub fn inspect(
     let git = Git::new(project, cancelled)?;
     let repo = locate(&git, project)?;
     before_status(&repo);
-    let bytes = git.read(
-        &repo.root,
-        &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
-    )?;
+    let bytes = git
+        .read(
+            &repo.root,
+            &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
+        )
+        .map_err(after_discovery)?;
     let mut snapshot = parse(repo, &bytes)?;
     snapshot.operation_pending = [
         "MERGE_HEAD",
@@ -72,11 +74,51 @@ pub(super) fn locate(git: &impl ReadGit, project: &Path) -> Result<Repository> {
         }
         Ok(path)
     };
+    let root = match path("--show-toplevel") {
+        Err(Error::NoRepository) => {
+            ensure_unclaimed(project)?;
+            return Err(Error::NoRepository);
+        }
+        result => result?,
+    };
     Ok(Repository {
-        root: path("--show-toplevel")?,
-        git_dir: path("--absolute-git-dir")?,
-        common_dir: path("--git-common-dir")?,
+        root,
+        git_dir: path("--absolute-git-dir").map_err(after_discovery)?,
+        common_dir: path("--git-common-dir").map_err(after_discovery)?,
     })
+}
+
+fn after_discovery(error: Error) -> Error {
+    if error == Error::NoRepository {
+        Error::Changed
+    } else {
+        error
+    }
+}
+
+// Git can skip broken or inaccessible metadata during discovery. Even a dangling
+// .git link must prevent initialization in this directory or a descendant.
+fn ensure_unclaimed(project: &Path) -> Result<()> {
+    for dir in project.ancestors() {
+        if dir.file_name().is_some_and(|name| name == ".git") {
+            return Err(Error::Failed);
+        }
+        let marker = dir.join(".git");
+        match marker.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            // An empty ancestor directory has no repository metadata. Never reuse
+            // an existing entry in the selected folder itself.
+            Ok(meta)
+                if dir != project
+                    && meta.is_dir()
+                    && marker.read_dir().is_ok_and(|mut entries| entries.next().is_none()) =>
+            {
+                continue;
+            }
+            _ => return Err(Error::Failed),
+        }
+    }
+    Ok(())
 }
 
 fn parse(repository: Repository, bytes: &[u8]) -> Result<Snapshot> {

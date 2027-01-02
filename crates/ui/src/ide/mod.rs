@@ -318,6 +318,7 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
+            self.git().animate_push = motion == MotionPreference::Normal;
             self.panels.explorer.search.todo.animate = motion == MotionPreference::Normal;
             let editor = EditorView {
                 controls: Some(&preferences.controls),
@@ -327,6 +328,7 @@ impl Ide {
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
+            terminal.code.updates.animate_installation = motion == MotionPreference::Normal;
             terminal.bottom.typography = preferences.typography;
             terminal.bottom.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
             let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);
@@ -499,13 +501,22 @@ impl Ide {
                     };
                     self.select_mode(ctx, target);
                 }
-                Binding::Explorer(tab) => self.panels.select_explorer(tab),
+                Binding::Explorer(tab) => {
+                    if tab == app_preferences::ExplorerTab::SourceControl
+                        && matches!(self.git().status, Some(Ok(_)))
+                        && let Some(id) = ctx.memory(|m| m.focused())
+                    {
+                        ctx.memory_mut(|m| m.surrender_focus(id));
+                    }
+                    self.panels.select_explorer(tab);
+                }
                 Binding::Panel(app_preferences::Panel::Bottom)
                     if self.panels.visibility.bottom && self.workspace.editor_focused(ctx) =>
                 {
                     self.panels.focus_terminal = true;
                 }
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::Git(_) => unreachable!("Source Control handles its own shortcuts"),
                 Binding::GitReset => {
                     if !composing {
                         self.git().request_reset(ctx);
@@ -674,6 +685,11 @@ impl Ide {
         let expanded = self.panels.bottom_expanded
             && self.panels.visibility.bottom
             && !matches!(terminal.bottom.action, Some(TerminalAction::Hide));
+        let blocked = editor.blocked
+            || self.workspace_blocked(ui.ctx())
+            || self.workspace.editor_focused(ui.ctx())
+            || project.status() != app_project::OpenStatus::Idle;
+        self.git().configure_shortcuts(editor.controls, blocked);
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels

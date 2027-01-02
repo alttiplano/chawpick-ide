@@ -162,7 +162,13 @@ mod tests {
         let window = Window::new(vec2(310., 480.), 1., 1.);
         let draw = |view: &mut Code, events| {
             window.frame(events, |ui| {
-                view.show(ui, Language::English, true, true, Default::default())
+                view.show(
+                    ui,
+                    Language::English,
+                    Some("project".as_ref()),
+                    true,
+                    Default::default(),
+                )
             })
         };
         let click = |view: &mut Code, label: &str| {

@@ -1,6 +1,7 @@
+mod installation;
 mod notice;
-use super::code::{AgentAction, Logos};
-use app_agents_cli::updates::{Error, Offer, Report};
+use super::code::{AgentAction, Code, Logos};
+use app_agents_cli::updates::{Error, InstallOptions, InstallRequest, Offer, Report};
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
 use app_preferences::Agent;
@@ -9,6 +10,8 @@ use std::collections::BTreeMap;
 
 pub(crate) enum CliAction {
     Check(Agent),
+    Install(InstallRequest),
+    Inspect(Agent),
     Apply(Box<Offer>),
     Cancel,
 }
@@ -16,18 +19,24 @@ pub(crate) enum CliAction {
 #[derive(Default)]
 pub(crate) struct Control {
     pub scanning: bool,
+    pub animate_installation: bool,
+    pub options: InstallOptions,
     pub shown: Vec<(Agent, app_agents_cli::updates::Version)>,
     notice: Option<notice::Card>,
     pub reports: BTreeMap<Agent, Report>,
     pub action: Option<CliAction>,
+    pub first_install: Option<InstallRequest>,
+    pub failures: BTreeMap<Agent, (InstallRequest, Error)>,
+    pub show_failure: Option<Agent>,
     pub progress: Option<(Agent, Text)>,
     confirm: Option<Offer>,
     focus_first: bool,
     popup: Option<egui::Id>,
-    installation: Option<Agent>,
+    prompt: Option<InstallRequest>,
+    keyboard_prompt: bool,
 }
 
-fn message(e: Error) -> Text {
+pub(super) fn message(e: Error) -> Text {
     match e {
         Error::Unsupported => Text::CliUnsupported,
         Error::External => Text::CliExternal,
@@ -49,7 +58,10 @@ fn clicked(r: &egui::Response) -> bool {
 
 impl Control {
     fn count(&self) -> usize {
-        self.reports.values().filter(|r| r.update()).count()
+        Code::LAUNCHER_AGENTS
+            .iter()
+            .filter(|a| self.reports.get(a).is_some_and(Report::update))
+            .count()
     }
 
     pub(super) fn width(&self, ui: &Ui, lang: Language) -> f32 {
@@ -143,7 +155,9 @@ impl Control {
                     .max_height(height)
                     .show(ui, |ui| {
                         let mut first = true;
-                        for (agent, name, _) in app_settings::AGENTS {
+                        for agent in Code::LAUNCHER_AGENTS {
+                            let action = AgentAction::Known(agent);
+                            let name = action.name();
                             if !self.reports.get(&agent).is_some_and(Report::update) {
                                 continue;
                             }
@@ -178,66 +192,6 @@ impl Control {
             } else if ui.input(|i| i.pointer.any_click()) {
                 trigger.surrender_focus();
             }
-        }
-    }
-
-    pub(super) fn installation(&mut self, trigger: &egui::Response, lang: Language, agent: Agent) {
-        let ctx = &trigger.ctx;
-        let popup = egui::Popup::menu(trigger);
-        let supported = app_agents_cli::updates::supported(agent);
-        let opening = clicked(trigger) && !popup.is_open();
-        if opening {
-            self.notice = None;
-            self.focus_first = !trigger.clicked_by(PointerButton::Primary);
-            self.confirm = None;
-            if supported && self.progress.is_none() {
-                self.action = Some(CliAction::Check(agent));
-            }
-        }
-        let width = 300_f32.min(ctx.content_rect().width() - 32.);
-        let shown = popup
-            .width(width)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
-                ui.set_width(width);
-                ui.strong(AgentAction::Known(agent).name());
-                ui.separator();
-                if !supported {
-                    ui.label(lang.text_with(Text::AgentUnknown, &[("name", AgentAction::Known(agent).name())]));
-                    let guide = ui.hyperlink_to(
-                        lang.text(Text::DocsAndTutorials),
-                        app_agents_cli::updates::documentation(agent),
-                    );
-                    if self.focus_first && !ui.is_sizing_pass() {
-                        self.focus_first = false;
-                        guide.request_focus();
-                    }
-                } else if let Some((other, _)) = self.progress
-                    && other != agent
-                {
-                    ui.label(lang.text_with(Text::CliBusy, &[("name", AgentAction::Known(other).name())]));
-                } else if opening && self.progress.is_none() {
-                    ui.label(lang.text(Text::CliChecking));
-                } else if self.progress.is_none() && !self.reports.contains_key(&agent) {
-                    if Self::action_button(&mut self.focus_first, ui, lang.text(Text::TryAgain)) {
-                        self.action = Some(CliAction::Check(agent));
-                    }
-                } else {
-                    self.row(ui, lang, agent);
-                }
-            });
-        if shown.is_some() {
-            self.installation = Some(agent);
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                trigger.request_focus();
-                self.confirm = None;
-            } else if ctx.input(|i| i.pointer.any_click()) {
-                trigger.surrender_focus();
-            }
-        } else if self.installation == Some(agent) {
-            self.installation = None;
-            self.confirm = None;
         }
     }
 
@@ -288,9 +242,17 @@ impl Control {
         else {
             return;
         };
-        let key = if updating { Text::Update } else { Text::CliInstall };
+        let key = Text::Update;
         if self.confirm.as_ref() == Some(offer) {
-            let question = if let Some(command) = offer.native_command() {
+            let question = if offer.is_bundle() {
+                lang.text_with(
+                    Text::CliBundleUpdate,
+                    &[
+                        ("name", AgentAction::Known(agent).name()),
+                        ("version", &offer.version().to_string()),
+                    ],
+                )
+            } else if let Some(command) = offer.native_command() {
                 lang.text_with(
                     Text::CliNativeConfirm,
                     &[("command", &command), ("name", AgentAction::Known(agent).name())],
@@ -331,12 +293,17 @@ mod tests {
     use app_window::test_support::pointer;
 
     #[test]
-    fn missing_agent_requires_a_separate_install_confirmation() {
+    fn missing_agent_only_starts_after_install_and_cancel_dismisses() {
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         let draw = |control: &mut Control, events| {
             window.frame(events, |ui| {
                 let trigger = ui.button("Codex");
-                control.installation(&trigger, Language::English, Agent::Codex);
+                control.installation(
+                    &trigger,
+                    Language::English,
+                    Agent::Codex,
+                    app_agents_cli::Unavailable::Missing,
+                );
             })
         };
         let click = |control: &mut Control, label: &str| {
@@ -348,15 +315,52 @@ mod tests {
         };
         let mut c = Control::default();
         click(&mut c, "Codex");
-        assert!(matches!(c.action.take(), Some(CliAction::Check(Agent::Codex))));
-        let mut offer = app_agents_cli::updates::simulated_update();
-        offer.current = None;
-        c.reports.insert(Agent::Codex, offer);
-        assert_eq!(c.count(), 0);
-        click(&mut c, "Install");
         assert!(c.action.is_none());
-        click(&mut c, "Confirm");
-        assert!(matches!(c.action, Some(CliAction::Apply(ref o)) if o.agent() == Agent::Codex));
+        click(&mut c, "Cancel");
+        assert!(c.action.is_none());
+        assert!(!egui::Popup::is_any_open(window.context()));
+        assert!(window.context().memory(|m| m.focused().is_none()));
+        click(&mut c, "Codex");
+        click(&mut c, "Install");
+        assert!(matches!(c.action.take(), Some(CliAction::Install(request)) if request.agent() == Agent::Codex));
+        assert!(!egui::Popup::is_any_open(window.context()));
+    }
+
+    #[test]
+    fn keyboard_escape_restores_install_trigger_and_progress_can_be_cancelled() {
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        let mut control = Control::default();
+        let draw = |c: &mut Control, events| {
+            window.frame(events, |ui| {
+                let trigger = ui.button("Codex");
+                c.installation(
+                    &trigger,
+                    Language::Spanish,
+                    Agent::Codex,
+                    app_agents_cli::Unavailable::Missing,
+                );
+            })
+        };
+        draw(&mut control, vec![]);
+        draw(&mut control, press(Key::Tab));
+        draw(&mut control, vec![]);
+        let id = window.context().memory(|m| m.focused()).unwrap();
+        draw(&mut control, press(Key::Enter));
+        let widgets = draw(&mut control, vec![]);
+        find(&widgets, Language::Spanish.text(Text::CliInstall));
+        draw(&mut control, press(Key::Escape));
+        draw(&mut control, vec![]);
+        assert_eq!(window.context().memory(|m| m.focused()), Some(id));
+        assert!(control.action.is_none());
+        control.progress = Some((Agent::Codex, Text::CliDownloading));
+        draw(&mut control, press(Key::Enter));
+        let widgets = draw(&mut control, vec![]);
+        find(&widgets, Language::Spanish.text(Text::CliDownloading));
+        let pos = find(&widgets, Language::Spanish.text(Text::Cancel)).rect.center();
+        for down in [true, false] {
+            draw(&mut control, pointer(pos, Some(down)));
+        }
+        assert!(matches!(control.action, Some(CliAction::Cancel)));
     }
 
     #[test]

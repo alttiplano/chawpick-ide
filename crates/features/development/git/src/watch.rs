@@ -236,7 +236,10 @@ mod tests {
         )
         .unwrap();
         assert!(monitor.complete());
-        assert!(!monitor.take_changed());
+        // Native watchers can report setup activity before the first write on Windows.
+        if monitor.take_changed() {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
         for n in 0..10 {
             fs::write(repo.root.join("closed/nested/test"), [n]).unwrap();
         }

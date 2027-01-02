@@ -1,3 +1,5 @@
+mod add;
+pub use add::Addition;
 mod deletion;
 use crate::{Branch, Error, ReadGit, Result, Snapshot, process::Git};
 pub use deletion::Scope;
@@ -36,12 +38,18 @@ pub struct Options {
     pub remote: String,
     pub destination: String,
     pub tracked: bool,
+    repository: crate::Repository,
+    upstream: (String, String),
     head: Option<String>,
     active: Option<String>,
 }
 
 #[derive(PartialEq, Eq)]
 pub enum Job {
+    PushActive,
+    List,
+    Add(Addition),
+    Fetch(Branch, crate::Upstream),
     Options(Target),
     Pull(Options),
     Review(Options),
@@ -49,10 +57,17 @@ pub enum Job {
 }
 
 pub enum Reply {
+    Names(crate::Repository, Vec<String>),
+    Added(String),
+    Fetched,
     Options(Options),
     Pulled,
     Reviewed(Review),
     Pushed,
+    UpToDate,
+    PushFailed,
+    PushUnknown,
+    Tracked,
     Deleted,
 }
 
@@ -60,15 +75,19 @@ fn text(git: &impl ReadGit, root: &Path, args: &[&str]) -> Result<String> {
     String::from_utf8(git.read(root, args)?).map_err(|_| Error::InvalidOutput)
 }
 
-fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Options> {
-    let root = &data.repository.root;
-    let remotes: Vec<String> = text(git, root, &["remote"])?
+fn names(git: &impl ReadGit, root: &Path) -> Result<Vec<String>> {
+    Ok(text(git, root, &["remote"])?
         .lines()
         .filter(|s| {
             !s.is_empty() && !s.starts_with('-') && !s.contains([':', '@', '\\']) && !s.chars().any(char::is_control)
         })
         .map(str::to_owned)
-        .collect();
+        .collect())
+}
+
+fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Options> {
+    let root = &data.repository.root;
+    let remotes = names(git, root)?;
     let reference = format!("refs/heads/{}", target.source.name);
     let row = text(
         git,
@@ -86,6 +105,7 @@ fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Option
     if *name != reference || *oid != target.source.oid {
         return Err(Error::Changed);
     }
+    let upstream = (remote.to_string(), dest.to_string());
     let tracked = remotes.iter().any(|r| r == remote) && dest.starts_with("refs/heads/");
     let destination = if tracked {
         dest["refs/heads/".len()..].to_owned()
@@ -105,6 +125,8 @@ fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Option
         remote,
         destination,
         tracked,
+        repository: data.repository.clone(),
+        upstream,
         head: data.head.clone(),
         active: data.branch.clone(),
     })
@@ -121,6 +143,15 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
     let git = Git::new(project, cancelled)?;
     match job {
+        Job::PushActive => {
+            if review.upstream != data.upstream {
+                return Err(Error::Destination);
+            }
+            push_active(&git, &data, read)
+        }
+        Job::Add(plan) => plan.save(&git, &data.repository).map(Reply::Added),
+        Job::List => names(&git, &data.repository.root).map(|names| Reply::Names(data.repository, names)),
+        Job::Fetch(branch, upstream) => fetch(&git, &data, &branch, &upstream),
         Job::Options(target) => options(&git, &data, target).map(Reply::Options),
         Job::Review(choice) => prepare(&git, &data, choice).map(Reply::Reviewed),
         Job::Confirm(plan) => confirm(&git, &data, plan, read),
@@ -140,14 +171,70 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
 }
 
+fn push_active(git: &impl ReadGit, data: &Snapshot, read: impl Fn() -> Result<Snapshot>) -> Result<Reply> {
+    let target = Target::active(data, Operation::Push).ok_or(Error::Changed)?;
+    if blocked(data) {
+        return Err(Error::Changed);
+    }
+    let choice = options(git, data, target)?;
+    if !choice.tracked && (data.upstream.is_some() || !choice.upstream.0.is_empty()) {
+        return Err(Error::Destination);
+    }
+    if choice.remotes.is_empty() {
+        return Ok(Reply::Names(data.repository.clone(), choice.remotes));
+    }
+    if choice.remote.is_empty() {
+        return Ok(Reply::Options(choice));
+    }
+    let plan = prepare(git, data, choice)?;
+    if plan.already_published() && plan.choice.tracked {
+        return Ok(Reply::UpToDate);
+    }
+    // No interactive pause here. The final local checks and exact remote lease
+    // protect the same commit without a second network round trip.
+    apply_review(git, data, plan, read)
+}
+
+fn fetch(git: &impl ReadGit, data: &Snapshot, branch: &Branch, expected: &crate::Upstream) -> Result<Reply> {
+    let root = &data.repository.root;
+    let listing = crate::branches::listing(git, root, &format!("refs/heads/{}", branch.name))?;
+    let upstream = listing.upstreams.get(&branch.name).ok_or(Error::Changed)?;
+    if !listing.rows.contains(branch) || upstream != expected {
+        return Err(Error::Changed);
+    }
+    // Limit the update to the selected remote-tracking ref, even with a broad fetch refspec.
+    let spec = format!("{}:refs/remotes/{}", upstream.source, upstream.reference);
+    git.read(
+        root,
+        &[
+            "fetch",
+            "--no-prune",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--refmap=",
+            &upstream.remote,
+            &spec,
+        ],
+    )?;
+    Ok(Reply::Fetched)
+}
+
 fn blocked(data: &Snapshot) -> bool {
     data.operation_pending || data.changes.iter().any(|c| c.conflict)
 }
 
 fn verify(git: &impl ReadGit, data: &Snapshot, choice: &Options) -> Result<()> {
     let current = options(git, data, choice.target.clone())?;
-    if choice.active != current.active || choice.head != current.head {
+    if choice.repository != current.repository || choice.active != current.active || choice.head != current.head {
         return Err(Error::Changed);
+    }
+    if choice.target.operation == Operation::Push
+        && (choice.upstream != current.upstream
+            || choice.tracked != current.tracked
+            || (!choice.tracked && !current.upstream.0.is_empty()))
+    {
+        return Err(Error::Destination);
     }
     if choice.target.operation == Operation::Delete(Scope::Local) {
         return Ok(());
@@ -241,6 +328,9 @@ impl Review {
     pub fn outgoing(&self) -> u64 {
         self.outgoing
     }
+    pub fn already_published(&self) -> bool {
+        self.previous.as_ref() == Some(&self.choice.target.source.oid)
+    }
     pub fn publishing(&self) -> bool {
         self.previous.is_none()
     }
@@ -275,7 +365,11 @@ fn prepare(git: &impl ReadGit, data: &Snapshot, choice: Options) -> Result<Revie
     }
     let range = match &previous {
         Some(old) => {
-            if text(git, root, &["merge-base", old, oid])?.trim_end() != old {
+            let base = text(git, root, &["merge-base", old, oid]).map_err(|error| match error {
+                Error::Failed => Error::Diverged,
+                other => other,
+            })?;
+            if base.trim_end() != old {
                 return Err(Error::Diverged);
             }
             format!("{old}..{oid}")
@@ -299,6 +393,15 @@ fn confirm(git: &impl ReadGit, data: &Snapshot, plan: Review, read: impl Fn() ->
     if prepare(git, data, plan.choice.clone())? != plan {
         return Err(Error::Destination);
     }
+    apply_review(git, data, plan, read)
+}
+
+fn apply_review(
+    git: &impl ReadGit,
+    data: &Snapshot,
+    plan: Review,
+    read: impl Fn() -> Result<Snapshot>,
+) -> Result<Reply> {
     let now = read()?;
     if !now.matches_review(data) || blocked(&now) {
         return Err(Error::Changed);
@@ -313,25 +416,82 @@ fn confirm(git: &impl ReadGit, data: &Snapshot, plan: Review, read: impl Fn() ->
     if endpoint(git, root, remote)? != plan.endpoint {
         return Err(Error::Destination);
     }
-    let source = &choice.target.source;
+    if !plan.already_published()
+        && let Some(outcome) = send(git, root, &plan)
+    {
+        return Ok(outcome);
+    }
+    let result = if plan.already_published() {
+        Reply::Tracked
+    } else {
+        Reply::Pushed
+    };
+    let fresh = read().map_err(|_| Error::Tracking)?;
+    if fresh.repository != now.repository {
+        return Err(Error::Tracking);
+    }
+    ensure_tracking(git, &fresh, &plan).map_err(|_| Error::Tracking)?;
+    Ok(result)
+}
+
+fn send(git: &impl ReadGit, root: &Path, plan: &Review) -> Option<Reply> {
+    let choice = plan.choice();
+    let remote = &choice.remote;
     let reference = format!("refs/heads/{}", choice.destination);
-    let spec = format!("{}:{reference}", source.oid);
-    // Pin the reviewed object. Never allow a mirror, tags or submodule pushes.
+    let spec = format!("{}:{reference}", choice.target.source.oid);
     let mirror = format!("remote.{remote}.mirror=false");
-    let mut args = vec!["-c", &mirror, "push", "--no-follow-tags", "--recurse-submodules=no"];
-    let absent = format!("--force-with-lease={reference}:");
-    if plan.publishing() {
-        // A creation is conditional on the ref still being absent.
-        args.push(&absent);
+    // Only a verified ancestor (or an absent ref) may still be the remote tip.
+    let lease = format!(
+        "--force-with-lease={reference}:{}",
+        plan.previous.as_deref().unwrap_or_default()
+    );
+    let args = [
+        "-c",
+        &mirror,
+        "push",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        &lease,
+        remote,
+        &spec,
+    ];
+    match git.read(root, &args) {
+        Ok(_) => None,
+        Err(Error::Cancelled | Error::TimedOut) => Some(Reply::PushUnknown),
+        Err(_) => {
+            // A lost acknowledgement can look like rejection. Never replay the push.
+            if endpoint(git, root, remote) != Ok(plan.endpoint) {
+                return Some(Reply::PushUnknown);
+            }
+            match tip(git, root, remote, &reference) {
+                Ok(Some(oid)) if oid == choice.target.source.oid => None,
+                Ok(current) if current == plan.previous => Some(Reply::PushFailed),
+                _ => Some(Reply::PushUnknown),
+            }
+        }
     }
-    args.extend([remote.as_str(), spec.as_str()]);
-    git.read(root, &args)?;
-    if !choice.tracked {
-        let upstream = format!("--set-upstream-to=refs/remotes/{remote}/{}", choice.destination);
-        git.read(root, &["branch", &upstream, "--", &source.name])
-            .map_err(|_| Error::Tracking)?;
+}
+
+fn ensure_tracking(git: &impl ReadGit, data: &Snapshot, plan: &Review) -> Result<()> {
+    let choice = plan.choice();
+    let root = &data.repository.root;
+    let remote = &choice.remote;
+    let current = || options(git, data, choice.target.clone());
+    let before = current()?;
+    if endpoint(git, root, remote)? != plan.endpoint || before.upstream != choice.upstream {
+        return Err(Error::Tracking);
     }
-    Ok(Reply::Pushed)
+    if choice.tracked {
+        // An explicit one-off push must not replace a different upstream.
+        return before.tracked.then_some(()).ok_or(Error::Tracking);
+    }
+    let upstream = format!("--set-upstream-to=refs/remotes/{remote}/{}", choice.destination);
+    git.read(root, &["branch", &upstream, "--", &choice.target.source.name])?;
+    let after = current()?;
+    if !after.tracked || after.remote != *remote || after.destination != choice.destination {
+        return Err(Error::Tracking);
+    }
+    Ok(())
 }
 
 #[derive(Clone, PartialEq, Eq)]

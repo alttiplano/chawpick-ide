@@ -127,6 +127,25 @@ fn failed_partial_cancelled_and_denied_updates_preserve_previous_cli_and_allow_r
     assert_eq!(inspect().unwrap().current.unwrap().0, next);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn verification_retries_a_busy_executable_before_it_starts() {
+    use std::{cell::Cell, os::unix::fs::PermissionsExt, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cli");
+    std::fs::write(&path, "#!/bin/sh\necho 1.2.3\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let writer = Cell::new(Some(std::fs::OpenOptions::new().write(true).open(&path).unwrap()));
+    let first = Cell::new(true);
+    let result = runtime::verify(Command::new(&path), dir.path(), &Version::new(1, 2, 3), &|| {
+        if !first.replace(false) {
+            drop(writer.take());
+        }
+        false
+    });
+    assert_eq!(result, Ok(()));
+}
+
 #[cfg(unix)]
 #[test]
 fn runtime_deadline_and_cancellation_stop_the_child() {
@@ -179,7 +198,10 @@ fn restore_uses_local_receipts_without_an_offer_even_when_offline() {
         let d = Detector::from_dirs(None, vec![]).unwrap();
         registry::inspect(&d, Agent::Qwen, registry::Check::Cached, &base, &|| unreachable!()).unwrap()
     };
-    assert!(restart().is_none());
+    let installed = restart().unwrap();
+    assert_eq!(installed.current, stable("1.0.0").ok());
+    assert_eq!(installed.current, installed.latest);
+    assert!(!installed.update() && installed.offer.is_none());
     let path = target.root.join("latest.json");
     let version = stable("2.0.0").unwrap();
     let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
@@ -194,4 +216,19 @@ fn restore_uses_local_receipts_without_an_offer_even_when_offline() {
     assert_eq!(offline.checked, restored.checked);
     fs::write(&path, "broken").unwrap();
     assert!(restart().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn staged_version_must_match_before_publication() {
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fixture");
+    fs::write(&path, "#!/bin/sh\n[ \"$1\" = --version ] && echo 'codex-cli 1.2.3'\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let check = |version, cancelled| runtime::verify(Command::new(&path), dir.path(), &version, &|| cancelled);
+    assert_eq!(check(Version::new(1, 2, 4), false), Err(Error::Invalid));
+    assert_eq!(check(Version::new(1, 2, 3), true), Err(Error::Cancelled));
+    assert_eq!(check(Version::new(1, 2, 3), false), Ok(()));
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }

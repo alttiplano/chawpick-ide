@@ -260,6 +260,7 @@ impl Terminals {
     }
 
     pub(super) fn shutdown(mut self) {
+        self.agents.reset(None);
         self.save_layout();
         self.sessions.shutdown();
         self.cache.shutdown();

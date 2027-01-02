@@ -35,7 +35,7 @@ smithay-clipboard = { path = "crates/shared/window/vendor/smithay-clipboard" }
 
 # Shared by every crate: each one writes `version.workspace = true`, so the version lives here only.
 [workspace.package]
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 rust-version = "1.96"
 license = "GPL-3.0-or-later"
@@ -119,6 +119,9 @@ serde = { version = "1", default-features = false, features = ["std", "derive"] 
 serde_json = { version = "1", default-features = false, features = ["std"] } # the saved session, the preferences file; ureq already builds it
 semver = "1" # Compare stable CLI package versions.
 sha2 = { version = "0.11", default-features = false } # PKCE challenge: SHA-256 of the verifier
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] } # Compressed CLI releases
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # Public profile photos, decoded off the UI thread.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "webp"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] } # blocking HTTPS, no async runtime

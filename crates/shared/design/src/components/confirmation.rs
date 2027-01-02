@@ -1,4 +1,4 @@
-use crate::theme::{self, Palette};
+use crate::theme::{self, Accent, Palette};
 use egui::{self, Response, Ui};
 
 pub fn frame(ctx: &egui::Context) -> egui::Frame {
@@ -12,6 +12,33 @@ pub fn frame(ctx: &egui::Context) -> egui::Frame {
 
 /// Returns the cancel and destructive actions in keyboard traversal order.
 pub fn actions(ui: &mut Ui, cancel: &str, confirm: &str) -> [Response; 2] {
+    let palette = Palette::of(ui.ctx());
+    action_row(
+        ui,
+        cancel,
+        confirm,
+        palette.danger,
+        palette.danger_pressed,
+        palette.background,
+    )
+}
+
+pub fn accent_actions(ui: &mut Ui, cancel: &str, confirm: &str) -> [Response; 2] {
+    let accent = Accent::current(ui.ctx());
+    let theme = ui.ctx().theme();
+    let fill = accent.color(theme);
+    let hover = fill.lerp_to_gamma(Palette::of(ui.ctx()).foreground, 0.1);
+    action_row(ui, cancel, confirm, fill, hover, accent.on_color(theme))
+}
+
+fn action_row(
+    ui: &mut Ui,
+    cancel: &str,
+    confirm: &str,
+    fill: egui::Color32,
+    highlight: egui::Color32,
+    ink: egui::Color32,
+) -> [Response; 2] {
     let palette = Palette::of(ui.ctx());
     ui.add_space(20.);
     ui.horizontal_wrapped(|ui| {
@@ -39,10 +66,10 @@ pub fn actions(ui: &mut Ui, cancel: &str, confirm: &str) -> [Response; 2] {
         };
         let cancel = button(ui, cancel, cancel_width, palette.foreground);
         let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.weak_bg_fill = palette.danger;
-        widgets.hovered.weak_bg_fill = palette.danger_pressed;
-        widgets.active.weak_bg_fill = palette.danger_pressed;
-        [cancel, button(ui, confirm, confirm_width, palette.background)]
+        widgets.inactive.weak_bg_fill = fill;
+        widgets.hovered.weak_bg_fill = highlight;
+        widgets.active.weak_bg_fill = highlight;
+        [cancel, button(ui, confirm, confirm_width, ink)]
     })
     .inner
 }

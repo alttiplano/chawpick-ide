@@ -85,3 +85,14 @@ fn custom_names_are_single_literal_commands() {
     assert_eq!(launch.executable.canonicalize().unwrap(), path.canonicalize().unwrap());
     assert!(launch.args.is_empty());
 }
+
+#[cfg(windows)]
+#[test]
+fn unrelated_command_wrappers_never_authorize_an_install_or_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("qwen.cmd"), b"fixture").unwrap();
+    let detector = Detector::from_dirs(None, vec![dir.path().to_owned()]).unwrap();
+    assert_eq!(detector.agent(Agent::Qwen).err(), Some(Unavailable::Unverified));
+    fake(dir.path(), "qwen");
+    assert!(detector.agent(Agent::Qwen).is_ok());
+}

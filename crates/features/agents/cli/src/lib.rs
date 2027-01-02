@@ -62,7 +62,7 @@ impl Custom {
 
 pub struct Launch {
     pub executable: PathBuf,
-    pub args: &'static [&'static str],
+    pub args: Vec<OsString>,
     pub search_path: OsString,
 }
 
@@ -142,10 +142,20 @@ impl Detector {
     }
 
     fn resolve(&self, name: &str, args: &'static [&'static str]) -> Result<Launch, Unavailable> {
+        #[cfg(windows)]
+        let mut wrapper = false;
         let name = native_name(name);
         let mut incomplete = self.incomplete;
         for dir in &self.directories {
             let candidate = dir.join(&name);
+            #[cfg(windows)]
+            for ext in ["cmd", "bat", "ps1"] {
+                match candidate.with_extension(ext).try_exists() {
+                    Ok(true) => wrapper = true,
+                    Err(_) => incomplete = true,
+                    _ => (),
+                }
+            }
             let real = match candidate.canonicalize() {
                 Ok(real) => real,
                 Err(e) => {
@@ -162,9 +172,13 @@ impl Detector {
             }
             return Ok(Launch {
                 executable: candidate,
-                args,
+                args: args.iter().map(OsString::from).collect(),
                 search_path: env::join_paths(&self.directories).map_err(|_| Unavailable::InspectionFailed)?,
             });
+        }
+        #[cfg(windows)]
+        if wrapper {
+            return Err(Unavailable::Unverified);
         }
         Err(if incomplete {
             Unavailable::InspectionFailed
@@ -184,13 +198,23 @@ fn user_bins(home: &Path) -> Vec<PathBuf> {
         home.join(".bun/bin"),
         home.join(".cargo/bin"),
         home.join(".opencode/bin"),
+        home.join(".grok/bin"),
+        home.join(".codex/bin"),
         home.join(".kilo/bin"),
         home.join(".kimi-code/bin"),
     ];
     #[cfg(unix)]
     dirs.push(home.join(".npm-global/bin"));
     #[cfg(windows)]
-    dirs.push(home.join("AppData/Local/Microsoft/WinGet/Links"));
+    {
+        let local = env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData/Local"));
+        dirs.extend([local.join("Microsoft/WinGet/Links"), local.join("qwen-code/bin")]);
+        if let Some(programs) = env::var_os("ProgramFiles") {
+            dirs.push(PathBuf::from(programs).join("Kiro-Cli"));
+        }
+    }
     dirs
 }
 
