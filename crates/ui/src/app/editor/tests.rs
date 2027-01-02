@@ -1046,7 +1046,8 @@ fn search_rows_preview_pin_and_select_without_switching_to_files() {
     use app_window::test_support::pointer;
     use eframe::egui::{Key, Role};
     let dir = project_tempdir();
-    let path = dir.path().join("nested/main.rs");
+    let relative = std::path::Path::new("nested").join("main.rs");
+    let path = dir.path().join(&relative);
     std::fs::create_dir(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "\u{feff}中😀é\r\nhit hit").unwrap();
     let mut project = app_project::Session::default();
@@ -1120,7 +1121,7 @@ fn search_rows_preview_pin_and_select_without_switching_to_files() {
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
     editor.poll(&project);
     let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
-    find(&widgets, "nested/main.rs");
+    find(&widgets, &relative.to_string_lossy());
     let doc = editor.documents.active().unwrap();
     assert_eq!(editor.preview, Some(doc.id()));
     assert_eq!((doc.view().anchor, doc.view().caret), (9, 12));
@@ -1141,7 +1142,7 @@ fn search_rows_preview_pin_and_select_without_switching_to_files() {
     draw(press(Key::Enter), &mut ide, &mut editor, &mut project);
     assert_eq!(editor.target.as_ref().map(|t| t.range.clone()), Some(5..8));
     let widgets = draw(vec![], &mut ide, &mut editor, &mut project);
-    find(&widgets, "nested/main.rs");
+    find(&widgets, &relative.to_string_lossy());
     let doc = editor.documents.active().unwrap();
     assert_eq!((doc.view().anchor, doc.view().caret), (5, 8));
     assert!(editor.preview.is_none());

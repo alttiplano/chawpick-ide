@@ -163,11 +163,11 @@ mod tests {
             // Sample the button fills after the popup has faded in.
             time += 0.5;
             window.run_at(time, events, |ui| {
-                let trigger = ui.button("Qwen");
-                c.installation(&trigger, Language::Spanish, Agent::Qwen, Unavailable::Missing);
+                let trigger = ui.button("Codex");
+                c.installation(&trigger, Language::Spanish, Agent::Codex, Unavailable::Missing);
             })
         };
-        let pos = find(&draw(&mut c, vec![]).widgets, "Qwen").rect.center();
+        let pos = find(&draw(&mut c, vec![]).widgets, "Codex").rect.center();
         for down in [true, false] {
             draw(&mut c, pointer(pos, Some(down)));
         }
@@ -176,7 +176,7 @@ mod tests {
             for accent in theme::Accent::ALL {
                 accent.apply(window.context());
                 let out = draw(&mut c, vec![]);
-                find(&out.widgets, "¿Deseas instalar Qwen?");
+                find(&out.widgets, "¿Deseas instalar Codex?");
                 let fill = |label| {
                     let button = find(&out.widgets, label).rect;
                     out.shapes
