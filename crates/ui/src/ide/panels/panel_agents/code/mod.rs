@@ -39,6 +39,14 @@ impl AgentAction {
     }
 }
 
+fn project_label(path: &std::path::Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy();
+    Some(match path.parent().and_then(std::path::Path::file_name) {
+        Some(parent) => format!("~/{}/{name}", parent.to_string_lossy()),
+        None => format!("~/{name}"),
+    })
+}
+
 impl Code {
     pub(in crate::ide) fn show_update_notice(&mut self, ctx: &egui::Context, lang: Language) {
         self.updates.notice(ctx, lang, &mut self.logos);
@@ -133,10 +141,10 @@ impl Code {
                 }
                 tab.show(ui, lang, typography);
             } else {
-                let footer = project.and_then(std::path::Path::file_name).map(|name| {
+                let footer = project.and_then(project_label).map(|label| {
                     let mut rect = ui.available_rect_before_wrap().shrink2(egui::vec2(16., 10.));
                     rect.set_top((rect.bottom() - 18.).max(rect.top()));
-                    (rect, name)
+                    (rect, label)
                 });
                 ui.add_enabled_ui(!self.starting, |ui| {
                     if let Some((rect, _)) = footer {
@@ -153,8 +161,8 @@ impl Code {
                         self.action = Some(action);
                     }
                 });
-                if let Some((rect, name)) = footer {
-                    let label = egui::RichText::new(format!("~/{}", name.to_string_lossy()))
+                if let Some((rect, label)) = footer {
+                    let label = egui::RichText::new(label)
                         .monospace()
                         .size(12.)
                         .color(app_design::theme::Palette::of(ui.ctx()).muted);
@@ -228,12 +236,12 @@ mod tests {
             code.availability.insert(Agent::Codex, Ok(()));
             let draw = |code: &mut Code, events| {
                 window.run(events, |ui| {
-                    code.show(ui, lang, Some("projects/IDE".as_ref()), true, Default::default());
+                    code.show(ui, lang, Some("home/projects/IDE".as_ref()), true, Default::default());
                 })
             };
             draw(&mut code, vec![]);
             let before = draw(&mut code, vec![]);
-            let path = find(&before.widgets, "~/IDE").rect;
+            let path = find(&before.widgets, "~/projects/IDE").rect;
             assert!((path.left() - 16.).abs() < 1.);
             assert!(path.bottom() > window.screen().bottom() - 30.);
             let codex = find(&before.widgets, "Codex").rect;

@@ -17,12 +17,12 @@ fn description(status: Option<&Result<(), Unavailable>>) -> Text {
     }
 }
 
-fn add_placeholder(ui: &mut Ui, side: f32) {
+fn add_placeholder(ui: &mut Ui, size: egui::Vec2) {
     let button = ui.add_enabled(
         false,
-        egui::Button::new(egui::RichText::new("+").size(side * 0.52))
+        egui::Button::new(egui::RichText::new("+").size(size.y * 0.52))
             .frame(false)
-            .min_size(vec2(side, side)),
+            .min_size(size),
     );
     let color = Palette::of(ui.ctx()).muted;
     let mut path = Vec::new();
@@ -58,15 +58,16 @@ pub(super) fn show(
             .filter(|(agent, _, _)| !matches!(agent, Agent::DeepSeek | Agent::KiloCode | Agent::Qwen));
         let tiles = agents.clone().count() + 1;
         let rows = tiles.div_ceil(columns);
-        let side = ((width - 8.) / columns as f32 - 6.).clamp(32., 58.);
         let gap = 6.;
-        let group_height = rows as f32 * (side + gap) - gap;
+        let available = (width - 8.) / columns as f32 - gap;
+        let size = vec2(available.clamp(32., 72.), available.clamp(32., 58.));
+        let group_height = rows as f32 * (size.y + gap) - gap;
         ui.add_space(((height - group_height) * 0.5).max(0.));
         ui.spacing_mut().item_spacing = vec2(gap, gap);
         for row in 0..rows {
             let count = columns.min(tiles - row * columns);
             ui.horizontal(|ui| {
-                let row_width = count as f32 * (side + gap) - gap;
+                let row_width = count as f32 * (size.x + gap) - gap;
                 ui.add_space(((width - row_width) * 0.5).max(0.));
                 for &(agent, name, _) in agents.by_ref().take(count) {
                     let status = availability.get(&agent);
@@ -77,7 +78,7 @@ pub(super) fn show(
                     let r = ui.add_enabled(
                         enabled,
                         egui::Button::new("")
-                            .min_size(vec2(side, side))
+                            .min_size(size)
                             .corner_radius(7.)
                             .fill(palette.control_hover),
                     );
@@ -88,7 +89,8 @@ pub(super) fn show(
                         ui.painter()
                             .rect_stroke(r.rect, 7., (1.5, Accent::of(ui.ctx())), egui::StrokeKind::Inside);
                     }
-                    let icon = egui::Rect::from_center_size(r.rect.center(), egui::Vec2::splat((side * 0.52).min(30.)));
+                    let icon =
+                        egui::Rect::from_center_size(r.rect.center(), egui::Vec2::splat((size.y * 0.52).min(30.)));
                     logos.paint(ui, agent, icon, available);
                     if !available {
                         let color = match status {
@@ -113,7 +115,7 @@ pub(super) fn show(
                     r.on_hover_text(&hint).on_disabled_hover_text(hint);
                 }
                 if row + 1 == rows {
-                    add_placeholder(ui, side);
+                    add_placeholder(ui, size);
                 }
             });
         }
@@ -143,6 +145,9 @@ mod tests {
                 });
                 let tile = find(&widgets, "+").rect;
                 assert!(window.screen().contains_rect(tile));
+                if width == 476. {
+                    assert_eq!(tile.size(), vec2(72., 58.));
+                }
                 assert_eq!(tile.size(), find(&widgets, "Codex").rect.size());
             }
         }
