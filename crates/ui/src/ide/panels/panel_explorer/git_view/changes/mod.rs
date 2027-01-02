@@ -8,7 +8,7 @@ use sections::{Group, Row, Section};
 use std::path::Path;
 
 pub(super) struct Pending {
-    slot: usize,
+    slot: Option<usize>,
     section: Section,
     show_at: f64,
 }
@@ -40,8 +40,10 @@ impl Changes {
 
     pub(super) fn begin_index(&mut self, ctx: &egui::Context, action: &Action) {
         let (slot, section) = match *action {
-            Action::Stage(slot) => (slot, Section::Changes),
-            Action::Unstage(slot) => (slot, Section::Staged),
+            Action::Stage(slot) => (Some(slot), Section::Changes),
+            Action::Unstage(slot) => (Some(slot), Section::Staged),
+            Action::StageAll => (None, Section::Changes),
+            Action::UnstageAll => (None, Section::Staged),
             _ => return,
         };
         self.pending = Some(Pending {
@@ -51,7 +53,7 @@ impl Changes {
         });
     }
 
-    fn slow_index(&self, ui: &Ui) -> Option<(Section, usize)> {
+    fn slow_index(&self, ui: &Ui) -> Option<(Section, Option<usize>)> {
         let pending = self.pending.as_ref()?;
         let remaining = pending.show_at - ui.input(|i| i.time);
         if remaining > 0. {
@@ -178,7 +180,7 @@ impl Changes {
         self.refresh |= button.clicked();
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool) {
+    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool, blocked: bool) {
         let group = self.group(section);
         let count = group.count;
         let collapsed = group.collapsed;
@@ -192,6 +194,15 @@ impl Changes {
             ui.spacing_mut().item_spacing.x = 3.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(RichText::new(format!("({count})")).color(Palette::of(ui.ctx()).muted));
+                let stage = section == Section::Changes;
+                let key = if stage { Text::GitStageAll } else { Text::GitUnstageAll };
+                let enabled = count > 0 && !self.conflicts && !blocked && self.pending.is_none();
+                let clicked = ui
+                    .add_enabled_ui(enabled, |ui| index_control(ui, lang.text(key), section, true, false))
+                    .inner;
+                if clicked && enabled && !(self.blocked_press && ui.input(|i| i.pointer.primary_released())) {
+                    self.intent = Some(if stage { Action::StageAll } else { Action::UnstageAll });
+                }
                 let status = if slow || feedback.is_some() {
                     let action = if slow { Text::Cancel } else { Text::Continue };
                     let message = lang.text(feedback.unwrap_or(Text::GitBusy));
@@ -287,7 +298,7 @@ impl Changes {
             }
             ui.push_id(section, |ui| {
                 let active = slow.filter(|(s, _)| *s == section).map(|(_, i)| i);
-                self.header(ui, lang, section, active.is_some());
+                self.header(ui, lang, section, active.is_some(), data.operation_pending);
                 let (group, space) = match section {
                     Section::Staged => (&mut self.staged, staged_height),
                     Section::Changes => (&mut self.changes, limit - staged_height),
@@ -334,14 +345,22 @@ impl Changes {
                                     let name = path.file_name().unwrap_or_default();
                                     if let Some(i) = file {
                                         let change = &files[i];
-                                        if index_control(
+                                        let hovered = ui.rect_contains_pointer(egui::Rect::from_min_size(
+                                            rect.min,
+                                            vec2(rect.width(), height),
+                                        ));
+                                        let icon = ui.allocate_space(vec2(16., 16.)).1;
+                                        icons.paint(ui, file_icons::Kind::File, name, Some(path), icon);
+                                        if file_label(
                                             ui,
                                             lang,
                                             change,
                                             section,
-                                            active == Some(i),
-                                            self.blocked_press,
+                                            !self.tree,
+                                            hovered,
+                                            active == Some(Some(i)),
                                         ) && self.pending.is_none()
+                                            && !(self.blocked_press && ui.input(|i| i.pointer.primary_released()))
                                         {
                                             if change.partial() {
                                                 self.prompt = Some(i);
@@ -353,9 +372,6 @@ impl Changes {
                                                 });
                                             }
                                         }
-                                        let rect = ui.allocate_space(vec2(16., 16.)).1;
-                                        icons.paint(ui, file_icons::Kind::File, name, Some(path), rect);
-                                        file_label(ui, lang, change, section, !self.tree);
                                     } else {
                                         let open = !group.folded.contains(path);
                                         let arrow = ui.small_button(if open { "⌄" } else { "›" });
@@ -386,45 +402,42 @@ impl Changes {
     }
 }
 
-fn index_control(
-    ui: &mut Ui,
-    lang: Language,
-    change: &Change,
-    section: Section,
-    active: bool,
-    blocked_press: bool,
-) -> bool {
-    let tip = lang.text(if active {
-        Text::GitBusy
-    } else if change.conflict {
-        Text::GitConflict
-    } else if change.partial() {
-        Text::GitPartial
-    } else if section == Section::Staged {
-        Text::GitUnstage
-    } else {
-        Text::GitStage
-    });
-    // Checkbox toggles before painting. Keep the last confirmed value even on the click frame.
-    let mut checked = section == Section::Staged;
-    if ui.is_enabled() && !change.conflict && ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.clicked()) {
-        checked = !checked;
+fn index_control(ui: &mut Ui, label: &str, section: Section, visible: bool, active: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(20., 20.), egui::Sense::click());
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+    let palette = Palette::of(ui.ctx());
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 3., palette.control_hover);
     }
-    let response = ui
-        .add_enabled(
-            !change.conflict,
-            egui::Checkbox::without_text(&mut checked).indeterminate(active),
-        )
-        .on_hover_text(tip);
-    if active {
+    if response.has_focus() {
         ui.painter()
-            .rect_stroke(response.rect, 3., (1., Accent::of(ui.ctx())), egui::StrokeKind::Inside);
+            .rect_stroke(rect, 3., (1., Accent::of(ui.ctx())), egui::StrokeKind::Inside);
+    }
+    if visible || response.hovered() || response.has_focus() || active {
+        let symbol = if active {
+            "…"
+        } else if section == Section::Changes {
+            "+"
+        } else {
+            "−"
+        };
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            symbol,
+            egui::FontId::proportional(17.),
+            palette.foreground,
+        );
     }
     if response.clicked_by(egui::PointerButton::Primary) {
         response.surrender_focus();
-        return !blocked_press && !response.double_clicked() && !response.triple_clicked();
+        return !active && !response.double_clicked() && !response.triple_clicked();
     }
-    response.clicked()
+    !active
+        && response.clicked()
         && !ui.input(|i| {
             i.events.iter().any(|e| {
                 matches!(
@@ -453,13 +466,33 @@ fn status_color(theme: egui::Theme, accent: Accent, section: Section, code: char
     }
 }
 
-fn file_label(ui: &mut Ui, lang: Language, c: &Change, section: Section, flat: bool) {
+fn file_label(
+    ui: &mut Ui,
+    lang: Language,
+    c: &Change,
+    section: Section,
+    flat: bool,
+    hovered: bool,
+    active: bool,
+) -> bool {
     let code = section.code(c).expect("row belongs to its section");
     let color = status_color(ui.ctx().theme(), Accent::current(ui.ctx()), section, code);
     let tip = super::Mark::new(c).detail(lang);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.label(RichText::new(code.to_string()).monospace().color(color))
             .on_hover_text(tip);
+        let clicked = if c.conflict {
+            ui.allocate_space(vec2(20., 20.));
+            false
+        } else {
+            let key = if section == Section::Changes {
+                Text::GitStageFile
+            } else {
+                Text::GitUnstageFile
+            };
+            let label = lang.text_with(key, &[("path", &display_path(&c.path))]);
+            index_control(ui, &label, section, hovered, active)
+        };
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let mut label = display_path(Path::new(c.path.file_name().unwrap_or_default())).into_owned();
             if matches!(code, 'R' | 'C')
@@ -473,7 +506,9 @@ fn file_label(ui: &mut Ui, lang: Language, c: &Change, section: Section, flat: b
             ui.add(Label::new(label).truncate())
                 .on_hover_text(display_path(&c.path).into_owned());
         });
-    });
+        clicked
+    })
+    .inner
 }
 
 #[cfg(test)]

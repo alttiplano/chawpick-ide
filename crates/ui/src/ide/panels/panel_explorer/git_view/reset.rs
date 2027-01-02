@@ -15,7 +15,12 @@ pub(super) struct Reset {
 
 impl GitView {
     pub(crate) fn request_reset(&mut self, ctx: &egui::Context) {
-        if self.busy || self.reset.review.is_some() || self.disk.is_some() || self.changes.prompt.is_some() {
+        if self.busy
+            || self.reset.review.is_some()
+            || self.batch.is_some()
+            || self.disk.is_some()
+            || self.changes.prompt.is_some()
+        {
             return;
         }
         if !matches!(self.status, Some(Ok(_))) {

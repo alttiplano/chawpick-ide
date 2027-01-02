@@ -171,7 +171,7 @@ fn index_layout_while_waiting_for_a_reply() {
             let row = find(&after, "a.rs").rect;
             let check = after
                 .iter()
-                .find(|w| w.role == egui::Role::CheckBox && w.rect.y_range().contains(row.center().y))
+                .find(|w| w.role == egui::Role::Button && w.rect.y_range().contains(row.center().y))
                 .unwrap()
                 .rect
                 .center();

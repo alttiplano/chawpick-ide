@@ -253,9 +253,19 @@ impl Coordinator {
         if std::mem::take(&mut view.cancel) {
             self.cancel.store(true, Ordering::Release);
         }
-        let Some(action) =
-            view.take_action(|path| editor.documents.iter().any(|doc| doc.path() == path && !doc.is_saved()))
-        else {
+        let mut unsaved = None;
+        let Some(action) = view.take_action(|path| {
+            unsaved
+                .get_or_insert_with(|| {
+                    editor
+                        .documents
+                        .iter()
+                        .filter(|doc| !doc.is_saved())
+                        .map(|doc| doc.path())
+                        .collect::<std::collections::HashSet<_>>()
+                })
+                .contains(path)
+        }) else {
             return;
         };
         let publish = view.publish_after.take();

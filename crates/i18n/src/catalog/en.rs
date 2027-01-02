@@ -133,9 +133,16 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitClean => "No changes.",
         Text::GitTree => "Tree view",
         Text::GitList => "List view",
+        Text::GitStageFile => "Stage {path}",
+        Text::GitUnstageFile => "Unstage {path}",
+        Text::GitStageAll => "Stage all changes in the repository",
+        Text::GitUnstageAll => "Unstage all changes in the repository",
+        Text::GitUnstagePartial => "Unstaging removes partial selections and keeps files on disk.",
         Text::GitStage => "Stage changes",
         Text::GitUnstage => "Unstage changes",
-        Text::GitPartial => "Partially staged",
+        Text::GitPartial => {
+            "Partially staged. Staging replaces the staged version with the one on disk. Unstaging keeps the file on disk."
+        }
         Text::GitDisk => "Unsaved edits. Stage the version on disk?",
         Text::GitChanged => "Git changed. Review the selection again.",
         Text::GitIndexError => "Could not update the index. Check permissions and locks.",
@@ -235,7 +242,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitBranchFirst => "Create the first commit before branching.",
         Text::GitStagedChanges => "Staged Changes",
         Text::GitChanges => "Changes",
-        Text::GitRoot => "Repository: {path}",
+        Text::GitRoot => "Actions cover the entire repository at {path}",
         Text::GitDetached => "Detached HEAD",
         Text::GitUnborn => "No commits yet.",
         Text::GitStatusCodes => "Index: {index} · Working tree: {worktree}",

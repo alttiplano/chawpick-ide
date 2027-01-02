@@ -134,9 +134,16 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitClean => "Sin cambios.",
         Text::GitTree => "Vista de árbol",
         Text::GitList => "Vista de lista",
+        Text::GitStageFile => "Preparar {path}",
+        Text::GitUnstageFile => "Retirar {path} del índice",
+        Text::GitStageAll => "Preparar todos los cambios del repositorio",
+        Text::GitUnstageAll => "Retirar del índice todos los cambios del repositorio",
+        Text::GitUnstagePartial => "Se retirarán las selecciones parciales. Los archivos en disco se conservarán.",
         Text::GitStage => "Preparar cambios",
         Text::GitUnstage => "Retirar del índice",
-        Text::GitPartial => "Preparado parcialmente",
+        Text::GitPartial => {
+            "Preparación parcial. Preparar sustituye lo preparado por la versión en disco. Retirar conserva el archivo en disco."
+        }
         Text::GitDisk => "Hay cambios sin guardar. ¿Preparar la versión en disco?",
         Text::GitChanged => "Git cambió. Revisa la selección de nuevo.",
         Text::GitIndexError => "No se pudo actualizar el índice. Revisa permisos y bloqueos.",
@@ -238,7 +245,7 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitBranchFirst => "Crea el primer commit antes de crear otra rama.",
         Text::GitStagedChanges => "Cambios preparados",
         Text::GitChanges => "Cambios",
-        Text::GitRoot => "Repositorio: {path}",
+        Text::GitRoot => "Las acciones abarcan todo el repositorio en {path}",
         Text::GitDetached => "HEAD separado",
         Text::GitUnborn => "Aún no hay commits.",
         Text::GitStatusCodes => "Índice: {index} · Directorio de trabajo: {worktree}",

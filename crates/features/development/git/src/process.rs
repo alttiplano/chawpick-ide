@@ -76,6 +76,16 @@ impl Git<'_> {
                 cmd.env_remove(key);
             }
         }
+        let input = if args.contains(&"--pathspec-from-file=-") {
+            let mut bytes = Vec::new();
+            for path in paths {
+                bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+                bytes.push(0);
+            }
+            Some(Input::Paths(bytes))
+        } else {
+            message.map(Input::Message)
+        };
         cmd.current_dir(dir)
             .env("LC_ALL", "C")
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -87,26 +97,31 @@ impl Git<'_> {
                 "core.fsmonitor=false",
             ])
             .args(args)
-            .args(paths)
-            .stdin(if message.is_some() {
-                Stdio::piped()
+            .args(if matches!(input, Some(Input::Paths(_))) {
+                &[][..]
             } else {
-                Stdio::null()
+                paths
             })
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let timeout = if message.is_some() {
+        let timeout = if matches!(input, Some(Input::Message(_))) {
             Duration::from_secs(120)
         } else {
             TIMEOUT
         };
-        supervise(cmd, message, self.cancelled, timeout)
+        supervise(cmd, input, self.cancelled, timeout)
     }
+}
+
+pub(super) enum Input {
+    Message(String),
+    Paths(Vec<u8>),
 }
 
 pub(super) fn supervise(
     mut cmd: Command,
-    message: Option<String>,
+    input: Option<Input>,
     cancelled: &dyn Fn() -> bool,
     timeout: Duration,
 ) -> Result<Vec<u8>> {
@@ -116,13 +131,17 @@ pub(super) fn supervise(
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
     let mut child = cmd.spawn().map_err(|_| Error::Failed)?;
     let start = Instant::now();
-    // A long message must not block the supervisor or either output pipe.
-    let committing = message.is_some();
-    let input = message.map(|message| {
+    // Large input must not block the supervisor or either output pipe.
+    let committing = matches!(input, Some(Input::Message(_)));
+    let input = input.map(|input| {
+        let bytes = match input {
+            Input::Message(text) => text.into_bytes(),
+            Input::Paths(bytes) => bytes,
+        };
         let mut pipe = child.stdin.take().unwrap();
         thread::Builder::new()
-            .name("git-message".into())
-            .spawn(move || pipe.write_all(message.as_bytes()))
+            .name("git-stdin".into())
+            .spawn(move || pipe.write_all(&bytes))
     });
     let stdout = drain(child.stdout.take().unwrap(), LIMIT, committing);
     let stderr = drain(child.stderr.take().unwrap(), 4096, true);
@@ -286,5 +305,35 @@ mod write_tests {
             }
             assert_eq!(result.map(drop), expected);
         }
+    }
+
+    #[test]
+    fn batch_sends_literal_native_paths_only_on_stdin() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("stand-in");
+        fs::write(
+            &executable,
+            b"#!/bin/sh\n[ \"$#\" = 7 ] && [ \"$2\" = --literal-pathspecs ] && cat\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let git = Git {
+            executable,
+            cancelled: &|| false,
+        };
+        let paths = [Path::new(OsStr::from_bytes(b"-a\\b\n\xff")), Path::new(":(glob)* 中")];
+        let output = git
+            .run(
+                dir.path(),
+                &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                &paths,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            output,
+            [b"-a\\b\n\xff\0".as_slice(), ":(glob)* 中\0".as_bytes()].concat()
+        );
     }
 }

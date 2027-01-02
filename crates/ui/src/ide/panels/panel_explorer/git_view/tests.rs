@@ -297,7 +297,7 @@ fn index_gestures_do_not_repeat_or_move_the_scrolled_list() {
     assert!(anchor.top() < first.top());
     let check = scrolled
         .iter()
-        .find(|w| w.role == Role::CheckBox && w.rect.y_range().contains(anchor.center().y))
+        .find(|w| w.role == Role::Button && w.rect.y_range().contains(anchor.center().y))
         .unwrap()
         .rect
         .center();
@@ -324,7 +324,7 @@ fn index_gestures_do_not_repeat_or_move_the_scrolled_list() {
     let anchor = row(&moved);
     let check = moved
         .iter()
-        .find(|w| w.role == Role::CheckBox && w.rect.y_range().contains(anchor.center().y))
+        .find(|w| w.role == Role::Button && w.rect.y_range().contains(anchor.center().y))
         .unwrap()
         .rect
         .center();
@@ -436,11 +436,28 @@ fn partial_files_have_two_distinct_controls_and_conflicts_have_one_locked_row() 
     };
     assert_eq!(painted("conflict.rs"), 1);
     assert_eq!(painted("partial.rs"), 2);
+    let name = find(&widgets, "deleted.rs").rect;
+    let action = find(&widgets, "Stage deleted.rs").rect;
+    assert!(action.left() > name.right() && action.right() < find(&widgets, "D").rect.left());
+    let hovered = draw(&mut view, pointer(name.center(), None));
+    assert_eq!(find(&hovered.widgets, "deleted.rs").rect, name);
+    assert_eq!(
+        hovered
+            .shapes
+            .iter()
+            .filter(|item| matches!(&item.shape, egui::Shape::Text(text) if text.galley.text()=="+"))
+            .count(),
+        painted("+") + 1
+    );
+    for down in [true, false] {
+        draw(&mut view, pointer(name.center(), Some(down)));
+    }
+    assert!(view.take_action(|_| false).is_none());
     let control = |code| {
         let y = find(&widgets, code).rect.center().y;
         widgets
             .iter()
-            .find(|w| w.role == egui::Role::CheckBox && w.rect.y_range().contains(y))
+            .find(|w| w.role == egui::Role::Button && w.rect.y_range().contains(y))
             .unwrap()
             .rect
             .center()
@@ -449,9 +466,74 @@ fn partial_files_have_two_distinct_controls_and_conflicts_have_one_locked_row() 
     assert!(control("M").y > find(&widgets, "Changes").rect.bottom());
     for code in ["!", "A", "M"] {
         for down in [true, false] {
-            draw(&mut view, pointer(control(code), Some(down)));
+            draw(
+                &mut view,
+                pointer(
+                    if code == "!" {
+                        find(&widgets, code).rect.center()
+                    } else {
+                        control(code)
+                    },
+                    Some(down),
+                ),
+            );
         }
         assert!(view.take_action(|_| false).is_none());
         assert_eq!(view.changes.prompt.take(), (code != "!").then_some(0));
     }
+}
+
+#[test]
+fn section_actions_cover_folded_changes_and_require_review() {
+    use crate::test_support::find;
+    use app_window::test_support::pointer;
+    let (_dir, project, mut view) = project();
+    let window = Window::new(vec2(360., 780.), 1., 1.);
+    let mut icons = Default::default();
+    let lang = Language::English;
+    let mut click = |view: &mut GitView, key: Text| {
+        let mut draw =
+            |v: &mut GitView, events| window.frame(events, |ui| v.show(ui, lang, project.tree(), &mut icons));
+        let widgets = draw(view, vec![]);
+        let pos = find(&widgets, lang.text(key)).rect.center();
+        for down in [true, false] {
+            draw(view, pointer(pos, Some(down)));
+        }
+    };
+    click(&mut view, Text::GitStageAll);
+    assert!(view.take_action(|_| false).is_none());
+    let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+    data.repository.root.pop();
+    data.changes.push(app_git::Change {
+        path: "src/新 file".into(),
+        index: 'M',
+        worktree: 'M',
+        conflict: false,
+        original: None,
+        index_entry: vec![],
+    });
+    view.replace(Ok(data));
+    click(&mut view, Text::GitChanges);
+    click(&mut view, Text::GitStageAll);
+    assert!(view.take_action(|p| p.ends_with("src/新 file")).is_none());
+    assert!(view.batch.as_ref().is_some_and(|w| w.stage && w.disk && w.partial));
+    click(&mut view, Text::Cancel);
+    assert!(view.batch.is_none() && view.take_action(|_| false).is_none());
+    click(&mut view, Text::GitStagedChanges);
+    click(&mut view, Text::GitUnstageAll);
+    assert!(view.take_action(|_| false).is_none());
+    assert!(view.batch.as_ref().is_some_and(|w| !w.stage && !w.disk && w.partial));
+    click(&mut view, Text::GitUnstage);
+    assert!(matches!(view.take_action(|_| false), Some(Action::UnstageAll)));
+    click(&mut view, Text::GitStageAll);
+    assert!(view.take_action(|_| true).is_none());
+    click(&mut view, Text::GitStage);
+    assert!(matches!(view.take_action(|_| true), Some(Action::StageAll)));
+    click(&mut view, Text::GitStageAll);
+    assert!(view.take_action(|_| false).is_none());
+    click(&mut view, Text::GitStage);
+    assert!(view.take_action(|_| true).is_none());
+    assert!(view.batch.as_ref().is_some_and(|w| w.disk && !w.partial));
+    view.hide();
+    assert!(view.batch.is_none() && view.take_action(|_| true).is_none());
 }

@@ -246,10 +246,7 @@ fn git_index_requires_a_choice_and_does_not_repeat_clicks() {
     }));
     draw(&mut ide, vec![]);
     let widgets = draw(&mut ide, vec![]);
-    let check = widgets
-        .iter()
-        .find(|w| w.role == eframe::egui::Role::CheckBox)
-        .unwrap()
+    let check = find(&widgets, &lang.text_with(Text::GitStageFile, &[("path", "a")]))
         .rect
         .center();
     let click = |ide: &mut Ide, pos| {

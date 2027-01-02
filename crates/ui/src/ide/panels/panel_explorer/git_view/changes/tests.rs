@@ -33,14 +33,6 @@ fn starts_flat_and_switches_by_pointer_and_keyboard() {
 #[test]
 fn holding_an_index_key_does_not_repeat_after_a_reply() {
     use crate::test_support::{Window, press};
-    let change = Change {
-        path: "a".into(),
-        index: '.',
-        worktree: 'M',
-        original: None,
-        index_entry: vec![],
-        conflict: false,
-    };
     for key in [egui::Key::Space, egui::Key::Enter] {
         let window = Window::new(vec2(250., 140.), 1., 1.);
         let draw = |events, active| {
@@ -50,7 +42,7 @@ fn holding_an_index_key_does_not_repeat_after_a_reply() {
                 if ui.memory(|m| m.focused().is_none()) {
                     ui.memory_mut(|m| m.request_focus(id));
                 }
-                action |= index_control(ui, Language::English, &change, Section::Changes, active, false);
+                action |= index_control(ui, "Stage a", Section::Changes, false, active);
                 assert!(ui.memory(|m| m.has_focus(id)));
             });
             action
@@ -108,7 +100,7 @@ fn headers_fold_independently_and_keep_their_counts() {
                     state.rebuild(&files);
                 }
                 for section in [Section::Staged, Section::Changes] {
-                    ui.push_id(section, |ui| state.header(ui, lang, section, false));
+                    ui.push_id(section, |ui| state.header(ui, lang, section, false, false));
                 }
             })
         };

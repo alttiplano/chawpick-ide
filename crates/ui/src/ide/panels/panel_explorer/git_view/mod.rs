@@ -31,6 +31,12 @@ impl GitStatus {
     }
 }
 
+struct BatchWarning {
+    stage: bool,
+    partial: bool,
+    disk: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct GitView {
     pub(super) indicators: Arc<Indicators>,
@@ -50,6 +56,7 @@ pub(crate) struct GitView {
     pub busy: bool,
     pub cancel: bool,
     pub notice: Option<Text>,
+    batch: Option<BatchWarning>,
     disk: Option<usize>,
     approved: bool,
     previous: Option<Arc<Snapshot>>,
@@ -60,7 +67,10 @@ impl GitView {
         self.busy = true;
         self.picker.busy = true;
         self.changes.feedback = None;
-        if matches!(action, Action::Stage(_) | Action::Unstage(_)) {
+        if matches!(
+            action,
+            Action::Stage(_) | Action::Unstage(_) | Action::StageAll | Action::UnstageAll
+        ) {
             self.changes.begin_index(ctx, action);
         } else {
             self.notice = None;
@@ -93,6 +103,7 @@ impl GitView {
         }
         self.reset.invalidate();
         self.changes.invalidate();
+        self.clear_selection();
     }
 
     #[cfg(test)]
@@ -131,14 +142,19 @@ impl GitView {
         }
         self.reset.invalidate();
         self.changes.invalidate();
+        self.clear_selection();
+        self.status = Some(status.map(Arc::new));
+    }
+
+    fn clear_selection(&mut self) {
+        self.batch = None;
         self.changes.intent = None;
         self.changes.prompt = None;
         self.disk = None;
         self.approved = false;
-        self.status = Some(status.map(Arc::new));
     }
 
-    pub(crate) fn take_action(&mut self, unsaved: impl FnOnce(&Path) -> bool) -> Option<Action> {
+    pub(crate) fn take_action(&mut self, mut unsaved: impl FnMut(&Path) -> bool) -> Option<Action> {
         if let Some(action) = self.reset.action.take() {
             return Some(action);
         }
@@ -157,14 +173,34 @@ impl GitView {
             return Some(Action::Commit(message));
         }
         let action = self.changes.intent.take()?;
-        if let Action::Stage(i) = action
-            && !std::mem::take(&mut self.approved)
-        {
-            let data = self.status.as_ref()?.as_ref().ok()?;
-            if unsaved(&data.repository.root.join(&data.changes.get(i)?.path)) {
+        if std::mem::take(&mut self.approved) {
+            return Some(action);
+        }
+        let data = self.status.as_ref()?.as_ref().ok()?;
+        let mut dirty = |c: &app_git::Change| {
+            unsaved(&data.repository.root.join(&c.path))
+                || c.original
+                    .as_ref()
+                    .is_some_and(|p| unsaved(&data.repository.root.join(p)))
+        };
+        match action {
+            Action::Stage(i) if dirty(data.changes.get(i)?) => {
                 self.disk = Some(i);
                 return None;
             }
+            Action::StageAll | Action::UnstageAll => {
+                let stage = action == Action::StageAll;
+                let confirmed = self.batch.take();
+                let partial = confirmed.is_none() && data.changes.iter().any(app_git::Change::partial);
+                let disk = stage
+                    && !confirmed.is_some_and(|w| w.disk)
+                    && data.changes.iter().filter(|c| c.worktree != '.').any(&mut dirty);
+                if partial || disk {
+                    self.batch = Some(BatchWarning { stage, partial, disk });
+                    return None;
+                }
+            }
+            _ => {}
         }
         Some(action)
     }
@@ -250,6 +286,30 @@ impl GitView {
                         }
                     });
                 }
+                let confirming = self.batch.is_some();
+                if let Some(warning) = &self.batch {
+                    let stage = warning.stage;
+                    if warning.partial {
+                        ui.label(language.text(if stage {
+                            Text::GitPartial
+                        } else {
+                            Text::GitUnstagePartial
+                        }));
+                    }
+                    if warning.disk {
+                        ui.label(language.text(Text::GitDisk));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        let key = if stage { Text::GitStage } else { Text::GitUnstage };
+                        if ui.button(language.text(key)).clicked() {
+                            self.changes.intent = Some(if stage { Action::StageAll } else { Action::UnstageAll });
+                        } else if ui.button(language.text(Text::Cancel)).clicked()
+                            || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                        {
+                            self.batch = None;
+                        }
+                    });
+                }
                 let prompt = self.disk.or(self.changes.prompt);
                 if let Some(i) = prompt {
                     let disk = self.disk.is_some();
@@ -272,7 +332,7 @@ impl GitView {
                         }
                     });
                 }
-                ui.add_enabled_ui(!blocking && prompt.is_none(), |ui| {
+                ui.add_enabled_ui(!blocking && !confirming && prompt.is_none(), |ui| {
                     self.changes
                         .show(ui, language, data, icons, self.partial_watch, self.graph.expanded);
                     self.refresh |= std::mem::take(&mut self.changes.refresh);
