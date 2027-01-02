@@ -81,26 +81,8 @@ impl Connection {
                     notify();
                     Ok(())
                 };
-                let mut runtime = http::Live::new(stop);
-                #[cfg(debug_assertions)]
-                if matches!(purpose, Purpose::Forget) {
-                    let _ = emit(match storage::forget(&mut runtime, &key) {
-                        Ok(()) => Update::Forgotten,
-                        Err(error) => Update::Finished(Err(error)),
-                    });
-                    return;
-                }
-                let result = connect(&mut runtime, &key, |code| emit(Update::UserCode(code)));
-                let update = match (result, purpose) {
-                    (Ok(user), Purpose::Push(url)) => {
-                        match installation::wait(&mut runtime, &key, &user, &url, |setup| emit(Update::Setup(setup))) {
-                            Ok(()) => Update::Authorized(GitAccess::new(key, user.id, url)),
-                            Err(error) => Update::Finished(Err(error)),
-                        }
-                    }
-                    (result, _) => Update::Finished(result.map(|user| user.login)),
-                };
-                let _ = emit(update);
+                let result = run(&mut http::Live::new(stop), key, purpose, &emit);
+                let _ = emit(result.unwrap_or_else(|error| Update::Finished(Err(error))));
             })
             .map_err(|_| Error::Unavailable)?;
         Ok(Self {
@@ -195,14 +177,43 @@ fn verify(runtime: &mut impl Runtime, access: &str) -> Result<User, Error> {
     Ok(user)
 }
 
-fn connect(
+fn run(
+    runtime: &mut impl Runtime,
+    key: String,
+    purpose: Purpose,
+    mut emit: impl FnMut(Update) -> Result<(), Error>,
+) -> Result<Update, Error> {
+    #[cfg(debug_assertions)]
+    if matches!(purpose, Purpose::Forget) {
+        storage::forget(runtime, &key)?;
+        return Ok(Update::Forgotten);
+    }
+
+    // Only a rejected saved grant can restart sign-in. Never retry a fresh grant or a push here.
+    let saved = match storage::restore(runtime, &key) {
+        Err(Error::Reauthorize) if matches!(purpose, Purpose::Push(_)) => None,
+        result => result?,
+    };
+    let user = match saved {
+        Some(user) => user,
+        None => {
+            runtime.wait(Duration::ZERO)?;
+            request_grant(runtime, &key, |code| emit(Update::UserCode(code)))?
+        }
+    };
+    if let Purpose::Push(url) = purpose {
+        installation::wait(runtime, &key, &user, &url, |setup| emit(Update::Setup(setup)))?;
+        Ok(Update::Authorized(GitAccess::new(key, user.id, url)))
+    } else {
+        Ok(Update::Finished(Ok(user.login)))
+    }
+}
+
+fn request_grant(
     runtime: &mut impl Runtime,
     key: &str,
     show: impl FnOnce(String) -> Result<(), Error>,
 ) -> Result<User, Error> {
-    if let Some(login) = storage::restore(runtime, key)? {
-        return Ok(login);
-    }
     let start = runtime.elapsed();
     let device = match runtime.request(Request::Device)? {
         Reply::Granted(device) => device,

@@ -20,11 +20,26 @@ impl Fake {
         }
     }
     fn run(&mut self, key: &str) -> Result<String, Error> {
-        connect(self, key, |code| {
+        let result = run(self, key.into(), Purpose::Connect, |update| {
+            let Update::UserCode(code) = update else {
+                panic!("unexpected sign-in update")
+            };
             assert_eq!(code, "DEMO-ONLY");
             Ok(())
-        })
-        .map(|user| user.login)
+        })?;
+        let Update::Finished(login) = result else {
+            panic!("unexpected sign-in result")
+        };
+        login
+    }
+
+    fn push(&mut self, key: &str, emit: impl FnMut(Update) -> Result<(), Error>) -> Result<Update, Error> {
+        run(
+            self,
+            key.into(),
+            Purpose::Push("https://github.com/demo/project.git".into()),
+            emit,
+        )
     }
 }
 
@@ -117,7 +132,7 @@ fn errors_and_cancellation_leave_no_new_account() {
     }
     let mut fake = Fake::new([device()]);
     assert_eq!(
-        connect(&mut fake, "github-fail", |_| Err(Error::Cancelled)).map(|_| ()),
+        request_grant(&mut fake, "github-fail", |_| Err(Error::Cancelled)).map(|_| ()),
         Err(Error::Cancelled)
     );
 }
@@ -186,6 +201,112 @@ fn rejected_expired_or_mismatched_grants_require_new_consent() {
         assert_eq!(fake.run(key), Err(Error::Reauthorize));
         assert!(keychain::get(key).unwrap().is_none());
     }
+}
+
+#[test]
+fn revoked_push_requests_one_code_then_installation_and_reuses_access() {
+    let key = "github-revoked-push";
+    seed(key);
+    let mut fake = Fake::new([
+        device(),
+        grant(),
+        user(),
+        json!({"total_count":0,"installations":[]}),
+        installation_list("selected"),
+        repos("demo/project", true),
+        user(),
+        installation_list("all"),
+    ]);
+    fake.replies.push_front(Err(Error::Reauthorize));
+    let mut events = vec![];
+    let result = fake.push(key, |update| {
+        match update {
+            Update::UserCode(code) => {
+                assert!(keychain::get(key).unwrap().is_none());
+                assert_eq!(code, "DEMO-ONLY");
+                events.push("code");
+            }
+            Update::Setup(setup) => {
+                assert!(setup.installing());
+                assert_eq!(setup.repository(), "demo/project");
+                events.push("install");
+            }
+            _ => panic!("unexpected intermediate result"),
+        }
+        Ok(())
+    });
+    assert!(matches!(result, Ok(Update::Authorized(_))));
+    assert_eq!(events, ["code", "install"]);
+    assert_eq!(
+        fake.calls,
+        [
+            "user",
+            "device",
+            "poll",
+            "user",
+            "installations",
+            "installations",
+            "repositories"
+        ]
+    );
+    assert!(matches!(
+        fake.push(key, |_| panic!("unexpected prompt")),
+        Ok(Update::Authorized(_))
+    ));
+    assert!(fake.replies.is_empty());
+}
+
+#[test]
+fn rejected_refresh_during_push_does_not_loop_on_denial_or_another_rejection() {
+    let key = "github-rejected-refresh";
+    for error in [Error::Denied, Error::Reauthorize, Error::Cancelled] {
+        seed(key);
+        let mut fake = Fake::new([json!({"error":"bad_refresh_token"}), device()]);
+        fake.time = 100;
+        if error == Error::Denied {
+            fake.replies.push_back(Ok(json!({"error":"access_denied"})));
+        } else if error == Error::Reauthorize {
+            fake.replies.extend([Ok(grant()), Err(Error::Reauthorize)]);
+        }
+        let result = fake.push(key, |update| {
+            assert!(matches!(update, Update::UserCode(_)));
+            if error == Error::Cancelled { Err(error) } else { Ok(()) }
+        });
+        assert_eq!(result.err(), Some(error));
+        assert!(keychain::get(key).unwrap().is_none());
+        assert!(fake.replies.is_empty());
+    }
+}
+
+#[test]
+fn push_only_prompts_after_successfully_removing_an_invalid_grant() {
+    let key = "github-preserve-grant";
+    seed(key);
+    for error in [
+        Error::Network,
+        Error::Timeout,
+        Error::Unavailable,
+        Error::Cancelled,
+        Error::Storage,
+    ] {
+        let mut fake = Fake::default();
+        if error == Error::Storage {
+            keychain::fail_next_write(key);
+            fake.replies.push_back(Err(Error::Reauthorize));
+        } else {
+            fake.replies.push_back(Err(error));
+        }
+        assert_eq!(fake.push(key, |_| panic!("unexpected prompt")).err(), Some(error));
+        assert!(keychain::get(key).unwrap().is_some());
+    }
+    let mut fake = Fake::default();
+    fake.replies.push_back(Err(Error::Reauthorize));
+    fake.cancel_after = Some(1);
+    assert_eq!(
+        fake.push(key, |_| panic!("unexpected prompt")).err(),
+        Some(Error::Cancelled)
+    );
+    assert_eq!(fake.calls, ["user"]);
 }
 
 #[test]
