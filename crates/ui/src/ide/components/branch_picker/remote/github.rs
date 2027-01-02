@@ -68,18 +68,7 @@ impl Dialog {
                     Step::Publishing(..) => Text::GitPublishing,
                     Step::Done(_) => Text::GithubDone,
                 };
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(22.), egui::Sense::hover());
-                    crate::ide::svg::paint_icon(
-                        ui,
-                        &mut self.icon,
-                        app_assets::icon!("layout/panels/explorer/github.svg"),
-                        20.,
-                        rect,
-                        palette.foreground,
-                    );
-                    ui.heading(lang.text(title));
-                });
+                super::connect::heading(ui, &mut self.icon, lang.text(title));
                 ui.add_space(4.);
                 ui.colored_label(palette.muted, lang.text(Text::GithubSimulated));
                 ui.add_space(10.);

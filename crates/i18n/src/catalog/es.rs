@@ -132,6 +132,24 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitFailed => {
             "No se pudo inicializar el repositorio. Revisa los permisos de la carpeta y la configuración de Git."
         }
+        Text::GithubConsent => {
+            "¿Permites que {app} verifique tu cuenta de GitHub y guarde el acceso en el llavero del sistema? No se publicarán cambios."
+        }
+        Text::GithubChecking => "Comprobando tu cuenta de GitHub…",
+        Text::GithubCode => "Introduce este código en github.com/login/device. No lo compartas.",
+        Text::GithubVerified => "Cuenta de GitHub verificada",
+        Text::GithubDenied => "Se denegó la autorización de GitHub.",
+        Text::GithubExpired => "El código ha caducado. Solicita uno nuevo.",
+        Text::GithubConfiguration => "Revisa el Client ID y la configuración de Device Flow de la GitHub App.",
+        Text::GithubTimeout => "GitHub tardó demasiado en responder.",
+        Text::GithubNetwork => "No se pudo contactar con GitHub. Revisa tu conexión.",
+        Text::GithubUnavailable => "El inicio de sesión de GitHub no está disponible. Inténtalo más tarde.",
+        Text::GithubMalformed => "GitHub devolvió una respuesta inesperada.",
+        Text::GithubStorage => "No se pudo acceder al almacenamiento seguro de GitHub. Revisa el llavero del sistema.",
+        Text::GithubReauthorize => {
+            "El acceso guardado ya no es válido. ¿Permites que {app} vuelva a conectarse a GitHub?"
+        }
+        Text::GithubCancelled => "Se canceló el inicio de sesión en GitHub.",
         Text::GithubPreview => "Vista previa de GitHub",
         Text::GithubConnect => "Conectar con GitHub",
         Text::GithubAccess => "¿Permites que {app} use tu cuenta de GitHub para publicar esta rama?",

@@ -29,6 +29,7 @@ pub(super) enum Intent {
     Push(Option<Id>),
     Review(Option<Id>),
     AddRemote,
+    GithubConnect(Option<Id>),
     #[cfg(any(test, debug_assertions))]
     GithubPreview(Option<Id>),
 }
@@ -213,6 +214,7 @@ impl Composer {
                     Text::GitCommitPush,
                     Text::GitAddRemote,
                     Text::GitReview,
+                    Text::GithubConnect,
                     #[cfg(any(test, debug_assertions))]
                     Text::GithubPreview,
                 ] {
@@ -232,7 +234,7 @@ impl Composer {
                         if item.clicked_by(PointerButton::Primary) {
                             item.surrender_focus()
                         }
-                        if matches!(key, Text::GitReview | Text::GithubPreview)
+                        if matches!(key, Text::GitReview | Text::GithubConnect | Text::GithubPreview)
                             && !item.clicked_by(PointerButton::Primary)
                         {
                             return_focus = Some(arrow.id);
@@ -253,6 +255,9 @@ impl Composer {
         #[cfg(any(test, debug_assertions))]
         if selected == Some(Text::GithubPreview) {
             return Some(Intent::GithubPreview(return_focus));
+        }
+        if selected == Some(Text::GithubConnect) {
+            return Some(Intent::GithubConnect(return_focus));
         }
         if selected == Some(Text::GitReview) {
             return Some(Intent::Review(return_focus));

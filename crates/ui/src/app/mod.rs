@@ -38,6 +38,7 @@ pub struct App {
     radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
+    github: Option<app_account::github::Connection>,
     preference_store: PreferenceStore,
     control_sync: cloud_sync::ControlSync,
     note_sync: cloud_sync::NoteSync,
@@ -96,6 +97,7 @@ impl App {
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
+            github: None,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             preference_store,
@@ -112,6 +114,7 @@ impl App {
 
     /// Wait for managed children only after the final native event loop has returned.
     pub fn shutdown(self) {
+        drop(self.github);
         self.terminals.shutdown();
     }
 
@@ -158,6 +161,7 @@ impl App {
             return false;
         }
         if had_session && self.account.session().is_none() {
+            self.github = None;
             self.search.reset();
             self.git.reset();
             self.restart.cancel_wait();
@@ -345,6 +349,7 @@ impl App {
             );
         }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.update_github(ui.ctx());
         self.git.dispatch(
             ui.ctx(),
             self.ide.git(),

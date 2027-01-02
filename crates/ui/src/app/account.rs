@@ -247,6 +247,39 @@ pub(super) fn buttons(ui: &mut egui::Ui, labels: &[&str]) -> Option<usize> {
     .inner
 }
 
+impl super::App {
+    pub(super) fn update_github(&mut self, ctx: &egui::Context) {
+        use app_account::github::{Connection, Update, VERIFICATION_URL};
+
+        let remote = &mut self.ide.git().picker.remote;
+        let Some(dialog) = &mut remote.connection else {
+            self.github = None;
+            return;
+        };
+        let Some(session) = self.account.session() else {
+            remote.connection = None;
+            self.github = None;
+            return;
+        };
+        if dialog.take_start() {
+            match Connection::start(self.account.origin(), session.user_id(), repaint(ctx)) {
+                Ok(connection) => self.github = Some(connection),
+                Err(error) => dialog.update(Update::Finished(Err(error))),
+            }
+        }
+        while let Some(update) = self.github.as_ref().and_then(Connection::poll) {
+            if matches!(update, Update::Finished(_)) {
+                self.github = None;
+            }
+            dialog.update(update);
+            ctx.request_repaint();
+        }
+        if dialog.take_open() {
+            ctx.open_url(egui::OpenUrl::new_tab(VERIFICATION_URL));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

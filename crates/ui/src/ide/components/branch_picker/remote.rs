@@ -1,4 +1,5 @@
 mod add;
+mod connect;
 #[cfg(any(test, debug_assertions))]
 mod github;
 mod publish;
@@ -12,6 +13,7 @@ use eframe::egui::{self, Button, PointerButton, Ui};
 #[derive(Default)]
 pub(crate) struct Remote {
     pub job: Option<Job>,
+    pub connection: Option<connect::Dialog>,
     configuring: bool,
     dismissed_configuration: bool,
     form: Option<add::Form>,
@@ -29,6 +31,10 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
+    pub fn connect_github(&mut self, trigger: Option<egui::Id>) {
+        self.connection = Some(connect::Dialog::new(trigger));
+    }
+
     #[cfg(any(test, debug_assertions))]
     pub fn preview_github(&mut self, trigger: Option<egui::Id>) {
         self.github = Some(github::Dialog::new(trigger));
@@ -176,6 +182,12 @@ impl Remote {
         if let Some(dialog) = &mut self.github {
             if dialog.show(ui.ctx(), lang) {
                 self.github = None;
+            }
+            return;
+        }
+        if let Some(dialog) = &mut self.connection {
+            if dialog.show(ui.ctx(), lang) {
+                self.connection = None;
             }
             return;
         }

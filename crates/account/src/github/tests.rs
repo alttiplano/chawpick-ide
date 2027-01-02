@@ -1,0 +1,218 @@
+use super::*;
+use crate::store::keychain;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+
+#[derive(Default)]
+struct Fake {
+    replies: VecDeque<Result<Value, Error>>,
+    calls: Vec<&'static str>,
+    waits: Vec<u64>,
+    time: u64,
+    cancel_after: Option<usize>,
+}
+
+impl Fake {
+    fn new(replies: impl IntoIterator<Item = Value>) -> Self {
+        Self {
+            replies: replies.into_iter().map(Ok).collect(),
+            ..Self::default()
+        }
+    }
+    fn run(&mut self, key: &str) -> Result<String, Error> {
+        connect(self, key, |code| {
+            assert_eq!(code, "DEMO-ONLY");
+            Ok(())
+        })
+    }
+}
+
+impl Runtime for Fake {
+    fn elapsed(&self) -> Duration {
+        Duration::from_secs(self.time)
+    }
+    fn now(&self) -> u64 {
+        self.time
+    }
+    fn wait(&mut self, duration: Duration) -> Result<(), Error> {
+        if self.cancel_after == Some(self.calls.len()) {
+            return Err(Error::Cancelled);
+        }
+        if !duration.is_zero() {
+            self.waits.push(duration.as_secs());
+            self.time += duration.as_secs();
+        }
+        Ok(())
+    }
+    fn request<T: DeserializeOwned>(&mut self, request: Request<'_>) -> Result<T, Error> {
+        self.calls.push(match request {
+            Request::Device => "device",
+            Request::Poll("fake") => "poll",
+            Request::Refresh("second") => "rotate again",
+            Request::Refresh("first") => "rotate",
+            Request::User("original") => "user",
+            Request::User("rotated") => "renewed user",
+            _ => panic!("unexpected request"),
+        });
+        serde_json::from_value(self.replies.pop_front().expect("unexpected request")?).map_err(|_| Error::Malformed)
+    }
+}
+
+fn device() -> Value {
+    json!({"device_code":"fake","user_code":"DEMO-ONLY","expires_in":90,"interval":5})
+}
+fn grant() -> Value {
+    json!({"access_token":"original","refresh_token":"first","expires_in":100,"refresh_token_expires_in":500})
+}
+fn rotated() -> Value {
+    json!({"access_token":"rotated","refresh_token":"second","expires_in":100,"refresh_token_expires_in":500})
+}
+fn user() -> Value {
+    json!({"id":42,"login":"demo"})
+}
+fn seed(key: &str) {
+    assert_eq!(Fake::new([device(), grant(), user()]).run(key).unwrap(), "demo");
+}
+
+#[test]
+fn waits_for_consent_then_honors_each_slowdown_and_verifies_identity() {
+    let mut fake = Fake::new([
+        device(),
+        json!({"error":"authorization_pending"}),
+        json!({"error":"slow_down"}),
+        json!({"error":"slow_down","interval":18}),
+        grant(),
+        user(),
+    ]);
+    assert_eq!(fake.run("github-wait").unwrap(), "demo");
+    assert_eq!(fake.waits, [5, 5, 10, 18]);
+    assert_eq!(fake.calls, ["device", "poll", "poll", "poll", "poll", "user"]);
+}
+
+#[test]
+fn errors_and_cancellation_leave_no_new_account() {
+    for (reply, expected) in [
+        (json!({"error":"access_denied"}), Error::Denied),
+        (json!({"error":"expired_token"}), Error::Expired),
+        (json!({"error":"incorrect_client_credentials"}), Error::Configuration),
+        (json!({}), Error::Malformed),
+    ] {
+        assert_eq!(Fake::new([device(), reply]).run("github-fail"), Err(expected));
+    }
+    let mut short = device();
+    short["expires_in"] = json!(3);
+    let mut fake = Fake::new([short]);
+    assert_eq!(fake.run("github-fail"), Err(Error::Expired));
+    assert_eq!(fake.waits, [3]);
+    for n in 1..=3 {
+        let mut fake = Fake::new([device(), grant(), user()]);
+        fake.cancel_after = Some(n);
+        assert_eq!(fake.run("github-fail"), Err(Error::Cancelled));
+        assert!(keychain::get("github-fail").unwrap().is_none());
+    }
+    let mut fake = Fake::new([device()]);
+    assert_eq!(
+        connect(&mut fake, "github-fail", |_| Err(Error::Cancelled)),
+        Err(Error::Cancelled)
+    );
+}
+
+#[test]
+fn offline_and_timeout_can_retry_without_reusing_an_old_code() {
+    let mut fake = Fake::new([device()]);
+    fake.replies.extend([Err(Error::Network), Err(Error::Timeout)]);
+    assert_eq!(fake.run("github-retry"), Err(Error::Network));
+    assert_eq!(fake.run("github-retry"), Err(Error::Timeout));
+    fake.replies.extend([device(), grant(), user()].map(Ok));
+    assert!(fake.run("github-retry").is_ok());
+    assert_eq!(fake.calls, ["device", "poll", "device", "device", "poll", "user"]);
+}
+
+#[test]
+fn restart_and_rotation_keep_both_tokens_and_profiles_isolated() {
+    let origin = "https://github-profile.test";
+    let key = storage::key(origin, "one");
+    keychain::set(origin, "untouched").unwrap();
+    seed(&key);
+    assert!(keychain::get(&storage::key(origin, "two")).unwrap().is_none());
+    assert_eq!(keychain::get(origin).unwrap().unwrap(), "untouched");
+    let mut fake = Fake::new([user(), rotated(), user(), user(), rotated(), user()]);
+    for time in [10, 50, 55, 100] {
+        fake.time = time;
+        assert_eq!(fake.run(&key).unwrap(), "demo");
+    }
+    assert_eq!(
+        fake.calls,
+        [
+            "user",
+            "rotate",
+            "renewed user",
+            "renewed user",
+            "rotate again",
+            "renewed user"
+        ]
+    );
+}
+
+#[test]
+fn interrupted_rotation_persists_new_pair_before_retry() {
+    let key = "github-interrupted";
+    seed(key);
+    let mut fake = Fake::new([rotated(), user()]);
+    fake.time = 100;
+    fake.cancel_after = Some(1);
+    assert_eq!(fake.run(key), Err(Error::Cancelled));
+    fake.cancel_after = None;
+    assert!(fake.run(key).is_ok());
+    assert_eq!(fake.calls, ["rotate", "renewed user"]);
+}
+
+#[test]
+fn rejected_expired_or_mismatched_grants_require_new_consent() {
+    let key = "github-rejected";
+    for (time, reply) in [
+        (100, json!({"error":"bad_refresh_token"})),
+        (600, json!({})),
+        (15, json!({"id":99,"login":"other"})),
+    ] {
+        seed(key);
+        let mut fake = Fake::new([reply]);
+        fake.time = time;
+        assert_eq!(fake.run(key), Err(Error::Reauthorize));
+        assert!(keychain::get(key).unwrap().is_none());
+    }
+}
+
+#[test]
+fn storage_failures_are_explicit() {
+    let key = "github-locked";
+    keychain::remove_for(key);
+    assert_eq!(Fake::default().run(key), Err(Error::Storage));
+    keychain::unlock(key);
+    keychain::fail_next_write(key);
+    assert_eq!(Fake::new([device(), grant(), user()]).run(key), Err(Error::Storage));
+    assert!(keychain::get(key).unwrap().is_none());
+}
+
+#[test]
+fn two_windows_renew_only_once() {
+    let key = "github-windows";
+    seed(key);
+    let windows = [(); 2].map(|_| {
+        std::thread::spawn(move || {
+            let mut fake = Fake::new([
+                json!({
+                    "access_token":"rotated","refresh_token":"second","expires_in":100,
+                    "refresh_token_expires_in":500,"id":42,"login":"demo"
+                }),
+                user(),
+            ]);
+            fake.time = 100;
+            assert_eq!(fake.run(key).unwrap(), "demo");
+            fake.calls
+        })
+    });
+    let calls = windows.map(|thread| thread.join().unwrap()).concat();
+    assert_eq!(calls.iter().filter(|&&call| call == "rotate").count(), 1);
+    assert_eq!(calls.iter().filter(|&&call| call == "renewed user").count(), 2);
+}

@@ -94,7 +94,7 @@ pub(super) fn current(origin: &str, login: Login) -> bool {
         .is_ok_and(|state| state == State::Active(login))
 }
 
-pub(super) fn credentials(origin: &str) -> io::Result<File> {
+pub(crate) fn credentials(origin: &str) -> io::Result<File> {
     Files::new(origin)?.lock("credentials.lock")
 }
 

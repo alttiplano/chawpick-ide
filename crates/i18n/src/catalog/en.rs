@@ -129,6 +129,22 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitialBranch => "Initial branch",
         Text::GitInitConfirm => "Initialize",
         Text::GitInitFailed => "Could not initialize the repository. Check folder permissions and Git settings.",
+        Text::GithubConsent => {
+            "Allow {app} to verify your GitHub account and save access in the system keychain? This will not publish any changes."
+        }
+        Text::GithubChecking => "Checking your GitHub account…",
+        Text::GithubCode => "Enter this code at github.com/login/device. Do not share it.",
+        Text::GithubVerified => "GitHub account verified",
+        Text::GithubDenied => "GitHub authorization was denied.",
+        Text::GithubExpired => "This code has expired. Request a new one.",
+        Text::GithubConfiguration => "Check the GitHub App client ID and Device Flow settings.",
+        Text::GithubTimeout => "GitHub took too long to respond.",
+        Text::GithubNetwork => "Could not reach GitHub. Check your connection.",
+        Text::GithubUnavailable => "GitHub sign-in is temporarily unavailable. Try again later.",
+        Text::GithubMalformed => "GitHub returned an unexpected response.",
+        Text::GithubStorage => "Could not access secure storage for GitHub. Check your system keychain.",
+        Text::GithubReauthorize => "Your saved access is no longer valid. Allow {app} to connect to GitHub again?",
+        Text::GithubCancelled => "GitHub sign-in was cancelled.",
         Text::GithubPreview => "GitHub preview",
         Text::GithubConnect => "Connect to GitHub",
         Text::GithubAccess => "Allow {app} to use your GitHub account to publish this branch?",
