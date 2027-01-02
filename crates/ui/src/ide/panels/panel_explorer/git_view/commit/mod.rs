@@ -31,7 +31,14 @@ impl Composer {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, lang: Language, id: Id, allowed: bool) -> Option<String> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        lang: Language,
+        id: Id,
+        allowed: bool,
+        updating_index: bool,
+    ) -> Option<String> {
         self.active = Some(id);
         let submit = self.shortcut.pressed(ui, id);
         self.review = self.shortcut.review;
@@ -133,6 +140,12 @@ impl Composer {
         };
         let mut local = submit;
         ui.horizontal(|ui| {
+            if ready && updating_index {
+                // Lock the split button without flashing its fill on short writes.
+                let opacity = ui.opacity();
+                ui.disable();
+                ui.set_opacity(opacity);
+            }
             ui.spacing_mut().item_spacing.x = 2.;
             let r = ui.add_enabled(ready, button).on_hover_text(hint);
             if r.clicked_by(PointerButton::Primary) {
@@ -171,7 +184,7 @@ impl Composer {
                 arrow.request_focus()
             }
         });
-        (ready && local).then(|| message.clone())
+        (ready && !updating_index && local).then(|| message.clone())
     }
 }
 
@@ -211,7 +224,7 @@ mod interaction {
         let draw = |c: &mut Composer, key, events| {
             let mut submitted = None;
             let widgets = window.frame(events, |ui| {
-                submitted = c.show(ui, lang, key, true).or(submitted.take());
+                submitted = c.show(ui, lang, key, true, false).or(submitted.take());
             });
             (widgets, submitted)
         };

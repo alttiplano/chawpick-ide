@@ -130,6 +130,11 @@ impl Coordinator {
             view.receive(result.status);
             view.busy = false;
             view.picker.busy = false;
+            if view.updating_index() {
+                view.finish_index(result.outcome);
+                view.refresh |= self.monitor.is_none();
+                return;
+            }
             if let Some(prepared) = result.reset_review {
                 // A cancelled status worker may have taken the monitor with it.
                 view.refresh |= self.monitor.is_none();
@@ -310,7 +315,10 @@ impl Coordinator {
         self.group.cancel();
         self.pending = None;
         self.deadline = None;
-        view.notice = None;
+        let index = match &action {
+            app_git::Action::Stage(i) | app_git::Action::Unstage(i) => Some(*i),
+            _ => None,
+        };
         if self
             .writes
             .submit(move |token| {
@@ -347,14 +355,15 @@ impl Coordinator {
             .is_ok()
         {
             self.switching = switching;
-            view.picker.busy = true;
             self.writing = Some(rx);
-            view.busy = true;
+            view.begin_write(ctx, index);
         } else {
             if remote {
                 view.picker.remote.block(Text::GitRemoteError);
             }
-            if reset || reviewing {
+            if index.is_some() {
+                view.finish_index(Err(Error::Failed));
+            } else if reset || reviewing {
                 view.reset_notice(Text::GitResetUnavailable);
             } else {
                 view.notice = Some(if switching {

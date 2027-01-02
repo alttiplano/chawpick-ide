@@ -11,7 +11,7 @@ use app_git::{
 };
 use app_i18n::{Language, Text};
 use app_project::Tree;
-use eframe::egui::{Label, Ui};
+use eframe::egui::{self, Label, Ui};
 use std::sync::Arc;
 use std::{borrow::Cow, path::Path};
 
@@ -56,6 +56,30 @@ pub(crate) struct GitView {
 }
 
 impl GitView {
+    pub(crate) fn begin_write(&mut self, ctx: &egui::Context, index: Option<usize>) {
+        self.busy = true;
+        self.picker.busy = true;
+        self.changes.feedback = None;
+        if let Some(slot) = index {
+            self.changes.begin_index(ctx, slot);
+        } else {
+            self.notice = None;
+        }
+    }
+
+    pub(crate) fn updating_index(&self) -> bool {
+        self.changes.pending.is_some()
+    }
+
+    pub(crate) fn finish_index(&mut self, outcome: Result<(), Error>) {
+        self.changes.pending = None;
+        self.changes.feedback = outcome.err().map(|error| match error {
+            Error::Changed => Text::GitChanged,
+            Error::TimedOut | Error::Cancelled => Text::GitUnknown,
+            _ => Text::GitIndexError,
+        });
+    }
+
     pub(crate) fn committed(&mut self) {
         self.composer.clear();
     }
@@ -107,6 +131,7 @@ impl GitView {
         }
         self.reset.invalidate();
         self.changes.invalidate();
+        self.changes.intent = None;
         self.changes.prompt = None;
         self.disk = None;
         self.approved = false;
@@ -136,7 +161,7 @@ impl GitView {
             && !std::mem::take(&mut self.approved)
         {
             let data = self.status.as_ref()?.as_ref().ok()?;
-            if unsaved(&data.repository.root.join(&data.changes[i].path)) {
+            if unsaved(&data.repository.root.join(&data.changes.get(i)?.path)) {
                 self.disk = Some(i);
                 return None;
             }
@@ -202,7 +227,9 @@ impl GitView {
                 if data.head.is_none() {
                     ui.label(language.text(Text::GitUnborn));
                 }
-                if self.busy {
+                let updating_index = self.updating_index();
+                let blocking = self.busy && !updating_index;
+                if blocking {
                     ui.horizontal_wrapped(|ui| {
                         if self.picker.setup.applying {
                             ui.label(language.text(Text::GitSetupBusy));
@@ -245,10 +272,11 @@ impl GitView {
                         }
                     });
                 }
-                ui.add_enabled_ui(!self.busy && prompt.is_none(), |ui| {
+                ui.add_enabled_ui(!blocking && prompt.is_none(), |ui| {
                     self.changes
                         .show(ui, language, data, icons, self.partial_watch, self.graph.expanded);
                     self.refresh |= std::mem::take(&mut self.changes.refresh);
+                    self.cancel |= std::mem::take(&mut self.changes.cancel);
                     let id = eframe::egui::Id::unique((
                         "git-message",
                         tree.root().id(),
@@ -261,9 +289,11 @@ impl GitView {
                         language,
                         id,
                         !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
+                            && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
                             && !data.operation_pending
                             && self.changes.staged > 0
                             && !self.changes.conflicts,
+                        updating_index,
                     ) {
                         self.commit = Some(message);
                         self.publish_after = if self.composer.publish {
@@ -271,7 +301,8 @@ impl GitView {
                         } else {
                             None
                         };
-                    } else if self.composer.review
+                    } else if !self.busy
+                        && self.composer.review
                         && let Some(target) = Target::active(data, Operation::Push)
                     {
                         self.picker.remote.begin(target);

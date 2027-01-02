@@ -50,11 +50,12 @@ impl History {
     }
 
     pub(super) fn update(&mut self, ctx: &egui::Context, view: &mut GitView, wake: &Arc<dyn Fn() + Send + Sync>) {
+        let clear_for_write = view.busy && !view.updating_index();
         let graph = &mut view.graph;
         if !graph.visible && self.cursor.is_none() && self.pending.is_none() && !graph.reload {
             return;
         }
-        if graph.reload || !graph.visible || view.busy {
+        if graph.reload || !graph.visible || clear_for_write {
             self.cancel();
             graph.clear();
         }

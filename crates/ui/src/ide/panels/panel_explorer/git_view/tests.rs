@@ -248,3 +248,89 @@ fn changes_refresh_only_requests_local_status() {
     assert!(view.refresh);
     assert!(view.take_action(|_| false).is_none());
 }
+
+#[test]
+fn index_gestures_do_not_repeat_or_move_the_scrolled_list() {
+    use app_window::test_support::pointer;
+    use eframe::egui::{Event, Role};
+
+    let (_dir, project, mut view) = project();
+    let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+    data.changes = (0..100)
+        .map(|i| app_git::Change {
+            path: format!("file{i:02}").into(),
+            index: '.',
+            worktree: 'M',
+            conflict: false,
+            original: None,
+            index_entry: vec![],
+        })
+        .collect();
+    view.replace(Ok(data));
+    let window = Window::new(vec2(290., 400.), 1., 1.);
+    let mut icons = Default::default();
+    let mut draw = |view: &mut GitView, time, events| {
+        window
+            .run_at(time, events, |ui| {
+                view.show(ui, Language::English, project.tree(), &mut icons)
+            })
+            .widgets
+    };
+    let row = |widgets: &[crate::test_support::Widget]| crate::test_support::find(widgets, "file04").rect;
+    let first = row(&draw(&mut view, 0., vec![]));
+    draw(
+        &mut view,
+        0.01,
+        vec![
+            Event::PointerMoved(first.center()),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -6.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let scrolled = draw(&mut view, 0.1, vec![]);
+    let anchor = row(&scrolled);
+    assert!(anchor.top() < first.top());
+    let check = scrolled
+        .iter()
+        .find(|w| w.role == Role::CheckBox && w.rect.y_range().contains(anchor.center().y))
+        .unwrap()
+        .rect
+        .center();
+    let down = |pressed| pointer(check, Some(pressed));
+    draw(&mut view, 0.2, down(true));
+    draw(&mut view, 0.21, down(false));
+    assert!(matches!(view.take_action(|_| false), Some(Action::Stage(4))));
+    let complete = |view: &mut GitView| {
+        let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+        data.changes[4].index = 'M';
+        data.changes[4].worktree = '.';
+        view.replace(Ok(data));
+        view.busy = false;
+        view.picker.busy = false;
+        view.finish_index(Ok(()));
+    };
+    view.begin_write(window.context(), Some(4));
+    assert_eq!(row(&draw(&mut view, 0.22, vec![])), anchor);
+    complete(&mut view);
+    draw(&mut view, 0.24, down(true));
+    draw(&mut view, 0.25, down(false));
+    assert!(view.take_action(|_| false).is_none());
+    draw(&mut view, 1., down(true));
+    draw(&mut view, 1.01, down(false));
+    assert!(matches!(view.take_action(|_| false), Some(Action::Unstage(4))));
+    view.begin_write(window.context(), Some(4));
+    assert_eq!(row(&draw(&mut view, 1.4, vec![])), anchor);
+    draw(&mut view, 1.5, down(true));
+    draw(&mut view, 1.51, down(false));
+    assert!(view.take_action(|_| false).is_none());
+    draw(&mut view, 2., down(true));
+    complete(&mut view);
+    assert_eq!(row(&draw(&mut view, 2.01, down(false))), anchor);
+    assert!(view.take_action(|_| false).is_none());
+    assert!(window.context().memory(|m| m.focused().is_none()));
+}

@@ -13,6 +13,11 @@ enum Row {
     File(usize),
 }
 
+pub(super) struct Pending {
+    slot: usize,
+    show_at: f64,
+}
+
 #[derive(Default)]
 pub(super) struct Changes {
     pub(super) intent: Option<Action>,
@@ -25,10 +30,31 @@ pub(super) struct Changes {
     textures: [Option<egui::TextureHandle>; 2],
     refresh_icon: Option<egui::TextureHandle>,
     pub(super) refresh: bool,
+    pub(super) pending: Option<Pending>,
+    pub(super) feedback: Option<Text>,
+    pub(super) cancel: bool,
+    blocked_press: bool,
 }
 
 impl Changes {
     pub(super) const SWITCH_WIDTH: f32 = 70.;
+
+    pub(super) fn begin_index(&mut self, ctx: &egui::Context, slot: usize) {
+        self.pending = Some(Pending {
+            slot,
+            show_at: ctx.input(|i| i.time) + 0.25,
+        });
+    }
+
+    fn slow_index(&self, ui: &Ui) -> Option<usize> {
+        let pending = self.pending.as_ref()?;
+        let remaining = pending.show_at - ui.input(|i| i.time);
+        if remaining > 0. {
+            ui.ctx().request_repaint_after_secs(remaining as f32);
+            return None;
+        }
+        Some(pending.slot)
+    }
 
     pub(super) fn invalidate(&mut self) {
         self.rows.clear();
@@ -129,16 +155,51 @@ impl Changes {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, files: &[Change]) {
+    fn index_status(&mut self, ui: &mut Ui, lang: Language, slow: bool) {
+        let action = if slow { Text::Cancel } else { Text::Continue };
+        let message = lang.text(self.feedback.unwrap_or(Text::GitBusy));
+        let button = ui
+            .push_id(slow, |ui| {
+                ui.add(egui::Button::new(lang.text(action)).min_size(vec2(0., 22.)))
+                    .on_hover_text(message)
+            })
+            .inner;
+        if button.clicked_by(egui::PointerButton::Primary) {
+            button.surrender_focus();
+        }
+        if button.clicked() {
+            self.cancel |= slow;
+            self.feedback = None;
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.add(Label::new(RichText::new(lang.text(Text::GitChanges)).strong()).truncate());
+            let color = if slow {
+                Palette::of(ui.ctx()).muted
+            } else {
+                Palette::of(ui.ctx()).danger
+            };
+            ui.add(Label::new(RichText::new(message).color(color)).truncate())
+                .on_hover_text(message);
+        });
+    }
+
+    fn header(&mut self, ui: &mut Ui, lang: Language, files: &[Change], slow: bool) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if slow || self.feedback.is_some() {
+                    self.index_status(ui, lang, slow);
+                    return;
+                }
                 let label = lang.text(Text::RefreshExplorer);
                 let button = ui
-                    .add(egui::Button::new("").min_size(vec2(22., 22.)).frame(false))
+                    .add_enabled(
+                        self.pending.is_none(),
+                        egui::Button::new("").min_size(vec2(22., 22.)).frame(false),
+                    )
                     .on_hover_text(label)
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
                 let palette = Palette::of(ui.ctx());
                 let tint = if button.hovered() || button.has_focus() {
                     palette.foreground
@@ -185,7 +246,12 @@ impl Changes {
         if self.rows.is_empty() {
             self.rebuild(files);
         }
-        self.header(ui, lang, files);
+        // A press that started during a write can be released after the reply.
+        if ui.input(|i| i.pointer.primary_pressed()) {
+            self.blocked_press = self.pending.is_some();
+        }
+        let slow = self.slow_index(ui);
+        self.header(ui, lang, files, slow.is_some());
         if partial {
             ui.label(lang.text(Text::GitWatchPartial));
         }
@@ -236,26 +302,9 @@ impl Changes {
                             let name = path.file_name().unwrap_or_default();
                             if let Some(i) = file {
                                 let change = &files[i];
-                                let mut checked = change.staged();
-                                let tip = lang.text(if change.conflict {
-                                    Text::GitConflict
-                                } else if change.partial() {
-                                    Text::GitPartial
-                                } else if checked {
-                                    Text::GitUnstage
-                                } else {
-                                    Text::GitStage
-                                });
-                                let r = ui
-                                    .add_enabled(
-                                        !change.conflict,
-                                        egui::Checkbox::without_text(&mut checked).indeterminate(change.partial()),
-                                    )
-                                    .on_hover_text(tip);
-                                if r.clicked_by(egui::PointerButton::Primary) {
-                                    r.surrender_focus();
-                                }
-                                if r.clicked() && !r.double_clicked() && !r.triple_clicked() {
+                                if index_control(ui, lang, change, slow == Some(i), self.blocked_press)
+                                    && self.pending.is_none()
+                                {
                                     if change.partial() {
                                         self.prompt = Some(i);
                                     } else {
@@ -295,6 +344,53 @@ impl Changes {
             ui.ctx().request_repaint();
         }
     }
+}
+
+fn index_control(ui: &mut Ui, lang: Language, change: &Change, active: bool, blocked_press: bool) -> bool {
+    let tip = lang.text(if active {
+        Text::GitBusy
+    } else if change.conflict {
+        Text::GitConflict
+    } else if change.partial() {
+        Text::GitPartial
+    } else if change.staged() {
+        Text::GitUnstage
+    } else {
+        Text::GitStage
+    });
+    // Checkbox toggles before painting. Keep the last confirmed value even on the click frame.
+    let mut checked = change.staged();
+    if ui.is_enabled() && !change.conflict && ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.clicked()) {
+        checked = !checked;
+    }
+    let response = ui
+        .add_enabled(
+            !change.conflict,
+            egui::Checkbox::without_text(&mut checked).indeterminate(active || change.partial()),
+        )
+        .on_hover_text(tip);
+    if active {
+        ui.painter()
+            .rect_stroke(response.rect, 3., (1., Accent::of(ui.ctx())), egui::StrokeKind::Inside);
+    }
+    if response.clicked_by(egui::PointerButton::Primary) {
+        response.surrender_focus();
+        return !blocked_press && !response.double_clicked() && !response.triple_clicked();
+    }
+    response.clicked()
+        && !ui.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        key: egui::Key::Space | egui::Key::Enter,
+                        pressed: true,
+                        repeat: true,
+                        ..
+                    }
+                )
+            })
+        })
 }
 
 fn file_label(ui: &mut Ui, lang: Language, c: &Change, flat: bool) {
@@ -357,6 +453,38 @@ mod tests {
         draw(&mut state, press(egui::Key::Enter), false);
         assert!(state.tree);
         assert!(state.textures.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn holding_an_index_key_does_not_repeat_after_a_reply() {
+        use crate::test_support::{Window, press};
+        let change = Change {
+            path: "a".into(),
+            index: '.',
+            worktree: 'M',
+            original: None,
+            index_entry: vec![],
+            conflict: false,
+        };
+        for key in [egui::Key::Space, egui::Key::Enter] {
+            let window = Window::new(vec2(250., 140.), 1., 1.);
+            let draw = |events, active| {
+                let mut action = false;
+                window.frame(events, |ui| {
+                    let id = ui.next_auto_id();
+                    if ui.memory(|m| m.focused().is_none()) {
+                        ui.memory_mut(|m| m.request_focus(id));
+                    }
+                    action |= index_control(ui, Language::English, &change, active, false);
+                    assert!(ui.memory(|m| m.has_focus(id)));
+                });
+                action
+            };
+            assert!(!draw(vec![], false));
+            assert!(draw(press(key), false));
+            assert!(!draw(press(key), true));
+            assert!(!draw(press(key), false));
+        }
     }
 
     #[test]

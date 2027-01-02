@@ -371,3 +371,5 @@ fn commit_and_push_can_only_open_options_once_and_never_replays_a_failed_send() 
     }
     assert!(actions.is_empty());
 }
+
+mod index;
