@@ -94,3 +94,54 @@ impl Form {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ide::components::branch_picker::tests::snapshot;
+
+    #[test]
+    fn origin_is_only_suggested_when_free() {
+        let repo = snapshot().repository;
+        let free = Form::new(repo.clone(), vec!["team".into()]);
+        assert_eq!(free.name, "origin");
+        let taken = Form::new(repo, vec!["team".into(), "origin".into()]);
+        assert!(taken.name.is_empty());
+        assert_eq!(taken.names, ["team", "origin"]);
+    }
+
+    #[test]
+    fn review_requires_a_separate_confirmation() {
+        use crate::test_support::{Window, find};
+        use app_window::test_support::pointer;
+        let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+        let lang = Language::English;
+        let mut form = Form::new(snapshot().repository, vec![]);
+        form.url = "git@code.example:group/project.git".into();
+        let mut saved = 0;
+        let mut draw = |events| {
+            window.frame(events, |ui| {
+                if let Some(Action::Save(_)) = form.show(ui, lang) {
+                    saved += 1;
+                }
+            })
+        };
+        for label in [Text::GitReview, Text::Back, Text::GitReview, Text::GitAddRemote] {
+            let widgets = draw(vec![]);
+            if label == Text::GitAddRemote {
+                find(&widgets, "origin");
+                find(&widgets, "git@code.example:group/project.git");
+            }
+            let pos = widgets
+                .iter()
+                .find(|w| w.role == egui::Role::Button && w.text == lang.text(label))
+                .unwrap()
+                .rect
+                .center();
+            for down in [true, false] {
+                draw(pointer(pos, Some(down)));
+            }
+        }
+        assert_eq!(saved, 1);
+    }
+}

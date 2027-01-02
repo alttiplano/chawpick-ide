@@ -19,7 +19,7 @@ fn filtering_preserves_the_active_branch_and_empty_state() {
     assert!(matches_query(&[], "", None).is_empty());
 }
 
-fn snapshot() -> Snapshot {
+pub(super) fn snapshot() -> Snapshot {
     Snapshot {
         operation_pending: false,
         repository: app_git::Repository {
@@ -390,4 +390,74 @@ fn version_header_is_local_and_typing_temporarily_filters_many_branches() {
         assert!(matches!(picker.setup.job, Some(app_git::setup::Job::Check)));
         assert!(!picker.open(window.context()));
     }
+}
+
+#[test]
+fn configure_without_head_lists_existing_remotes_and_shows_repository_root() {
+    use app_git::remotes::{Job, Reply};
+    let mut data = snapshot();
+    data.head = None;
+    let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+    let mut remote = remote::Remote::default();
+    for (theme, size) in [
+        (egui::Theme::Light, app_window::INITIAL_SIZE),
+        (egui::Theme::Dark, app_window::MIN_SIZE),
+    ] {
+        window.set_theme(theme);
+        window.resize(size, 1., 1.);
+        remote.configure();
+        assert!(matches!(remote.job.take(), Some(Job::List)));
+        remote.finish(Ok(Reply::Names(
+            data.repository.clone(),
+            vec!["origin".into(), "team".into()],
+        )));
+        let lang = Language::English;
+        let mut draw = |events| window.frame(events, |ui| remote.dialog(ui, lang, Some(&data)));
+        draw(vec![]);
+        let widgets = draw(vec![]);
+        find(&widgets, "repo");
+        let pos = find(&widgets, lang.text(Text::GitUseRemote)).rect.center();
+        for down in [true, false] {
+            draw(pointer(pos, Some(down)));
+        }
+        draw(vec![]);
+        let choices = draw(vec![]);
+        find(&choices, "team");
+        let pos = find(&choices, "origin").rect.center();
+        for down in [true, false] {
+            draw(pointer(pos, Some(down)));
+        }
+        assert!(draw(vec![]).iter().all(|w| w.text != lang.text(Text::GitAddRemote)));
+        assert!(remote.job.is_none());
+    }
+}
+
+#[test]
+fn cancelling_configuration_ignores_late_replies_and_retry_lists_again() {
+    use crate::test_support::press;
+    use app_git::remotes::{Job, Reply};
+    let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+    let lang = Language::English;
+    let mut remote = remote::Remote::default();
+    let draw = |remote: &mut remote::Remote, events| window.frame(events, |ui| remote.dialog(ui, lang, None));
+    for result in [Err(Error::Cancelled), Ok(Reply::Added("origin".into()))] {
+        remote.configure();
+        assert!(matches!(remote.job.take(), Some(Job::List)));
+        draw(&mut remote, vec![]);
+        draw(&mut remote, press(Key::Escape));
+        assert!(std::mem::take(&mut remote.cancel));
+        remote.finish(result);
+        assert!(draw(&mut remote, vec![]).is_empty());
+    }
+    remote.configure();
+    remote.job.take();
+    remote.finish(Err(Error::Failed));
+    draw(&mut remote, vec![]);
+    let widgets = draw(&mut remote, vec![]);
+    find(&widgets, lang.text(Text::GitRemoteFailed));
+    let pos = find(&widgets, lang.text(Text::GitRetry)).rect.center();
+    for down in [true, false] {
+        draw(&mut remote, pointer(pos, Some(down)));
+    }
+    assert!(matches!(remote.job.take(), Some(Job::List)));
 }

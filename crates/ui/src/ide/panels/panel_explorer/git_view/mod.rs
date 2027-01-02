@@ -424,11 +424,27 @@ impl GitView {
                 } else {
                     None
                 };
-            } else if !self.busy
-                && command == Some(GitCommand::ReviewPush)
-                && let Some(target) = Target::active(data, Operation::Push)
-            {
-                self.picker.remote.begin(target);
+            }
+            if data.head.is_some() {
+                if data.branch.is_none() {
+                    ui.label(language.text(Text::GitChooseBranch));
+                } else {
+                    let push = ui.add_enabled(
+                        !self.busy && !data.operation_pending,
+                        egui::Button::new(language.text(Text::GitReviewPush))
+                            .min_size(egui::vec2(ui.available_width(), 26.)),
+                    );
+                    if push.clicked_by(egui::PointerButton::Primary) {
+                        push.surrender_focus();
+                    }
+                    if push.enabled()
+                        && self.commit.is_none()
+                        && (push.clicked() || command == Some(GitCommand::ReviewPush))
+                        && let Some(target) = Target::active(data, Operation::Push)
+                    {
+                        self.picker.remote.begin(target);
+                    }
+                }
             }
             let add = ui
                 .add_enabled(!self.busy, egui::Button::new(language.text(Text::GitAddRemote)))

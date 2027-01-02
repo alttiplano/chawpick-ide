@@ -24,6 +24,23 @@ mod tests {
     use crate::changes::tests::sample;
 
     #[test]
+    fn first_commit_only_requires_staged_files_and_a_message() {
+        let mut data = sample('.', '?');
+        data.head = None;
+        let run = |data: &Snapshot| {
+            commit(data, data, "first".into(), |args, message| {
+                assert_eq!(args, ["commit", "-F", "-"]);
+                assert_eq!(message, "first");
+                Ok(())
+            })
+        };
+        assert_eq!(run(&data), Err(Error::Changed));
+        data.changes[0].index = 'A';
+        data.changes[0].worktree = '.';
+        assert_eq!(run(&data), Ok(()));
+    }
+
+    #[test]
     fn local_message_is_exact_and_only_sent_on_request() {
         let data = sample('M', 'M');
         let text = "🌱 更新\n\nmessage\n".repeat(8000);

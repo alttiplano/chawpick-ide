@@ -10,6 +10,7 @@ use eframe::egui::{self, Button, PointerButton, Ui};
 pub(crate) struct Remote {
     pub job: Option<Job>,
     configuring: bool,
+    dismissed_configuration: bool,
     form: Option<add::Form>,
     preferred: Option<String>,
     options: Option<Options>,
@@ -41,6 +42,10 @@ impl Remote {
         };
     }
     pub fn finish(&mut self, result: Result<Reply, Error>) {
+        // The coordinator still refreshes repository status after cancellation.
+        if std::mem::take(&mut self.dismissed_configuration) {
+            return;
+        }
         if !self.waiting && matches!(result, Ok(Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))) {
             return;
         }
@@ -54,7 +59,14 @@ impl Remote {
             }
             Ok(Reply::Names(repo, names)) => self.form = Some(add::Form::new(repo, names)),
             Ok(Reply::Options(mut options)) => {
-                if !options.tracked
+                if let Some(previous) = &self.options
+                    && previous.target == options.target
+                    && options.remotes.contains(&previous.remote)
+                    && !options.tracked
+                {
+                    options.remote.clone_from(&previous.remote);
+                    options.destination.clone_from(&previous.destination);
+                } else if !options.tracked
                     && options.target.operation == Operation::Push
                     && let Some(name) = &self.preferred
                     && options.remotes.contains(name)
@@ -68,8 +80,14 @@ impl Remote {
                 self.message = Some(Text::GitDeleted);
                 self.options = None;
             }
-            Ok(Reply::Pushed) => {
-                self.message = Some(Text::GitPushed);
+            Ok(Reply::PushFailed) => self.message = Some(Text::GitPushFailed),
+            Ok(Reply::PushUnknown) => self.message = Some(Text::GitPushUnknown),
+            Ok(reply @ (Reply::Pushed | Reply::Tracked)) => {
+                self.message = Some(if matches!(reply, Reply::Tracked) {
+                    Text::GitTracked
+                } else {
+                    Text::GitPushed
+                });
                 self.options = None;
             }
             Ok(Reply::Fetched) => {}
@@ -111,15 +129,23 @@ impl Remote {
                 if self.configuring && ui.button(lang.text(Text::GitRetry)).clicked() {
                     self.configure();
                 }
-                if self.options.is_some()
-                    && !matches!(msg, Text::GitTrackFailed | Text::GitPartialDelete)
+                if let Some(choice) = &self.options
+                    && msg != Text::GitPartialDelete
                     && ui.button(lang.text(Text::GitRetry)).clicked()
                 {
                     self.message = None;
                     self.review = None;
+                    if choice.target.operation == Operation::Push {
+                        self.job = Some(Job::Options(choice.target.clone()));
+                        self.waiting = true;
+                    }
                 }
             } else if let Some(form) = &mut self.form {
-                match form.show(ui, lang) {
+                let action = egui::ScrollArea::vertical()
+                    .max_height((ui.ctx().content_rect().height() - 120.).max(80.))
+                    .show(ui, |ui| form.show(ui, lang))
+                    .inner;
+                match action {
                     Some(add::Action::Reuse(name)) => {
                         self.preferred = Some(name);
                         return true;
@@ -135,11 +161,16 @@ impl Remote {
                     self.job = self.review.take().map(Job::Confirm);
                     self.waiting = true;
                 }
-            } else if let Some(choice) = &mut self.options
-                && let Some(job) = destination(ui, lang, choice, data)
-            {
-                self.job = Some(job);
-                self.waiting = true;
+            } else if let Some(choice) = &mut self.options {
+                if let Some(job) = destination(ui, lang, choice, data) {
+                    self.job = Some(job);
+                    self.waiting = true;
+                } else if choice.target.operation == Operation::Push
+                    && choice.remotes.is_empty()
+                    && ui.button(lang.text(Text::GitAddRemote)).clicked()
+                {
+                    self.configure();
+                }
             }
             if let Some(data) = data {
                 ui.label(lang.text_with(
@@ -157,6 +188,7 @@ impl Remote {
         if modal.should_close() || modal.inner {
             *self = Self {
                 preferred: self.preferred.take(),
+                dismissed_configuration: self.configuring && self.waiting,
                 cancel: self.waiting,
                 ..Default::default()
             };
@@ -250,6 +282,10 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
     }
     if !delete {
         ui.label(lang.text_with(Text::GitOutgoing, &[("count", &plan.outgoing().to_string())]));
+        if plan.already_published() {
+            ui.label(lang.text(Text::GitUpToDate));
+            return !choice.tracked && confirm_button(ui, lang.text(Text::GitSetTracking));
+        }
         if !choice.tracked {
             ui.label(lang.text(Text::GitTracking));
         }

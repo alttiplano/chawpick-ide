@@ -175,7 +175,14 @@ impl Coordinator {
                 view.picker.remote.committed = result.commit;
             }
             if let Some(reply) = result.remote {
-                if matches!(reply, Ok(app_git::remotes::Reply::Fetched)) {
+                if matches!(
+                    reply,
+                    Ok(app_git::remotes::Reply::Fetched
+                        | app_git::remotes::Reply::Pushed
+                        | app_git::remotes::Reply::Tracked
+                        | app_git::remotes::Reply::PushUnknown)
+                        | Err(Error::Tracking)
+                ) {
                     view.picker.rows = None;
                 }
                 view.picker.remote.finish(reply);
@@ -201,6 +208,8 @@ impl Coordinator {
             view.notice = match result.outcome {
                 Ok(()) if result.commit => {
                     view.committed();
+                    view.picker.rows = None;
+                    view.refresh = true;
                     Some(Text::GitCommitted)
                 }
                 Ok(()) => None,
@@ -240,6 +249,33 @@ impl Coordinator {
                 view.suggested_branch(branch);
             }
         }
+    }
+
+    fn action_context<'a>(
+        &self,
+        ctx: &egui::Context,
+        view: &'a mut GitView,
+        project: &'a app_project::Session,
+        action: &app_git::Action,
+    ) -> Option<(&'a Tree, &'a Arc<app_git::Snapshot>)> {
+        let tree = project.tree();
+        if self.writing.is_none()
+            && (view.visible || view.footer)
+            && let (Some(tree), Some(Ok(review))) = (tree, &view.status)
+            && self.root == Some((tree.root().id(), tree.directory_id()))
+        {
+            return Some((tree, review));
+        }
+        if let app_git::Action::Remote(job) = action {
+            let reason = match **job {
+                app_git::remotes::Job::List | app_git::remotes::Job::Add(_) => Text::GitRemoteFailed,
+                _ => Text::GitBranchChanged,
+            };
+            view.picker.remote.block(reason);
+            view.refresh = true;
+            ctx.request_repaint();
+        }
+        None
     }
 
     pub(super) fn dispatch(
@@ -285,15 +321,9 @@ impl Coordinator {
             return;
         };
         let publish = view.publish_after.take();
-        let (Some(tree), Some(Ok(review))) = (project.tree(), &view.status) else {
+        let Some((tree, review)) = self.action_context(ctx, view, project, &action) else {
             return;
         };
-        if self.writing.is_some()
-            || !(view.visible || view.footer)
-            || self.root != Some((tree.root().id(), tree.directory_id()))
-        {
-            return;
-        }
         let remote = matches!(action, app_git::Action::Remote(_));
         if matches!(&action, app_git::Action::Remote(job) if matches!(**job, app_git::remotes::Job::Add(_)))
             && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
