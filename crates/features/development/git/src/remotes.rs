@@ -236,10 +236,6 @@ fn push_to(
     read: impl Fn() -> Result<Snapshot>,
 ) -> Result<Reply> {
     let plan = prepare_push(git, data, choice, expected)?;
-    // A cached tracking ref can outlive a deleted branch. Review before recreating it.
-    if expected.is_none() && plan.choice.tracked && plan.publishing() {
-        return destination::review(git, plan.choice, Some(plan.endpoint));
-    }
     if plan.already_published() && plan.choice.tracked {
         return Ok(Reply::UpToDate);
     }

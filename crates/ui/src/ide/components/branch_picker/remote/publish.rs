@@ -77,8 +77,7 @@ impl Form {
         }) {
             return Action::Changed;
         }
-        let publish = data.is_some_and(|data| data.ahead_behind.is_none() || data.upstream.is_none())
-            || self.destination.as_ref().is_some_and(|d| d.missing_branch());
+        let publish = data.is_some_and(|data| data.ahead_behind.is_none() || data.upstream.is_none());
         let ctx = ui.ctx();
         let modal = egui::Modal::new(Id::unique("git-publish-origin"))
             .frame(confirmation::frame(ctx))

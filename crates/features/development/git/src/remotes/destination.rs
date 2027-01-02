@@ -8,7 +8,6 @@ pub struct Destination {
     choice: Options,
     endpoint: u64,
     display_url: Option<String>,
-    missing_branch: bool,
 }
 
 /// Resolve the active push target locally, without contacting the server.
@@ -24,15 +23,7 @@ pub(super) fn inspect(git: &impl ReadGit, data: &Snapshot) -> Result<Reply> {
     if choice.remote.is_empty() {
         return Ok(Reply::Options(choice));
     }
-    review(git, choice, None)
-}
-
-pub(super) fn review(git: &impl ReadGit, choice: Options, missing_at: Option<u64>) -> Result<Reply> {
     let url = endpoint_url(git, &choice.repository.root, &choice.remote)?;
-    let endpoint = endpoint_id(&url);
-    if missing_at.is_some_and(|id| id != endpoint) {
-        return Err(Error::Destination);
-    }
     // Existing Git configuration may contain userinfo or credentials.
     let display_url = std::str::from_utf8(&url)
         .ok()
@@ -40,8 +31,7 @@ pub(super) fn review(git: &impl ReadGit, choice: Options, missing_at: Option<u64
         .map(|plan| plan.destination);
     Ok(Reply::Destination(Box::new(Destination {
         choice,
-        endpoint,
-        missing_branch: missing_at.is_some(),
+        endpoint: endpoint_id(&url),
         display_url,
     })))
 }
@@ -49,10 +39,6 @@ pub(super) fn review(git: &impl ReadGit, choice: Options, missing_at: Option<u64
 impl Destination {
     pub fn choice(&self) -> &Options {
         &self.choice
-    }
-
-    pub fn missing_branch(&self) -> bool {
-        self.missing_branch
     }
 
     pub fn url(&self) -> Option<&str> {

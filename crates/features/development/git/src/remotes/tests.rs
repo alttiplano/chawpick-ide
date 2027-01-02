@@ -388,7 +388,7 @@ impl ReadGit for Publication {
                 let upstream = if configured
                     || matches!(
                         self.scenario,
-                        "tracked" | "ahead" | "blocked-history" | "denied" | "interrupted"
+                        "tracked" | "ahead" | "empty-upstream" | "blocked-history" | "denied" | "interrupted"
                     ) {
                     "team\0refs/heads/topic"
                 } else {
@@ -469,6 +469,7 @@ fn interrupted_push_is_reviewed_again_without_resending_the_commit() {
 fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between_remotes() {
     for scenario in [
         "ahead",
+        "empty-upstream",
         "single",
         "multiple",
         "missing",
@@ -480,7 +481,7 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
     ] {
         let git = Publication {
             server: Server {
-                existing: scenario != "single",
+                existing: !matches!(scenario, "single" | "empty-upstream"),
                 ..Default::default()
             },
             scenario,
@@ -496,12 +497,19 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
         let result = push_active(&git, &snapshot(), None, || Ok(snapshot()));
         let writes = git.server.writes.borrow();
         match scenario {
-            "ahead" | "single" => {
+            "ahead" | "single" | "empty-upstream" => {
                 assert!(matches!(
                     (scenario, result),
-                    ("single", Ok(Reply::Published)) | ("ahead", Ok(Reply::Pushed))
+                    ("single" | "empty-upstream", Ok(Reply::Published)) | ("ahead", Ok(Reply::Pushed))
                 ));
                 assert_eq!(writes.len(), if scenario == "single" { 2 } else { 1 });
+                if scenario == "empty-upstream" {
+                    assert!(
+                        writes[0]
+                            .iter()
+                            .any(|arg| arg == "--force-with-lease=refs/heads/topic:")
+                    );
+                }
                 assert_eq!(writes[0][2], "push");
                 assert_eq!(writes[0][writes[0].len() - 2], "team");
                 assert_eq!(
@@ -686,11 +694,6 @@ fn recover_a_tracked_branch_without_recreating_the_commit() {
     };
     let wrong = "https://code.example/org/wrong.git";
     let write_url = |url: &str| fs::write(admin.join("config"), format!("[remote \"team\"]\nurl = {url}\n")).unwrap();
-    write_url(wrong);
-    let Ok(Reply::Destination(gone)) = push_active(&git, &data, None, || unreachable!()) else {
-        panic!("a missing remote branch needs review before recreation")
-    };
-    assert!(gone.missing_branch() && git.server.writes.borrow().is_empty());
     for case in [
         "correct",
         "retry",

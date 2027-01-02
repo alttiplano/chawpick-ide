@@ -441,8 +441,7 @@ impl GitView {
                 && !data.operation_pending
                 && !self.changes.conflicts;
             // An upstream can still be configured after its tracking ref disappears.
-            let missing_ref = data.upstream.is_some() && data.ahead_behind.is_none();
-            let publish = data.upstream.is_none() || missing_ref;
+            let publish = data.upstream.is_none() || data.ahead_behind.is_none();
             let primary = if self.pushing {
                 commit::Primary::Sending {
                     animate: self.animate_push,
@@ -466,7 +465,7 @@ impl GitView {
                     self.commit = Some(message);
                     self.publish_after = if publish { data.branch.clone() } else { None };
                 }
-                Some(commit::Intent::Push(focus)) if missing_ref || review => self.picker.remote.inspect_push(focus),
+                Some(commit::Intent::Push(focus)) if review => self.picker.remote.inspect_push(focus),
                 Some(commit::Intent::Push(focus)) => self.picker.remote.push_active(focus),
                 Some(commit::Intent::Review(focus)) => self.picker.remote.inspect_push(focus),
                 Some(commit::Intent::AddRemote) => self.picker.remote.configure(),

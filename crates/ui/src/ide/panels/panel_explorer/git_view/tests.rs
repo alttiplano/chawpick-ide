@@ -692,7 +692,7 @@ fn clean_checkout_can_push_without_creating_another_commit() {
 }
 
 #[test]
-fn missing_tracking_ref_and_failed_push_offer_local_destination_review() {
+fn known_upstream_publishes_directly_and_failed_pushes_allow_manual_review() {
     use crate::test_support::find;
     use app_git::remotes::{Failure, Reply};
     use app_window::test_support::pointer;
@@ -701,7 +701,8 @@ fn missing_tracking_ref_and_failed_push_offer_local_destination_review() {
     let mut icons = Default::default();
     let lang = Language::English;
     for (counts, failure, button, inspect) in [
-        (None, None, Text::GitPublish, true),
+        (None, None, Text::GitPublish, false),
+        (None, Some(Failure::Permission), Text::GitRetryPush, false),
         (Some((1, 0)), Some(Failure::Authentication), Text::GitReview, true),
         (Some((1, 0)), Some(Failure::Permission), Text::GitRetryPush, false),
         (Some((1, 0)), None, Text::GitSend, false),
