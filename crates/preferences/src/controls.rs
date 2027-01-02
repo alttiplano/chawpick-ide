@@ -236,16 +236,24 @@ impl ExplorerTab {
 pub enum GitCommand {
     StageAll,
     FocusMessage,
+    UnstageAll,
     Commit,
     ReviewPush,
 }
 
 impl GitCommand {
-    pub const ALL: [Self; 4] = [Self::StageAll, Self::FocusMessage, Self::Commit, Self::ReviewPush];
+    pub const ALL: [Self; 5] = [
+        Self::StageAll,
+        Self::FocusMessage,
+        Self::UnstageAll,
+        Self::Commit,
+        Self::ReviewPush,
+    ];
 
     pub fn title(self) -> Text {
         match self {
             Self::StageAll => Text::GitStageAll,
+            Self::UnstageAll => Text::GitUnstageAll,
             Self::FocusMessage => Text::GitFocusMessage,
             Self::Commit => Text::GitLocalCommit,
             Self::ReviewPush => Text::GitReviewPush,
@@ -256,6 +264,7 @@ impl GitCommand {
         match self {
             Self::StageAll => Shortcut::alt('1'),
             Self::FocusMessage => Shortcut::alt('2'),
+            Self::UnstageAll => Shortcut::alt('3'),
             Self::Commit | Self::ReviewPush => Shortcut {
                 key: Shortcut::ENTER,
                 ctrl: self == Self::ReviewPush,

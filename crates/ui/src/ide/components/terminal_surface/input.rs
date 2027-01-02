@@ -154,7 +154,7 @@ mod tests {
         use app_preferences::Controls;
         let window = Window::new(crate::MIN_SIZE, 1., 1.);
         for target in [Target::Shell, Target::Agent] {
-            for key in [K::Num1, K::Num2, K::Enter] {
+            for key in [K::Num1, K::Num2, K::Num3, K::Enter] {
                 window.frame(vec![chord(key, Modifiers::ALT), release(key)], |ui| {
                     let id = Id::unique("terminal-shortcuts");
                     ui.interact(ui.max_rect(), id, Sense::click()).request_focus();

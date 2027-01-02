@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Wire identifiers are independent of enum order, translations and UI modules.
-pub(super) const GLOBAL: [(&str, Binding); 13] = [
+pub(super) const GLOBAL: [(&str, Binding); 14] = [
     ("mode.toggle", Binding::ToggleMode),
     ("explorer.files", Binding::Explorer(ExplorerTab::Files)),
     ("explorer.source_control", Binding::Explorer(ExplorerTab::SourceControl)),
@@ -15,6 +15,7 @@ pub(super) const GLOBAL: [(&str, Binding); 13] = [
     ("start_menu", Binding::StartMenu),
     ("git.stage_all", Binding::Git(GitCommand::StageAll)),
     ("git.focus_message", Binding::Git(GitCommand::FocusMessage)),
+    ("git.unstage_all", Binding::Git(GitCommand::UnstageAll)),
     ("git.commit", Binding::Git(GitCommand::Commit)),
     ("git.review_push", Binding::Git(GitCommand::ReviewPush)),
     ("git.reset", Binding::GitReset),

@@ -395,14 +395,8 @@ impl GitView {
                 data.branch.is_none().then_some(&data.head),
             ));
             let command = self.shortcuts.pressed(ui, id);
-            self.changes.show(
-                ui,
-                language,
-                data,
-                icons,
-                self.partial_watch,
-                command == Some(GitCommand::StageAll),
-            );
+            self.changes
+                .show(ui, language, data, icons, self.partial_watch, command);
             self.refresh |= std::mem::take(&mut self.changes.refresh);
             self.cancel |= std::mem::take(&mut self.changes.cancel);
             self.composer.commit_key = self.shortcuts.keys[GitCommand::Commit as usize];

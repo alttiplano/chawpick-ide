@@ -491,7 +491,7 @@ fn installation_is_only_offered_for_missing_git_and_needs_review() {
 }
 
 #[test]
-fn panel_shortcuts_respect_focus_and_stage_all_review() {
+fn panel_shortcuts_respect_focus_and_batch_review() {
     use app_git::Action;
     let (_dir, project) = active_project();
     let root = project.tree().unwrap().root_path();
@@ -560,16 +560,21 @@ fn panel_shortcuts_respect_focus_and_stage_all_review() {
     draw(&mut ide, vec![Event::Text("next".into())]);
     find(&draw(&mut ide, vec![]), "Draft\nnext");
     assert!(ide.git().take_action(|_| false).is_none());
-    draw(&mut ide, alt(Key::Num1));
-    assert!(ide.git().take_action(|_| false).is_none());
-    let prompt = draw(&mut ide, vec![]);
-    find(&prompt, Language::English.text(Text::GitPartial));
-    let approve = find(&prompt, Language::English.text(Text::GitStage)).rect.center();
-    for down in [true, false] {
-        draw(&mut ide, pointer(approve, Some(down)));
+    for (key, warning, confirm, action) in [
+        (Key::Num1, Text::GitPartial, Text::GitStage, Action::StageAll),
+        (Key::Num3, Text::GitUnstagePartial, Text::GitUnstage, Action::UnstageAll),
+    ] {
+        draw(&mut ide, alt(key));
+        assert!(ide.git().take_action(|_| false).is_none());
+        let prompt = draw(&mut ide, vec![]);
+        find(&prompt, Language::English.text(warning));
+        let approve = find(&prompt, Language::English.text(confirm)).rect.center();
+        for down in [true, false] {
+            draw(&mut ide, pointer(approve, Some(down)));
+        }
+        assert!(ide.git().take_action(|_| false) == Some(action));
+        assert!(ide.git().take_action(|_| false).is_none());
     }
-    assert!(matches!(ide.git().take_action(|_| false), Some(Action::StageAll)));
-    assert!(ide.git().take_action(|_| false).is_none());
     for down in [true, false] {
         draw(&mut ide, pointer(window.screen().center(), Some(down)));
     }

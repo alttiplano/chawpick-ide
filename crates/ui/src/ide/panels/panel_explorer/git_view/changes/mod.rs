@@ -3,6 +3,7 @@ use super::{display_path, file_icons};
 use app_design::theme::{Accent, Palette};
 use app_git::{Action, Change, Snapshot};
 use app_i18n::{Language, Text};
+use app_preferences::GitCommand;
 use eframe::egui::{self, Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 use sections::{Group, Row, Section};
 use std::path::Path;
@@ -180,7 +181,7 @@ impl Changes {
         self.refresh |= button.clicked();
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool, blocked: bool, stage_all: bool) {
+    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool, blocked: bool, shortcut: bool) {
         let group = self.group(section);
         let count = group.count;
         let collapsed = group.collapsed;
@@ -201,8 +202,7 @@ impl Changes {
                     .add_enabled_ui(enabled, |ui| index_control(ui, lang.text(key), section, true, false))
                     .inner;
                 if enabled
-                    && ((stage && stage_all)
-                        || (clicked && !(self.blocked_press && ui.input(|i| i.pointer.primary_released()))))
+                    && (shortcut || (clicked && !(self.blocked_press && ui.input(|i| i.pointer.primary_released()))))
                 {
                     self.intent = Some(if stage { Action::StageAll } else { Action::UnstageAll });
                 }
@@ -262,7 +262,7 @@ impl Changes {
         data: &Snapshot,
         icons: &mut file_icons::Icons,
         partial: bool,
-        stage_all: bool,
+        command: Option<GitCommand>,
     ) {
         let files = &data.changes;
         if !self.built {
@@ -300,7 +300,11 @@ impl Changes {
             }
             ui.push_id(section, |ui| {
                 let active = slow.filter(|(s, _)| *s == section).map(|(_, i)| i);
-                self.header(ui, lang, section, active.is_some(), data.operation_pending, stage_all);
+                let shortcut = match section {
+                    Section::Staged => command == Some(GitCommand::UnstageAll),
+                    Section::Changes => command == Some(GitCommand::StageAll),
+                };
+                self.header(ui, lang, section, active.is_some(), data.operation_pending, shortcut);
                 let (group, space) = match section {
                     Section::Staged => (&mut self.staged, staged_height),
                     Section::Changes => (&mut self.changes, limit - staged_height),

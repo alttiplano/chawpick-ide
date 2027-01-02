@@ -27,6 +27,7 @@ pub(crate) fn icon(p: &Painter, center: Pos2, key: Text, color: Color32, size: f
         }
         Text::ExplorerSourceControl
         | Text::GitStageAll
+        | Text::GitUnstageAll
         | Text::GitFocusMessage
         | Text::GitLocalCommit
         | Text::GitReviewPush

@@ -271,6 +271,7 @@ fn primary_keys_round_trip_between_desktops() {
         for (key, mods, action) in [
             (Key::Num1, Modifiers::ALT, app_preferences::GitCommand::StageAll),
             (Key::Num2, Modifiers::ALT, app_preferences::GitCommand::FocusMessage),
+            (Key::Num3, Modifiers::ALT, app_preferences::GitCommand::UnstageAll),
             (Key::Enter, Modifiers::ALT, app_preferences::GitCommand::Commit),
             (
                 Key::Enter,
