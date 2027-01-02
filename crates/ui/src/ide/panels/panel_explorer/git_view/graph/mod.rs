@@ -15,6 +15,7 @@ pub(crate) struct Graph {
     pub(crate) failed: bool,
     pub(crate) detail: Option<String>,
     pub(crate) stats: Option<(String, Option<app_git::history::Stats>)>,
+    height: Option<f32>,
     top: bool,
     rows: Vec<(Commit, lanes::Row)>,
     lanes: lanes::Lanes,
@@ -25,9 +26,24 @@ pub(crate) struct Graph {
 }
 
 impl Graph {
+    pub(super) fn bounds(&self, ui: &Ui, area: egui::Rect) -> egui::Rect {
+        let header = (ui.text_style_height(&egui::TextStyle::Body) + 16.).max(ui.spacing().interact_size.y + 12.);
+        let height = if self.expanded {
+            // Leave room for both section headers, a row each and a multiline draft.
+            let worktree = 4. * ui.spacing().interact_size.y.max(22.) + 122.;
+            let minimum = header + if self.failed { 56. } else { 32. };
+            let max = (area.height() - worktree).max(minimum);
+            self.height.unwrap_or(area.height() * 0.4).clamp(minimum, max)
+        } else {
+            header
+        };
+        area.with_min_y((area.bottom() - height).max(area.top()))
+    }
+
     pub(crate) fn clear(&mut self) {
         *self = Self {
             expanded: self.expanded,
+            height: self.height,
             visible: self.visible,
             ..Default::default()
         };
@@ -50,7 +66,18 @@ impl Graph {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, lang: Language) {
+        let area = ui.available_rect_before_wrap();
         super::super::divider(ui);
+        if self.expanded {
+            let edge = area.with_max_y(ui.cursor().top());
+            let handle = ui
+                .interact(edge, ui.scope_id().with("graph-resize"), egui::Sense::DRAG)
+                .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+            if handle.dragged() {
+                self.height = Some(area.height() - handle.drag_delta().y);
+                ui.ctx().request_repaint();
+            }
+        }
         ui.horizontal(|ui| {
             let marker = if self.expanded { "⌄" } else { "›" };
             let title = lang.text(Text::GitGraph);

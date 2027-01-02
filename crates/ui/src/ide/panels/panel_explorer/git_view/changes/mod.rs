@@ -259,7 +259,6 @@ impl Changes {
         data: &Snapshot,
         icons: &mut file_icons::Icons,
         partial: bool,
-        graph_open: bool,
     ) {
         let files = &data.changes;
         if !self.built {
@@ -283,8 +282,7 @@ impl Changes {
         let stride = height + ui.spacing().item_spacing.y;
         let has_staged = self.has_staged();
         let headers = if has_staged { 2. * stride + 12. } else { stride };
-        let remaining = (ui.available_height() - 134. - headers).max(height);
-        let limit = if graph_open { remaining * 0.45 } else { remaining };
+        let limit = (ui.available_height() - 134. - headers).max(height);
         // Share the viewport, lending unused space to the longer section.
         let staged_height = (self.staged.rows.len() as f32 * stride)
             .min((limit * 0.5).max(limit - self.changes.rows.len() as f32 * stride));

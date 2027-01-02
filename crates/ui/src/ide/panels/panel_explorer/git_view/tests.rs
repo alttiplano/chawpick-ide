@@ -368,6 +368,9 @@ fn first_commit_keeps_changes_at_zero_and_only_shows_staged_when_needed() {
         for lang in Language::ALL {
             let widgets = window.frame(vec![], |ui| view.show(ui, lang, project.tree(), &mut icons));
             find(&widgets, lang.text(Text::GitUnborn));
+            let graph = find(&widgets, lang.text(Text::GitGraph)).rect;
+            assert!(graph.top() > 475. && graph.bottom() <= 520.);
+            assert!(find(&widgets, lang.text(Text::GitCommit)).rect.bottom() < graph.top());
             let changes = find(&widgets, lang.text(Text::GitChanges)).rect;
             let count = if worktree == '?' { "(1)" } else { "(0)" };
             assert!(find(&widgets, count).rect.y_range().contains(changes.center().y));
@@ -536,4 +539,116 @@ fn section_actions_cover_folded_changes_and_require_review() {
     assert!(view.batch.as_ref().is_some_and(|w| w.disk && !w.partial));
     view.hide();
     assert!(view.batch.is_none() && view.take_action(|_| true).is_none());
+}
+
+#[test]
+fn graph_drag_keeps_height_across_refresh_and_reopen() {
+    use crate::test_support::find;
+    use app_window::test_support::pointer;
+    let (_dir, project, mut view) = project();
+    populate(&mut view, 100);
+    let window = Window::new(vec2(310., 700.), 1., 1.);
+    let mut icons = Default::default();
+    let mut draw = |view: &mut GitView, events| {
+        let widgets = window.frame(events, |ui| {
+            view.show(ui, Language::English, project.tree(), &mut icons)
+        });
+        find(&widgets, "Graph").rect
+    };
+    let before = draw(&mut view, vec![]);
+    assert!((420. ..460.).contains(&before.top()));
+    let start = before.center_top() - vec2(0., 5.);
+    let end = start - vec2(0., 80.);
+    draw(&mut view, pointer(start, Some(true)));
+    draw(&mut view, pointer(end, None));
+    draw(&mut view, pointer(end, Some(false)));
+    let resized = draw(&mut view, vec![]);
+    assert!((before.top() - resized.top() - 80.).abs() < 1.);
+    let data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+    view.replace(Ok(data));
+    assert_eq!(draw(&mut view, vec![]), resized);
+    view.graph.clear();
+    assert_eq!(draw(&mut view, vec![]), resized);
+    for expanded in [false, true] {
+        let toggle = draw(&mut view, vec![]);
+        for down in [true, false] {
+            draw(&mut view, pointer(toggle.center(), Some(down)));
+        }
+        assert_eq!(view.graph.visible, expanded);
+    }
+    assert_eq!(draw(&mut view, vec![]), resized);
+}
+
+#[test]
+fn long_changes_and_history_scroll_independently_with_a_multiline_draft() {
+    use crate::test_support::{Widget, find};
+    use app_window::test_support::pointer;
+    use egui::Event;
+    let (_dir, project, mut view) = project();
+    let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+    data.changes = (0..200)
+        .map(|i| app_git::Change {
+            path: format!("file{i:03}.rs").into(),
+            index: if i < 100 { 'M' } else { '.' },
+            worktree: if i < 100 { '.' } else { 'M' },
+            conflict: false,
+            original: None,
+            index_entry: vec![],
+        })
+        .collect();
+    view.replace(Ok(data));
+    populate(&mut view, 500);
+    let mut window = Window::new(vec2(310., 700.), 1., 1.);
+    let mut icons = Default::default();
+    let mut draw = |window: &Window, events| {
+        window.frame(events, |ui| {
+            view.show(ui, Language::English, project.tree(), &mut icons)
+        })
+    };
+    let first = draw(&window, vec![]);
+    let input = first
+        .iter()
+        .find(|w| w.role == egui::Role::MultilineTextInput)
+        .unwrap()
+        .rect
+        .center();
+    for down in [true, false] {
+        draw(&window, pointer(input, Some(down)));
+    }
+    draw(&window, vec![Event::Text("one\ntwo\nthree\nfour\nfive".into())]);
+    let positions = |widgets: &[Widget]| {
+        ["file001.rs", "✨ Synthetic change 1 · 测试", "Commit", "Graph"].map(|label| find(widgets, label).rect)
+    };
+    let initial = positions(&draw(&window, vec![]));
+    let mut scroll = |pos| {
+        draw(
+            &window,
+            vec![
+                Event::PointerMoved(pos),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., -6.),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        positions(&draw(&window, vec![]))
+    };
+    let files = scroll(initial[0].center());
+    assert!(files[0].top() < initial[0].top());
+    assert_eq!(files[1..], initial[1..]);
+    let history = scroll(initial[1].center());
+    assert_eq!(history[0], files[0]);
+    assert!(history[1].top() < files[1].top());
+    assert_eq!(history[2..], initial[2..]);
+    for size in [vec2(180., 320.), vec2(380., 600.)] {
+        window.resize(size, 1., 1.);
+        let widgets = draw(&window, vec![]);
+        let graph = find(&widgets, "Graph").rect;
+        let commit = find(&widgets, "Commit").rect;
+        assert!(commit.bottom() < graph.top() - 6., "{size:?} {commit:?} {graph:?}");
+        assert!(graph.bottom() < size.y);
+    }
 }

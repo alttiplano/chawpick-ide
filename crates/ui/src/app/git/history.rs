@@ -108,11 +108,18 @@ mod tests {
         let mut history = History::new(&Executor::default());
         let mut view = GitView::default();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        view.graph.expanded = true;
         for closed in [true, false] {
             let (tx, rx) = mpsc::sync_channel(1);
             history.pending = Some(rx);
             if closed {
+                view.graph.visible = true;
+                view.graph.detail = Some("a".repeat(40));
+                history.poll(&mut view);
+                // No Graph draw between poll and update when another tab is active.
                 history.update(&egui::Context::default(), &mut view, &wake);
+                assert!(view.graph.expanded && !view.graph.visible);
+                assert!(view.graph.detail.is_none());
             } else {
                 history.cancel();
             }

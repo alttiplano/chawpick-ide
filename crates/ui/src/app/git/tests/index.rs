@@ -169,12 +169,7 @@ fn index_layout_while_waiting_for_a_reply() {
         if outcome == Err(Error::Failed) {
             find(&after, Language::English.text(Text::GitIndexError));
             let row = find(&after, "a.rs").rect;
-            let check = after
-                .iter()
-                .find(|w| w.role == egui::Role::Button && w.rect.y_range().contains(row.center().y))
-                .unwrap()
-                .rect
-                .center();
+            let check = find(&after, "Stage a.rs").rect.center();
             for down in [true, false] {
                 let widgets = draw(&mut ide, pointer(check, Some(down)));
                 assert_eq!(find(&widgets, "a.rs").rect, row);
