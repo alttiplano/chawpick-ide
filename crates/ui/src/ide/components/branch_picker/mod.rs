@@ -50,7 +50,8 @@ impl Picker {
         let name = data.branch.as_deref().unwrap_or(lang.text(Text::GitDetached));
         let palette = Palette::of(ui.ctx());
         let color = palette.muted;
-        ui.add(
+        let background = ui.painter().add(egui::Shape::Noop);
+        let prefix = ui.add(
             egui::Label::new(egui::RichText::new(lang.text(Text::GitFooter)).color(color))
                 .selectable(false)
                 .sense(egui::Sense::hover()),
@@ -80,9 +81,11 @@ impl Picker {
             .interact(rect, trigger, egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-        let active = button.hovered() || button.has_focus() || self.open(ui.ctx());
+        let group = rect.with_min_x(prefix.rect.left() - 4.);
+        let active = ui.rect_contains_pointer(group) || button.has_focus() || self.open(ui.ctx());
         if active {
-            ui.painter().rect_filled(rect, 4., palette.control_hover);
+            ui.painter()
+                .set(background, egui::Shape::rect_filled(group, 4., palette.control_hover));
         }
         ui.painter().galley_with_override_text_color(
             rect.left_center() + vec2(5., -text.size().y / 2.),
@@ -149,6 +152,7 @@ impl Picker {
         }
         if self.active == Some(popup) {
             Popup::from_toggle_button_response(&button)
+                .anchor(group)
                 .align(RectAlign::TOP_START)
                 .close_behavior(if self.menu.nested() {
                     egui::PopupCloseBehavior::IgnoreClicks

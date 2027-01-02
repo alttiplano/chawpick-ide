@@ -43,25 +43,42 @@ impl Setup {
             let version = self.version.as_deref().unwrap_or("—");
             let title = format!("Git {version}");
             let action = lang.text(Text::GitCheck);
-            let width = ui
-                .painter()
-                .layout_no_wrap(
-                    action.into(),
-                    egui::TextStyle::Button.resolve(ui.style()),
-                    ui.visuals().text_color(),
-                )
-                .size()
-                .x;
+            let caption = ui.painter().layout_no_wrap(
+                action.into(),
+                egui::TextStyle::Button.resolve(ui.style()),
+                ui.visuals().text_color(),
+            );
+            let width = caption.size().x;
             let label_width =
                 (ui.available_width() - width - 2. * ui.spacing().button_padding.x - ui.spacing().item_spacing.x)
                     .max(36.);
-            ui.add_sized(egui::vec2(label_width, 22.), egui::Label::new(title.clone()).truncate())
-                .on_hover_text(title);
+            ui.allocate_ui_with_layout(
+                egui::vec2(label_width, 22.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(egui::Label::new(title.clone()).truncate()).on_hover_text(title);
+                },
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let button = ui
-                    .add(egui::Button::new(action).frame(false))
+                    .add(
+                        egui::Button::new("")
+                            .frame(false)
+                            .min_size(caption.size() + 2. * ui.spacing().button_padding),
+                    )
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(lang.text(Text::GitCheckHint));
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, action));
+                let color = if button.hovered() {
+                    app_design::theme::Accent::of(ui.ctx())
+                } else {
+                    ui.visuals().text_color()
+                };
+                ui.painter().galley_with_override_text_color(
+                    button.rect.center() - caption.size() / 2.,
+                    caption,
+                    color,
+                );
                 if button.clicked() {
                     self.begin(&button, Job::Check);
                     clicked = true;
