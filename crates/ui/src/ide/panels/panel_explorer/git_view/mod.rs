@@ -2,6 +2,7 @@ mod changes;
 mod commit;
 mod graph;
 mod reset;
+mod shortcut;
 use super::project_view::{Indicators, Mark};
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
@@ -10,6 +11,7 @@ use app_git::{
     remotes::{Operation, Target},
 };
 use app_i18n::{Language, Text};
+use app_preferences::GitCommand;
 use app_project::Tree;
 use eframe::egui::{self, Label, Ui};
 use std::sync::Arc;
@@ -41,6 +43,7 @@ struct BatchWarning {
 pub(crate) struct GitView {
     pub(super) indicators: Arc<Indicators>,
     pub(crate) graph: graph::Graph,
+    shortcuts: shortcut::Shortcuts,
     changes: changes::Changes,
     composer: commit::Composer,
     reset: reset::Reset,
@@ -63,6 +66,30 @@ pub(crate) struct GitView {
 }
 
 impl GitView {
+    pub(in crate::ide) fn configure_shortcuts(&mut self, controls: Option<&app_preferences::Controls>, blocked: bool) {
+        if let Some(controls) = controls {
+            self.shortcuts.keys = controls.git;
+        }
+        self.shortcuts.blocked = blocked;
+    }
+
+    pub(super) fn track_focus(&mut self, ui: &Ui) {
+        // Pointer clicks on panel controls deliberately surrender keyboard focus.
+        let area = ui.available_rect_before_wrap();
+        if let Some(pos) = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+            self.shortcuts.active = area.contains(pos) && ui.rect_contains_pointer(area);
+        } else if let Some(id) = ui.memory(|m| m.focused()) {
+            self.shortcuts.active = ui
+                .ctx()
+                .read_response(id)
+                .is_some_and(|r| r.layer_id == ui.layer_id() && area.contains(r.rect.center()));
+        }
+    }
+
+    pub(super) fn select(&mut self, active: bool) {
+        self.shortcuts.active = active;
+    }
+
     pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
         self.busy = true;
         self.picker.busy = true;
@@ -360,16 +387,25 @@ impl GitView {
             });
         }
         ui.add_enabled_ui(!blocking && !confirming && prompt.is_none(), |ui| {
-            self.changes.show(ui, language, data, icons, self.partial_watch);
-            self.refresh |= std::mem::take(&mut self.changes.refresh);
-            self.cancel |= std::mem::take(&mut self.changes.cancel);
-            let id = eframe::egui::Id::unique((
+            let id = egui::Id::unique((
                 "git-message",
                 tree.root().id(),
                 &data.repository.git_dir,
                 &data.branch,
                 data.branch.is_none().then_some(&data.head),
             ));
+            let command = self.shortcuts.pressed(ui, id);
+            self.changes.show(
+                ui,
+                language,
+                data,
+                icons,
+                self.partial_watch,
+                command == Some(GitCommand::StageAll),
+            );
+            self.refresh |= std::mem::take(&mut self.changes.refresh);
+            self.cancel |= std::mem::take(&mut self.changes.cancel);
+            self.composer.commit_key = self.shortcuts.keys[GitCommand::Commit as usize];
             if let Some(message) = self.composer.show(
                 ui,
                 language,
@@ -380,6 +416,7 @@ impl GitView {
                     && self.changes.has_staged()
                     && !self.changes.conflicts,
                 updating_index,
+                command,
             ) {
                 self.commit = Some(message);
                 self.publish_after = if self.composer.publish {
@@ -388,7 +425,7 @@ impl GitView {
                     None
                 };
             } else if !self.busy
-                && self.composer.review
+                && command == Some(GitCommand::ReviewPush)
                 && let Some(target) = Target::active(data, Operation::Push)
             {
                 self.picker.remote.begin(target);

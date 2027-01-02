@@ -1,6 +1,6 @@
-mod shortcut;
 use app_design::theme::{Accent, Palette};
 use app_i18n::{Language, Text};
+use app_preferences::{GitCommand, Shortcut};
 use eframe::egui::{
     self, Button, Id, PointerButton, Popup, RichText, ScrollArea, TextEdit, Ui,
     text::{CCursor, CCursorRange},
@@ -10,9 +10,8 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Composer {
-    shortcut: shortcut::Shortcut,
+    pub(super) commit_key: Option<Shortcut>,
     pub(super) publish: bool,
-    pub(super) review: bool,
     drafts: HashMap<Id, String>,
     active: Option<Id>,
     smile: Option<egui::TextureHandle>,
@@ -38,10 +37,12 @@ impl Composer {
         id: Id,
         allowed: bool,
         updating_index: bool,
+        command: Option<GitCommand>,
     ) -> Option<String> {
         self.active = Some(id);
-        let submit = self.shortcut.pressed(ui, id);
-        self.review = self.shortcut.review;
+        if command == Some(GitCommand::FocusMessage) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         self.publish = false;
         let message = self.drafts.entry(id).or_default();
         ui.horizontal_top(|ui| {
@@ -60,6 +61,9 @@ impl Composer {
                         .show(ui)
                 })
                 .inner;
+            if command == Some(GitCommand::FocusMessage) {
+                output.response.scroll_to_me(None);
+            }
             let trigger = ui
                 .add(Button::new("").frame(false).min_size(vec2(24., 24.)))
                 .on_hover_text(lang.text(Text::GitEmoji));
@@ -133,12 +137,7 @@ impl Composer {
         .fill(accent.color(theme))
         .min_size(vec2((ui.available_width() - 32.).max(20.), 28.));
         let ready = allowed && !message.trim().is_empty() && !message.contains('\0');
-        let hint = if cfg!(target_os = "macos") {
-            "⌥Enter"
-        } else {
-            "Alt+Enter"
-        };
-        let mut local = submit;
+        let mut local = command == Some(GitCommand::Commit);
         ui.horizontal(|ui| {
             if ready && updating_index {
                 // Lock the split button without flashing its fill on short writes.
@@ -147,7 +146,12 @@ impl Composer {
                 ui.set_opacity(opacity);
             }
             ui.spacing_mut().item_spacing.x = 2.;
-            let r = ui.add_enabled(ready, button).on_hover_text(hint);
+            let r = ui.add_enabled(ready, button);
+            let r = if let Some(key) = self.commit_key {
+                r.on_hover_text(key.to_string())
+            } else {
+                r
+            };
             if r.clicked_by(PointerButton::Primary) {
                 r.surrender_focus()
             }
@@ -224,7 +228,7 @@ mod interaction {
         let draw = |c: &mut Composer, key, events| {
             let mut submitted = None;
             let widgets = window.frame(events, |ui| {
-                submitted = c.show(ui, lang, key, true, false).or(submitted.take());
+                submitted = c.show(ui, lang, key, true, false, None).or(submitted.take());
             });
             (widgets, submitted)
         };

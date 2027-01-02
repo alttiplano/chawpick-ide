@@ -427,6 +427,40 @@ mod tests {
     }
 
     #[test]
+    fn git_shortcuts_defer_to_existing_keys_and_sync_only_explicit_edits() {
+        use crate::GitCommand;
+        let (_dir, file) = profile();
+        let mut raw = shortcuts::encode(&Controls::default());
+        raw["panel.left"] = json!(GitCommand::StageAll.default_shortcut());
+        let mut controls = file.read().unwrap().downloaded(2, raw).unwrap().unwrap();
+        assert_eq!(controls.shortcut(Binding::Git(GitCommand::StageAll)), None);
+        assert!(file.read().unwrap().upload().is_none());
+        let key = crate::Shortcut {
+            alt: false,
+            ctrl: true,
+            ..GitCommand::Commit.default_shortcut()
+        };
+        controls.set_shortcut(Binding::Git(GitCommand::Commit), Some(key));
+        controls.set_shortcut(Binding::Git(GitCommand::ReviewPush), None);
+        edit(&file, &controls);
+        let saved = file.read().unwrap();
+        let (_, data) = saved.upload().unwrap();
+        assert!(data.get("git.stage_all").is_none());
+        assert_eq!(data["git.commit"], json!(key));
+        assert_eq!(data.get("git.review_push"), Some(&Value::Null));
+        assert_eq!(saved.uploaded(3).unwrap(), Some(controls.clone()));
+        assert_eq!(
+            crate::PreferenceStore::load_from(file.0.clone()).preferences().controls,
+            controls
+        );
+        controls.set_shortcut(Binding::Panel(Panel::Left), None);
+        assert_eq!(
+            controls.lookup(GitCommand::StageAll.default_shortcut()),
+            Some(Binding::Git(GitCommand::StageAll))
+        );
+    }
+
+    #[test]
     fn a_new_wheel_default_waits_for_a_personal_key_without_syncing_a_clear() {
         let (_dir, file) = profile();
         let wheel = Binding::Wheel(0);

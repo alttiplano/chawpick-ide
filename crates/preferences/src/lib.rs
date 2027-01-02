@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use app_i18n::Language;
 
 pub use controls::{
-    Binding, Controls, ExplorerTab, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel, WheelAction,
+    Binding, Controls, ExplorerTab, GitCommand, Mode, Panel, SettingsCategory, Shortcut, ShortcutIssue, Wheel,
+    WheelAction,
 };
 use file::Change;
 pub use file::control_sync::{ControlsFile, ControlsReview, ControlsSnapshot};

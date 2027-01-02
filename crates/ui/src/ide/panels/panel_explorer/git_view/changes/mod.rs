@@ -180,7 +180,7 @@ impl Changes {
         self.refresh |= button.clicked();
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool, blocked: bool) {
+    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool, blocked: bool, stage_all: bool) {
         let group = self.group(section);
         let count = group.count;
         let collapsed = group.collapsed;
@@ -200,7 +200,10 @@ impl Changes {
                 let clicked = ui
                     .add_enabled_ui(enabled, |ui| index_control(ui, lang.text(key), section, true, false))
                     .inner;
-                if clicked && enabled && !(self.blocked_press && ui.input(|i| i.pointer.primary_released())) {
+                if enabled
+                    && ((stage && stage_all)
+                        || (clicked && !(self.blocked_press && ui.input(|i| i.pointer.primary_released()))))
+                {
                     self.intent = Some(if stage { Action::StageAll } else { Action::UnstageAll });
                 }
                 let status = if slow || feedback.is_some() {
@@ -259,6 +262,7 @@ impl Changes {
         data: &Snapshot,
         icons: &mut file_icons::Icons,
         partial: bool,
+        stage_all: bool,
     ) {
         let files = &data.changes;
         if !self.built {
@@ -296,7 +300,7 @@ impl Changes {
             }
             ui.push_id(section, |ui| {
                 let active = slow.filter(|(s, _)| *s == section).map(|(_, i)| i);
-                self.header(ui, lang, section, active.is_some(), data.operation_pending);
+                self.header(ui, lang, section, active.is_some(), data.operation_pending, stage_all);
                 let (group, space) = match section {
                     Section::Staged => (&mut self.staged, staged_height),
                     Section::Changes => (&mut self.changes, limit - staged_height),

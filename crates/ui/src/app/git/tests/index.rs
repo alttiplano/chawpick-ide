@@ -230,3 +230,91 @@ fn other_writes_still_offer_immediate_cancellation() {
     find(&widgets, "Updating Git…");
     find(&widgets, "Cancel");
 }
+
+#[test]
+fn manual_commit_keeps_draft_on_failure_and_push_retry_only_requests_options() {
+    use app_git::{Action, remotes::Job};
+    use app_preferences::{Binding, Controls, GitCommand};
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Event, Key, Modifiers};
+    let dir = project_tempdir();
+    let project = open(dir.path());
+    let root = project.tree().unwrap().root_path();
+    let mut ide = Ide::default();
+    let mut coordinator = Coordinator::new(&Executor::default(), || {});
+    coordinator.bind(ide.git(), project.tree());
+    ide.git().replace(Ok(snapshot(root, true)));
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut controls = Controls::default();
+    controls.set_shortcut(
+        Binding::Git(GitCommand::Commit),
+        app_settings::shortcut(Key::Enter, None, PRIMARY_MODIFIER),
+    );
+    let draw = |ide: &mut Ide, events| {
+        window.frame(events, |ui| {
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                crate::ide::EditorView {
+                    controls: Some(&controls),
+                    ..Default::default()
+                },
+            );
+        })
+    };
+    let enter = |modifiers| {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                modifiers,
+                pressed,
+                repeat: false,
+            })
+            .to_vec()
+    };
+    let tab = find(&draw(&mut ide, vec![]), "Source Control").rect.center();
+    for down in [true, false] {
+        draw(&mut ide, pointer(tab, Some(down)));
+    }
+    let message = draw(&mut ide, vec![])
+        .into_iter()
+        .find(|w| w.role == egui::Role::MultilineTextInput)
+        .unwrap()
+        .rect
+        .center();
+    for down in [true, false] {
+        draw(&mut ide, pointer(message, Some(down)));
+    }
+    draw(&mut ide, enter(PRIMARY_MODIFIER));
+    assert!(ide.git().take_action(|_| false).is_none());
+    let draft = "🌱 Test\nsecond line";
+    draw(&mut ide, vec![Event::Text(draft.into())]);
+    for outcome in [Err(Error::Identity), Ok(())] {
+        draw(&mut ide, enter(PRIMARY_MODIFIER));
+        let action = ide.git().take_action(|_| false).unwrap();
+        assert!(matches!(&action, Action::Commit(text) if text == draft));
+        assert!(ide.git().publish_after.is_none());
+        ide.git().begin_write(window.context(), &action);
+        let (tx, rx) = mpsc::sync_channel(1);
+        coordinator.writing = Some(rx);
+        tx.send(Completion {
+            commit: true,
+            ..reply(root, outcome.is_err(), outcome)
+        })
+        .unwrap();
+        coordinator.bind(ide.git(), project.tree());
+        let widgets = draw(&mut ide, vec![]);
+        assert_eq!(widgets.iter().any(|w| w.text == draft), outcome.is_err());
+    }
+    for _ in 0..2 {
+        draw(&mut ide, enter(PRIMARY_MODIFIER | Modifiers::ALT));
+        let Some(Action::Remote(job)) = ide.git().take_action(|_| false) else {
+            panic!("expected push options")
+        };
+        assert!(matches!(*job,Job::Options(target) if target.operation == app_git::remotes::Operation::Push));
+        ide.git().picker.remote.finish(Err(Error::Failed));
+        assert!(ide.git().take_action(|_| false).is_none());
+    }
+}

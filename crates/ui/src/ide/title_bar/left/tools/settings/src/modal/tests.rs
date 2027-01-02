@@ -457,6 +457,30 @@ fn shortcut_search_filters_custom_wheels_and_leaves_agents_alone() {
 }
 
 #[test]
+fn source_control_commit_can_be_rebound_and_reset() {
+    use app_preferences::{Binding, GitCommand, Shortcut};
+    use app_window::test_support::PRIMARY_MODIFIER;
+    use egui::{Key, Modifiers};
+    let mut h = Harness::new();
+    let label = Language::English.text(Text::GitLocalCommit);
+    let binding = Binding::Git(GitCommand::Commit);
+    h.click("Global");
+    h.press(Key::F, PRIMARY_MODIFIER);
+    find(&h.draw(vec![Event::Text(label.into())]), label);
+    h.click(label);
+    h.press(Key::Enter, PRIMARY_MODIFIER);
+    let assigned = h.store.preferences().controls.shortcut(binding).unwrap();
+    assert_eq!(assigned.key, Shortcut::ENTER);
+    assert!(assigned.ctrl && !assigned.alt && !binding.is_global());
+    h.click(label);
+    h.press(Key::Backspace, Modifiers::NONE);
+    assert_eq!(
+        h.store.preferences().controls.shortcut(binding),
+        binding.default_shortcut()
+    );
+}
+
+#[test]
 fn global_git_reset_is_searchable_and_editable() {
     use app_preferences::Controls;
     use app_window::test_support::PRIMARY_MODIFIER;

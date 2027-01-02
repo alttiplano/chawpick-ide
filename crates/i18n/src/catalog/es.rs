@@ -147,6 +147,10 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDisk => "Hay cambios sin guardar. ¿Preparar la versión en disco?",
         Text::GitChanged => "Git cambió. Revisa la selección de nuevo.",
         Text::GitIndexError => "No se pudo actualizar el índice. Revisa permisos y bloqueos.",
+        Text::GitPanelShortcuts => "Solo en Control de versiones",
+        Text::GitFocusMessage => "Enfocar el mensaje del commit",
+        Text::GitLocalCommit => "Crear commit local",
+        Text::GitReviewPush => "Revisar envío…",
         Text::GitResetShortcut => "Git Reset…",
         Text::GitResetTitle => "¿Descartar los cambios de todos los archivos rastreados en {repository}?",
         Text::GitResetWarning => {

@@ -489,3 +489,90 @@ fn installation_is_only_offered_for_missing_git_and_needs_review() {
         assert!(ide.git().take_action(|_| false).is_none());
     }
 }
+
+#[test]
+fn panel_shortcuts_respect_focus_and_stage_all_review() {
+    use app_git::Action;
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let mut ide = Ide::default();
+    let controls = Controls::default();
+    ide.git().replace(Ok(Snapshot {
+        repository: Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        head: Some("a".repeat(40)),
+        branch: Some("main".into()),
+        upstream: None,
+        ahead_behind: None,
+        operation_pending: false,
+        changes: vec![Change {
+            index: 'M',
+            worktree: 'M',
+            path: "a.rs".into(),
+            index_entry: vec![],
+            original: None,
+            conflict: false,
+        }],
+    }));
+    let draw = |ide: &mut Ide, events| {
+        window.frame(events, |ui| {
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                EditorView {
+                    controls: Some(&controls),
+                    ..Default::default()
+                },
+            );
+        })
+    };
+    let alt = |key: Key| {
+        let mut events = alt_press(key);
+        events.push(Event::Text(key.symbol_or_name().into()));
+        events.push(Event::Key {
+            key,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+            physical_key: None,
+        });
+        events
+    };
+    let widgets = draw(&mut ide, vec![]);
+    let tab = find(&widgets, "Source Control").rect.center();
+    draw(&mut ide, alt(Key::Num1));
+    assert!(ide.git().take_action(|_| false).is_none());
+    for down in [true, false] {
+        draw(&mut ide, pointer(tab, Some(down)));
+    }
+    draw(&mut ide, alt(Key::Num2));
+    assert!(window.context().text_edit_focused());
+    draw(&mut ide, vec![Event::Text("Draft".into())]);
+    draw(&mut ide, alt(Key::Num2));
+    find(&draw(&mut ide, vec![]), "Draft");
+    draw(&mut ide, crate::test_support::press(Key::Enter));
+    draw(&mut ide, vec![Event::Text("next".into())]);
+    find(&draw(&mut ide, vec![]), "Draft\nnext");
+    assert!(ide.git().take_action(|_| false).is_none());
+    draw(&mut ide, alt(Key::Num1));
+    assert!(ide.git().take_action(|_| false).is_none());
+    let prompt = draw(&mut ide, vec![]);
+    find(&prompt, Language::English.text(Text::GitPartial));
+    let approve = find(&prompt, Language::English.text(Text::GitStage)).rect.center();
+    for down in [true, false] {
+        draw(&mut ide, pointer(approve, Some(down)));
+    }
+    assert!(matches!(ide.git().take_action(|_| false), Some(Action::StageAll)));
+    assert!(ide.git().take_action(|_| false).is_none());
+    for down in [true, false] {
+        draw(&mut ide, pointer(window.screen().center(), Some(down)));
+    }
+    draw(&mut ide, alt(Key::Num2));
+    assert!(!window.context().text_edit_focused());
+}

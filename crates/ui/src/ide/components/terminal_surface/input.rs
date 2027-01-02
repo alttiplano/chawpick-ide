@@ -150,6 +150,23 @@ mod tests {
     }
 
     #[test]
+    fn source_control_shortcuts_stay_in_shell_and_agent_sessions() {
+        use app_preferences::Controls;
+        let window = Window::new(crate::MIN_SIZE, 1., 1.);
+        for target in [Target::Shell, Target::Agent] {
+            for key in [K::Num1, K::Num2, K::Enter] {
+                window.frame(vec![chord(key, Modifiers::ALT), release(key)], |ui| {
+                    let id = Id::unique("terminal-shortcuts");
+                    ui.interact(ui.max_rect(), id, Sense::click()).request_focus();
+                    lock_focus(ui.ctx(), id, target);
+                    assert!(shortcuts::pressed(ui.ctx(), &Controls::default(), false).is_none());
+                    assert!(ui.input(|i| i.key_pressed(key)));
+                });
+            }
+        }
+    }
+
+    #[test]
     fn global_shortcuts_never_reach_shell_or_agent_input() {
         use app_preferences::{Binding, Controls, ExplorerTab, Wheel};
         use app_window::test_support::PRIMARY_MODIFIER;

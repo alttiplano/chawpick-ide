@@ -1,59 +1,80 @@
-use eframe::egui::{Event, Id, ImeEvent, Key, Modifiers, Popup, Ui};
+use app_preferences::{GitCommand, Shortcut};
+use eframe::egui::{Event, Id, ImeEvent, Popup, Ui};
 
-#[derive(Default)]
-pub(super) struct Shortcut {
+pub(super) struct Shortcuts {
+    pub(super) keys: [Option<Shortcut>; GitCommand::ALL.len()],
+    pub(super) blocked: bool,
+    pub(super) active: bool,
     composing: bool,
-    pub(super) review: bool,
 }
 
-impl Shortcut {
-    pub(super) fn pressed(&mut self, ui: &Ui, id: Id) -> bool {
-        self.review = false;
-        if !ui.is_enabled()
-            || !ui.memory(|m| m.has_focus(id) && m.top_modal_layer().is_none())
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            keys: GitCommand::ALL.map(|cmd| Some(cmd.default_shortcut())),
+            blocked: false,
+            active: false,
+            composing: false,
+        }
+    }
+}
+
+impl Shortcuts {
+    pub(super) fn pressed(&mut self, ui: &Ui, id: Id) -> Option<GitCommand> {
+        if self.blocked
+            || !ui.is_enabled()
+            || ui.memory(|m| m.top_modal_layer().is_some())
             || Popup::is_any_open(ui.ctx())
         {
+            return None;
+        }
+        let message = ui.memory(|m| m.has_focus(id));
+        if !message && !self.active {
             self.composing = false;
-            return false;
+            return None;
         }
         ui.input_mut(|input| {
             let mut ime = false;
             for event in &input.events {
                 if let Event::Ime(event) = event {
                     ime = true;
-                    self.composing = matches!(event,ImeEvent::Preedit{text,..} if !text.is_empty());
+                    self.composing = matches!(event, ImeEvent::Preedit { text, .. } if !text.is_empty());
                 }
             }
             if ime || self.composing || !input.focused {
-                return false;
+                return None;
             }
-            let mut submit = false;
+            let mut command = None;
             crate::ide::shortcuts::retain_unhandled(&mut input.events, |event| {
-                if let Event::Key {
-                    key: Key::Enter,
+                let Event::Key {
+                    key,
+                    physical_key,
                     pressed: true,
                     modifiers,
                     repeat,
-                    ..
                 } = event
-                {
-                    if *modifiers == Modifiers::ALT {
-                        submit |= !*repeat;
-                        return false;
-                    }
-                    let primary = if cfg!(target_os = "macos") {
-                        modifiers.mac_cmd && !modifiers.ctrl
-                    } else {
-                        modifiers.ctrl && !modifiers.mac_cmd
-                    };
-                    if primary && modifiers.alt && !modifiers.shift {
-                        self.review |= !*repeat;
-                        return false;
-                    }
+                else {
+                    return true;
+                };
+                let Some(key) = app_settings::shortcut(*key, *physical_key, *modifiers) else {
+                    return true;
+                };
+                let Some(action) = GitCommand::ALL
+                    .into_iter()
+                    .find(|&action| self.keys[action as usize] == Some(key))
+                else {
+                    return true;
+                };
+                if !message && matches!(action, GitCommand::Commit | GitCommand::ReviewPush) {
+                    // egui otherwise activates the focused button even with modified Enter.
+                    return key.key != Shortcut::ENTER;
                 }
-                true
+                if !repeat {
+                    command.get_or_insert(action);
+                }
+                false
             });
-            submit
+            command
         })
     }
 }
@@ -63,12 +84,13 @@ mod tests {
     use super::*;
     use crate::test_support::Window;
     use eframe::egui::vec2;
+    use eframe::egui::{Key, Modifiers};
 
     #[test]
     fn only_plain_alt_enter_in_the_message_field_submits_once() {
         let window = Window::new(vec2(320., 240.), 1., 1.);
         let id = Id::unique("message");
-        let mut shortcut = Shortcut::default();
+        let mut shortcut = Shortcuts::default();
         let mut frame = |events, focused| {
             let mut result = false;
             window.frame(events, |ui| {
@@ -78,7 +100,7 @@ mod tests {
                 } else {
                     other.request_focus();
                 }
-                result |= shortcut.pressed(ui, id);
+                result |= shortcut.pressed(ui, id) == Some(GitCommand::Commit);
                 ui.add(eframe::egui::TextEdit::singleline(&mut String::new()).id(id));
             });
             result
@@ -125,9 +147,10 @@ mod tests {
 #[test]
 fn push_chord_only_reviews_once_inside_the_message() {
     use crate::test_support::Window;
+    use eframe::egui::{Key, Modifiers};
     let w = Window::new(eframe::egui::vec2(320., 220.), 1., 1.);
     let id = Id::unique("commit-push");
-    let mut shortcut = Shortcut::default();
+    let mut shortcut = Shortcuts::default();
     let mods = Modifiers::ALT
         | Modifiers::COMMAND
         | if cfg!(target_os = "macos") {
@@ -152,9 +175,47 @@ fn push_chord_only_reviews_once_inside_the_message() {
             if focused {
                 ui.memory_mut(|m| m.request_focus(id))
             }
-            assert!(!shortcut.pressed(ui, id));
+            assert_eq!(shortcut.pressed(ui, id), expected.then_some(GitCommand::ReviewPush));
             ui.add(eframe::egui::TextEdit::singleline(&mut String::new()).id(id));
         });
-        assert_eq!(shortcut.review, expected);
     }
+}
+
+#[test]
+fn panel_shortcuts_ignore_popups_repeats_and_disabled_keys() {
+    use crate::test_support::Window;
+    use eframe::egui::{Key, Modifiers, vec2};
+    let window = Window::new(vec2(320., 240.), 1., 1.);
+    let mut keys = Shortcuts {
+        active: true,
+        ..Default::default()
+    };
+    let id = Id::unique("panel-input");
+    let frame = |keys: &mut Shortcuts, popup, release| {
+        let mut result = None;
+        let key = |pressed| Event::Key {
+            key: Key::Num1,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        };
+        let mut events = vec![key(true)];
+        if release {
+            events.push(key(false));
+        }
+        window.frame(events, |ui| {
+            if popup {
+                Popup::open_id(ui.ctx(), id);
+            }
+            result = keys.pressed(ui, id);
+            Popup::close_all(ui.ctx());
+        });
+        result
+    };
+    assert_eq!(frame(&mut keys, true, false), None);
+    assert_eq!(frame(&mut keys, false, true), None);
+    assert_eq!(frame(&mut keys, false, true), Some(GitCommand::StageAll));
+    keys.keys[GitCommand::StageAll as usize] = None;
+    assert_eq!(frame(&mut keys, false, false), None);
 }

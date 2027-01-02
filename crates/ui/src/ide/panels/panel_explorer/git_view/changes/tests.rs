@@ -100,7 +100,7 @@ fn headers_fold_independently_and_keep_their_counts() {
                     state.rebuild(&files);
                 }
                 for section in [Section::Staged, Section::Changes] {
-                    ui.push_id(section, |ui| state.header(ui, lang, section, false, false));
+                    ui.push_id(section, |ui| state.header(ui, lang, section, false, false, false));
                 }
             })
         };

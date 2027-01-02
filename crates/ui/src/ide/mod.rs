@@ -506,6 +506,7 @@ impl Ide {
                     self.panels.focus_terminal = true;
                 }
                 Binding::Panel(panel) => self.panels.visibility.toggle(panel),
+                Binding::Git(_) => unreachable!("Source Control handles its own shortcuts"),
                 Binding::GitReset => {
                     if !composing {
                         self.git().request_reset(ctx);
@@ -674,6 +675,11 @@ impl Ide {
         let expanded = self.panels.bottom_expanded
             && self.panels.visibility.bottom
             && !matches!(terminal.bottom.action, Some(TerminalAction::Hide));
+        let blocked = editor.blocked
+            || self.workspace_blocked(ui.ctx())
+            || self.workspace.editor_focused(ui.ctx())
+            || project.status() != app_project::OpenStatus::Idle;
+        self.git().configure_shortcuts(editor.controls, blocked);
         // Edge panels reserve space before the workspace takes the remaining area.
         let panel_action = self
             .panels
