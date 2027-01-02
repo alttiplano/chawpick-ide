@@ -301,7 +301,14 @@ impl ProjectView {
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
         let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
         let mark = self.indicators.get(tree, node);
-        let detail = mark.map(|m| m.detail(language));
+        let folder = node.kind() == NodeKind::Folder;
+        let detail = mark.map(|m| {
+            if folder {
+                language.text(Text::GitChanges).to_owned()
+            } else {
+                m.detail(language)
+            }
+        });
         response.widget_info(|| {
             let title = detail.as_ref().map(|s| format!("{name} · {s}"));
             egui::WidgetInfo::selected(egui::Role::Button, true, selected, title.as_deref().unwrap_or(&name))
@@ -378,7 +385,7 @@ impl ProjectView {
             palette.foreground
         };
         if let Some(mark) = mark {
-            mark.paint(ui, &mut label, selected);
+            mark.paint(ui, &mut label, selected, folder);
         }
         let mut job = egui::text::LayoutJob::simple_singleline(
             name.into_owned(),

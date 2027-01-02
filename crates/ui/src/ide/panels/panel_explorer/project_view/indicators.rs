@@ -60,32 +60,65 @@ impl Mark {
         }
     }
 
-    pub(super) fn paint(self, ui: &Ui, rect: &mut egui::Rect, selected: bool) {
-        ui.painter().text(
-            rect.right_center() - egui::vec2(11., 0.),
-            egui::Align2::CENTER_CENTER,
-            self.code,
-            egui::FontId::monospace(12.),
-            self.color(ui.ctx().theme(), selected),
-        );
+    fn priority(self) -> usize {
+        "!DMRAU".find(self.code).unwrap_or(6)
+    }
+
+    pub(super) fn paint(self, ui: &Ui, rect: &mut egui::Rect, selected: bool, folder: bool) {
+        let center = rect.right_center() - egui::vec2(11., 0.);
+        let color = self.color(ui.ctx().theme(), selected);
+        if folder {
+            ui.painter().circle_filled(center, 3., color.gamma_multiply(0.55));
+        } else {
+            ui.painter().text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                self.code,
+                egui::FontId::monospace(12.),
+                color,
+            );
+        }
         rect.max.x -= 20.;
     }
 }
 
 impl Indicators {
     pub(in crate::ide::panels::panel_explorer) fn new(data: &Snapshot, root: &Path) -> Self {
-        let mut paths = HashMap::new();
+        let mut marks = Self::default();
         for change in &data.changes {
+            let mark = Mark::new(change);
             let path = data.repository.root.join(&change.path);
-            if path.starts_with(root) {
-                paths.insert(path, Mark::new(change));
+            if path != root && path.starts_with(root) {
+                marks.mark_parents(&path, root, mark);
+                marks.paths.insert(path, mark);
+            }
+            if let Some(original) = &change.original {
+                marks.mark_parents(&data.repository.root.join(original), root, mark);
             }
         }
-        Self { paths }
+        marks
+    }
+
+    fn mark_parents(&mut self, path: &Path, root: &Path, mark: Mark) {
+        for parent in path
+            .ancestors()
+            .skip(1)
+            .take_while(|p| *p != root && p.starts_with(root))
+        {
+            // A stronger mark has already reached every higher folder.
+            if self
+                .paths
+                .get(parent)
+                .is_some_and(|old| old.priority() <= mark.priority())
+            {
+                break;
+            }
+            self.paths.insert(parent.to_owned(), mark);
+        }
     }
 
     pub(super) fn get(&self, tree: &app_project::Tree, node: &app_project::Node) -> Option<Mark> {
-        if self.paths.is_empty() || node.kind() == app_project::NodeKind::Folder {
+        if self.paths.is_empty() || node.id() == tree.root().id() {
             return None;
         }
         self.paths.get(&tree.path(node.id())?).copied()
@@ -97,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_current_file_paths_inside_the_open_folder_receive_marks() {
+    fn folder_marks_follow_renames_and_stop_before_the_open_root() {
         let root = Path::new("repo/src");
         let data = Snapshot {
             repository: app_git::Repository {
@@ -112,6 +145,8 @@ mod tests {
             operation_pending: false,
             changes: [
                 ("src/a/new", 'R', '.'),
+                ("src/a/edited", '.', 'M'),
+                ("src/old/other", '.', '?'),
                 ("src/b/x", 'A', 'M'),
                 ("src/b/deep/file", '.', 'D'),
                 ("sibling/x", '.', '?'),
@@ -130,8 +165,22 @@ mod tests {
             .into(),
         };
         let marks = Indicators::new(&data, root);
-        assert_eq!(marks.paths.len(), 6);
+        for absent in [
+            "repo",
+            "repo/src",
+            "repo/sibling",
+            "repo/sibling/x",
+            "repo/src/old/name",
+        ] {
+            assert!(!marks.paths.contains_key(Path::new(absent)));
+        }
         for (path, code, role) in [
+            ("src/a", 'M', GitColor::Modified),
+            ("src/old", 'R', GitColor::Renamed),
+            ("src/b", 'D', GitColor::Deleted),
+            ("src/b/deep", 'D', GitColor::Deleted),
+            ("src/c", 'U', GitColor::Added),
+            ("src/d", '!', GitColor::Deleted),
             ("src/a/new", 'R', GitColor::Renamed),
             ("src/b/x", 'M', GitColor::Modified),
             ("src/b/deep/file", 'D', GitColor::Deleted),

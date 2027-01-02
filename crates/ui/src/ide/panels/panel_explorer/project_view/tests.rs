@@ -1487,14 +1487,17 @@ fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
     std::fs::create_dir(dir.path().join("folded")).unwrap();
     std::fs::write(dir.path().join("a.rs"), []).unwrap();
     std::fs::write(dir.path().join("clean"), []).unwrap();
-    let session = open(dir.path());
+    std::fs::write(dir.path().join("folded/other"), []).unwrap();
+    let mut session = open(dir.path());
+    let folded = session.tree().unwrap().find_path(&dir.path().join("folded")).unwrap();
+    finish(&mut session, Some(folded));
     let tree = session.tree().unwrap();
     let root = tree.root_path();
     let window = Window::new(vec2(260., 400.), 1., 1.);
     let mut explorer = super::super::Explorer::default();
     explorer.select(super::super::View::Files);
     let draw = |ex: &mut super::super::Explorer| {
-        window.frame(vec![], |ui| {
+        window.run(vec![], |ui| {
             ex.show(ui, Language::English, Some(tree), &mut Default::default());
         })
     };
@@ -1522,15 +1525,29 @@ fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
     }));
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         window.set_theme(theme);
-        let widgets = draw(&mut explorer);
-        find(&widgets, "clean");
-        find(&widgets, "a.rs · Index: A · Working tree: M");
-        find(&widgets, "folded");
-        find(&widgets, &tree.root().name().to_string_lossy());
-        assert!(explorer.git.files && !explorer.git.visible);
+        for expanded in [false, true] {
+            let output = draw(&mut explorer);
+            let widgets = &output.widgets;
+            find(widgets, "clean");
+            find(widgets, "a.rs · Index: A · Working tree: M");
+            let folder = find(widgets, "folded · Changes").rect;
+            find(widgets, &tree.root().name().to_string_lossy());
+            assert_eq!(widgets.iter().any(|w| w.text == "other · Untracked"), expanded);
+            let dot = app_design::theme::GitColor::Added
+                .color(theme, false)
+                .gamma_multiply(0.55);
+            let dots = output.shapes.iter().filter(|shape| {
+                matches!(&shape.shape,
+                    egui::Shape::Circle(c) if c.radius == 3. && c.fill == dot && folder.contains(c.center)
+                )
+            });
+            assert_eq!(dots.count(), 1);
+            assert!(explorer.git.files && !explorer.git.visible);
+            explorer.project.toggle(tree, 1);
+        }
     }
     explorer.git.replace(Err(app_git::Error::NoRepository));
-    let widgets = draw(&mut explorer);
+    let widgets = draw(&mut explorer).widgets;
     find(&widgets, "folded");
     find(&widgets, "a.rs");
 }
