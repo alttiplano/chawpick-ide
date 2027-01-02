@@ -191,7 +191,9 @@ fn git_panel_load_retry_empty_and_changes() {
         let widgets = draw(&mut ide, &window, vec![]);
         assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitDetached)));
         find(&widgets, language.text(Text::GitWatchPartial));
-        find(&widgets, "a'b\\c\\n中");
+        // A backslash separates the parent directory from the file name on Windows.
+        let label = if cfg!(windows) { "c\\n中   a'b" } else { "a'b\\c\\n中" };
+        find(&widgets, label);
         ide.git().partial_watch = false;
         data = std::sync::Arc::try_unwrap(ide.git().status.take().unwrap().unwrap()).unwrap();
         data.changes = (0..500)
