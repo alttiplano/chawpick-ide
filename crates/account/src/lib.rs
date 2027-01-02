@@ -1,6 +1,7 @@
 mod api;
 mod avatar;
 mod callback;
+pub mod github;
 mod pkce;
 mod session;
 mod sign_in;

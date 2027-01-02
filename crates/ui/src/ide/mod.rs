@@ -3,6 +3,7 @@ mod panels;
 pub(crate) use panels::{GitStatus, GitView, Search, SearchStatus, Version};
 mod shortcuts;
 mod status_bar;
+pub(crate) use status_bar::GithubCard;
 mod title_bar;
 mod workspace;
 
@@ -136,6 +137,19 @@ pub(super) struct Ide {
 }
 
 impl Ide {
+    pub(super) fn publication(&mut self) -> &mut Option<GithubCard> {
+        self.status_bar.publication()
+    }
+
+    pub(super) fn clear_publication(&mut self) -> bool {
+        self.status_bar.clear_publication()
+    }
+
+    pub(super) fn publication_result(&mut self, message: Text, destination: String) {
+        self.status_bar
+            .push_floating(status_bar::FloatingNotice::publication(message, destination));
+    }
+
     pub(super) fn git(&mut self) -> &mut GitView {
         &mut self.panels.explorer.git
     }
@@ -171,7 +185,7 @@ impl Ide {
     }
 
     pub(super) fn notifications_open(&self) -> bool {
-        self.status_bar.notifications_open()
+        self.status_bar.notifications_open() || self.status_bar.publication_visible()
     }
 
     pub(super) fn show(
@@ -261,6 +275,9 @@ impl Ide {
             session.retry_now();
         }
         self.status_bar.floating_blocked = updates.as_ref().is_some_and(|u| u.has_visible_notice());
+        if let Some(card) = self.publication() {
+            card.animate = motion == MotionPreference::Normal && app_window::frame::is_visible(ui);
+        }
         let status_action = self.status_bar.show_with_git(
             ui,
             session.map(Session::user_id),

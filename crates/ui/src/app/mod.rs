@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use crate::ide::{self, Clicked, Ide, Updates};
 use crate::onboarding::{self, Stage};
 use account::Account;
+pub(crate) use account::github_message;
 pub(super) use cloud_sync::{ControlAlert, SyncProgress};
 use editor::Exit;
 
@@ -38,6 +39,7 @@ pub struct App {
     radar: app_radar::Monitor,
     updates: Option<Updates>,
     account: Account,
+    github: Option<app_account::github::Connection>,
     preference_store: PreferenceStore,
     control_sync: cloud_sync::ControlSync,
     note_sync: cloud_sync::NoteSync,
@@ -96,6 +98,7 @@ impl App {
             radar: app_radar::Monitor::default(),
             updates: (!cfg!(debug_assertions)).then(|| Updates::live(format, wake())),
             account,
+            github: None,
             language: preferences.language.unwrap_or_else(Language::detect),
             onboarding: None,
             preference_store,
@@ -112,6 +115,8 @@ impl App {
 
     /// Wait for managed children only after the final native event loop has returned.
     pub fn shutdown(self) {
+        drop(self.github);
+        drop(self.git);
         self.terminals.shutdown();
     }
 
@@ -158,6 +163,7 @@ impl App {
             return false;
         }
         if had_session && self.account.session().is_none() {
+            self.github = None;
             self.search.reset();
             self.git.reset();
             self.restart.cancel_wait();
@@ -345,6 +351,27 @@ impl App {
             );
         }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
+        self.update_github(ui.ctx());
+        self.git.update_publication(
+            ui.ctx(),
+            &mut self.ide,
+            &self.project,
+            self.account
+                .session()
+                .map(|session| (self.account.origin(), session.user_id())),
+            matches!(
+                &clicked,
+                Some(
+                    Clicked::Restart
+                        | Clicked::SignOut
+                        | Clicked::Project(
+                            ide::ProjectAction::Open(_)
+                                | ide::ProjectAction::Close
+                                | ide::ProjectAction::RecoverSession
+                        )
+                )
+            ),
+        );
         self.git.dispatch(
             ui.ctx(),
             self.ide.git(),

@@ -14,6 +14,7 @@ impl App {
     }
 
     pub(super) fn leave_profile(&mut self, ctx: &egui::Context) {
+        self.github = None;
         self.terminals.reset();
         self.search.reset();
         self.git.reset();

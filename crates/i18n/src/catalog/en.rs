@@ -129,6 +129,52 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitialBranch => "Initial branch",
         Text::GitInitConfirm => "Initialize",
         Text::GitInitFailed => "Could not initialize the repository. Check folder permissions and Git settings.",
+        Text::GithubConsent => {
+            "Allow {app} to verify your GitHub account and save access in the system keychain? This will not publish any changes."
+        }
+        Text::GithubChecking => "Checking your GitHub account…",
+        Text::GithubCode => "Enter this code at github.com/login/device. Do not share it.",
+        Text::GithubVerified => "GitHub account verified",
+        Text::GithubDenied => "GitHub authorization was denied.",
+        Text::GithubExpired => "This code has expired. Request a new one.",
+        Text::GithubConfiguration => "Check the GitHub App client ID and Device Flow settings.",
+        Text::GithubTimeout => "GitHub took too long to respond.",
+        Text::GithubNetwork => "Could not reach GitHub. Check your connection.",
+        Text::GithubUnavailable => "GitHub sign-in is temporarily unavailable. Try again later.",
+        Text::GithubMalformed => "GitHub returned an unexpected response.",
+        Text::GithubStorage => "Could not access secure storage for GitHub. Check your system keychain.",
+        Text::GithubReauthorize => "Your saved access is no longer valid. Allow {app} to connect to GitHub again?",
+        Text::GithubCancelled => "GitHub sign-in was cancelled.",
+        Text::GithubLink => "Open link",
+        Text::GithubCopy => "Copy code",
+        Text::GithubCopied => "Code copied",
+        Text::GithubMinimize => "Minimize to notifications",
+        Text::GithubConfirm => "Done",
+        Text::GithubReconnect => "Connect to GitHub again from Source Control, then retry the push.",
+        Text::GithubPublished => "Branch published successfully\n{destination}",
+        Text::GithubPushed => "Push complete\n{destination}",
+        Text::GithubUnsafe => "Check local hooks and Git transport settings before using GitHub sign-in.",
+        Text::GithubInstallTitle => "Install Chawpick",
+        Text::GithubSelectTitle => "Grant repository access",
+        Text::GithubInstall => "Install Chawpick for this repository. Your push will resume automatically.",
+        Text::GithubAddRepository => "Add this repository to Chawpick and save. Your push will resume automatically.",
+        Text::GithubWriteDenied => "Your account and Chawpick both need write access to this repository.",
+        Text::GithubSuspended => "The Chawpick installation is suspended. Ask the owner to reactivate it.",
+        Text::GithubSetupTimeout => {
+            "Access was not confirmed in time. Check the repository permissions and retry the push."
+        }
+        Text::GithubForget => "Forget GitHub login",
+        Text::GithubForgetConsent => {
+            "Remove this profile’s saved GitHub login from this device? You’ll stay signed in to Chawpick and the GitHub App will remain installed."
+        }
+        Text::GithubForgetAction => "Forget login",
+        Text::GithubForgetting => "Removing the saved GitHub login…",
+        Text::GithubForgotten => "GitHub login removed from this device.",
+        Text::GithubConnect => "Connect to GitHub",
+        Text::GithubAllow => "Allow",
+        Text::GithubSignIn => "Sign in to GitHub",
+        Text::GithubWaiting => "Waiting for authorization…",
+        Text::GithubOpen => "Open browser",
         Text::GitAddRemote => "Add Remote",
         Text::GitUseRemote => "Use existing remote",
         Text::GitRemoteName => "Remote name",
@@ -228,10 +274,30 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDiverged => "The branches diverged. Review their history before reconciling them.",
         Text::GitReview => "Review destination",
         Text::GitPublish => "Publish branch",
+        Text::GitPublishing => "Publishing…",
+        Text::GitPublished => "Branch published.",
+        Text::GitPublishOrigin => "Save this repository as origin and publish the branch and its commits.",
+        Text::GitPublishInvalid => "Enter an HTTPS or SSH repository URL without credentials.",
         Text::GitSend => "Push commits",
         Text::GitOutgoing => "Outgoing commits including earlier work: {count}",
         Text::GitChooseBranch => "Select a branch before publishing.",
-        Text::GitPushFailed => "Push failed. The remote branch is unchanged. Check permissions and authentication.",
+        Text::GitAuthFailed => {
+            "Git could not authenticate. Sign in with your Git credential manager or check your SSH key, then retry."
+        }
+        Text::GitPermission => "Access denied. Check the repository URL and request write access for your Git account.",
+        Text::GitNotFound => "Repository not found or private. Check the URL and the account Git uses.",
+        Text::GitNetwork => "Git could not connect. Check your connection and the repository address, then retry.",
+        Text::GitHostKey => "SSH could not verify the server. Verify its host key with the provider before retrying.",
+        Text::GitPushRejected => "The server rejected the push. Check the branch rules and repository requirements.",
+        Text::GitRetryPush => "Retry push",
+        Text::GitReplaceUrl => "New repository URL (optional)",
+        Text::GitReplaceHint => "Changing this URL affects all branches that use this remote.",
+        Text::GitUrlHidden => "Current address hidden for privacy.",
+        Text::GitSavePush => "Save URL and push",
+        Text::GitRemoteBranch => "Remote branch: {branch}",
+        Text::GitPushFailed => {
+            "Git could not send the commits. The remote branch is unchanged. Review the destination or retry."
+        }
         Text::GitPushUnknown => "Push status unknown. Review the destination again before retrying.",
         Text::GitUpToDate => "This commit is already on the remote branch.",
         Text::GitSetTracking => "Set upstream only",

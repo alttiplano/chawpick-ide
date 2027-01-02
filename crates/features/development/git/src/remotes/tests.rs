@@ -183,9 +183,10 @@ fn publication_requires_fresh_confirmation_and_tracks_only_after_success() {
             continue;
         }
         match case {
-            "reject" => assert!(matches!(result, Ok(Reply::PushFailed))),
+            "reject" => assert!(matches!(result, Ok(Reply::PushFailed(None)))),
             "unverified" => assert!(matches!(result, Err(Error::Tracking))),
-            _ => assert!(matches!(result, Ok(Reply::Pushed))),
+            "existing" => assert!(matches!(result, Ok(Reply::Pushed))),
+            _ => assert!(matches!(result, Ok(Reply::Published))),
         }
         assert_eq!(writes[0].last().unwrap(), "abc:refs/heads/topic");
         assert_eq!(writes[0][2], "push");
@@ -387,7 +388,7 @@ impl ReadGit for Publication {
                 let upstream = if configured
                     || matches!(
                         self.scenario,
-                        "tracked" | "ahead" | "blocked-history" | "denied" | "interrupted"
+                        "tracked" | "ahead" | "empty-upstream" | "blocked-history" | "denied" | "interrupted"
                     ) {
                     "team\0refs/heads/topic"
                 } else {
@@ -468,6 +469,7 @@ fn interrupted_push_is_reviewed_again_without_resending_the_commit() {
 fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between_remotes() {
     for scenario in [
         "ahead",
+        "empty-upstream",
         "single",
         "multiple",
         "missing",
@@ -479,7 +481,7 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
     ] {
         let git = Publication {
             server: Server {
-                existing: scenario != "single",
+                existing: !matches!(scenario, "single" | "empty-upstream"),
                 ..Default::default()
             },
             scenario,
@@ -492,12 +494,22 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
             }
             data
         };
-        let result = push_active(&git, &snapshot(), || Ok(snapshot()));
+        let result = push_active(&git, &snapshot(), None, || Ok(snapshot()));
         let writes = git.server.writes.borrow();
         match scenario {
-            "ahead" | "single" => {
-                assert!(matches!(result, Ok(Reply::Pushed)));
+            "ahead" | "single" | "empty-upstream" => {
+                assert!(matches!(
+                    (scenario, result),
+                    ("single" | "empty-upstream", Ok(Reply::Published)) | ("ahead", Ok(Reply::Pushed))
+                ));
                 assert_eq!(writes.len(), if scenario == "single" { 2 } else { 1 });
+                if scenario == "empty-upstream" {
+                    assert!(
+                        writes[0]
+                            .iter()
+                            .any(|arg| arg == "--force-with-lease=refs/heads/topic:")
+                    );
+                }
                 assert_eq!(writes[0][2], "push");
                 assert_eq!(writes[0][writes[0].len() - 2], "team");
                 assert_eq!(
@@ -512,12 +524,330 @@ fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between
                 continue;
             }
             "multiple" => assert!(matches!(result, Ok(Reply::Options(_)))),
-            "missing" => assert!(matches!(result, Ok(Reply::Names(..)))),
+            "missing" => assert!(matches!(result, Ok(Reply::NeedsOrigin(_, branch)) if branch.name == "topic")),
             "tracked" => assert!(matches!(result, Ok(Reply::UpToDate))),
             "blocked-history" => assert!(matches!(result, Err(Error::Diverged))),
             "denied" => assert!(matches!(result, Err(Error::Failed))),
             _ => assert!(matches!(result, Err(Error::Destination))),
         }
         assert!(writes.is_empty());
+    }
+}
+
+#[derive(Default)]
+struct FirstPush {
+    saved: std::cell::Cell<bool>,
+    offline: std::cell::Cell<bool>,
+    rewritten: bool,
+    server: Server,
+}
+
+const REPOSITORY_URL: &str = "https://code.example/group/project.git";
+
+impl ReadGit for FirstPush {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        let saved = self.saved.get();
+        match args {
+            ["remote"] => Ok(if saved { b"origin\n".to_vec() } else { vec![] }),
+            ["remote", "add", "--", "origin", REPOSITORY_URL] => {
+                assert!(!self.saved.replace(true));
+                Ok(vec![])
+            }
+            ["config", "--local", "--null", "--get-all", "remote.origin.url"] => {
+                Ok(format!("{REPOSITORY_URL}\0").into_bytes())
+            }
+            ["remote", "get-url", .., "origin"] if saved => {
+                let url = if self.rewritten {
+                    "https://other.example/project"
+                } else {
+                    REPOSITORY_URL
+                };
+                Ok(format!("{url}\n").into_bytes())
+            }
+            ["for-each-ref", ..] if self.server.writes.borrow().iter().any(|args| args[0] == "branch") => {
+                Ok(b"refs/heads/topic\0abc\0origin\0refs/heads/topic\n".to_vec())
+            }
+            ["ls-remote", ..] => {
+                assert!(saved && !self.rewritten);
+                if self.offline.get() {
+                    Err(Error::Failed)
+                } else {
+                    Ok(vec![])
+                }
+            }
+            _ => self.server.read(root, args),
+        }
+    }
+}
+
+fn publication_request(git: &FirstPush) -> (Branch, Addition) {
+    let Ok(Reply::NeedsOrigin(repo, branch)) = push_active(git, &sample(), None, || unreachable!()) else {
+        panic!("expected an offline request for a repository URL")
+    };
+    assert!(!git.saved.get() && git.server.writes.borrow().is_empty());
+    (branch, Addition::new(&repo, "origin", REPOSITORY_URL).unwrap())
+}
+
+#[test]
+fn first_publication_adds_origin_pushes_the_selected_commit_and_tracks_once() {
+    for offline in [false, true] {
+        let git = FirstPush::default();
+        git.offline.set(offline);
+        let request = publication_request(&git);
+        let mut result = push_active(&git, &sample(), Some(request), || Ok(sample()));
+        assert!(git.saved.get());
+        if offline {
+            assert!(matches!(result, Err(Error::Failed)));
+            assert!(git.server.writes.borrow().is_empty());
+            git.offline.set(false);
+            result = push_active(&git, &sample(), None, || Ok(sample()));
+        }
+        assert!(matches!(result, Ok(Reply::Published)));
+        let writes = git.server.writes.borrow();
+        assert_eq!(writes.len(), 2);
+        assert_eq!(
+            &writes[0][writes[0].len() - 3..],
+            ["--force-with-lease=refs/heads/topic:", "origin", "abc:refs/heads/topic"]
+        );
+        assert_eq!(
+            writes[1],
+            ["branch", "--set-upstream-to=refs/remotes/origin/topic", "--", "topic"]
+        );
+    }
+}
+
+#[test]
+fn publication_rejects_a_stale_dialog_or_changed_destination() {
+    for case in ["branch", "commit", "repository", "remote", "rewrite", "conflict"] {
+        let git = FirstPush {
+            rewritten: case == "rewrite",
+            ..Default::default()
+        };
+        let (mut source, addition) = publication_request(&git);
+        let mut data = sample();
+        match case {
+            "branch" => source.name = "other".into(),
+            "commit" => source.oid = "def".into(),
+            "repository" => data.repository.root = "elsewhere".into(),
+            "remote" => git.saved.set(true),
+            "conflict" => data.changes[0].conflict = true,
+            _ => {}
+        }
+        let result = push_active(&git, &data, Some((source, addition)), || unreachable!());
+        assert!(matches!(result, Err(Error::Changed | Error::Destination)), "{case}");
+        assert_eq!(git.saved.get(), matches!(case, "remote" | "rewrite"));
+        assert!(git.server.writes.borrow().is_empty());
+    }
+}
+
+struct Recovery<'a> {
+    config: Git<'a>,
+    server: Server,
+    reason: Option<Failure>,
+    queries: std::cell::Cell<usize>,
+}
+
+impl ReadGit for Recovery<'_> {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        match args {
+            // Only local configuration commands run against the temporary repository.
+            ["remote" | "config", ..] => self.config.read(root, args),
+            ["for-each-ref", ..] => Ok(b"refs/heads/topic\0abc\0team\0refs/heads/target\n".to_vec()),
+            ["ls-remote", ..] => {
+                self.queries.set(self.queries.get() + 1);
+                self.server.read(root, args)
+            }
+            ["-c", ..] if self.reason.is_some() => {
+                self.server.read(root, args)?;
+                Err(Error::Remote(self.reason.unwrap()))
+            }
+            _ => self.server.read(root, args),
+        }
+    }
+}
+
+#[test]
+fn recover_a_tracked_branch_without_recreating_the_commit() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let admin = root.join(".git");
+    fs::create_dir_all(admin.join("refs")).unwrap();
+    fs::create_dir_all(admin.join("objects")).unwrap();
+    fs::write(admin.join("HEAD"), "ref: refs/heads/topic\n").unwrap();
+    let mut data = sample();
+    data.repository = crate::Repository {
+        root: root.into(),
+        git_dir: admin.clone(),
+        common_dir: admin.clone(),
+    };
+    data.upstream = Some("team/target".into());
+    let config = Git::new(root, &|| false);
+    if matches!(config, Err(Error::MissingGit)) {
+        return;
+    }
+    let mut git = Recovery {
+        config: config.unwrap(),
+        server: Server::default(),
+        reason: None,
+        queries: Default::default(),
+    };
+    let wrong = "https://code.example/org/wrong.git";
+    let write_url = |url: &str| fs::write(admin.join("config"), format!("[remote \"team\"]\nurl = {url}\n")).unwrap();
+    for case in [
+        "correct",
+        "retry",
+        "stale",
+        "multiple",
+        "changed_head",
+        "rejected",
+        "hidden",
+    ] {
+        git.queries.set(0);
+        git.server.writes.borrow_mut().clear();
+        git.reason = (case == "rejected").then_some(Failure::Permission);
+        write_url(if case == "hidden" {
+            "https://user@code.example/org/repo.git"
+        } else {
+            wrong
+        });
+        let Reply::Destination(destination) = destination::inspect(&git, &data).unwrap() else {
+            panic!("expected the active destination")
+        };
+        assert_eq!(destination.url(), (case != "hidden").then_some(wrong));
+        assert_eq!(destination.choice().destination, "target");
+        assert_eq!(git.queries.get(), 0);
+        let plan = Addition::new(&data.repository, "team", REPOSITORY_URL);
+        match case {
+            "stale" => write_url("https://code.example/org/other.git"),
+            "multiple" => write_url(&format!("{wrong}\npushurl = {wrong}")),
+            "changed_head" => data.head = Some("other".into()),
+            _ => {}
+        }
+        let replace = !matches!(case, "retry" | "rejected");
+        let result = destination.retry(&git, &data, if replace { plan } else { None }, || Ok(sample_in(&data)));
+        data.head = Some("abc".into());
+        let writes = git.server.writes.borrow();
+        if matches!(case, "stale" | "multiple" | "changed_head") {
+            assert!(matches!(result, Err(Error::Destination | Error::Changed)), "{case}");
+            assert!(writes.is_empty());
+            assert_eq!(git.queries.get(), 0);
+            assert!(
+                !fs::read_to_string(admin.join("config"))
+                    .unwrap()
+                    .contains(REPOSITORY_URL)
+            );
+            continue;
+        }
+        if case == "rejected" {
+            assert!(matches!(result, Ok(Reply::PushFailed(Some(Failure::Permission)))));
+        } else {
+            assert!(matches!(result, Ok(Reply::Published)), "{case}");
+        }
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].last().unwrap(), "abc:refs/heads/target");
+        assert_eq!(
+            endpoint_url(&git, root, "team").unwrap(),
+            if replace { REPOSITORY_URL } else { wrong }.as_bytes()
+        );
+    }
+}
+
+fn sample_in(data: &Snapshot) -> Snapshot {
+    let mut current = sample();
+    current.repository = data.repository.clone();
+    current.upstream.clone_from(&data.upstream);
+    current
+}
+
+struct Challenge<'a> {
+    git: &'a Publication,
+    url: &'a str,
+    fail: &'a str,
+}
+
+impl ReadGit for Challenge<'_> {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        match args {
+            ["remote", "get-url", ..] => Ok(format!("{}\n", self.url).into_bytes()),
+            ["ls-remote", ..] if self.fail == "read" => Err(Error::Remote(Failure::Authentication)),
+            ["-c", _, "push", ..] if self.fail == "send" => Err(Error::Remote(Failure::Authentication)),
+            ["-c", _, "push", ..] if self.fail == "unknown" => Err(Error::TimedOut),
+            ["ls-remote", ..] if self.fail == "permission" => Err(Error::Remote(Failure::Permission)),
+            ["ls-remote", ..] if self.fail == "moved" => Ok(format!("{}\t{}\n", "a".repeat(40), args[3]).into_bytes()),
+            _ => self.git.read(root, args),
+        }
+    }
+}
+
+#[test]
+fn github_resumes_only_the_exact_failed_push_once() {
+    let snapshot = || {
+        let mut data = sample();
+        data.head = Some("b".repeat(40));
+        data
+    };
+    for case in [
+        "read",
+        "send",
+        "unknown",
+        "permission",
+        "head",
+        "upstream",
+        "url",
+        "moved",
+        "repeat",
+        "ssh",
+        "other",
+    ] {
+        let server = Publication {
+            server: Server::default(),
+            scenario: "single",
+        };
+        let url = match case {
+            "ssh" => "git@github.com:team/project.git",
+            "other" => "https://example.com/team/project.git",
+            _ => "https://github.com/team/project.git",
+        };
+        let fail = match case {
+            "send" | "moved" => "send",
+            "unknown" | "permission" => case,
+            _ => "read",
+        };
+        let git = Challenge {
+            git: &server,
+            url,
+            fail,
+        };
+        let result = push_active(&git, &snapshot(), None, || Ok(snapshot()));
+        match case {
+            "unknown" => assert!(matches!(result, Ok(Reply::PushUnknown))),
+            "permission" => assert!(matches!(result, Err(Error::Remote(Failure::Permission)))),
+            "ssh" | "other" => assert!(matches!(result, Err(Error::Remote(Failure::Authentication)))),
+            _ => {
+                let Ok(Reply::Authorize(plan)) = result else {
+                    panic!("missing plan for {case}")
+                };
+                assert_eq!(plan.destination(), "topic → team/topic");
+                let mut data = snapshot();
+                let mut retry = Challenge { fail: "", ..git };
+                match case {
+                    "head" => data.head = Some("c".repeat(40)),
+                    "url" => retry.url = "https://github.com/team/elsewhere.git",
+                    "upstream" => data.upstream = Some("elsewhere/topic".into()),
+                    "moved" => retry.fail = "moved",
+                    "repeat" => retry.fail = "read",
+                    _ => (),
+                }
+                let result = plan.retry(&retry, &data, || Ok(snapshot()));
+                if matches!(case, "read" | "send") {
+                    assert!(matches!(result, Ok(Reply::Published)));
+                    assert_eq!(server.server.writes.borrow().len(), 2);
+                    continue;
+                }
+                assert!(result.is_err());
+            }
+        }
+        assert!(server.server.writes.borrow().is_empty());
     }
 }

@@ -11,23 +11,27 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 pub(super) enum Primary {
     Commit { allowed: bool },
-    Push,
-    Sending { animate: bool },
+    Push { publish: bool, retry: bool },
+    Sending { animate: bool, publish: bool },
 }
 
 impl Primary {
     pub(super) fn command(self) -> GitCommand {
         match self {
             Self::Commit { .. } => GitCommand::Commit,
-            Self::Push | Self::Sending { .. } => GitCommand::ReviewPush,
+            Self::Push { .. } | Self::Sending { .. } => GitCommand::ReviewPush,
         }
     }
 }
 
 pub(super) enum Intent {
     Commit(String, bool),
-    Push,
+    Push(Option<Id>),
+    Review(Option<Id>),
     AddRemote,
+    GithubConnect(Option<Id>),
+    #[cfg(debug_assertions)]
+    GithubForget(Option<Id>),
 }
 
 #[derive(Default)]
@@ -152,18 +156,22 @@ impl Composer {
         let color = accent.on_color(theme);
         let label = match primary {
             Primary::Commit { .. } => Text::GitCommit,
-            Primary::Push => Text::GitSend,
-            Primary::Sending { .. } => Text::GitPushing,
+            Primary::Push { retry: true, .. } => Text::GitRetryPush,
+            Primary::Push { publish: true, .. } => Text::GitPublish,
+            Primary::Push { publish: false, .. } => Text::GitSend,
+            Primary::Sending { publish: true, .. } => Text::GitPublishing,
+            Primary::Sending { publish: false, .. } => Text::GitPushing,
         };
         let button = Button::new(RichText::new(lang.text(label)).strong().color(color))
             .fill(accent.color(theme))
             .min_size(vec2((ui.available_width() - 32.).max(20.), 28.));
         let ready = match primary {
             Primary::Commit { allowed } => allowed && !message.trim().is_empty() && !message.contains('\0'),
-            Primary::Push => true,
+            Primary::Push { .. } => true,
             Primary::Sending { .. } => false,
         };
         let mut activate = command == Some(primary.command());
+        let mut return_focus = None;
         let mut selected = None;
         ui.horizontal(|ui| {
             if matches!(primary, Primary::Sending { .. }) {
@@ -176,7 +184,7 @@ impl Composer {
             }
             ui.spacing_mut().item_spacing.x = 2.;
             let r = ui.push_id(label, |ui| ui.add_enabled(ready, button)).inner;
-            if matches!(primary, Primary::Sending { animate: true }) && app_window::frame::is_visible(ui) {
+            if matches!(primary, Primary::Sending { animate: true, .. }) && app_window::frame::is_visible(ui) {
                 let rect = egui::Rect::from_center_size(r.rect.left_center() + vec2(15., 0.), vec2(16., 16.));
                 egui::Spinner::new().color(color).paint_at(ui, rect);
             }
@@ -185,6 +193,8 @@ impl Composer {
             }
             if r.clicked_by(PointerButton::Primary) {
                 r.surrender_focus()
+            } else if activate || r.clicked() {
+                return_focus = Some(r.id);
             }
             activate |= r.clicked() && !r.double_clicked() && !r.triple_clicked();
             let arrow = ui.add(
@@ -199,17 +209,35 @@ impl Composer {
             let mut escape = false;
             Popup::menu(&arrow).align(egui::RectAlign::TOP_END).show(|ui| {
                 let commit = matches!(primary, Primary::Commit { .. }) && ready;
-                for key in [Text::GitCommit, Text::GitCommitPush, Text::GitAddRemote] {
-                    if !commit && key != Text::GitAddRemote {
+                for key in [
+                    Text::GitCommit,
+                    Text::GitCommitPush,
+                    Text::GitAddRemote,
+                    Text::GitReview,
+                    Text::GithubConnect,
+                    #[cfg(debug_assertions)]
+                    Text::GithubForget,
+                ] {
+                    if key == Text::GitReview {
+                        if !matches!(primary, Primary::Push { .. }) {
+                            continue;
+                        }
+                    } else if !commit && matches!(key, Text::GitCommit | Text::GitCommitPush) {
                         continue;
                     }
                     let item = ui.button(lang.text(key));
-                    if arrow.clicked() && !pointer && (key == Text::GitCommit || !commit) {
+                    if arrow.clicked() && !pointer && (key == Text::GitCommit || (!commit && key == Text::GitAddRemote))
+                    {
                         item.request_focus()
                     }
                     if item.clicked() {
                         if item.clicked_by(PointerButton::Primary) {
                             item.surrender_focus()
+                        }
+                        if matches!(key, Text::GitReview | Text::GithubConnect | Text::GithubForget)
+                            && !item.clicked_by(PointerButton::Primary)
+                        {
+                            return_focus = Some(arrow.id);
                         }
                         selected = Some(key);
                         ui.close()
@@ -224,6 +252,16 @@ impl Composer {
         if updating_index || !ui.is_enabled() {
             return None;
         }
+        #[cfg(debug_assertions)]
+        if selected == Some(Text::GithubForget) {
+            return Some(Intent::GithubForget(return_focus));
+        }
+        if selected == Some(Text::GithubConnect) {
+            return Some(Intent::GithubConnect(return_focus));
+        }
+        if selected == Some(Text::GitReview) {
+            return Some(Intent::Review(return_focus));
+        }
         if selected == Some(Text::GitAddRemote) {
             return Some(Intent::AddRemote);
         }
@@ -232,7 +270,7 @@ impl Composer {
         }
         match primary {
             Primary::Commit { .. } => Some(Intent::Commit(message.clone(), selected == Some(Text::GitCommitPush))),
-            Primary::Push => Some(Intent::Push),
+            Primary::Push { .. } => Some(Intent::Push(return_focus)),
             Primary::Sending { .. } => None,
         }
     }

@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    Remote(remotes::Failure),
     Diverged,
     Destination,
     Protected,

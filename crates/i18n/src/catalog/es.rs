@@ -132,6 +132,54 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitFailed => {
             "No se pudo inicializar el repositorio. Revisa los permisos de la carpeta y la configuración de Git."
         }
+        Text::GithubConsent => {
+            "¿Permites que {app} verifique tu cuenta de GitHub y guarde el acceso en el llavero del sistema? No se publicarán cambios."
+        }
+        Text::GithubChecking => "Comprobando tu cuenta de GitHub…",
+        Text::GithubCode => "Introduce este código en github.com/login/device. No lo compartas.",
+        Text::GithubVerified => "Cuenta de GitHub verificada",
+        Text::GithubDenied => "Se denegó la autorización de GitHub.",
+        Text::GithubExpired => "El código ha caducado. Solicita uno nuevo.",
+        Text::GithubConfiguration => "Revisa el Client ID y la configuración de Device Flow de la GitHub App.",
+        Text::GithubTimeout => "GitHub tardó demasiado en responder.",
+        Text::GithubNetwork => "No se pudo contactar con GitHub. Revisa tu conexión.",
+        Text::GithubUnavailable => "El inicio de sesión de GitHub no está disponible. Inténtalo más tarde.",
+        Text::GithubMalformed => "GitHub devolvió una respuesta inesperada.",
+        Text::GithubStorage => "No se pudo acceder al almacenamiento seguro de GitHub. Revisa el llavero del sistema.",
+        Text::GithubReauthorize => {
+            "El acceso guardado ya no es válido. ¿Permites que {app} vuelva a conectarse a GitHub?"
+        }
+        Text::GithubCancelled => "Se canceló el inicio de sesión en GitHub.",
+        Text::GithubLink => "Abrir enlace",
+        Text::GithubCopy => "Copiar código",
+        Text::GithubCopied => "Código copiado",
+        Text::GithubMinimize => "Minimizar en notificaciones",
+        Text::GithubConfirm => "Listo",
+        Text::GithubReconnect => "Vuelve a conectar con GitHub desde Control de código fuente y reintenta el envío.",
+        Text::GithubPublished => "Rama publicada correctamente\n{destination}",
+        Text::GithubPushed => "Envío completado\n{destination}",
+        Text::GithubUnsafe => "Revisa los hooks locales y el transporte de Git antes de usar la conexión con GitHub.",
+        Text::GithubInstallTitle => "Instalar Chawpick",
+        Text::GithubSelectTitle => "Dar acceso al repositorio",
+        Text::GithubInstall => "Instala Chawpick para este repositorio. El envío continuará automáticamente.",
+        Text::GithubAddRepository => "Añade este repositorio a Chawpick y guarda. El envío continuará automáticamente.",
+        Text::GithubWriteDenied => "Tu cuenta y Chawpick necesitan permiso de escritura en este repositorio.",
+        Text::GithubSuspended => "La instalación de Chawpick está suspendida. Pide al propietario que la reactive.",
+        Text::GithubSetupTimeout => {
+            "Se agotó el tiempo para confirmar el acceso. Revisa los permisos del repositorio y vuelve a enviar."
+        }
+        Text::GithubForget => "Olvidar sesión de GitHub",
+        Text::GithubForgetConsent => {
+            "¿Quieres borrar de este dispositivo la sesión de GitHub de este perfil? Tu sesión de Chawpick seguirá activa y la aplicación de GitHub seguirá instalada."
+        }
+        Text::GithubForgetAction => "Olvidar sesión",
+        Text::GithubForgetting => "Borrando la sesión guardada de GitHub…",
+        Text::GithubForgotten => "Sesión de GitHub borrada de este dispositivo.",
+        Text::GithubConnect => "Conectar con GitHub",
+        Text::GithubAllow => "Permitir",
+        Text::GithubSignIn => "Iniciar sesión en GitHub",
+        Text::GithubWaiting => "Esperando autorización…",
+        Text::GithubOpen => "Abrir navegador",
         Text::GitAddRemote => "Agregar remoto",
         Text::GitUseRemote => "Usar remoto existente",
         Text::GitRemoteName => "Nombre del remoto",
@@ -233,10 +281,36 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitDiverged => "Las ramas divergieron. Revisa su historial antes de integrarlas.",
         Text::GitReview => "Revisar destino",
         Text::GitPublish => "Publicar rama",
+        Text::GitPublishing => "Publicando…",
+        Text::GitPublished => "Rama publicada.",
+        Text::GitPublishOrigin => "Guarda este repositorio como origin y publica la rama con sus commits.",
+        Text::GitPublishInvalid => "Introduce una URL de repositorio HTTPS o SSH sin credenciales.",
         Text::GitSend => "Subir commits",
         Text::GitOutgoing => "Commits salientes, incluidos los anteriores: {count}",
         Text::GitChooseBranch => "Elige una rama antes de publicar.",
-        Text::GitPushFailed => "El envío falló. La rama remota sigue igual. Revisa los permisos y la autenticación.",
+        Text::GitAuthFailed => {
+            "Git no pudo autenticarte. Inicia sesión en tu gestor de credenciales de Git o revisa tu clave SSH y vuelve a intentarlo."
+        }
+        Text::GitPermission => "Acceso denegado. Revisa la URL y solicita permiso de escritura para tu cuenta de Git.",
+        Text::GitNotFound => "El repositorio no existe o es privado. Revisa la URL y la cuenta que usa Git.",
+        Text::GitNetwork => {
+            "Git no pudo conectarse. Revisa tu conexión y la dirección del repositorio antes de reintentar."
+        }
+        Text::GitHostKey => {
+            "SSH no pudo verificar el servidor. Comprueba su clave con el proveedor antes de reintentar."
+        }
+        Text::GitPushRejected => {
+            "El servidor rechazó el envío. Revisa las reglas de la rama y los requisitos del repositorio."
+        }
+        Text::GitRetryPush => "Reintentar envío",
+        Text::GitReplaceUrl => "Nueva URL del repositorio (opcional)",
+        Text::GitReplaceHint => "Cambiar esta URL afecta a todas las ramas que usan este remoto.",
+        Text::GitUrlHidden => "Dirección actual oculta por privacidad.",
+        Text::GitSavePush => "Guardar URL y subir",
+        Text::GitRemoteBranch => "Rama remota: {branch}",
+        Text::GitPushFailed => {
+            "Git no pudo subir los commits. La rama remota sigue igual. Revisa el destino o reintenta."
+        }
         Text::GitPushUnknown => "No se pudo confirmar el envío. Revisa el destino antes de reintentar.",
         Text::GitUpToDate => "Este commit ya está en la rama remota.",
         Text::GitSetTracking => "Configurar solo el seguimiento",
