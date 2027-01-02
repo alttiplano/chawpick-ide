@@ -30,6 +30,7 @@ fn switching_roots_and_profiles_disconnects_old_workers() {
         c.bind(&mut view, next.and_then(|p| p.tree()));
         assert!(
             tx.send(Reading {
+                initial_branch: None,
                 version: None,
                 tracking: Vec::new(),
                 branches: None,
@@ -55,6 +56,7 @@ fn partial_coverage_allows_manual_retry_and_hidden_frames_do_nothing() {
     let (tx, rx) = mpsc::sync_channel(1);
     c.pending = Some(rx);
     tx.send(Reading {
+        initial_branch: None,
         version: None,
         tracking: Vec::new(),
         branches: None,
@@ -373,3 +375,4 @@ fn commit_and_push_can_only_open_options_once_and_never_replays_a_failed_send() 
 }
 
 mod index;
+mod initialize;

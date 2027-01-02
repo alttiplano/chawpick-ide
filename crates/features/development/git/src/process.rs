@@ -177,8 +177,8 @@ pub(super) fn supervise(
                     || err.starts_with(b"fatal: unable to auto-detect email address"))
             {
                 Err(Error::Identity)
-            } else if err.starts_with(b"fatal: not a git repository")
-                || err.starts_with(b"fatal: this operation must be run in a work tree")
+            } else if err.starts_with(b"fatal: not a git repository (or any of the parent directories):")
+                || err.starts_with(b"fatal: not a git repository (or any parent up to mount point ")
             {
                 Err(Error::NoRepository)
             } else {

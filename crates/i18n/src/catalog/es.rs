@@ -125,6 +125,13 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitGraphMenu => "Opciones del gráfico",
         Text::GitLoading => "Leyendo el estado de Git…",
         Text::GitMissing => "No se encontró Git. Revisa la instalación y el PATH.",
+        Text::GitInitialize => "Inicializar repositorio",
+        Text::GitInitFolder => "Inicializar un repositorio Git en {path}",
+        Text::GitInitialBranch => "Rama inicial",
+        Text::GitInitConfirm => "Inicializar",
+        Text::GitInitFailed => {
+            "No se pudo inicializar el repositorio. Revisa los permisos de la carpeta y la configuración de Git."
+        }
         Text::GitOutside => "Esta carpeta está fuera de un directorio de trabajo de Git.",
         Text::GitFailed => "No se pudo leer el estado. Revisa los permisos y la versión de Git.",
         Text::GitLarge => "Hay demasiados cambios para mostrarlos.",

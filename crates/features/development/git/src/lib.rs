@@ -1,4 +1,6 @@
 mod branches;
+mod initialize;
+pub use initialize::{initial_branch, initialize};
 pub mod history;
 pub mod remotes;
 pub use branches::{Branch, BranchListing, Switch, Upstream, branches};
@@ -72,8 +74,9 @@ mod tests {
                 Err(self.0)
             }
         }
+        let dir = tempfile::tempdir().unwrap();
         for error in [Error::MissingGit, Error::NoRepository, Error::Failed] {
-            assert_eq!(repository::locate(&Fake(error), Path::new(".")), Err(error));
+            assert_eq!(repository::locate(&Fake(error), dir.path()), Err(error));
         }
     }
 

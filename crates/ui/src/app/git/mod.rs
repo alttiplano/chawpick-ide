@@ -16,11 +16,13 @@ use std::{
 };
 
 mod history;
+mod initialize;
 mod setup;
 
 const BATCH: Duration = Duration::from_millis(150);
 
 struct Reading {
+    initial_branch: Option<Result<String, Error>>,
     version: Option<String>,
     tracking: Vec<app_git::remotes::Tracking>,
     branches: Option<Result<app_git::BranchListing, Error>>,
@@ -127,9 +129,15 @@ impl Coordinator {
                 },
             };
             self.writing = None;
+            let initialized = view.finish_initialization(result.outcome);
             view.receive(result.status);
             view.busy = false;
             view.picker.busy = false;
+            if initialized {
+                self.monitor = None;
+                view.refresh = true;
+                return;
+            }
             if view.updating_index() {
                 view.finish_index(result.outcome);
                 view.refresh |= self.monitor.is_none();
@@ -211,6 +219,7 @@ impl Coordinator {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => Reading {
+                    initial_branch: None,
                     version: None,
                     tracking: Vec::new(),
                     branches: None,
@@ -227,6 +236,9 @@ impl Coordinator {
             }
             view.partial_watch = !self.monitor.as_ref().is_some_and(Monitor::complete);
             view.receive(result.status);
+            if let Some(branch) = result.initial_branch {
+                view.suggested_branch(branch);
+            }
         }
     }
 
@@ -252,6 +264,10 @@ impl Coordinator {
         }
         if std::mem::take(&mut view.cancel) {
             self.cancel.store(true, Ordering::Release);
+        }
+        if let Some(branch) = view.take_initialization() {
+            self.initialize(ctx, view, project, other_action, branch, app_git::initialize);
+            return;
         }
         let mut unsaved = None;
         let Some(action) = view.take_action(|path| {
@@ -440,16 +456,19 @@ impl Coordinator {
         if immediate && view.partial_watch {
             self.monitor = None;
         }
-        if self.start(tree, view.picker.open(ctx)).is_err() {
+        if self
+            .start(tree, view.picker.open(ctx), view.needs_initial_branch())
+            .is_err()
+        {
             view.receive(Err(Error::Failed));
             ctx.request_repaint();
-        } else if matches!(view.status, Some(Err(_))) {
+        } else if matches!(view.status, Some(Err(error)) if error != Error::NoRepository) {
             view.status = None;
             ctx.request_repaint();
         }
     }
 
-    fn start(&mut self, tree: &Tree, list: bool) -> std::io::Result<()> {
+    fn start(&mut self, tree: &Tree, list: bool, suggest: bool) -> std::io::Result<()> {
         let path = tree.root_path().to_owned();
         let wake = self.wake.clone();
         let panel = self.panel;
@@ -466,6 +485,8 @@ impl Coordinator {
                     };
                 }
             });
+            let initial_branch = (suggest && matches!(status, Err(Error::NoRepository)))
+                .then(|| app_git::initial_branch(&path, &cancelled));
             let version = if list && status.is_ok() {
                 app_git::setup::installed_version(&path, &cancelled).ok()
             } else {
@@ -490,6 +511,7 @@ impl Coordinator {
             };
             if tx
                 .send(Reading {
+                    initial_branch,
                     version,
                     tracking,
                     status: status.map(|s| GitStatus::prepare(s, &path)),

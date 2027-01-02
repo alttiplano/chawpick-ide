@@ -1,6 +1,8 @@
 mod changes;
 mod commit;
 mod graph;
+mod initialize;
+use initialize::Initialization;
 mod reset;
 mod shortcut;
 use super::project_view::{Indicators, Mark};
@@ -43,6 +45,7 @@ struct BatchWarning {
 pub(crate) struct GitView {
     pub(super) indicators: Arc<Indicators>,
     pub(crate) graph: graph::Graph,
+    initialization: Initialization,
     shortcuts: shortcut::Shortcuts,
     changes: changes::Changes,
     composer: commit::Composer,
@@ -142,6 +145,9 @@ impl GitView {
     }
 
     pub(crate) fn receive(&mut self, status: Result<GitStatus, Error>) {
+        if !matches!(status, Err(Error::NoRepository)) {
+            self.initialization = Initialization::Closed;
+        }
         let status = status.map(|data| {
             self.indicators = data.indicators;
             data.snapshot
@@ -261,7 +267,7 @@ impl GitView {
             }
             Some(Err(error)) => {
                 let text = match error {
-                    Error::NoRepository => Text::GitOutside,
+                    Error::NoRepository => return self.show_initialization(ui, language, tree.root_path()),
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,

@@ -140,11 +140,16 @@ fn git_panel_load_retry_empty_and_changes() {
         });
         find(&widgets, language.text(Text::GitFolder));
         find(&draw(&mut ide, &window, vec![]), language.text(Text::GitLoading));
-        ide.git().status = Some(Err(Error::MissingGit));
-        find(&draw(&mut ide, &window, vec![]), language.text(Text::GitMissing));
+        for (error, label) in [(Error::MissingGit, Text::GitMissing), (Error::Failed, Text::GitFailed)] {
+            ide.git().status = Some(Err(error));
+            let widgets = draw(&mut ide, &window, vec![]);
+            find(&widgets, language.text(label));
+            assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitInitialize)));
+        }
         ide.git().status = Some(Err(Error::NoRepository));
         let widgets = draw(&mut ide, &window, vec![]);
         find(&widgets, language.text(Text::GitOutside));
+        find(&widgets, language.text(Text::GitInitialize));
         let retry = find(&widgets, language.text(Text::GitRetry)).rect.center();
         draw(&mut ide, &window, pointer(retry, Some(true)));
         draw(&mut ide, &window, pointer(retry, Some(false)));
@@ -168,6 +173,7 @@ fn git_panel_load_retry_empty_and_changes() {
         find(&widgets, language.text(Text::GitTree));
         assert!(!widgets.iter().any(|w| w.text == "dev"));
         find(&widgets, language.text(Text::GitUnborn));
+        assert!(!widgets.iter().any(|w| w.text == language.text(Text::GitInitialize)));
         find(&widgets, language.text(Text::GitClean));
         data = std::sync::Arc::try_unwrap(ide.git().status.take().unwrap().unwrap()).unwrap();
         data.head = Some("acb123".into());

@@ -101,3 +101,26 @@ fn recreated_deletion_is_a_single_partial_path() {
     assert_eq!(data.changes.len(), 1);
     assert!(data.changes[0].partial());
 }
+
+#[test]
+fn broken_metadata_and_bare_repositories_never_offer_initialization() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let child = root.join("sub");
+    fs::create_dir(&child).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    assert_eq!(ensure_unclaimed(root), Err(Error::Failed));
+    assert_eq!(ensure_unclaimed(&child), Ok(()));
+    fs::write(root.join(".git/HEAD"), "broken").unwrap();
+    for path in [root, &child] {
+        assert_eq!(ensure_unclaimed(path), Err(Error::Failed));
+    }
+    let bare = tempfile::tempdir().unwrap();
+    fs::create_dir(bare.path().join("objects")).unwrap();
+    fs::create_dir(bare.path().join("refs")).unwrap();
+    fs::write(bare.path().join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert!(matches!(
+        inspect(bare.path(), &|| false, |_| {}),
+        Err(Error::Failed | Error::MissingGit)
+    ));
+}
