@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+url.workspace = true # Validate repository authorities before passing URLs to Git
 notify.workspace = true
 sha2.workspace = true # Detect edits between reset review and confirmation
 serde_json.workspace = true # Read Homebrew formula metadata

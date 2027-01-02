@@ -1,3 +1,5 @@
+mod add;
+pub use add::Addition;
 mod deletion;
 use crate::{Branch, Error, ReadGit, Result, Snapshot, process::Git};
 pub use deletion::Scope;
@@ -42,6 +44,8 @@ pub struct Options {
 
 #[derive(PartialEq, Eq)]
 pub enum Job {
+    List,
+    Add(Addition),
     Fetch(Branch, crate::Upstream),
     Options(Target),
     Pull(Options),
@@ -50,6 +54,8 @@ pub enum Job {
 }
 
 pub enum Reply {
+    Names(crate::Repository, Vec<String>),
+    Added(String),
     Fetched,
     Options(Options),
     Pulled,
@@ -62,15 +68,19 @@ fn text(git: &impl ReadGit, root: &Path, args: &[&str]) -> Result<String> {
     String::from_utf8(git.read(root, args)?).map_err(|_| Error::InvalidOutput)
 }
 
-fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Options> {
-    let root = &data.repository.root;
-    let remotes: Vec<String> = text(git, root, &["remote"])?
+fn names(git: &impl ReadGit, root: &Path) -> Result<Vec<String>> {
+    Ok(text(git, root, &["remote"])?
         .lines()
         .filter(|s| {
             !s.is_empty() && !s.starts_with('-') && !s.contains([':', '@', '\\']) && !s.chars().any(char::is_control)
         })
         .map(str::to_owned)
-        .collect();
+        .collect())
+}
+
+fn options(git: &impl ReadGit, data: &Snapshot, target: Target) -> Result<Options> {
+    let root = &data.repository.root;
+    let remotes = names(git, root)?;
     let reference = format!("refs/heads/{}", target.source.name);
     let row = text(
         git,
@@ -123,6 +133,8 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
     let git = Git::new(project, cancelled)?;
     match job {
+        Job::Add(plan) => plan.save(&git, &data.repository).map(Reply::Added),
+        Job::List => names(&git, &data.repository.root).map(|names| Reply::Names(data.repository, names)),
         Job::Fetch(branch, upstream) => fetch(&git, &data, &branch, &upstream),
         Job::Options(target) => options(&git, &data, target).map(Reply::Options),
         Job::Review(choice) => prepare(&git, &data, choice).map(Reply::Reviewed),

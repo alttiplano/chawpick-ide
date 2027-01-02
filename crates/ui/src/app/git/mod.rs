@@ -295,6 +295,13 @@ impl Coordinator {
             return;
         }
         let remote = matches!(action, app_git::Action::Remote(_));
+        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, app_git::remotes::Job::Add(_)))
+            && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
+        {
+            view.picker.remote.block(Text::GitBlocked);
+            ctx.request_repaint();
+            return;
+        }
         let reset = matches!(action, app_git::Action::Reset(_));
         let reviewing = matches!(action, app_git::Action::ReviewReset);
         let switching = reset

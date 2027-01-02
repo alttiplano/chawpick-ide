@@ -132,6 +132,15 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitFailed => {
             "No se pudo inicializar el repositorio. Revisa los permisos de la carpeta y la configuración de Git."
         }
+        Text::GitAddRemote => "Agregar remoto",
+        Text::GitUseRemote => "Usar remoto existente",
+        Text::GitRemoteName => "Nombre del remoto",
+        Text::GitRemoteTaken => "Nombre en uso. Elige otro nombre.",
+        Text::GitRemoteUrl => "URL del repositorio (HTTPS o SSH)",
+        Text::GitRemoteInvalid => "Revisa el nombre y la URL. Omite credenciales, parámetros y fragmentos.",
+        Text::GitRemoteLocal => "Solo se cambiará la configuración local. No habrá conexión ni envío.",
+        Text::GitRemoteSaved => "Remoto guardado localmente. Acceso sin verificar.",
+        Text::GitRemoteFailed => "No se pudo verificar la configuración del remoto. Recarga antes de reintentar.",
         Text::GitOutside => "Esta carpeta está fuera de un directorio de trabajo de Git.",
         Text::GitFailed => "No se pudo leer el estado. Revisa los permisos y la versión de Git.",
         Text::GitLarge => "Hay demasiados cambios para mostrarlos.",

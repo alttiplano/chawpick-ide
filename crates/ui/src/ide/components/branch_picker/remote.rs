@@ -1,3 +1,4 @@
+mod add;
 use app_git::{
     Error, Snapshot,
     remotes::{Job, Operation, Options, Reply, Review, Scope, Target},
@@ -8,6 +9,9 @@ use eframe::egui::{self, Button, PointerButton, Ui};
 #[derive(Default)]
 pub(crate) struct Remote {
     pub job: Option<Job>,
+    configuring: bool,
+    form: Option<add::Form>,
+    preferred: Option<String>,
     options: Option<Options>,
     review: Option<Review>,
     pub committed: bool,
@@ -21,23 +25,44 @@ impl Remote {
         self.waiting = false;
         self.message = Some(reason)
     }
+    pub fn configure(&mut self) {
+        self.start(Job::List);
+        self.configuring = true;
+    }
     pub fn begin(&mut self, target: Target) {
         self.start(Job::Options(target));
     }
     pub(super) fn start(&mut self, job: Job) {
         *self = Self {
+            preferred: self.preferred.take(),
             job: Some(job),
             waiting: true,
             ..Default::default()
         };
     }
     pub fn finish(&mut self, result: Result<Reply, Error>) {
-        if !self.waiting && matches!(result, Ok(Reply::Options(_) | Reply::Reviewed(_))) {
+        if !self.waiting && matches!(result, Ok(Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))) {
             return;
         }
         self.waiting = false;
         match result {
-            Ok(Reply::Options(options)) => self.options = Some(options),
+            Ok(Reply::Added(name)) => {
+                self.preferred = Some(name);
+                self.form = None;
+                self.configuring = false;
+                self.message = Some(Text::GitRemoteSaved);
+            }
+            Ok(Reply::Names(repo, names)) => self.form = Some(add::Form::new(repo, names)),
+            Ok(Reply::Options(mut options)) => {
+                if !options.tracked
+                    && options.target.operation == Operation::Push
+                    && let Some(name) = &self.preferred
+                    && options.remotes.contains(name)
+                {
+                    options.remote.clone_from(name);
+                }
+                self.options = Some(options);
+            }
             Ok(Reply::Reviewed(plan)) => self.review = Some(plan),
             Ok(Reply::Deleted) => {
                 self.message = Some(Text::GitDeleted);
@@ -51,6 +76,9 @@ impl Remote {
             Ok(Reply::Pulled) => {
                 self.message = Some(Text::GitPulled);
                 self.options = None;
+            }
+            Err(_) if self.configuring => {
+                self.message = Some(Text::GitRemoteFailed);
             }
             Err(e) => {
                 self.message = Some(match e {
@@ -68,7 +96,7 @@ impl Remote {
         }
     }
     pub(in crate::ide) fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
-        if self.options.is_none() && self.message.is_none() && !self.waiting {
+        if self.form.is_none() && self.options.is_none() && self.message.is_none() && !self.waiting {
             return;
         }
         let modal = egui::Modal::new(egui::Id::unique("git-remote")).show(ui.ctx(), |ui| {
@@ -80,12 +108,27 @@ impl Remote {
                 ui.label(lang.text(Text::GitBusy));
             } else if let Some(msg) = self.message {
                 ui.label(lang.text(msg));
+                if self.configuring && ui.button(lang.text(Text::GitRetry)).clicked() {
+                    self.configure();
+                }
                 if self.options.is_some()
                     && !matches!(msg, Text::GitTrackFailed | Text::GitPartialDelete)
                     && ui.button(lang.text(Text::GitRetry)).clicked()
                 {
                     self.message = None;
                     self.review = None;
+                }
+            } else if let Some(form) = &mut self.form {
+                match form.show(ui, lang) {
+                    Some(add::Action::Reuse(name)) => {
+                        self.preferred = Some(name);
+                        return true;
+                    }
+                    Some(add::Action::Save(plan)) => {
+                        self.job = Some(Job::Add(plan));
+                        self.waiting = true;
+                    }
+                    None => {}
                 }
             } else if let Some(plan) = &self.review {
                 if confirmation(ui, lang, plan) {
@@ -113,6 +156,7 @@ impl Remote {
         });
         if modal.should_close() || modal.inner {
             *self = Self {
+                preferred: self.preferred.take(),
                 cancel: self.waiting,
                 ..Default::default()
             };
@@ -217,7 +261,11 @@ fn confirmation(ui: &mut Ui, lang: Language, plan: &Review) -> bool {
     } else {
         Text::GitSend
     };
-    let button = ui.push_id("confirm-git", |ui| ui.button(lang.text(label))).inner;
+    confirm_button(ui, lang.text(label))
+}
+
+fn confirm_button(ui: &mut Ui, label: &str) -> bool {
+    let button = ui.push_id("confirm-git", |ui| ui.button(label)).inner;
     let pointer = button.clicked_by(PointerButton::Primary);
     if pointer {
         button.surrender_focus()

@@ -430,6 +430,15 @@ impl GitView {
             {
                 self.picker.remote.begin(target);
             }
+            let add = ui
+                .add_enabled(!self.busy, egui::Button::new(language.text(Text::GitAddRemote)))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if add.clicked() {
+                if add.clicked_by(egui::PointerButton::Primary) {
+                    add.surrender_focus();
+                }
+                self.picker.remote.configure();
+            }
         });
     }
 }
