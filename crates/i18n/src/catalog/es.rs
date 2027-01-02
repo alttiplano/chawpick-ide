@@ -687,7 +687,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CliFailed => "No se pudo verificar el paquete o el destino.",
         Text::CliPermission => "Revisa los permisos de escritura en la carpeta de datos de la aplicación.",
         Text::CliInstall => "Instalar",
-        Text::CliInstallPrompt => "¿Instalar {name} desde {source} en la carpeta privada del IDE para tu usuario?",
+        Text::CliInstallPrompt => "¿Deseas instalar {name}?",
+        Text::CliInstallDetails => "Solo para ti · {source}",
         Text::CliManualInstall => {
             "El IDE no puede verificar una instalación privada de {name} en este sistema. Sigue la guía oficial y vuelve a comprobar."
         }

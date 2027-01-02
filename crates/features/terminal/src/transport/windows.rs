@@ -37,7 +37,7 @@ pub(crate) struct Process {
 
 impl Process {
     pub fn spawn(launch: Launch, size: Size, receiver: &Receiver) -> Result<Self, Error> {
-        let mut pair = native_pty_system().openpty(size.into()).map_err(|_| Error::Transport)?;
+        let pair = native_pty_system().openpty(size.into()).map_err(|_| Error::Transport)?;
         let mut reader = pair.master.try_clone_reader().map_err(|_| Error::Transport)?;
         let mut writer = pair.master.take_writer().map_err(|_| Error::Transport)?;
         let (out, output) = mpsc::sync_channel(4);

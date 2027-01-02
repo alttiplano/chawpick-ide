@@ -1,6 +1,9 @@
 use super::{AgentAction, CliAction, Control, clicked, message};
 use app_agents_cli::{Unavailable, updates::documentation};
-use app_design::theme::Palette;
+use app_design::{
+    components::confirmation,
+    theme::{self, Palette},
+};
 use app_i18n::{Language, Text};
 use app_preferences::Agent;
 use eframe::egui::{self, Key, PointerButton, Ui};
@@ -14,7 +17,7 @@ impl Control {
         reason: Unavailable,
     ) {
         let ctx = &trigger.ctx;
-        let popup = egui::Popup::menu(trigger).id(trigger.id.with(agent));
+        let popup = egui::Popup::from_toggle_button_response(trigger).id(trigger.id.with(agent));
         let opened = clicked(trigger) && !popup.is_open();
         let failed = self.show_failure == Some(agent)
             && !egui::Popup::is_any_open(ctx)
@@ -38,8 +41,13 @@ impl Control {
         if self.show_failure == Some(agent) {
             self.show_failure = None;
         }
-        let width = 300_f32.min(ctx.content_rect().width() - 32.);
+        if !opened && !popup.is_open() {
+            return;
+        }
+        let width = 300_f32.min(ctx.content_rect().width() - 56.);
         let shown = popup
+            .frame(confirmation::frame(ctx))
+            .gap(5.)
             .width(width)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -66,7 +74,19 @@ impl Control {
         if let Some((other, key)) = self.progress {
             if other == agent {
                 ui.label(lang.text(key));
-                if Self::action_button(&mut self.focus_first, ui, lang.text(Text::Cancel)) {
+                ui.add_space(20.);
+                let cancel = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().button_padding.x = theme::BUTTON_PADDING;
+                        ui.add(
+                            egui::Button::new(lang.text(Text::Cancel))
+                                .min_size(egui::vec2(0., theme::BUTTON_HEIGHT))
+                                .corner_radius(theme::BUTTON_RADIUS),
+                        )
+                    })
+                    .inner;
+                self.focus_action(ui, &cancel);
+                if clicked(&cancel) {
                     self.action = Some(CliAction::Cancel);
                     return true;
                 }
@@ -83,9 +103,14 @@ impl Control {
             .filter(|r| r.agent() == agent && reason == Unavailable::Missing);
         let retry = self.failures.get(&agent);
         if let Some(request) = request {
-            ui.label(lang.text_with(Text::CliInstallPrompt, &[("name", name), ("source", &request.source())]));
+            let palette = Palette::of(ui.ctx());
+            let question = lang.text_with(Text::CliInstallPrompt, &[("name", name)]);
+            let details = lang.text_with(Text::CliInstallDetails, &[("source", &request.source())]);
+            ui.label(egui::RichText::new(question).heading().color(palette.foreground));
+            ui.add_space(3.);
+            ui.label(egui::RichText::new(details).color(palette.muted));
             if let Some((_, error)) = retry {
-                ui.colored_label(Palette::of(ui.ctx()).danger, lang.text(message(*error)));
+                ui.colored_label(palette.danger, lang.text(message(*error)));
             }
         } else {
             let key = match reason {
@@ -98,20 +123,27 @@ impl Control {
         if request.is_none() || retry.is_some() {
             ui.hyperlink_to(lang.text(Text::DocsAndTutorials), documentation(agent));
         }
-        ui.horizontal_wrapped(|ui| {
-            let key = if request.is_some() && retry.is_none() {
-                Text::CliInstall
-            } else {
-                Text::TryAgain
-            };
-            let accept = Self::action_button(&mut self.focus_first, ui, lang.text(key));
-            let cancel = clicked(&ui.button(lang.text(Text::Cancel)));
-            if accept {
-                self.action = Some(request.map_or(CliAction::Inspect(agent), CliAction::Install));
-            }
-            accept || cancel
-        })
-        .inner
+        let key = if request.is_some() && retry.is_none() {
+            Text::CliInstall
+        } else {
+            Text::TryAgain
+        };
+        let [cancel, accept] = confirmation::accent_actions(ui, lang.text(Text::Cancel), lang.text(key));
+        self.focus_action(ui, &accept);
+        confirmation::focus_ring(ui, &cancel);
+        if clicked(&accept) {
+            self.action = Some(request.map_or(CliAction::Inspect(agent), CliAction::Install));
+            return true;
+        }
+        clicked(&cancel)
+    }
+
+    fn focus_action(&mut self, ui: &Ui, response: &egui::Response) {
+        if self.focus_first && !ui.is_sizing_pass() {
+            self.focus_first = false;
+            response.request_focus();
+        }
+        confirmation::focus_ring(ui, response);
     }
 }
 
@@ -121,6 +153,47 @@ mod tests {
     use crate::test_support::{Window, find, press};
     use app_agents_cli::updates::Error;
     use app_window::test_support::pointer;
+
+    #[test]
+    fn install_uses_the_selected_accent_and_cancel_has_a_neutral_background() {
+        let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+        let mut c = Control::default();
+        let mut time = 0.;
+        let mut draw = |c: &mut Control, events| {
+            // Sample the button fills after the popup has faded in.
+            time += 0.5;
+            window.run_at(time, events, |ui| {
+                let trigger = ui.button("Qwen");
+                c.installation(&trigger, Language::Spanish, Agent::Qwen, Unavailable::Missing);
+            })
+        };
+        let pos = find(&draw(&mut c, vec![]).widgets, "Qwen").rect.center();
+        for down in [true, false] {
+            draw(&mut c, pointer(pos, Some(down)));
+        }
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            window.set_theme(theme);
+            for accent in theme::Accent::ALL {
+                accent.apply(window.context());
+                let out = draw(&mut c, vec![]);
+                find(&out.widgets, "¿Deseas instalar Qwen?");
+                let fill = |label| {
+                    let button = find(&out.widgets, label).rect;
+                    out.shapes
+                        .iter()
+                        .find_map(|shape| match &shape.shape {
+                            egui::Shape::Rect(r) if r.rect == button && r.fill != egui::Color32::TRANSPARENT => {
+                                Some(r.fill)
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                assert_eq!(fill("Instalar"), accent.color(theme));
+                assert_ne!(fill("Cancelar"), accent.color(theme));
+            }
+        }
+    }
 
     #[test]
     fn only_missing_can_authorize_installation_and_retry_keeps_the_source() {
@@ -158,16 +231,20 @@ mod tests {
             let missing = Unavailable::Missing;
             click(&mut c, missing, "trigger");
             let widgets = draw(&mut c, missing, vec![]);
-            let text = lang.text_with(
-                Text::CliInstallPrompt,
-                &[
-                    ("name", AgentAction::Known(agent).name()),
-                    ("source", &request.source()),
-                ],
-            );
-            for label in [&text, lang.text(Text::CliInstall), lang.text(Text::Cancel)] {
-                assert!(window.screen().contains_rect(find(&widgets, label).rect));
+            let title = lang.text_with(Text::CliInstallPrompt, &[("name", AgentAction::Known(agent).name())]);
+            let details = lang.text_with(Text::CliInstallDetails, &[("source", &request.source())]);
+            let install = find(&widgets, lang.text(Text::CliInstall)).rect;
+            let cancel = find(&widgets, lang.text(Text::Cancel)).rect;
+            let heading = find(&widgets, &title).rect;
+            let subtitle = find(&widgets, &details).rect;
+            for rect in [heading, subtitle, install, cancel] {
+                assert!(window.screen().contains_rect(rect));
             }
+            assert!(heading.bottom() < subtitle.top() && subtitle.bottom() + 16. <= install.top());
+            assert!(cancel.left() > heading.left() && cancel.right() < install.left());
+            assert!((install.right() - heading.left() - 300.).abs() < 2.);
+            assert_eq!(install.top(), cancel.top());
+            assert!(install.height() >= theme::BUTTON_HEIGHT && cancel.height() >= theme::BUTTON_HEIGHT);
             for down in [true, false] {
                 draw(
                     &mut c,

@@ -670,7 +670,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::CliFailed => "Could not verify the package or destination.",
         Text::CliPermission => "Check write permissions for the app data folder.",
         Text::CliInstall => "Install",
-        Text::CliInstallPrompt => "Install {name} from {source} in the IDE’s private folder for your user account?",
+        Text::CliInstallPrompt => "Install {name}?",
+        Text::CliInstallDetails => "Only for you · {source}",
         Text::CliManualInstall => {
             "The IDE can’t verify a private installation of {name} on this system. Follow the official guide, then check again."
         }

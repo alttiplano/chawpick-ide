@@ -735,6 +735,7 @@ texts! {
     CliInstall,
     CliConfirm,
     CliInstallPrompt,
+    CliInstallDetails,
     CliManualInstall,
     CliBundleUpdate,
     CliAccept,
