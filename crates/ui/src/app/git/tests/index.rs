@@ -37,9 +37,19 @@ fn reply(root: &Path, staged: bool, outcome: Result<(), Error>) -> Completion {
     }
 }
 
+fn message_input(widgets: &[Widget]) -> &Widget {
+    // The input and its child text run can both say "Draft" but have different bounds.
+    widgets
+        .iter()
+        .find(|w| w.role == egui::Role::MultilineTextInput)
+        .unwrap()
+}
+
 fn positions(widgets: &[Widget]) -> [f32; 5] {
     let y = |label| find(widgets, label).rect.top();
-    [y("Changes"), y("a.rs"), y("b.rs"), y("Draft"), y("Graph")]
+    let message = message_input(widgets);
+    assert_eq!(message.text, "Draft");
+    [y("Changes"), y("a.rs"), y("b.rs"), message.rect.top(), y("Graph")]
 }
 
 #[test]
@@ -90,12 +100,7 @@ fn index_layout_while_waiting_for_a_reply() {
             draw(&mut ide, pointer(tab, Some(down)));
         }
         let widgets = draw(&mut ide, vec![]);
-        let message = widgets
-            .iter()
-            .find(|w| w.role == egui::Role::MultilineTextInput)
-            .unwrap()
-            .rect
-            .center();
+        let message = message_input(&widgets).rect.center();
         for down in [true, false] {
             draw(&mut ide, pointer(message, Some(down)));
         }
@@ -278,12 +283,7 @@ fn manual_commit_preserves_failed_draft_and_push_retry_never_repeats_commit() {
     for down in [true, false] {
         draw(&mut ide, pointer(tab, Some(down)));
     }
-    let message = draw(&mut ide, vec![])
-        .into_iter()
-        .find(|w| w.role == egui::Role::MultilineTextInput)
-        .unwrap()
-        .rect
-        .center();
+    let message = message_input(&draw(&mut ide, vec![])).rect.center();
     for down in [true, false] {
         draw(&mut ide, pointer(message, Some(down)));
     }
