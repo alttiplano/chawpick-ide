@@ -269,11 +269,15 @@ version = "0.0.4"
 dependencies = [
  "app-brand",
  "app-preferences",
+ "flate2",
  "rustix 1.1.6",
  "semver",
  "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "tempfile",
  "ureq",
+ "zip",
 ]
 
 [[package]]

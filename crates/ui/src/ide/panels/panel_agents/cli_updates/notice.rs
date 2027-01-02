@@ -24,8 +24,11 @@ impl Control {
             let items: Vec<_> = self
                 .reports
                 .iter()
-                .filter(|(_, r)| {
-                    r.update() && !r.announced && matches!(r.error, None | Some(Error::External | Error::Runtime))
+                .filter(|(agent, r)| {
+                    super::Code::LAUNCHER_AGENTS.contains(agent)
+                        && r.update()
+                        && !r.announced
+                        && matches!(r.error, None | Some(Error::External | Error::Runtime))
                 })
                 .map(|(&a, r)| (a, r.latest.clone().unwrap()))
                 .collect();
@@ -230,6 +233,12 @@ mod tests {
         let mut logos = Logos::default();
         let mut draw =
             |c: &mut Control, time| window.run_at(time, vec![], |ui| c.notice(ui.ctx(), Language::English, &mut logos));
+        for hidden in [Agent::Cursor, Agent::KiloCode, Agent::DeepSeek] {
+            c.reports.insert(hidden, simulated_update());
+        }
+        draw(&mut c, 0.);
+        assert!(c.notice.is_none() && c.shown.is_empty());
+        assert_eq!(c.count(), 0);
         c.reports.insert(Agent::Codex, simulated_update());
         c.scanning = true;
         draw(&mut c, 1.);

@@ -1,6 +1,7 @@
+mod bundle;
 mod external;
 mod install;
-pub use install::{Stage, install};
+pub use install::{InstallOptions, InstallRequest, Stage, install, install_missing};
 mod registry;
 mod releases;
 mod runtime;
@@ -133,7 +134,13 @@ fn json(path: &Path) -> Result<Value> {
 
 fn data_root() -> Result<PathBuf> {
     let home = env::home_dir().ok_or(Error::Storage)?;
-    let base = if cfg!(target_os = "macos") {
+    let base = if cfg!(windows) {
+        env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .and_then(|p| p.canonicalize().ok())
+            .ok_or(Error::Storage)?
+    } else if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
     } else {
         env::var_os("XDG_DATA_HOME")
@@ -176,6 +183,9 @@ impl Target {
         }
         let root = base.join(package.bin);
         check_path(&root, detector)?;
+        if root.join("bundle.json").try_exists().map_err(|_| Error::Storage)? {
+            return Err(Error::Changed);
+        }
         let receipt = root.join("active.json");
         let current = if receipt.try_exists().map_err(|_| Error::Storage)? {
             let info = json(&receipt)?;
@@ -196,15 +206,21 @@ impl Target {
 }
 
 pub(super) fn managed(detector: &Detector, agent: Agent) -> std::result::Result<Launch, Unavailable> {
-    let target = data_root().and_then(|base| Target::inspect(detector, agent, &base));
+    let base = data_root().map_err(|_| Unavailable::InspectionFailed)?;
+    match bundle::Bundle::find(detector, &base, agent) {
+        Ok(Some(bundle)) => return bundle.launch(detector).map_err(|_| Unavailable::InspectionFailed),
+        Ok(None) => (),
+        Err(_) => return Err(Unavailable::InspectionFailed),
+    }
+    let target = Target::inspect(detector, agent, &base);
     let executable = match target {
         Ok(t) => t.current.ok_or(Unavailable::Missing)?.1,
-        Err(Error::Unsupported | Error::Storage) => return Err(Unavailable::Missing),
+        Err(Error::Unsupported) => return Err(Unavailable::Missing),
         _ => return Err(Unavailable::InspectionFailed),
     };
     Ok(Launch {
         executable,
-        args: &[],
+        args: vec![],
         search_path: env::join_paths(&detector.directories).map_err(|_| Unavailable::InspectionFailed)?,
     })
 }
@@ -214,17 +230,17 @@ pub fn documentation(agent: Agent) -> &'static str {
         Agent::Codex => "https://github.com/openai/codex",
         Agent::ClaudeCode => "https://code.claude.com/docs/en/setup",
         Agent::OpenCode => "https://opencode.ai/docs/",
-        Agent::Antigravity => "https://antigravity.google/docs/cheatsheet/?tab=cli",
+        Agent::Antigravity => "https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli",
         Agent::GitHubCopilot => {
             "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"
         }
         Agent::Cursor => "https://cursor.com/docs/cli/installation",
-        Agent::Grok => "https://github.com/xai-org/grok-build",
-        Agent::Kiro => "https://kiro.dev/docs/cli/",
+        Agent::Grok => "https://docs.grok.com/build/overview",
+        Agent::Kiro => "https://kiro.dev/docs/getting-started/installation/",
         Agent::DeepSeek => "https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md",
         Agent::KiloCode => "https://kilo.ai/docs/code-with-ai/platforms/cli",
         Agent::Qwen => "https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/",
-        Agent::Kimi => "https://moonshotai.github.io/kimi-code/en/reference/kimi-command.html",
+        Agent::Kimi => "https://github.com/MoonshotAI/kimi-code",
     }
 }
 

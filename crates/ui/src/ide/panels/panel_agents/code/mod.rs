@@ -48,6 +48,18 @@ fn project_label(path: &std::path::Path) -> Option<String> {
 }
 
 impl Code {
+    pub(crate) const LAUNCHER_AGENTS: [Agent; 9] = [
+        Agent::Codex,
+        Agent::ClaudeCode,
+        Agent::OpenCode,
+        Agent::Antigravity,
+        Agent::GitHubCopilot,
+        Agent::Qwen,
+        Agent::Grok,
+        Agent::Kiro,
+        Agent::Kimi,
+    ];
+
     pub(in crate::ide) fn show_update_notice(&mut self, ctx: &egui::Context, lang: Language) {
         self.updates.notice(ctx, lang, &mut self.logos);
     }
@@ -248,7 +260,7 @@ mod tests {
             for (agent, _, _) in app_settings::AGENTS.into_iter().take(10) {
                 code.updates.reports.insert(agent, simulated_update());
             }
-            let label = lang.text_with(Text::CliCount, &[("count", "10")]);
+            let label = lang.text_with(Text::CliCount, &[("count", "7")]);
             let after = draw(&mut code, vec![]);
             let button = find(&after.widgets, &label).rect;
             assert_eq!(find(&after.widgets, "Codex").rect, codex);

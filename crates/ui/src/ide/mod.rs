@@ -328,6 +328,7 @@ impl Ide {
             self.workspace
                 .set_editor_options(preferences.minimap_hidden, preferences.sticky_scroll_hidden, motion);
             let drawn_mode = self.mode;
+            terminal.code.updates.animate_installation = motion == MotionPreference::Normal;
             terminal.bottom.typography = preferences.typography;
             terminal.bottom.enabled = !editor.blocked && project.status() != app_project::OpenStatus::Opening;
             let (bounds, action) = self.layout_workspace(ui, language, project, editor, terminal);

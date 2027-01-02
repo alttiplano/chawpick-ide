@@ -28,24 +28,30 @@ pub struct Offer {
 pub(super) enum Method {
     Private { target: Target, runtime: Runtime },
     Native(Installed),
+    Bundle(super::bundle::Bundle),
 }
 
 impl Offer {
+    pub fn is_bundle(&self) -> bool {
+        matches!(self.method, Method::Bundle(_))
+    }
     pub fn package(&self) -> &'static str {
         match &self.method {
             Method::Private { target, .. } => target.package.name,
+            Method::Bundle(b) => command(b.agent).unwrap().0,
             Method::Native(local) => command(local.agent).unwrap().0,
         }
     }
     pub fn native_command(&self) -> Option<String> {
         match &self.method {
-            Method::Private { .. } => None,
+            Method::Private { .. } | Method::Bundle(_) => None,
             Method::Native(local) => Some(format!("{} {}", self.package(), local.method?)),
         }
     }
     pub fn agent(&self) -> Agent {
         match &self.method {
             Method::Private { target, .. } => target.package.agent,
+            Method::Bundle(b) => b.agent,
             Method::Native(local) => local.agent,
         }
     }
@@ -267,17 +273,34 @@ pub(super) fn inspect(
         }
         return Ok(Some(report));
     }
+    if let Some(bundle) = super::bundle::Bundle::find(detector, base, agent)? {
+        let root = base.join(bin).join("releases");
+        check_path(&root, detector)?;
+        if mode == Check::Cached {
+            return Ok(snapshot(&root, bin, bundle.version));
+        }
+        let mut report = query(&root, bin, Some(bundle.version.clone()), explicit, cancel, || {
+            super::bundle::latest(agent)
+        });
+        if report.update() && report.error.is_none() {
+            report.offer = Some(Offer {
+                version: report.latest.clone().unwrap(),
+                method: Method::Bundle(bundle),
+            });
+        }
+        return Ok(Some(report));
+    }
     let target = Target::inspect(detector, agent, base)?;
     if mode == Check::Cached {
         return Ok(target
             .current
             .and_then(|(version, _)| snapshot(&target.root, target.package.name, version)));
     }
-    if !explicit && target.current.is_none() {
+    if target.current.is_none() {
         return Ok(None);
     }
     let mut report = lookup(&target, explicit, cancel, latest);
-    if report.error.is_none() && (report.current.is_none() || report.update()) {
+    if report.error.is_none() && report.update() {
         match Runtime::detect(detector, cancel) {
             Ok(runtime) => {
                 report.offer = Some(Offer {

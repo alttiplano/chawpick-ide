@@ -7,18 +7,6 @@ use app_preferences::Agent;
 use eframe::egui::{self, PointerButton, Ui, vec2};
 use std::collections::BTreeMap;
 
-const LAUNCHER_AGENTS: [Agent; 9] = [
-    Agent::Codex,
-    Agent::ClaudeCode,
-    Agent::OpenCode,
-    Agent::Antigravity,
-    Agent::GitHubCopilot,
-    Agent::Qwen,
-    Agent::Grok,
-    Agent::Kiro,
-    Agent::Kimi,
-];
-
 fn description(status: Option<&Result<(), Unavailable>>) -> Text {
     match status {
         None => Text::AgentChecking,
@@ -27,6 +15,22 @@ fn description(status: Option<&Result<(), Unavailable>>) -> Text {
         Some(Err(Unavailable::Unverified)) => Text::AgentUnknown,
         Some(Err(Unavailable::InspectionFailed)) => Text::AgentCheckFailed,
     }
+}
+
+fn install_indicator(ui: &Ui, center: egui::Pos2, animate: bool) {
+    if !ui.is_rect_visible(egui::Rect::from_center_size(center, vec2(10., 10.))) || !app_window::frame::is_visible(ui) {
+        return;
+    }
+    let start = if animate {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        (ui.ctx().time() % 1.2) as f32 * std::f32::consts::TAU / 1.2
+    } else {
+        0.
+    };
+    let points = (0..=16)
+        .map(|i| center + egui::Vec2::angled(start + i as f32 * 0.285) * 3.6)
+        .collect();
+    ui.painter().add(egui::Shape::line(points, (1.5, Accent::of(ui.ctx()))));
 }
 
 fn add_placeholder(ui: &mut Ui, size: egui::Vec2) {
@@ -61,11 +65,12 @@ pub(super) fn show(
     updates: &mut Control,
 ) -> Option<AgentAction> {
     let mut action = None;
+    let dismissing = egui::Popup::is_any_open(ui.ctx()) && ui.input(|i| i.pointer.primary_clicked());
     let height = ui.available_height();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         let width = ui.available_width();
         let columns = ((width / 53.).floor() as usize).clamp(2, 5);
-        let mut agents = LAUNCHER_AGENTS.iter().map(|id| {
+        let mut agents = super::Code::LAUNCHER_AGENTS.iter().map(|id| {
             app_settings::AGENTS
                 .iter()
                 .find(|(agent, _, _)| agent == id)
@@ -86,9 +91,18 @@ pub(super) fn show(
                 ui.add_space(((width - row_width) * 0.5).max(0.));
                 for &(agent, name, _) in agents.by_ref().take(count) {
                     let status = availability.get(&agent);
-                    let available = matches!(status, Some(Ok(())));
+                    let installing = updates.first_install.is_some_and(|request| request.agent() == agent);
+                    let available = !installing && matches!(status, Some(Ok(())));
                     let enabled = status.is_some();
-                    let hint = lang.text_with(description(status), &[("name", name)]);
+                    let hint = if installing {
+                        let stage = updates
+                            .progress
+                            .filter(|(id, _)| *id == agent)
+                            .map_or(Text::CliDownloading, |(_, key)| key);
+                        lang.text(stage).to_owned()
+                    } else {
+                        lang.text_with(description(status), &[("name", name)])
+                    };
                     let palette = Palette::of(ui.ctx());
                     let r = ui.add_enabled(
                         enabled,
@@ -107,17 +121,21 @@ pub(super) fn show(
                     let icon =
                         egui::Rect::from_center_size(r.rect.center(), egui::Vec2::splat((size.y * 0.52).min(30.)));
                     logos.paint(ui, agent, icon, available);
-                    if !available {
-                        let color = match status {
-                            Some(Err(Unavailable::InspectionFailed)) => palette.danger,
-                            _ => palette.muted,
-                        };
+                    let center = r.rect.right_bottom() - vec2(7., 7.);
+                    if installing {
+                        install_indicator(ui, center, updates.animate_installation);
+                    } else if !available {
+                        let failed = matches!(status, Some(Err(Unavailable::InspectionFailed)))
+                            || updates
+                                .failures
+                                .get(&agent)
+                                .is_some_and(|(_, error)| *error != app_agents_cli::updates::Error::Cancelled);
                         ui.painter()
-                            .circle_filled(r.rect.right_bottom() - vec2(7., 7.), 2.3, color);
+                            .circle_filled(center, 2.3, if failed { palette.danger } else { palette.muted });
                     }
-                    if !available && enabled {
-                        updates.installation(&r, lang, agent);
-                    } else if available && r.clicked() {
+                    if let Some(Err(reason)) = status {
+                        updates.installation(&r, lang, agent, *reason);
+                    } else if available && r.clicked() && !dismissing {
                         if r.clicked_by(PointerButton::Primary) {
                             r.surrender_focus();
                         }
@@ -146,6 +164,55 @@ mod tests {
     use egui::Key;
 
     #[test]
+    fn only_the_visible_installing_tile_animates_and_completion_stays_idle() {
+        let mut window = Window::new(vec2(476., 500.), 1., 1.);
+        for (theme, width, scale) in [(egui::Theme::Light, 476., 1.), (egui::Theme::Dark, 180., 1.5)] {
+            window.set_theme(theme);
+            window.resize(vec2(width, 500.) * scale, scale, 1.);
+            let agent = Agent::Codex;
+            let lang = Language::English;
+            let mut updates = Control::default();
+            updates.first_install = updates.options.request(agent);
+            updates.progress = Some((agent, Text::CliVerifying));
+            let mut logos = Logos::default();
+            let mut states = BTreeMap::from([
+                (agent, Err(Unavailable::Missing)),
+                (Agent::Qwen, Err(Unavailable::Missing)),
+            ]);
+            let mut draw = |updates: &mut Control, states: &BTreeMap<_, _>| {
+                window.run(vec![], |ui| {
+                    assert!(show(ui, lang, &mut logos, states, true, updates).is_none());
+                })
+            };
+            for _ in 0..4 {
+                draw(&mut updates, &states);
+            }
+            let still = draw(&mut updates, &states);
+            assert_eq!(still.repaint_delay, std::time::Duration::MAX);
+            assert_eq!(
+                find(&still.widgets, "Codex").description.as_deref(),
+                Some(lang.text(Text::CliVerifying))
+            );
+            assert_ne!(
+                find(&still.widgets, "Qwen").description.as_deref(),
+                Some(lang.text(Text::CliVerifying))
+            );
+            updates.animate_installation = true;
+            assert!(draw(&mut updates, &states).repaint_delay <= std::time::Duration::from_millis(33));
+            window.set_occluded(true);
+            assert_eq!(draw(&mut updates, &states).repaint_delay, std::time::Duration::MAX);
+            window.set_occluded(false);
+            states.insert(agent, Ok(()));
+            updates.first_install = None;
+            updates.progress = None;
+            let done = draw(&mut updates, &states);
+            assert!(updates.action.is_none());
+            assert_eq!(done.repaint_delay, std::time::Duration::MAX);
+            assert_eq!(find(&done.widgets, "Codex").rect, find(&still.widgets, "Codex").rect);
+        }
+    }
+
+    #[test]
     fn add_tile_stays_visible_after_resize() {
         let mut window = Window::new(vec2(476., 500.), 1., 1.);
         let mut logos = Logos::default();
@@ -169,8 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_cli_checks_on_click_without_opening_a_project_or_starting_a_session() {
-        use super::super::super::cli_updates::CliAction;
+    fn missing_cli_prompts_without_checking_or_starting_a_session() {
         let window = Window::new(vec2(380., 500.), 1., 1.);
         let mut logos = Logos::default();
         let mut updates = Control::default();
@@ -184,13 +250,10 @@ mod tests {
         for down in [true, false] {
             draw(&mut updates, pointer(pos, Some(down)));
         }
-        assert!(matches!(updates.action.take(), Some(CliAction::Check(Agent::Kimi))));
-        updates.reports.insert(
-            Agent::Kimi,
-            app_agents_cli::updates::Report::failed(app_agents_cli::updates::Error::Runtime),
-        );
+        assert!(updates.action.is_none());
         let widgets = draw(&mut updates, vec![]);
-        find(&widgets, Language::English.text(Text::DocsAndTutorials));
+        find(&widgets, Language::English.text(Text::CliInstall));
+        find(&widgets, Language::English.text(Text::Cancel));
         draw(&mut updates, press(Key::Escape));
         draw(&mut updates, vec![]);
         assert!(!egui::Popup::is_any_open(window.context()));
