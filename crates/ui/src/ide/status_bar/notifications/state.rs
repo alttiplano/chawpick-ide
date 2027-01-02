@@ -27,6 +27,7 @@ pub(crate) enum NotificationId {
 pub(crate) enum NotificationContent {
     Text(Text),
     VoiceDownloading(u8),
+    Publication(Text, String),
     NoteError(String),
     #[cfg(test)]
     Custom(String),
@@ -43,6 +44,7 @@ impl NotificationContent {
                 };
                 language.text_with(Text::NoteErrorTitle, &[("name", name)])
             }
+            Self::Publication(key, destination) => language.text_with(*key, &[("destination", destination)]),
             Self::Text(key) => language.text(*key).to_owned(),
             Self::VoiceDownloading(0) => language.text(Text::VoiceDownloadingStart).to_owned(),
             Self::VoiceDownloading(percent) => {

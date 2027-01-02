@@ -16,6 +16,7 @@ pub(crate) enum FloatingId {
     BackOnline,
     VoiceInstalled,
     GitReset(Text),
+    Publication(Text),
     #[cfg(test)]
     Custom(String),
 }
@@ -41,9 +42,29 @@ impl FloatingNotice {
     }
 
     pub(crate) fn git_reset(message: Text) -> Self {
-        let success = message == Text::GitResetDone;
+        Self::git_feedback(FloatingId::GitReset(message), message, message == Text::GitResetDone)
+    }
+
+    pub(crate) fn publication(message: Text, destination: String) -> Self {
+        let success = matches!(
+            message,
+            Text::GitPublished | Text::GitPushed | Text::GitUpToDate | Text::GitTracked
+        );
+        let mut notice = Self::git_feedback(FloatingId::Publication(message), message, success);
+        if matches!(message, Text::GitPublished | Text::GitPushed) {
+            let key = if message == Text::GitPublished {
+                Text::GithubPublished
+            } else {
+                Text::GithubPushed
+            };
+            notice.content = NotificationContent::Publication(key, destination);
+        }
+        notice
+    }
+
+    fn git_feedback(id: FloatingId, message: Text, success: bool) -> Self {
         Self {
-            id: FloatingId::GitReset(message),
+            id,
             tone: if success {
                 NoticeTone::Success
             } else {

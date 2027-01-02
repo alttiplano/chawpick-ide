@@ -1,5 +1,5 @@
 pub(crate) mod controls;
-mod local;
+pub(crate) mod local;
 pub(crate) mod notes;
 mod sign_out;
 

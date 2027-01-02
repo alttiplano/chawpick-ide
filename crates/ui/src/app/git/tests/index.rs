@@ -316,7 +316,7 @@ fn manual_commit_preserves_failed_draft_and_push_retry_never_repeats_commit() {
         assert!(matches!(*job, Job::PushActive));
         ide.git().begin_write(window.context(), &Action::Remote(job));
         let during = draw(&mut ide, enter(PRIMARY_MODIFIER | Modifiers::ALT));
-        find(&during, "Pushing…");
+        find(&during, "Publishing…");
         assert!(ide.git().take_action(|_| false).is_none());
         let (tx, rx) = mpsc::sync_channel(1);
         coordinator.writing = Some(rx);

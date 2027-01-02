@@ -93,7 +93,7 @@ impl GitView {
 
     pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
         self.busy = true;
-        self.pushing = matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive));
+        self.pushing = matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive | Job::RetryPush(..) | Job::PublishOrigin(..)));
         self.picker.busy = true;
         self.changes.feedback = None;
         if matches!(
@@ -101,7 +101,7 @@ impl GitView {
             Action::Stage(_) | Action::Unstage(_) | Action::StageAll | Action::UnstageAll
         ) {
             self.changes.begin_index(ctx, action);
-        } else {
+        } else if !matches!(action, Action::Remote(job) if matches!(**job, Job::InspectPush)) {
             self.notice = None;
         }
     }
@@ -270,7 +270,8 @@ impl GitView {
                     Error::MissingGit => Text::GitMissing,
                     Error::TooLarge => Text::GitLarge,
                     Error::TimedOut => Text::GitTimeout,
-                    Error::Diverged
+                    Error::Remote(_)
+                    | Error::Diverged
                     | Error::Destination
                     | Error::Protected
                     | Error::PartialDelete
@@ -324,6 +325,23 @@ impl GitView {
         }
         let updating_index = self.updating_index();
         let blocking = self.busy && !updating_index;
+        let failed = matches!(
+            self.notice,
+            Some(
+                Text::GitPushFailed
+                    | Text::GitAuthFailed
+                    | Text::GitPermission
+                    | Text::GitNotFound
+                    | Text::GitNetwork
+                    | Text::GitHostKey
+                    | Text::GitPushRejected
+                    | Text::GitRemoteError
+            )
+        );
+        let review = matches!(
+            self.notice,
+            Some(Text::GitPushUnknown | Text::GitTargetChanged | Text::GitDiverged)
+        );
         if self.pushing {
             if self.shortcuts.active && !self.shortcuts.blocked {
                 self.cancel |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -342,6 +360,16 @@ impl GitView {
         } else if let Some(text) = self.notice {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language.text(text));
+                if (failed || review) && !self.busy && data.branch.is_some() && data.head.is_some() {
+                    let button = ui.button(language.text(Text::GitReview));
+                    if button.clicked() && !button.double_clicked() && !button.triple_clicked() {
+                        let pointer = button.clicked_by(egui::PointerButton::Primary);
+                        if pointer {
+                            button.surrender_focus();
+                        }
+                        self.picker.remote.inspect_push((!pointer).then_some(button.id));
+                    }
+                }
                 if matches!(text, Text::GitChanged | Text::GitUnknown)
                     && ui.button(language.text(Text::Continue)).clicked()
                 {
@@ -412,9 +440,12 @@ impl GitView {
                 && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
                 && !data.operation_pending
                 && !self.changes.conflicts;
+            // An upstream can still be configured after its tracking ref disappears.
+            let publish = data.upstream.is_none() || data.ahead_behind.is_none();
             let primary = if self.pushing {
                 commit::Primary::Sending {
                     animate: self.animate_push,
+                    publish,
                 }
             } else if valid
                 && !self.changes.has_staged()
@@ -422,7 +453,7 @@ impl GitView {
                 && data.head.is_some()
                 && data.ahead_behind.is_none_or(|(ahead, _)| ahead > 0)
             {
-                commit::Primary::Push
+                commit::Primary::Push { publish, retry: failed }
             } else {
                 commit::Primary::Commit {
                     allowed: valid && self.changes.has_staged(),
@@ -434,7 +465,12 @@ impl GitView {
                     self.commit = Some(message);
                     self.publish_after = if publish { data.branch.clone() } else { None };
                 }
-                Some(commit::Intent::Push) => self.picker.remote.job = Some(Job::PushActive),
+                Some(commit::Intent::Push(focus)) if review => self.picker.remote.inspect_push(focus),
+                Some(commit::Intent::Push(focus)) => self.picker.remote.push_active(focus),
+                Some(commit::Intent::Review(focus)) => self.picker.remote.inspect_push(focus),
+                #[cfg(debug_assertions)]
+                Some(commit::Intent::GithubForget(trigger)) => self.picker.remote.forget_github(trigger),
+                Some(commit::Intent::GithubConnect(trigger)) => self.picker.remote.connect_github(trigger),
                 Some(commit::Intent::AddRemote) => self.picker.remote.configure(),
                 None => {}
             }

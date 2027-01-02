@@ -1,7 +1,7 @@
 use crate::ide::{GitStatus, GitView};
 #[cfg(test)]
 use app_git::Snapshot;
-use app_git::{Error, Monitor};
+use app_git::{Error, Monitor, remotes::Job};
 use app_i18n::Text;
 use app_project::{DirectoryId, NodeId, Tree};
 use app_tasks::{Executor, Group, Priority};
@@ -17,6 +17,7 @@ use std::{
 
 mod history;
 mod initialize;
+mod publication;
 mod setup;
 
 const BATCH: Duration = Duration::from_millis(150);
@@ -41,6 +42,7 @@ struct Completion {
 }
 
 pub(super) struct Coordinator {
+    publication: publication::Publication,
     history: history::History,
     setup: setup::Setup,
     group: Group,
@@ -63,6 +65,7 @@ pub(super) struct Coordinator {
 impl Coordinator {
     pub(super) fn new(executor: &Executor, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
+            publication: Default::default(),
             history: history::History::new(executor),
             setup: setup::Setup::new(executor),
             switching: false,
@@ -84,6 +87,7 @@ impl Coordinator {
     }
 
     pub(super) fn reset(&mut self) {
+        self.publication = Default::default();
         self.history.cancel();
         self.setup.detach();
         self.switching = false;
@@ -176,9 +180,20 @@ impl Coordinator {
                 view.picker.remote.committed = result.commit;
             }
             if let Some(reply) = result.remote {
+                if let Ok(app_git::remotes::Reply::Authorize(plan)) = reply {
+                    if pushing && !self.cancel.load(Ordering::Acquire) {
+                        self.publication.pending = Some(plan);
+                        view.busy = true;
+                        view.picker.busy = true;
+                        view.pushing = true;
+                    }
+                    view.refresh = true;
+                    return;
+                }
                 if matches!(
                     reply,
                     Ok(app_git::remotes::Reply::Fetched
+                        | app_git::remotes::Reply::Published
                         | app_git::remotes::Reply::Pushed
                         | app_git::remotes::Reply::Tracked
                         | app_git::remotes::Reply::PushUnknown)
@@ -188,10 +203,17 @@ impl Coordinator {
                 }
                 if pushing {
                     view.notice = view.picker.remote.finish_push(reply);
+                    self.publication.finished(view);
                 } else {
                     view.picker.remote.finish(reply);
                 }
                 self.reconcile = std::mem::take(&mut self.switching);
+                view.refresh = true;
+                return;
+            }
+            if self.publication.sending.is_some() {
+                view.notice = Some(Text::GitPushUnknown);
+                self.publication.finished(view);
                 view.refresh = true;
                 return;
             }
@@ -273,7 +295,7 @@ impl Coordinator {
         }
         if let app_git::Action::Remote(job) = action {
             let reason = match **job {
-                app_git::remotes::Job::List | app_git::remotes::Job::Add(_) => Text::GitRemoteFailed,
+                Job::List | Job::Add(_) => Text::GitRemoteFailed,
                 _ => Text::GitBranchChanged,
             };
             view.picker.remote.block(reason);
@@ -291,6 +313,9 @@ impl Coordinator {
         editor: &super::editor::Editor,
         other_action: bool,
     ) {
+        if self.publication.pending.is_some() {
+            return;
+        }
         if self
             .setup
             .dispatch(view, project.tree(), self.writing.is_some(), self.wake.clone())
@@ -330,7 +355,7 @@ impl Coordinator {
             return;
         };
         let remote = matches!(action, app_git::Action::Remote(_));
-        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, app_git::remotes::Job::Add(_)))
+        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, Job::Add(_) | Job::PublishOrigin(..) | Job::RetryPush(..)))
             && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
         {
             view.picker.remote.block(Text::GitBlocked);
@@ -341,7 +366,7 @@ impl Coordinator {
         let reviewing = matches!(action, app_git::Action::ReviewReset);
         let switching = reset
             || matches!(action, app_git::Action::Switch(_))
-            || matches!(&action,app_git::Action::Remote(job) if matches!(**job,app_git::remotes::Job::Pull(_)));
+            || matches!(&action,app_git::Action::Remote(job) if matches!(**job,Job::Pull(_)));
         if switching || reviewing {
             let blocked = if editor.documents.iter().any(|doc| !doc.is_saved()) {
                 Some(if reset || reviewing {
@@ -465,7 +490,11 @@ impl Coordinator {
             }
             return;
         };
-        if self.writing.is_some() || self.setup.active() || (self.monitor.is_none() && view.reviewing_reset()) {
+        if self.publication.pending.is_some()
+            || self.writing.is_some()
+            || self.setup.active()
+            || (self.monitor.is_none() && view.reviewing_reset())
+        {
             return;
         }
         let watch_files = view.visible || view.files;

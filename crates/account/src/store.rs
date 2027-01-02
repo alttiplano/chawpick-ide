@@ -50,10 +50,10 @@ fn delete(origin: &str) -> Result<(), NoKeychain> {
 // ----------------------------- MARK: System keychain
 
 #[cfg(not(test))]
-mod keychain {
+pub(crate) mod keychain {
     use super::NoKeychain;
 
-    pub(super) fn get(origin: &str) -> Result<Option<String>, NoKeychain> {
+    pub(crate) fn get(origin: &str) -> Result<Option<String>, NoKeychain> {
         match entry(origin)?.get_password() {
             Ok(json) => Ok(Some(json)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -61,11 +61,11 @@ mod keychain {
         }
     }
 
-    pub(super) fn set(origin: &str, json: &str) -> Result<(), NoKeychain> {
+    pub(crate) fn set(origin: &str, json: &str) -> Result<(), NoKeychain> {
         entry(origin)?.set_password(json).map_err(|_| NoKeychain)
     }
 
-    pub(super) fn delete(origin: &str) -> Result<(), NoKeychain> {
+    pub(crate) fn delete(origin: &str) -> Result<(), NoKeychain> {
         match entry(origin)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(NoKeychain),

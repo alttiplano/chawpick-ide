@@ -1,4 +1,6 @@
 pub(crate) mod floating;
+mod github;
+pub(crate) use github::Card;
 pub(crate) mod state;
 
 #[cfg(test)]
@@ -23,6 +25,7 @@ const BADGE_PILL_WIDTH: f32 = 18.0;
 
 #[derive(Default)]
 pub(super) struct Notifications {
+    pub(super) github: Option<Card>,
     open: bool,
     opened_by_pointer: bool,
     store: NotificationStore,
@@ -47,6 +50,7 @@ impl Notifications {
     pub(super) fn sync(&mut self, owner: Option<&str>, alerts: Alerts) {
         if self.store.sync_owner(owner) {
             self.floating.clear();
+            self.github = None;
         }
         self.store.sync_alerts(alerts);
     }
@@ -92,10 +96,19 @@ impl Notifications {
         let color = highlight(ui, &trigger, self.open);
         let icon = Rect::from_center_size(area.center(), vec2(16.0, 16.0));
         super::paint_icon(ui, &mut self.bell, BELL, 16.0, icon, color);
-        paint_active_indicator(ui, area, icon, self.store.visible_count());
+        paint_active_indicator(ui, area, icon, self.count());
+        if self.open
+            && let Some(card) = &mut self.github
+        {
+            card.minimized = true;
+        }
 
         if !self.open {
-            self.floating.show(ui, language, floating_blocked);
+            let visible = self
+                .github
+                .as_mut()
+                .is_some_and(|card| !floating_blocked && card.show(ui, language));
+            self.floating.show(ui, language, floating_blocked || visible);
             return None;
         }
 
@@ -109,7 +122,7 @@ impl Notifications {
         if let Some(dismiss_id) = &outcome.dismissed {
             self.store.dismiss(dismiss_id);
             changed = true;
-            if self.store.visible_count() == 0 {
+            if self.count() == 0 {
                 self.open = false;
                 closed_last_by_keyboard = outcome
                     .dismissed_widget_id
@@ -154,12 +167,30 @@ impl Notifications {
         outcome.action
     }
 
+    pub(super) fn clear_publication(&mut self) -> bool {
+        if self.github.take().is_none() {
+            return false;
+        }
+        if self.count() == 0 {
+            self.open = false;
+        }
+        true
+    }
+
+    fn list_height(&self) -> f32 {
+        if self.github.is_some() { 162. } else { LIST_HEIGHT }
+    }
+
+    fn count(&self) -> usize {
+        self.store.visible_count() + usize::from(self.github.is_some())
+    }
+
     fn show_panel(&mut self, ui: &Ui, id: egui::Id, language: Language) -> PanelOutcome {
         let screen = ui.ctx().content_rect();
         let frame = group_frame(ui);
         let margin = frame.total_margin().sum();
         let width = (screen.width() - 32.0 - margin.x).clamp(180.0, NOTICE_CARD_WIDTH);
-        let size = vec2(width, HEADER_HEIGHT + HEADER_GAP + LIST_HEIGHT);
+        let size = vec2(width, HEADER_HEIGHT + HEADER_GAP + self.list_height());
         let mut outcome = PanelOutcome::default();
         let popup = egui::Area::new(id.with("notifications"))
             .pivot(Align2::RIGHT_BOTTOM)
@@ -178,7 +209,7 @@ impl Notifications {
                         ui.set_height(size.y);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         let close = header(ui, language);
-                        if self.store.visible_count() == 0 {
+                        if self.count() == 0 {
                             self.empty_state(ui, language);
                         } else {
                             ui.add_space(HEADER_GAP);
@@ -188,14 +219,15 @@ impl Notifications {
                     })
                     .inner
             });
-        outcome.close_clicked = popup.inner.clicked();
-        outcome.close_by_keyboard = popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary);
+        outcome.close_clicked |= popup.inner.clicked();
+        outcome.close_by_keyboard |= popup.inner.clicked() && !popup.inner.clicked_by(egui::PointerButton::Primary);
         outcome.initial_focus = Some(popup.inner.id);
         outcome.clicked_elsewhere = popup.response.clicked_elsewhere();
         outcome
     }
 
-    fn show_list(&self, ui: &mut Ui, language: Language, outcome: &mut PanelOutcome) {
+    fn show_list(&mut self, ui: &mut Ui, language: Language, outcome: &mut PanelOutcome) {
+        let height = self.list_height();
         let scroll = &mut ui.spacing_mut().scroll;
         scroll.floating = true;
         scroll.floating_width = 2.0;
@@ -203,11 +235,17 @@ impl Notifications {
         egui::ScrollArea::vertical()
             .id_salt("notifications_list")
             .animated(false)
-            .max_height(LIST_HEIGHT)
-            .min_scrolled_height(LIST_HEIGHT)
+            .max_height(height)
+            .min_scrolled_height(height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = NOTICE_GROUP_GAP;
+                if let Some(card) = &mut self.github {
+                    let action = card.content(ui, language);
+                    outcome.close_clicked |= action;
+                    outcome.close_by_keyboard |= action && !ui.input(|i| i.pointer.any_click());
+                    outcome.internal_interaction |= action;
+                }
                 for entry in self.store.entries() {
                     let resp = ui.push_id(&entry.id, |ui| draw_entry(ui, entry, language)).inner;
                     if resp.dismissed {

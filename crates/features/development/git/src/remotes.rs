@@ -1,9 +1,25 @@
 mod add;
 pub use add::Addition;
 mod deletion;
+mod destination;
+mod github;
 use crate::{Branch, Error, ReadGit, Result, Snapshot, process::Git};
 pub use deletion::Scope;
+pub use destination::Destination;
+pub use github::PendingPush;
 use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Authentication,
+    UnsafeTransport,
+    AccountUnavailable,
+    Permission,
+    NotFound,
+    Network,
+    HostKey,
+    Rejected,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -47,6 +63,9 @@ pub struct Options {
 #[derive(PartialEq, Eq)]
 pub enum Job {
     PushActive,
+    InspectPush,
+    RetryPush(Box<Destination>, Option<Addition>),
+    PublishOrigin(Branch, Addition),
     List,
     Add(Addition),
     Fetch(Branch, crate::Upstream),
@@ -57,15 +76,19 @@ pub enum Job {
 }
 
 pub enum Reply {
+    Authorize(Box<PendingPush>),
+    NeedsOrigin(crate::Repository, Branch),
+    Destination(Box<Destination>),
     Names(crate::Repository, Vec<String>),
     Added(String),
     Fetched,
     Options(Options),
     Pulled,
     Reviewed(Review),
+    Published,
     Pushed,
     UpToDate,
-    PushFailed,
+    PushFailed(Option<Failure>),
     PushUnknown,
     Tracked,
     Deleted,
@@ -143,12 +166,15 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
     let git = Git::new(project, cancelled)?;
     match job {
-        Job::PushActive => {
-            if review.upstream != data.upstream {
-                return Err(Error::Destination);
-            }
-            push_active(&git, &data, read)
+        Job::PushActive | Job::PublishOrigin(..) | Job::InspectPush | Job::RetryPush(..)
+            if review.upstream != data.upstream =>
+        {
+            Err(Error::Destination)
         }
+        Job::InspectPush => destination::inspect(&git, &data),
+        Job::RetryPush(destination, replacement) => destination.retry(&git, &data, replacement, read),
+        Job::PushActive => push_active(&git, &data, None, read),
+        Job::PublishOrigin(source, addition) => push_active(&git, &data, Some((source, addition)), read),
         Job::Add(plan) => plan.save(&git, &data.repository).map(Reply::Added),
         Job::List => names(&git, &data.repository.root).map(|names| Reply::Names(data.repository, names)),
         Job::Fetch(branch, upstream) => fetch(&git, &data, &branch, &upstream),
@@ -171,28 +197,69 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
 }
 
-fn push_active(git: &impl ReadGit, data: &Snapshot, read: impl Fn() -> Result<Snapshot>) -> Result<Reply> {
+fn push_active(
+    git: &impl ReadGit,
+    data: &Snapshot,
+    origin: Option<(Branch, Addition)>,
+    read: impl Fn() -> Result<Snapshot>,
+) -> Result<Reply> {
     let target = Target::active(data, Operation::Push).ok_or(Error::Changed)?;
     if blocked(data) {
         return Err(Error::Changed);
     }
-    let choice = options(git, data, target)?;
+    let mut choice = options(git, data, target)?;
     if !choice.tracked && (data.upstream.is_some() || !choice.upstream.0.is_empty()) {
         return Err(Error::Destination);
     }
-    if choice.remotes.is_empty() {
-        return Ok(Reply::Names(data.repository.clone(), choice.remotes));
-    }
+    let expected = if let Some((source, addition)) = origin {
+        // The dialog authorizes only the branch and commit that opened it.
+        if source != choice.target.source {
+            return Err(Error::Changed);
+        }
+        if !choice.remotes.is_empty() || data.upstream.is_some() || addition.name != "origin" {
+            return Err(Error::Destination);
+        }
+        let expected = endpoint_id(addition.destination.as_bytes());
+        choice.remote = addition.save(git, &data.repository)?;
+        Some(expected)
+    } else if choice.remotes.is_empty() {
+        return Ok(Reply::NeedsOrigin(data.repository.clone(), choice.target.source));
+    } else {
+        None
+    };
     if choice.remote.is_empty() {
         return Ok(Reply::Options(choice));
     }
-    let plan = prepare(git, data, choice)?;
+    push_to(git, data, choice, expected, read)
+}
+
+fn push_to(
+    git: &impl ReadGit,
+    data: &Snapshot,
+    choice: Options,
+    expected: Option<u64>,
+    read: impl Fn() -> Result<Snapshot>,
+) -> Result<Reply> {
+    verify(git, data, &choice)?;
+    let url = endpoint_url(git, &data.repository.root, &choice.remote)?;
+    let endpoint = endpoint_id(&url);
+    if expected.is_some_and(|id| id != endpoint) {
+        return Err(Error::Destination);
+    }
+    let plan = match describe_push(git, data, choice.clone(), endpoint) {
+        Err(Error::Remote(Failure::Authentication)) => {
+            return github::challenge(data, choice, url, None);
+        }
+        other => other?,
+    };
     if plan.already_published() && plan.choice.tracked {
         return Ok(Reply::UpToDate);
     }
-    // No interactive pause here. The final local checks and exact remote lease
-    // protect the same commit without a second network round trip.
-    apply_review(git, data, plan, read)
+    let previous = plan.previous.clone();
+    match apply_review(git, data, plan, read)? {
+        Reply::PushFailed(Some(Failure::Authentication)) => github::challenge(data, choice, url, Some(previous)),
+        reply => Ok(reply),
+    }
 }
 
 fn fetch(git: &impl ReadGit, data: &Snapshot, branch: &Branch, expected: &crate::Upstream) -> Result<Reply> {
@@ -337,26 +404,40 @@ impl Review {
 }
 
 fn endpoint(git: &impl ReadGit, root: &Path, remote: &str) -> Result<u64> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    // Do not retain URLs or assume that push and fetch point to the same server.
+    Ok(endpoint_id(&endpoint_url(git, root, remote)?))
+}
+
+fn endpoint_url(git: &impl ReadGit, root: &Path, remote: &str) -> Result<Vec<u8>> {
+    // Never assume that push and fetch point to the same server.
     let fetch = git.read(root, &["remote", "get-url", "--all", remote])?;
     let push = git.read(root, &["remote", "get-url", "--push", "--all", remote])?;
-    if fetch != push || !matches!(fetch.strip_suffix(b"\n"),Some(url) if !url.is_empty() && !url.contains(&b'\n')) {
+    let url = fetch.strip_suffix(b"\n").ok_or(Error::Destination)?;
+    if fetch != push || url.is_empty() || url.contains(&b'\n') {
         return Err(Error::Destination);
     }
+    Ok(url.to_vec())
+}
+
+fn endpoint_id(url: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
-    fetch.hash(&mut hash);
-    Ok(hash.finish())
+    url.hash(&mut hash);
+    hash.finish()
 }
 
 fn prepare(git: &impl ReadGit, data: &Snapshot, choice: Options) -> Result<Review> {
-    verify(git, data, &choice)?;
-    let root = &data.repository.root;
-    let remote = &choice.remote;
     if let Operation::Delete(scope) = choice.target.operation {
+        verify(git, data, &choice)?;
         return deletion::review(git, data, choice, scope);
     }
-    let endpoint = endpoint(git, root, remote)?;
+    verify(git, data, &choice)?;
+    let endpoint = endpoint(git, &data.repository.root, &choice.remote)?;
+    describe_push(git, data, choice, endpoint)
+}
+
+fn describe_push(git: &impl ReadGit, data: &Snapshot, choice: Options, endpoint: u64) -> Result<Review> {
+    let root = &data.repository.root;
+    let remote = &choice.remote;
     let reference = format!("refs/heads/{}", choice.destination);
     let previous = tip(git, root, remote, &reference)?;
     let oid = &choice.target.source.oid;
@@ -423,6 +504,8 @@ fn apply_review(
     }
     let result = if plan.already_published() {
         Reply::Tracked
+    } else if plan.publishing() {
+        Reply::Published
     } else {
         Reply::Pushed
     };
@@ -458,14 +541,17 @@ fn send(git: &impl ReadGit, root: &Path, plan: &Review) -> Option<Reply> {
     match git.read(root, &args) {
         Ok(_) => None,
         Err(Error::Cancelled | Error::TimedOut) => Some(Reply::PushUnknown),
-        Err(_) => {
+        Err(error) => {
             // A lost acknowledgement can look like rejection. Never replay the push.
             if endpoint(git, root, remote) != Ok(plan.endpoint) {
                 return Some(Reply::PushUnknown);
             }
             match tip(git, root, remote, &reference) {
                 Ok(Some(oid)) if oid == choice.target.source.oid => None,
-                Ok(current) if current == plan.previous => Some(Reply::PushFailed),
+                Ok(current) if current == plan.previous => Some(Reply::PushFailed(match error {
+                    Error::Remote(reason) => Some(reason),
+                    _ => None,
+                })),
                 _ => Some(Reply::PushUnknown),
             }
         }
