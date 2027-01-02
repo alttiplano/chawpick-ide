@@ -136,7 +136,6 @@ impl Agents {
                 }
                 let launch = Detector::new(Some(&root)).and_then(|detector| match request {
                     AgentAction::Known(agent) => detector.agent(agent),
-                    AgentAction::Custom(name) => detector.custom(&name),
                     AgentAction::Folder => Err(Unavailable::Unverified),
                 });
                 if tx.send(launch).is_ok() {
