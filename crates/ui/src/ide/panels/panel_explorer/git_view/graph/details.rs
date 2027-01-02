@@ -17,7 +17,10 @@ fn action(trigger: &Response, item: &Response) {
 
 pub(super) fn menu(ui: &mut Ui, lang: Language) -> bool {
     let title = lang.text(Text::GitGraphMenu);
-    let menu = ui.add(Button::new("•••").frame(false)).on_hover_text(title);
+    let menu = ui
+        .add(Button::new("•••").frame(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(title);
     menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
     let mut refresh = false;
     Popup::menu(&menu).show(|ui| {

@@ -1,5 +1,6 @@
 mod activity_bar;
 mod git_view;
+mod section_header;
 pub(crate) use git_view::{GitStatus, GitView};
 mod project_view;
 mod search_view;
