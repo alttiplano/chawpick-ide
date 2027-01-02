@@ -62,7 +62,7 @@ impl ProjectView {
             Key::Home => Some(0),
             Key::End => self.rows.iter().rposition(|row| !row.status),
             Key::ArrowLeft if !open => self.parent,
-            Key::ArrowRight if open => match tree.children(id) {
+            Key::ArrowRight if open => match super::visible_children(tree, id) {
                 Some(Children::Ready(_)) => Some(index + 1),
                 Some(Children::Failed(_)) => {
                     load = Some(id);

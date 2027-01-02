@@ -2,7 +2,7 @@ mod changes;
 mod commit;
 mod graph;
 mod reset;
-use super::project_view::Indicators;
+use super::project_view::{Indicators, Mark};
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
 use app_git::{
@@ -21,10 +21,9 @@ pub(crate) struct GitStatus {
 }
 
 impl GitStatus {
-    // Build the ancestor map on the same worker as the status read.
+    // Build the file indicators on the same worker as the status read.
     pub(crate) fn prepare(snapshot: Snapshot, root: &Path) -> Self {
-        let mut indicators = Indicators::default();
-        indicators.update(Some(&snapshot), root);
+        let indicators = Indicators::new(&snapshot, root);
         Self {
             snapshot,
             indicators: Arc::new(indicators),

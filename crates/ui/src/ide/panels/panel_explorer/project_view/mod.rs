@@ -2,7 +2,7 @@ mod context_menu;
 mod guides;
 mod header;
 mod indicators;
-pub(super) use indicators::Indicators;
+pub(super) use indicators::{Indicators, Mark};
 mod inline_edit;
 mod rows;
 mod selection;
@@ -224,7 +224,7 @@ impl ProjectView {
                                 ui.horizontal(|ui| {
                                     ui.set_height(height);
                                     ui.add_space(guides::indent(ui.available_rect_before_wrap(), row.depth));
-                                    branch_status(ui, language, tree.children(row.id))
+                                    branch_status(ui, language, visible_children(tree, row.id))
                                 })
                                 .inner
                             })
@@ -300,7 +300,7 @@ impl ProjectView {
         let accent = Accent::of(ui.ctx());
         let start = rect.left_center() + vec2(guides::indent(rect, row.depth), 0.);
         let response = ui.interact(rect.with_min_x(start.x), ui.scope_id().with(row.id), egui::Sense::CLICK);
-        let mark = self.indicators.get(tree, row.id);
+        let mark = self.indicators.get(tree, node);
         let detail = mark.map(|m| m.detail(language));
         response.widget_info(|| {
             let title = detail.as_ref().map(|s| format!("{name} · {s}"));
@@ -378,7 +378,7 @@ impl ProjectView {
             palette.foreground
         };
         if let Some(mark) = mark {
-            mark.paint(ui, &mut label, node.kind() == NodeKind::Folder);
+            mark.paint(ui, &mut label, selected);
         }
         let mut job = egui::text::LayoutJob::simple_singleline(
             name.into_owned(),
@@ -426,6 +426,13 @@ fn missing_root(ui: &mut Ui, language: Language, tree: &Tree) {
             ui.add(egui::Label::new(name).selectable(false).truncate());
         });
     });
+}
+
+fn visible_children(tree: &Tree, id: NodeId) -> Option<Children<'_>> {
+    match tree.children(id) {
+        Some(Children::Ready([only])) if only.name() == ".git" => Some(Children::Empty),
+        children => children,
+    }
 }
 
 fn branch_status(ui: &mut Ui, language: Language, children: Option<Children<'_>>) -> bool {

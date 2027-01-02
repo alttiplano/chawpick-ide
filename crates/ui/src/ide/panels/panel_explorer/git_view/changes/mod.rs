@@ -298,32 +298,15 @@ impl Changes {
 }
 
 fn file_label(ui: &mut Ui, lang: Language, c: &Change, flat: bool) {
-    let palette = Palette::of(ui.ctx());
-    let (codes, color, tip) = if c.conflict {
-        ("!".to_owned(), palette.danger, lang.text(Text::GitConflict).to_owned())
+    let mark = super::Mark::new(c);
+    let color = mark.color(ui.ctx().theme(), false);
+    let tip = mark.detail(lang);
+    let codes = if c.conflict {
+        "!".to_owned()
     } else if c.worktree == '?' {
-        (
-            "U".to_owned(),
-            palette.success,
-            lang.text(Text::GitUntracked).to_owned(),
-        )
+        "U".to_owned()
     } else {
-        let codes: String = [c.index, c.worktree].into_iter().filter(|v| *v != '.').collect();
-        let color = if codes.contains('D') {
-            palette.danger
-        } else if codes.contains('A') {
-            palette.success
-        } else {
-            Accent::of(ui.ctx())
-        };
-        (
-            codes,
-            color,
-            lang.text_with(
-                Text::GitStatusCodes,
-                &[("index", &c.index.to_string()), ("worktree", &c.worktree.to_string())],
-            ),
-        )
+        [c.index, c.worktree].into_iter().filter(|v| *v != '.').collect()
     };
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.label(RichText::new(codes).monospace().color(color))

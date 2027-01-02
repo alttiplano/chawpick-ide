@@ -1408,6 +1408,80 @@ fn ignored_names_use_muted_text_in_both_themes() {
 }
 
 #[test]
+fn git_metadata_is_hidden_across_expansion_keyboard_navigation_and_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::create_dir(root.join(".github")).unwrap();
+    std::fs::write(root.join(".github/.git"), []).unwrap();
+    std::fs::write(root.join(".gitignore"), []).unwrap();
+    std::fs::write(root.join(".env"), []).unwrap();
+    let mut session = open(root);
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    let mut view = ProjectView::default();
+    let draw = |view: &mut ProjectView, session: &Session, events| {
+        let tree = session.tree().unwrap();
+        let mut load = None;
+        let widgets = window.frame(events, |ui| {
+            view.set_root(Some(tree.root().id()));
+            load = load.or(view.show(ui, Language::English, tree, &mut Default::default()));
+        });
+        assert!(!widgets.iter().any(|w| w.text == ".git"));
+        (widgets, load)
+    };
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    for name in [".github", ".gitignore", ".env"] {
+        find(&widgets, name);
+    }
+    draw(&mut view, &session, press(egui::Key::Tab));
+    draw(&mut view, &session, press(egui::Key::ArrowDown));
+    let (_, load) = draw(&mut view, &session, press(egui::Key::ArrowRight));
+    let id = load.unwrap();
+    assert_eq!(session.tree().unwrap().node(id).unwrap().name(), ".github");
+    finish(&mut session, Some(id));
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    find(&widgets, Language::English.text(Text::EmptyFolder));
+    draw(&mut view, &session, press(egui::Key::ArrowRight));
+    assert_eq!(view.selected, Some(1));
+    finish(&mut session, None);
+    let (widgets, _) = draw(&mut view, &session, vec![]);
+    find(&widgets, ".github");
+    assert!(root.join(".git").is_dir() && root.join(".github/.git").is_file());
+}
+
+#[test]
+fn git_status_contrast_covers_hover_and_every_selection_accent() {
+    use crate::test_support::contrast;
+    use app_design::theme::GitColor;
+
+    let window = Window::new(vec2(260., 400.), 1., 1.);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        window.set_theme(theme);
+        let palette = Palette::for_theme(theme);
+        let bg = palette.background;
+        for role in [
+            GitColor::Added,
+            GitColor::Modified,
+            GitColor::Renamed,
+            GitColor::Deleted,
+        ] {
+            let normal = role.color(theme, false);
+            assert!(contrast(normal, bg) >= 4.5);
+            assert!(contrast(normal, bg.blend(palette.control_hover)) >= 4.5);
+            for accent in Accent::ALL {
+                accent.apply(window.context());
+                let selection = bg.blend(crate::ide::panels::selection_fill(window.context()));
+                let ink = role.color(theme, true);
+                assert!(
+                    contrast(ink, selection) >= 4.5,
+                    "{theme:?} {accent:?} {ink:?} on {selection:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("folded")).unwrap();
@@ -1451,7 +1525,8 @@ fn file_indicators_follow_visible_rows_and_clear_when_git_is_unavailable() {
         let widgets = draw(&mut explorer);
         find(&widgets, "clean");
         find(&widgets, "a.rs · Index: A · Working tree: M");
-        find(&widgets, "folded · Untracked");
+        find(&widgets, "folded");
+        find(&widgets, &tree.root().name().to_string_lossy());
         assert!(explorer.git.files && !explorer.git.visible);
     }
     explorer.git.replace(Err(app_git::Error::NoRepository));
