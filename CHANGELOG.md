@@ -8,7 +8,7 @@
 ---
 ## [0.0.5] - 2027-01-01
 
-### Open a project, edit code and push changes from Chawpick
+### Open a project, edit code and push changes from Chawpick (Alpha)
 
 - **Projects** — Drop a folder onto the welcome screen or reopen a recent project. Create, rename, copy and move files in the explorer.
 - **Code editor** — Work across tabs with syntax highlighting, breadcrumbs and a minimap. Recover unsaved drafts when you reopen a project.
