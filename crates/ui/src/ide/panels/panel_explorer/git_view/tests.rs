@@ -654,34 +654,38 @@ fn long_changes_and_history_scroll_independently_with_a_multiline_draft() {
 }
 
 #[test]
-fn clean_checkout_can_review_push_without_creating_another_commit() {
+fn clean_checkout_can_push_without_creating_another_commit() {
     use app_window::test_support::pointer;
     let (_dir, project, mut view) = project();
     let mut icons = Default::default();
-    let window = Window::new(vec2(300., 520.), 1., 1.);
     for lang in Language::ALL {
+        let window = Window::new(vec2(300., 520.), 1., 1.);
         let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
         data.branch = None;
         view.replace(Ok(data));
         let detached = window.frame(vec![], |ui| view.show(ui, lang, project.tree(), &mut icons));
         crate::test_support::find(&detached, lang.text(Text::GitChooseBranch));
-        assert!(!detached.iter().any(|w| w.text == lang.text(Text::GitReviewPush)));
+        assert!(!detached.iter().any(|w| w.text == lang.text(Text::GitSend)));
         let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
         data.branch = Some("topic".into());
         view.replace(Ok(data));
         let mut draw = |events| window.frame(events, |ui| view.show(ui, lang, project.tree(), &mut icons));
-        let pos = crate::test_support::find(&draw(vec![]), lang.text(Text::GitReviewPush))
+        let widgets = draw(vec![]);
+        assert!(
+            !widgets
+                .iter()
+                .any(|w| w.text == lang.text(Text::GitAddRemote) || w.text == lang.text(Text::GitCommit))
+        );
+        let pos = crate::test_support::find(&widgets, lang.text(Text::GitSend))
             .rect
             .center();
         for down in [true, false] {
             draw(pointer(pos, Some(down)));
         }
         let Some(Action::Remote(job)) = view.take_action(|_| false) else {
-            panic!("expected options")
+            panic!("expected active push for {lang:?}")
         };
-        assert!(
-            matches!(*job, app_git::remotes::Job::Options(target) if target.source.name == "topic" && target.operation == Operation::Push)
-        );
+        assert!(matches!(*job, Job::PushActive));
         assert!(view.take_action(|_| false).is_none());
         assert!(window.context().memory(|m| m.focused().is_none()));
     }

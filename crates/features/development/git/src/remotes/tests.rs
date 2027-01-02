@@ -380,23 +380,29 @@ impl ReadGit for Publication {
     fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
         let sent = self.server.writes.borrow().iter().any(|args| args[0] == "-c");
         match args[0] {
+            "remote" if args.len() == 1 && self.scenario == "missing" => Ok(Vec::new()),
+            "remote" if args.len() == 1 && self.scenario == "single" => Ok(b"team\n".to_vec()),
             "for-each-ref" => {
                 let configured = self.server.writes.borrow().iter().any(|args| args[0] == "branch");
-                let upstream = if configured || self.scenario == "tracked" {
+                let upstream = if configured
+                    || matches!(
+                        self.scenario,
+                        "tracked" | "ahead" | "blocked-history" | "denied" | "interrupted"
+                    ) {
                     "team\0refs/heads/topic"
                 } else {
                     "\0"
                 };
                 Ok(format!("refs/heads/topic\0{}\0{upstream}\n", "b".repeat(40)).into_bytes())
             }
-            "ls-remote" if self.scenario == "auth" => Err(Error::Failed),
+            "ls-remote" if matches!(self.scenario, "auth" | "denied") => Err(Error::Failed),
             "ls-remote" if sent || self.scenario == "tracked" => {
                 Ok(format!("{}\t{}\n", "b".repeat(40), args[3]).into_bytes())
             }
-            "merge-base" if self.scenario == "diverged" => Err(Error::Failed),
+            "merge-base" if matches!(self.scenario, "diverged" | "blocked-history") => Err(Error::Failed),
             "merge-base" if sent || self.scenario == "tracked" => Ok("b".repeat(40).into_bytes()),
             "rev-list" if sent || self.scenario == "tracked" => Ok(b"0\n".to_vec()),
-            "-c" if self.scenario == "timeout" => {
+            "-c" if matches!(self.scenario, "timeout" | "interrupted") => {
                 self.server.read(root, args)?;
                 Err(Error::TimedOut)
             }
@@ -455,5 +461,63 @@ fn interrupted_push_is_reviewed_again_without_resending_the_commit() {
             }
         }
         assert!(git.server.writes.borrow().is_empty());
+    }
+}
+
+#[test]
+fn direct_push_uses_the_active_upstream_or_only_remote_and_never_guesses_between_remotes() {
+    for scenario in [
+        "ahead",
+        "single",
+        "multiple",
+        "missing",
+        "tracked",
+        "blocked-history",
+        "denied",
+        "interrupted",
+        "changed",
+    ] {
+        let git = Publication {
+            server: Server {
+                existing: scenario != "single",
+                ..Default::default()
+            },
+            scenario,
+        };
+        let snapshot = || {
+            let mut data = sample();
+            data.head = Some("b".repeat(40));
+            if !matches!(scenario, "single" | "missing" | "multiple") {
+                data.upstream = Some("team/topic".into());
+            }
+            data
+        };
+        let result = push_active(&git, &snapshot(), || Ok(snapshot()));
+        let writes = git.server.writes.borrow();
+        match scenario {
+            "ahead" | "single" => {
+                assert!(matches!(result, Ok(Reply::Pushed)));
+                assert_eq!(writes.len(), if scenario == "single" { 2 } else { 1 });
+                assert_eq!(writes[0][2], "push");
+                assert_eq!(writes[0][writes[0].len() - 2], "team");
+                assert_eq!(
+                    writes[0].last().unwrap(),
+                    &format!("{}:refs/heads/topic", "b".repeat(40))
+                );
+                continue;
+            }
+            "interrupted" => {
+                assert!(matches!(result, Ok(Reply::PushUnknown)));
+                assert_eq!(writes.len(), 1);
+                continue;
+            }
+            "multiple" => assert!(matches!(result, Ok(Reply::Options(_)))),
+            "missing" => assert!(matches!(result, Ok(Reply::Names(..)))),
+            "tracked" => assert!(matches!(result, Ok(Reply::UpToDate))),
+            "blocked-history" => assert!(matches!(result, Err(Error::Diverged))),
+            "denied" => assert!(matches!(result, Err(Error::Failed))),
+            _ => assert!(matches!(result, Err(Error::Destination))),
+        }
+        assert!(writes.is_empty());
     }
 }

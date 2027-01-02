@@ -318,6 +318,7 @@ impl Ide {
                 .prepare_drop(frame, ui.ctx(), drop_blocked, motion);
             self.panels.explorer_anchor = triggers.panel_left;
             self.panels.animate_grips = motion == MotionPreference::Normal;
+            self.git().animate_push = motion == MotionPreference::Normal;
             self.panels.explorer.search.todo.animate = motion == MotionPreference::Normal;
             let editor = EditorView {
                 controls: Some(&preferences.controls),
@@ -499,7 +500,15 @@ impl Ide {
                     };
                     self.select_mode(ctx, target);
                 }
-                Binding::Explorer(tab) => self.panels.select_explorer(tab),
+                Binding::Explorer(tab) => {
+                    if tab == app_preferences::ExplorerTab::SourceControl
+                        && matches!(self.git().status, Some(Ok(_)))
+                        && let Some(id) = ctx.memory(|m| m.focused())
+                    {
+                        ctx.memory_mut(|m| m.surrender_focus(id));
+                    }
+                    self.panels.select_explorer(tab);
+                }
                 Binding::Panel(app_preferences::Panel::Bottom)
                     if self.panels.visibility.bottom && self.workspace.editor_focused(ctx) =>
                 {

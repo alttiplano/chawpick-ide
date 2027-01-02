@@ -65,7 +65,7 @@ impl Shortcuts {
                 else {
                     return true;
                 };
-                if !message && matches!(action, GitCommand::Commit | GitCommand::ReviewPush) {
+                if !message && action == GitCommand::Commit {
                     // egui otherwise activates the focused button even with modified Enter.
                     return key.key != Shortcut::ENTER;
                 }
@@ -145,7 +145,7 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn push_chord_only_reviews_once_inside_the_message() {
+fn push_chord_only_fires_once_in_the_active_panel() {
     use crate::test_support::Window;
     use eframe::egui::{Key, Modifiers};
     let w = Window::new(eframe::egui::vec2(320., 220.), 1., 1.);

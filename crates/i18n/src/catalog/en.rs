@@ -163,7 +163,8 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitPanelShortcuts => "Source Control only",
         Text::GitFocusMessage => "Focus commit message",
         Text::GitLocalCommit => "Create local commit",
-        Text::GitReviewPush => "Review push…",
+        Text::GitReviewPush => "Push current branch",
+        Text::GitPushing => "Pushing…",
         Text::GitResetShortcut => "Git Reset…",
         Text::GitResetTitle => "Discard all tracked changes in {repository}?",
         Text::GitResetWarning => {

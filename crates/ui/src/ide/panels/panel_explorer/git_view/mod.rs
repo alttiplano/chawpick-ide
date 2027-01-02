@@ -8,12 +8,8 @@ mod shortcut;
 use super::project_view::{Indicators, Mark};
 use crate::ide::components::branch_picker::Picker;
 use crate::ide::file_icons;
-use app_git::{
-    Action, Error, Snapshot,
-    remotes::{Operation, Target},
-};
+use app_git::{Action, Error, Snapshot, remotes::Job};
 use app_i18n::{Language, Text};
-use app_preferences::GitCommand;
 use app_project::Tree;
 use eframe::egui::{self, Label, Ui};
 use std::sync::Arc;
@@ -60,6 +56,8 @@ pub(crate) struct GitView {
     pub partial_watch: bool,
     pub status: Option<Result<Arc<Snapshot>, Error>>,
     pub busy: bool,
+    pub pushing: bool,
+    pub(in crate::ide) animate_push: bool,
     pub cancel: bool,
     pub notice: Option<Text>,
     batch: Option<BatchWarning>,
@@ -95,6 +93,7 @@ impl GitView {
 
     pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
         self.busy = true;
+        self.pushing = matches!(action, Action::Remote(job) if matches!(**job, Job::PushActive));
         self.picker.busy = true;
         self.changes.feedback = None;
         if matches!(
@@ -325,7 +324,11 @@ impl GitView {
         }
         let updating_index = self.updating_index();
         let blocking = self.busy && !updating_index;
-        if blocking {
+        if self.pushing {
+            if self.shortcuts.active && !self.shortcuts.blocked {
+                self.cancel |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            }
+        } else if blocking {
             ui.horizontal_wrapped(|ui| {
                 if self.picker.setup.applying {
                     ui.label(language.text(Text::GitSetupBusy));
@@ -405,55 +408,38 @@ impl GitView {
                 .show(ui, language, data, icons, self.partial_watch, command);
             self.refresh |= std::mem::take(&mut self.changes.refresh);
             self.cancel |= std::mem::take(&mut self.changes.cancel);
-            self.composer.commit_key = self.shortcuts.keys[GitCommand::Commit as usize];
-            if let Some(message) = self.composer.show(
-                ui,
-                language,
-                id,
-                !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
-                    && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
-                    && !data.operation_pending
-                    && self.changes.has_staged()
-                    && !self.changes.conflicts,
-                updating_index,
-                command,
-            ) {
-                self.commit = Some(message);
-                self.publish_after = if self.composer.publish {
-                    data.branch.clone()
-                } else {
-                    None
-                };
-            }
-            if data.head.is_some() {
-                if data.branch.is_none() {
-                    ui.label(language.text(Text::GitChooseBranch));
-                } else {
-                    let push = ui.add_enabled(
-                        !self.busy && !data.operation_pending,
-                        egui::Button::new(language.text(Text::GitReviewPush))
-                            .min_size(egui::vec2(ui.available_width(), 26.)),
-                    );
-                    if push.clicked_by(egui::PointerButton::Primary) {
-                        push.surrender_focus();
-                    }
-                    if push.enabled()
-                        && self.commit.is_none()
-                        && (push.clicked() || command == Some(GitCommand::ReviewPush))
-                        && let Some(target) = Target::active(data, Operation::Push)
-                    {
-                        self.picker.remote.begin(target);
-                    }
+            let valid = !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
+                && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
+                && !data.operation_pending
+                && !self.changes.conflicts;
+            let primary = if self.pushing {
+                commit::Primary::Sending {
+                    animate: self.animate_push,
                 }
-            }
-            let add = ui
-                .add_enabled(!self.busy, egui::Button::new(language.text(Text::GitAddRemote)))
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if add.clicked() {
-                if add.clicked_by(egui::PointerButton::Primary) {
-                    add.surrender_focus();
+            } else if valid
+                && !self.changes.has_staged()
+                && data.branch.is_some()
+                && data.head.is_some()
+                && data.ahead_behind.is_none_or(|(ahead, _)| ahead > 0)
+            {
+                commit::Primary::Push
+            } else {
+                commit::Primary::Commit {
+                    allowed: valid && self.changes.has_staged(),
                 }
-                self.picker.remote.configure();
+            };
+            self.composer.primary_key = self.shortcuts.keys[primary.command() as usize];
+            match self.composer.show(ui, language, id, primary, updating_index, command) {
+                Some(commit::Intent::Commit(message, publish)) => {
+                    self.commit = Some(message);
+                    self.publish_after = if publish { data.branch.clone() } else { None };
+                }
+                Some(commit::Intent::Push) => self.picker.remote.job = Some(Job::PushActive),
+                Some(commit::Intent::AddRemote) => self.picker.remote.configure(),
+                None => {}
+            }
+            if data.head.is_some() && data.branch.is_none() {
+                ui.label(language.text(Text::GitChooseBranch));
             }
         });
     }

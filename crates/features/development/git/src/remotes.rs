@@ -46,6 +46,7 @@ pub struct Options {
 
 #[derive(PartialEq, Eq)]
 pub enum Job {
+    PushActive,
     List,
     Add(Addition),
     Fetch(Branch, crate::Upstream),
@@ -63,6 +64,7 @@ pub enum Reply {
     Pulled,
     Reviewed(Review),
     Pushed,
+    UpToDate,
     PushFailed,
     PushUnknown,
     Tracked,
@@ -141,6 +143,12 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
     }
     let git = Git::new(project, cancelled)?;
     match job {
+        Job::PushActive => {
+            if review.upstream != data.upstream {
+                return Err(Error::Destination);
+            }
+            push_active(&git, &data, read)
+        }
         Job::Add(plan) => plan.save(&git, &data.repository).map(Reply::Added),
         Job::List => names(&git, &data.repository.root).map(|names| Reply::Names(data.repository, names)),
         Job::Fetch(branch, upstream) => fetch(&git, &data, &branch, &upstream),
@@ -161,6 +169,30 @@ pub fn execute(project: &Path, review: &Snapshot, job: Job, cancelled: &dyn Fn()
             )
         }
     }
+}
+
+fn push_active(git: &impl ReadGit, data: &Snapshot, read: impl Fn() -> Result<Snapshot>) -> Result<Reply> {
+    let target = Target::active(data, Operation::Push).ok_or(Error::Changed)?;
+    if blocked(data) {
+        return Err(Error::Changed);
+    }
+    let choice = options(git, data, target)?;
+    if !choice.tracked && (data.upstream.is_some() || !choice.upstream.0.is_empty()) {
+        return Err(Error::Destination);
+    }
+    if choice.remotes.is_empty() {
+        return Ok(Reply::Names(data.repository.clone(), choice.remotes));
+    }
+    if choice.remote.is_empty() {
+        return Ok(Reply::Options(choice));
+    }
+    let plan = prepare(git, data, choice)?;
+    if plan.already_published() && plan.choice.tracked {
+        return Ok(Reply::UpToDate);
+    }
+    // No interactive pause here. The final local checks and exact remote lease
+    // protect the same commit without a second network round trip.
+    apply_review(git, data, plan, read)
 }
 
 fn fetch(git: &impl ReadGit, data: &Snapshot, branch: &Branch, expected: &crate::Upstream) -> Result<Reply> {
@@ -361,6 +393,15 @@ fn confirm(git: &impl ReadGit, data: &Snapshot, plan: Review, read: impl Fn() ->
     if prepare(git, data, plan.choice.clone())? != plan {
         return Err(Error::Destination);
     }
+    apply_review(git, data, plan, read)
+}
+
+fn apply_review(
+    git: &impl ReadGit,
+    data: &Snapshot,
+    plan: Review,
+    read: impl Fn() -> Result<Snapshot>,
+) -> Result<Reply> {
     let now = read()?;
     if !now.matches_review(data) || blocked(&now) {
         return Err(Error::Changed);

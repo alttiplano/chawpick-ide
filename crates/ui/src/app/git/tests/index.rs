@@ -232,7 +232,7 @@ fn other_writes_still_offer_immediate_cancellation() {
 }
 
 #[test]
-fn manual_commit_keeps_draft_on_failure_and_push_retry_only_requests_options() {
+fn manual_commit_preserves_failed_draft_and_push_retry_never_repeats_commit() {
     use app_git::{Action, remotes::Job};
     use app_preferences::{Binding, Controls, GitCommand};
     use app_window::test_support::PRIMARY_MODIFIER;
@@ -311,10 +311,23 @@ fn manual_commit_keeps_draft_on_failure_and_push_retry_only_requests_options() {
     for _ in 0..2 {
         draw(&mut ide, enter(PRIMARY_MODIFIER | Modifiers::ALT));
         let Some(Action::Remote(job)) = ide.git().take_action(|_| false) else {
-            panic!("expected push options")
+            panic!("expected push")
         };
-        assert!(matches!(*job,Job::Options(target) if target.operation == app_git::remotes::Operation::Push));
-        ide.git().picker.remote.finish(Err(Error::Failed));
+        assert!(matches!(*job, Job::PushActive));
+        ide.git().begin_write(window.context(), &Action::Remote(job));
+        let during = draw(&mut ide, enter(PRIMARY_MODIFIER | Modifiers::ALT));
+        find(&during, "Pushing…");
+        assert!(ide.git().take_action(|_| false).is_none());
+        let (tx, rx) = mpsc::sync_channel(1);
+        coordinator.writing = Some(rx);
+        tx.send(Completion {
+            remote: Some(Err(Error::Failed)),
+            ..reply(root, false, Ok(()))
+        })
+        .unwrap();
+        coordinator.bind(ide.git(), project.tree());
+        assert_eq!(ide.git().notice, Some(Text::GitRemoteError));
+        assert!(!ide.git().pushing);
         assert!(ide.git().take_action(|_| false).is_none());
     }
 }

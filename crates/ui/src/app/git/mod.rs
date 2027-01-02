@@ -129,6 +129,7 @@ impl Coordinator {
                 },
             };
             self.writing = None;
+            let pushing = std::mem::take(&mut view.pushing);
             let initialized = view.finish_initialization(result.outcome);
             view.receive(result.status);
             view.busy = false;
@@ -185,7 +186,11 @@ impl Coordinator {
                 ) {
                     view.picker.rows = None;
                 }
-                view.picker.remote.finish(reply);
+                if pushing {
+                    view.notice = view.picker.remote.finish_push(reply);
+                } else {
+                    view.picker.remote.finish(reply);
+                }
                 self.reconcile = std::mem::take(&mut self.switching);
                 view.refresh = true;
                 return;
@@ -419,6 +424,12 @@ impl Coordinator {
         } else {
             view.busy = false;
             view.picker.busy = false;
+            if std::mem::take(&mut view.pushing) {
+                view.notice = Some(Text::GitRemoteError);
+                view.refresh = true;
+                ctx.request_repaint();
+                return;
+            }
             if remote {
                 view.picker.remote.block(Text::GitRemoteError);
             }

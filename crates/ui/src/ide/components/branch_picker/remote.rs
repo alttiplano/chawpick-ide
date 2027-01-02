@@ -41,6 +41,18 @@ impl Remote {
             ..Default::default()
         };
     }
+    pub fn finish_push(&mut self, result: Result<Reply, Error>) -> Option<Text> {
+        // A missing or ambiguous destination still needs user input.
+        *self = Self {
+            configuring: matches!(result, Ok(Reply::Names(..))),
+            preferred: self.preferred.take(),
+            waiting: true,
+            ..Default::default()
+        };
+        self.finish(result);
+        self.message.take()
+    }
+
     pub fn finish(&mut self, result: Result<Reply, Error>) {
         // The coordinator still refreshes repository status after cancellation.
         if std::mem::take(&mut self.dismissed_configuration) {
@@ -80,6 +92,7 @@ impl Remote {
                 self.message = Some(Text::GitDeleted);
                 self.options = None;
             }
+            Ok(Reply::UpToDate) => self.message = Some(Text::GitUpToDate),
             Ok(Reply::PushFailed) => self.message = Some(Text::GitPushFailed),
             Ok(Reply::PushUnknown) => self.message = Some(Text::GitPushUnknown),
             Ok(reply @ (Reply::Pushed | Reply::Tracked)) => {

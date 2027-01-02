@@ -587,3 +587,103 @@ fn panel_shortcuts_respect_focus_and_batch_review() {
     draw(&mut ide, alt(Key::Num2));
     assert!(!window.context().text_edit_focused());
 }
+
+#[test]
+fn editor_to_stage_message_commit_and_direct_push_by_keyboard() {
+    use app_git::{Action, remotes::Job};
+    use app_window::test_support::PRIMARY_MODIFIER;
+    let (_dir, project) = active_project();
+    let root = project.tree().unwrap().root_path();
+    let path = root.join("file.rs");
+    std::fs::write(&path, "code").unwrap();
+    let mut documents = app_editor::Session::default();
+    documents.open(
+        path.clone(),
+        app_editor::Buffer::build(["code"], false, || false).unwrap(),
+        app_project::inspect(&path).unwrap().unwrap(),
+    );
+    let status = |staged: bool, ahead: u64| Snapshot {
+        repository: Repository {
+            root: root.into(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+        },
+        branch: Some("main".into()),
+        head: Some(if ahead == 0 { "abc" } else { "def" }.into()),
+        upstream: Some("origin/main".into()),
+        ahead_behind: Some((ahead, 0)),
+        operation_pending: false,
+        changes: if ahead > 0 {
+            vec![]
+        } else {
+            vec![Change {
+                index: if staged { 'M' } else { '.' },
+                worktree: if staged { '.' } else { 'M' },
+                path: "file.rs".into(),
+                index_entry: vec![],
+                original: None,
+                conflict: false,
+            }]
+        },
+    };
+    let key = |key, modifiers| {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    };
+    let mut ide = Ide::default();
+    let window = Window::new(crate::INITIAL_SIZE, 1., 1.);
+    let controls = Controls::default();
+    let mut focus = true;
+    let mut draw = |ide: &mut Ide, events| {
+        window.frame(events, |ui| {
+            ide.handle_shortcuts(ui.ctx(), &controls, &mut Default::default());
+            ide.show_workspace(
+                ui,
+                Language::English,
+                &project,
+                EditorView {
+                    documents: Some(&mut documents),
+                    controls: Some(&controls),
+                    focus: std::mem::take(&mut focus),
+                    code_size: 14,
+                    ..Default::default()
+                },
+            );
+        })
+    };
+    ide.git().replace(Ok(status(false, 0)));
+    draw(&mut ide, vec![]);
+    assert!(ide.workspace.editor_focused(window.context()));
+    draw(&mut ide, key(Key::Num2, PRIMARY_MODIFIER));
+    draw(&mut ide, key(Key::Num1, Modifiers::ALT));
+    assert!(matches!(ide.git().take_action(|_| false), Some(Action::StageAll)));
+    ide.git().replace(Ok(status(true, 0)));
+    draw(&mut ide, key(Key::Num2, Modifiers::ALT));
+    draw(&mut ide, vec![Event::Text("🌱 Test".into())]);
+    draw(&mut ide, key(Key::Enter, Modifiers::ALT));
+    let commit = ide.git().take_action(|_| false).unwrap();
+    assert!(matches!(&commit, Action::Commit(text) if text == "🌱 Test"));
+    ide.git().begin_write(window.context(), &commit);
+    draw(&mut ide, vec![]);
+    ide.git().replace(Ok(status(false, 1)));
+    ide.git().committed();
+    ide.git().busy = false;
+    let ready = draw(&mut ide, vec![]);
+    find(&ready, "Push commits");
+    let send = || key(Key::Enter, PRIMARY_MODIFIER | Modifiers::ALT);
+    draw(&mut ide, send());
+    let push = ide.git().take_action(|_| false).unwrap();
+    assert!(matches!(&push, Action::Remote(job) if matches!(**job, Job::PushActive)));
+    ide.git().begin_write(window.context(), &push);
+    ide.git().animate_push = true;
+    let sending = draw(&mut ide, send());
+    find(&sending, "Pushing…");
+    assert!(ide.git().take_action(|_| false).is_none());
+}

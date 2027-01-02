@@ -175,6 +175,7 @@ texts! {
     GitFocusMessage,
     GitLocalCommit,
     GitReviewPush,
+    GitPushing,
     GitResetShortcut,
     GitResetTitle,
     GitResetWarning,
