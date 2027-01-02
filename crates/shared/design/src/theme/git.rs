@@ -1,3 +1,4 @@
+use super::Accent;
 use egui::{Color32, Theme};
 
 #[derive(Clone, Copy)]
@@ -23,5 +24,15 @@ impl GitColor {
         };
         let rgb = if selected { on_selection } else { normal };
         Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+}
+
+pub fn staged_git_color(theme: Theme, accent: Accent) -> Color32 {
+    if accent != Accent::Orange {
+        return GitColor::Modified.color(theme, false);
+    }
+    match theme {
+        Theme::Dark => Color32::from_rgb(0xD9, 0x98, 0x12),
+        Theme::Light => Color32::from_rgb(0x81, 0x59, 0x00),
     }
 }

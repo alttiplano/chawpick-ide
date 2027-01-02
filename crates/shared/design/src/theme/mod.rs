@@ -5,7 +5,7 @@ pub mod syntax;
 
 pub use accent::Accent;
 use egui::{Color32, Theme, Vec2, vec2};
-pub use git::GitColor;
+pub use git::{GitColor, staged_git_color};
 
 pub struct Palette {
     pub background: Color32,

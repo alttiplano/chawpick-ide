@@ -315,10 +315,7 @@ impl Coordinator {
         self.group.cancel();
         self.pending = None;
         self.deadline = None;
-        let index = match &action {
-            app_git::Action::Stage(i) | app_git::Action::Unstage(i) => Some(*i),
-            _ => None,
-        };
+        view.begin_write(ctx, &action);
         if self
             .writes
             .submit(move |token| {
@@ -356,12 +353,13 @@ impl Coordinator {
         {
             self.switching = switching;
             self.writing = Some(rx);
-            view.begin_write(ctx, index);
         } else {
+            view.busy = false;
+            view.picker.busy = false;
             if remote {
                 view.picker.remote.block(Text::GitRemoteError);
             }
-            if index.is_some() {
+            if view.updating_index() {
                 view.finish_index(Err(Error::Failed));
             } else if reset || reviewing {
                 view.reset_notice(Text::GitResetUnavailable);

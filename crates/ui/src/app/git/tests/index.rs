@@ -104,7 +104,12 @@ fn index_layout_while_waiting_for_a_reply() {
         let focus = window.context().memory(|m| m.focused()).unwrap();
         let (tx, rx) = mpsc::sync_channel(1);
         coordinator.writing = Some(rx);
-        ide.git().begin_write(window.context(), Some(0));
+        let action = if staged {
+            app_git::Action::Unstage(0)
+        } else {
+            app_git::Action::Stage(0)
+        };
+        ide.git().begin_write(window.context(), &action);
         coordinator.bind(ide.git(), Some(tree));
         let during = draw(&mut ide, vec![]);
         assert!(!during.iter().any(|w| w.text == "Updating Git…" || w.text == "Cancel"));
@@ -146,7 +151,13 @@ fn index_layout_while_waiting_for_a_reply() {
         tx.send(reply(root, actual, outcome)).unwrap();
         coordinator.bind(ide.git(), Some(tree));
         let after = draw(&mut ide, vec![]);
-        assert_eq!(positions(&after), before, "{outcome:?}");
+        if actual == staged {
+            assert_eq!(positions(&after), before, "{outcome:?}");
+        } else {
+            let settled = positions(&after);
+            assert_eq!(positions(&draw(&mut ide, vec![])), settled);
+            assert_eq!(after.iter().any(|w| w.text == "Staged Changes"), actual);
+        }
         assert!(!ide.git().updating_index() && !ide.git().busy);
         assert_eq!(
             ide.git().status.as_ref().unwrap().as_ref().unwrap().changes[0].staged(),
@@ -157,14 +168,16 @@ fn index_layout_while_waiting_for_a_reply() {
         }
         if outcome == Err(Error::Failed) {
             find(&after, Language::English.text(Text::GitIndexError));
+            let row = find(&after, "a.rs").rect;
             let check = after
                 .iter()
-                .find(|w| w.role == egui::Role::CheckBox)
+                .find(|w| w.role == egui::Role::CheckBox && w.rect.y_range().contains(row.center().y))
                 .unwrap()
                 .rect
                 .center();
             for down in [true, false] {
-                draw(&mut ide, pointer(check, Some(down)));
+                let widgets = draw(&mut ide, pointer(check, Some(down)));
+                assert_eq!(find(&widgets, "a.rs").rect, row);
             }
             assert!(matches!(
                 ide.git().take_action(|_| false),
@@ -188,7 +201,7 @@ fn late_index_reply_cannot_replace_a_different_project() {
     view.replace(Ok(snapshot(a.path(), false)));
     let (tx, rx) = mpsc::sync_channel(1);
     coordinator.writing = Some(rx);
-    view.begin_write(&egui::Context::default(), Some(0));
+    view.begin_write(&egui::Context::default(), &app_git::Action::Stage(0));
     tx.send(reply(a.path(), true, Ok(()))).unwrap();
     coordinator.bind(&mut view, second.tree());
     assert!(view.status.is_none() && !view.busy && !view.updating_index());
@@ -216,7 +229,8 @@ fn other_writes_still_offer_immediate_cancellation() {
     for down in [true, false] {
         draw(&mut ide, pointer(tab, Some(down)));
     }
-    ide.git().begin_write(window.context(), None);
+    ide.git()
+        .begin_write(window.context(), &app_git::Action::Commit("Draft".into()));
     let widgets = draw(&mut ide, vec![]);
     find(&widgets, "Updating Git…");
     find(&widgets, "Cancel");

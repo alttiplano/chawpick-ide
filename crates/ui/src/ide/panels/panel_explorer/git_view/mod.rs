@@ -56,12 +56,12 @@ pub(crate) struct GitView {
 }
 
 impl GitView {
-    pub(crate) fn begin_write(&mut self, ctx: &egui::Context, index: Option<usize>) {
+    pub(crate) fn begin_write(&mut self, ctx: &egui::Context, action: &Action) {
         self.busy = true;
         self.picker.busy = true;
         self.changes.feedback = None;
-        if let Some(slot) = index {
-            self.changes.begin_index(ctx, slot);
+        if matches!(action, Action::Stage(_) | Action::Unstage(_)) {
+            self.changes.begin_index(ctx, action);
         } else {
             self.notice = None;
         }
@@ -291,7 +291,7 @@ impl GitView {
                         !matches!(self.notice, Some(Text::GitChanged | Text::GitUnknown))
                             && !matches!(self.changes.feedback, Some(Text::GitChanged | Text::GitUnknown))
                             && !data.operation_pending
-                            && self.changes.staged > 0
+                            && self.changes.has_staged()
                             && !self.changes.conflicts,
                         updating_index,
                     ) {

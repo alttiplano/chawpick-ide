@@ -205,7 +205,8 @@ fn git_panel_load_retry_empty_and_changes() {
         find(&widgets, "file-0");
         let button = find(&widgets, language.text(Text::GitCommit));
         assert!(window.screen().contains(button.rect.center()), "{:?}", button.rect);
-        assert!(widgets.iter().any(|w| w.text == "MM"));
+        find(&widgets, "M");
+        find(&widgets, language.text(Text::GitStagedChanges));
         assert!(!widgets.iter().any(|w| w.text == "file-499"));
     }
 }

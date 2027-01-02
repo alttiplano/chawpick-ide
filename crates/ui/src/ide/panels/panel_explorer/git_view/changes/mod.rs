@@ -1,20 +1,15 @@
+mod sections;
 use super::{display_path, file_icons};
 use app_design::theme::{Accent, Palette};
 use app_git::{Action, Change, Snapshot};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
-
-enum Row {
-    Folder(PathBuf),
-    File(usize),
-}
+use sections::{Group, Row, Section};
+use std::path::Path;
 
 pub(super) struct Pending {
     slot: usize,
+    section: Section,
     show_at: f64,
 }
 
@@ -23,9 +18,9 @@ pub(super) struct Changes {
     pub(super) intent: Option<Action>,
     pub(super) prompt: Option<usize>,
     tree: bool,
-    folded: HashSet<PathBuf>,
-    rows: Vec<Row>,
-    pub(super) staged: usize,
+    staged: Group,
+    changes: Group,
+    built: bool,
     pub(super) conflicts: bool,
     textures: [Option<egui::TextureHandle>; 2],
     refresh_icon: Option<egui::TextureHandle>,
@@ -39,52 +34,50 @@ pub(super) struct Changes {
 impl Changes {
     pub(super) const SWITCH_WIDTH: f32 = 70.;
 
-    pub(super) fn begin_index(&mut self, ctx: &egui::Context, slot: usize) {
+    pub(super) fn has_staged(&self) -> bool {
+        self.staged.count > 0
+    }
+
+    pub(super) fn begin_index(&mut self, ctx: &egui::Context, action: &Action) {
+        let (slot, section) = match *action {
+            Action::Stage(slot) => (slot, Section::Changes),
+            Action::Unstage(slot) => (slot, Section::Staged),
+            _ => return,
+        };
         self.pending = Some(Pending {
             slot,
+            section,
             show_at: ctx.input(|i| i.time) + 0.25,
         });
     }
 
-    fn slow_index(&self, ui: &Ui) -> Option<usize> {
+    fn slow_index(&self, ui: &Ui) -> Option<(Section, usize)> {
         let pending = self.pending.as_ref()?;
         let remaining = pending.show_at - ui.input(|i| i.time);
         if remaining > 0. {
             ui.ctx().request_repaint_after_secs(remaining as f32);
             return None;
         }
-        Some(pending.slot)
+        Some((pending.section, pending.slot))
     }
 
     pub(super) fn invalidate(&mut self) {
-        self.rows.clear();
+        self.built = false;
+        self.staged.rows.clear();
+        self.changes.rows.clear();
     }
 
     fn rebuild(&mut self, files: &[Change]) {
-        self.invalidate();
         self.conflicts = files.iter().any(|c| c.conflict);
-        self.staged = files.iter().filter(|c| c.staged()).count();
-        let mut order: Vec<_> = (0..files.len()).collect();
-        if !self.tree {
-            order.sort_by_key(|&i| files[i].path.file_name());
-            self.rows.extend(order.into_iter().map(Row::File));
-            return;
-        }
-        order.sort_by_key(|&i| &files[i].path);
-        let mut seen = HashSet::new();
-        let mut ancestors = Vec::new();
-        'file: for i in order {
-            ancestors.clear();
-            ancestors.extend(files[i].path.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()));
-            for &parent in ancestors.iter().rev() {
-                if seen.insert(parent) {
-                    self.rows.push(Row::Folder(parent.to_owned()));
-                }
-                if self.folded.contains(parent) {
-                    continue 'file;
-                }
-            }
-            self.rows.push(Row::File(i));
+        self.staged.rebuild(files, Section::Staged, self.tree);
+        self.changes.rebuild(files, Section::Changes, self.tree);
+        self.built = true;
+    }
+
+    fn group(&mut self, section: Section) -> &mut Group {
+        match section {
+            Section::Staged => &mut self.staged,
+            Section::Changes => &mut self.changes,
         }
     }
 
@@ -155,79 +148,94 @@ impl Changes {
         }
     }
 
-    fn index_status(&mut self, ui: &mut Ui, lang: Language, slow: bool) {
-        let action = if slow { Text::Cancel } else { Text::Continue };
-        let message = lang.text(self.feedback.unwrap_or(Text::GitBusy));
+    fn refresh_button(&mut self, ui: &mut Ui, lang: Language) {
+        let label = lang.text(Text::RefreshExplorer);
         let button = ui
-            .push_id(slow, |ui| {
-                ui.add(egui::Button::new(lang.text(action)).min_size(vec2(0., 22.)))
-                    .on_hover_text(message)
-            })
-            .inner;
+            .add_enabled(
+                self.pending.is_none(),
+                egui::Button::new("").min_size(vec2(22., 22.)).frame(false),
+            )
+            .on_hover_text(label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
+        let palette = Palette::of(ui.ctx());
+        let tint = if button.hovered() || button.has_focus() {
+            palette.foreground
+        } else {
+            palette.muted
+        };
+        crate::ide::svg::paint_icon(
+            ui,
+            &mut self.refresh_icon,
+            app_assets::icon!("layout/status-bar/git-refresh.svg"),
+            16.,
+            egui::Rect::from_center_size(button.rect.center(), vec2(15., 15.)),
+            tint,
+        );
         if button.clicked_by(egui::PointerButton::Primary) {
             button.surrender_focus();
         }
-        if button.clicked() {
-            self.cancel |= slow;
-            self.feedback = None;
-        }
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add(Label::new(RichText::new(lang.text(Text::GitChanges)).strong()).truncate());
-            let color = if slow {
-                Palette::of(ui.ctx()).muted
-            } else {
-                Palette::of(ui.ctx()).danger
-            };
-            ui.add(Label::new(RichText::new(message).color(color)).truncate())
-                .on_hover_text(message);
-        });
+        self.refresh |= button.clicked();
     }
 
-    fn header(&mut self, ui: &mut Ui, lang: Language, files: &[Change], slow: bool) {
+    fn header(&mut self, ui: &mut Ui, lang: Language, section: Section, slow: bool) {
+        let group = self.group(section);
+        let count = group.count;
+        let collapsed = group.collapsed;
+        let title = lang.text(match section {
+            Section::Staged => Text::GitStagedChanges,
+            Section::Changes => Text::GitChanges,
+        });
+        let feedback = self.feedback.filter(|_| section == Section::Changes);
         ui.horizontal(|ui| {
+            ui.set_min_height(22.);
             ui.spacing_mut().item_spacing.x = 3.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if slow || self.feedback.is_some() {
-                    self.index_status(ui, lang, slow);
-                    return;
-                }
-                let label = lang.text(Text::RefreshExplorer);
-                let button = ui
-                    .add_enabled(
-                        self.pending.is_none(),
-                        egui::Button::new("").min_size(vec2(22., 22.)).frame(false),
-                    )
-                    .on_hover_text(label)
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
-                let palette = Palette::of(ui.ctx());
-                let tint = if button.hovered() || button.has_focus() {
-                    palette.foreground
+                ui.label(RichText::new(format!("({count})")).color(Palette::of(ui.ctx()).muted));
+                let status = if slow || feedback.is_some() {
+                    let action = if slow { Text::Cancel } else { Text::Continue };
+                    let message = lang.text(feedback.unwrap_or(Text::GitBusy));
+                    let button = ui
+                        .push_id(slow, |ui| ui.button(lang.text(action)).on_hover_text(message))
+                        .inner;
+                    if button.clicked_by(egui::PointerButton::Primary) {
+                        button.surrender_focus();
+                    }
+                    if button.clicked() {
+                        self.cancel |= slow;
+                        self.feedback = None;
+                    }
+                    Some(message)
                 } else {
-                    palette.muted
+                    if section == Section::Changes {
+                        self.refresh_button(ui, lang);
+                    }
+                    None
                 };
-                crate::ide::svg::paint_icon(
-                    ui,
-                    &mut self.refresh_icon,
-                    app_assets::icon!("layout/status-bar/git-refresh.svg"),
-                    16.,
-                    egui::Rect::from_center_size(button.rect.center(), vec2(15., 15.)),
-                    tint,
-                );
-                if button.clicked_by(egui::PointerButton::Primary) {
-                    button.surrender_focus();
-                }
-                self.refresh |= button.clicked();
-                let count = lang.text_with(
-                    Text::GitCount,
-                    &[
-                        ("staged", &self.staged.to_string()),
-                        ("count", &files.len().to_string()),
-                    ],
-                );
-                ui.add(Label::new(count).truncate());
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(RichText::new(lang.text(Text::GitChanges)).strong()).truncate());
+                    let arrow = if collapsed { "›" } else { "⌄" };
+                    let toggle = ui.add(
+                        egui::Button::new(RichText::new(format!("{arrow}  {title}")).strong())
+                            .truncate()
+                            .frame(false),
+                    );
+                    toggle.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Button, toggle.enabled(), !collapsed, title)
+                    });
+                    if toggle.clicked_by(egui::PointerButton::Primary) {
+                        toggle.surrender_focus();
+                    }
+                    if toggle.clicked() {
+                        self.group(section).collapsed = !collapsed;
+                        self.built = false;
+                        ui.ctx().request_repaint();
+                    }
+                    if let Some(message) = status {
+                        let palette = Palette::of(ui.ctx());
+                        let color = if slow { palette.muted } else { palette.danger };
+                        ui.add(Label::new(RichText::new(message).color(color)).truncate())
+                            .on_hover_text(message);
+                    }
                 });
             });
         });
@@ -243,7 +251,7 @@ impl Changes {
         graph_open: bool,
     ) {
         let files = &data.changes;
-        if self.rows.is_empty() {
+        if !self.built {
             self.rebuild(files);
         }
         // A press that started during a write can be released after the reply.
@@ -251,7 +259,6 @@ impl Changes {
             self.blocked_press = self.pending.is_some();
         }
         let slow = self.slow_index(ui);
-        self.header(ui, lang, files, slow.is_some());
         if partial {
             ui.label(lang.text(Text::GitWatchPartial));
         }
@@ -261,112 +268,152 @@ impl Changes {
         if data.operation_pending {
             ui.label(lang.text(Text::GitBlocked));
         }
-        if files.is_empty() {
-            ui.label(lang.text(Text::GitClean));
-            return;
-        }
         let height = ui.spacing().interact_size.y.max(20.);
-        let mut toggle = None;
-        let remaining = (ui.available_height() - 134.).max(height);
+        let stride = height + ui.spacing().item_spacing.y;
+        let has_staged = self.has_staged();
+        let headers = if has_staged { 2. * stride + 12. } else { stride };
+        let remaining = (ui.available_height() - 134. - headers).max(height);
         let limit = if graph_open { remaining * 0.45 } else { remaining };
+        // Share the viewport, lending unused space to the longer section.
+        let staged_height = (self.staged.rows.len() as f32 * stride)
+            .min((limit * 0.5).max(limit - self.changes.rows.len() as f32 * stride));
         icons.begin(ui);
-        ScrollArea::vertical()
-            .max_height(limit.max(height))
-            .min_scrolled_height(height)
-            .id_salt(("git-changes", !self.tree))
-            .show_rows(ui, height, self.rows.len(), |ui, range| {
-                for row in &self.rows[range] {
-                    let (path, file) = match row {
-                        Row::Folder(p) => (p.as_path(), None),
-                        Row::File(i) => (files[*i].path.as_path(), Some(*i)),
-                    };
-                    ui.push_id((path, file.is_some()), |ui| {
-                        ui.horizontal(|ui| {
-                            ui.set_height(height);
-                            ui.spacing_mut().item_spacing.x = 4.;
-                            let depth = if !self.tree {
-                                0
-                            } else {
-                                path.components().count().saturating_sub(1)
+        for section in [Section::Staged, Section::Changes] {
+            if section == Section::Staged && !has_staged {
+                continue;
+            }
+            if section == Section::Changes && has_staged {
+                super::super::divider(ui);
+            }
+            ui.push_id(section, |ui| {
+                let active = slow.filter(|(s, _)| *s == section).map(|(_, i)| i);
+                self.header(ui, lang, section, active.is_some());
+                let (group, space) = match section {
+                    Section::Staged => (&mut self.staged, staged_height),
+                    Section::Changes => (&mut self.changes, limit - staged_height),
+                };
+                if group.collapsed {
+                    return;
+                }
+                if files.is_empty() {
+                    ui.label(lang.text(Text::GitClean));
+                }
+                if group.rows.is_empty() {
+                    return;
+                }
+                let mut toggle = None;
+                ScrollArea::vertical()
+                    .max_height(space.max(height))
+                    .min_scrolled_height(height)
+                    .id_salt(("git-changes", section, self.tree))
+                    .show_rows(ui, height, group.rows.len(), |ui, range| {
+                        for row in &group.rows[range] {
+                            let (path, file) = match row {
+                                Row::Folder(p) => (p.as_path(), None),
+                                Row::File(i) => (files[*i].path.as_path(), Some(*i)),
                             };
-                            let indent = (depth as f32 * 15.).min((ui.available_width() - 105.).max(0.));
-                            let rect = ui.available_rect_before_wrap();
-                            for level in 0..(indent / 15.) as usize {
-                                ui.painter().vline(
-                                    rect.left() + 8. + level as f32 * 15.,
-                                    rect.top()..=rect.top() + height + ui.spacing().item_spacing.y,
-                                    (1., Palette::of(ui.ctx()).muted.gamma_multiply(0.32)),
-                                );
-                            }
-                            ui.add_space(indent);
-                            let name = path.file_name().unwrap_or_default();
-                            if let Some(i) = file {
-                                let change = &files[i];
-                                if index_control(ui, lang, change, slow == Some(i), self.blocked_press)
-                                    && self.pending.is_none()
-                                {
-                                    if change.partial() {
-                                        self.prompt = Some(i);
+                            ui.push_id((section, path, file.is_some()), |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.set_height(height);
+                                    ui.spacing_mut().item_spacing.x = 4.;
+                                    let depth = if !self.tree {
+                                        0
                                     } else {
-                                        self.intent = Some(if change.staged() {
-                                            Action::Unstage(i)
-                                        } else {
-                                            Action::Stage(i)
-                                        });
+                                        path.components().count().saturating_sub(1)
+                                    };
+                                    let indent = (depth as f32 * 15.).min((ui.available_width() - 105.).max(0.));
+                                    let rect = ui.available_rect_before_wrap();
+                                    for level in 0..(indent / 15.) as usize {
+                                        ui.painter().vline(
+                                            rect.left() + 8. + level as f32 * 15.,
+                                            rect.top()..=rect.top() + height + ui.spacing().item_spacing.y,
+                                            (1., Palette::of(ui.ctx()).muted.gamma_multiply(0.32)),
+                                        );
                                     }
-                                }
-                                let rect = ui.allocate_space(vec2(16., 16.)).1;
-                                icons.paint(ui, file_icons::Kind::File, name, Some(path), rect);
-                                file_label(ui, lang, change, !self.tree);
-                            } else {
-                                let open = !self.folded.contains(path);
-                                let arrow = ui.small_button(if open { "⌄" } else { "›" });
-                                let rect = ui.allocate_space(vec2(16., 16.)).1;
-                                icons.paint(ui, file_icons::Kind::Folder(open), name, Some(path), rect);
-                                let label = ui.add(
-                                    Label::new(display_path(Path::new(name)).into_owned())
-                                        .truncate()
-                                        .sense(egui::Sense::click()),
-                                );
-                                if arrow.clicked() || label.clicked() {
-                                    toggle = Some(path.to_owned());
-                                }
-                            }
-                        })
+                                    ui.add_space(indent);
+                                    let name = path.file_name().unwrap_or_default();
+                                    if let Some(i) = file {
+                                        let change = &files[i];
+                                        if index_control(
+                                            ui,
+                                            lang,
+                                            change,
+                                            section,
+                                            active == Some(i),
+                                            self.blocked_press,
+                                        ) && self.pending.is_none()
+                                        {
+                                            if change.partial() {
+                                                self.prompt = Some(i);
+                                            } else {
+                                                self.intent = Some(if section == Section::Staged {
+                                                    Action::Unstage(i)
+                                                } else {
+                                                    Action::Stage(i)
+                                                });
+                                            }
+                                        }
+                                        let rect = ui.allocate_space(vec2(16., 16.)).1;
+                                        icons.paint(ui, file_icons::Kind::File, name, Some(path), rect);
+                                        file_label(ui, lang, change, section, !self.tree);
+                                    } else {
+                                        let open = !group.folded.contains(path);
+                                        let arrow = ui.small_button(if open { "⌄" } else { "›" });
+                                        let rect = ui.allocate_space(vec2(16., 16.)).1;
+                                        icons.paint(ui, file_icons::Kind::Folder(open), name, Some(path), rect);
+                                        let label = ui.add(
+                                            Label::new(display_path(Path::new(name)).into_owned())
+                                                .truncate()
+                                                .sense(egui::Sense::click()),
+                                        );
+                                        if arrow.clicked() || label.clicked() {
+                                            toggle = Some(path.to_owned());
+                                        }
+                                    }
+                                })
+                            });
+                        }
                     });
+                if let Some(path) = toggle {
+                    if !group.folded.remove(&path) {
+                        group.folded.insert(path);
+                    }
+                    group.rebuild(files, section, self.tree);
+                    ui.ctx().request_repaint();
                 }
             });
-        if let Some(path) = toggle {
-            if !self.folded.remove(&path) {
-                self.folded.insert(path);
-            }
-            self.rebuild(files);
-            ui.ctx().request_repaint();
         }
     }
 }
 
-fn index_control(ui: &mut Ui, lang: Language, change: &Change, active: bool, blocked_press: bool) -> bool {
+fn index_control(
+    ui: &mut Ui,
+    lang: Language,
+    change: &Change,
+    section: Section,
+    active: bool,
+    blocked_press: bool,
+) -> bool {
     let tip = lang.text(if active {
         Text::GitBusy
     } else if change.conflict {
         Text::GitConflict
     } else if change.partial() {
         Text::GitPartial
-    } else if change.staged() {
+    } else if section == Section::Staged {
         Text::GitUnstage
     } else {
         Text::GitStage
     });
     // Checkbox toggles before painting. Keep the last confirmed value even on the click frame.
-    let mut checked = change.staged();
+    let mut checked = section == Section::Staged;
     if ui.is_enabled() && !change.conflict && ui.ctx().read_response(ui.next_auto_id()).is_some_and(|r| r.clicked()) {
         checked = !checked;
     }
     let response = ui
         .add_enabled(
             !change.conflict,
-            egui::Checkbox::without_text(&mut checked).indeterminate(active || change.partial()),
+            egui::Checkbox::without_text(&mut checked).indeterminate(active),
         )
         .on_hover_text(tip);
     if active {
@@ -393,23 +440,31 @@ fn index_control(ui: &mut Ui, lang: Language, change: &Change, active: bool, blo
         })
 }
 
-fn file_label(ui: &mut Ui, lang: Language, c: &Change, flat: bool) {
-    let mark = super::Mark::new(c);
-    let color = mark.color(ui.ctx().theme(), false);
-    let tip = mark.detail(lang);
-    let codes = if c.conflict {
-        "!".to_owned()
-    } else if c.worktree == '?' {
-        "U".to_owned()
-    } else {
-        [c.index, c.worktree].into_iter().filter(|v| *v != '.').collect()
-    };
+fn status_color(theme: egui::Theme, accent: Accent, section: Section, code: char) -> egui::Color32 {
+    use app_design::theme::{GitColor, staged_git_color};
+    if section == Section::Staged {
+        return staged_git_color(theme, accent);
+    }
+    match code {
+        'U' | 'A' => GitColor::Added.color(theme, false),
+        'D' | '!' => GitColor::Deleted.color(theme, false),
+        'R' => GitColor::Renamed.color(theme, false),
+        _ => accent.color(theme),
+    }
+}
+
+fn file_label(ui: &mut Ui, lang: Language, c: &Change, section: Section, flat: bool) {
+    let code = section.code(c).expect("row belongs to its section");
+    let color = status_color(ui.ctx().theme(), Accent::current(ui.ctx()), section, code);
+    let tip = super::Mark::new(c).detail(lang);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.label(RichText::new(codes).monospace().color(color))
+        ui.label(RichText::new(code.to_string()).monospace().color(color))
             .on_hover_text(tip);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let mut label = display_path(Path::new(c.path.file_name().unwrap_or_default())).into_owned();
-            if let Some(old) = &c.original {
+            if matches!(code, 'R' | 'C')
+                && let Some(old) = &c.original
+            {
                 label = format!("{} → {label}", display_path(old));
             }
             if flat && let Some(parent) = c.path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -422,92 +477,4 @@ fn file_label(ui: &mut Ui, lang: Language, c: &Change, flat: bool) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn starts_flat_and_switches_by_pointer_and_keyboard() {
-        use crate::test_support::{Window, find, press};
-        use app_window::test_support::pointer;
-        let window = Window::new(vec2(250., 140.), 1., 1.);
-        let mut state = Changes::default();
-        let lang = Language::English;
-        let draw = |state: &mut Changes, events, focus| {
-            window.frame(events, |ui| {
-                if focus {
-                    let id = ui.scope_id().with(("git-view", 1_usize));
-                    ui.memory_mut(|m| m.request_focus(id));
-                }
-                state.view_switch(ui, lang);
-            })
-        };
-        assert!(!state.tree);
-        for key in [Text::GitTree, Text::GitList] {
-            let pos = find(&draw(&mut state, vec![], false), lang.text(key)).rect.center();
-            for down in [true, false] {
-                draw(&mut state, pointer(pos, Some(down)), false);
-            }
-            assert_eq!(state.tree, key == Text::GitTree);
-            assert!(window.context().memory(|m| m.focused().is_none()));
-        }
-        draw(&mut state, vec![], true);
-        draw(&mut state, press(egui::Key::Enter), false);
-        assert!(state.tree);
-        assert!(state.textures.iter().all(Option::is_some));
-    }
-
-    #[test]
-    fn holding_an_index_key_does_not_repeat_after_a_reply() {
-        use crate::test_support::{Window, press};
-        let change = Change {
-            path: "a".into(),
-            index: '.',
-            worktree: 'M',
-            original: None,
-            index_entry: vec![],
-            conflict: false,
-        };
-        for key in [egui::Key::Space, egui::Key::Enter] {
-            let window = Window::new(vec2(250., 140.), 1., 1.);
-            let draw = |events, active| {
-                let mut action = false;
-                window.frame(events, |ui| {
-                    let id = ui.next_auto_id();
-                    if ui.memory(|m| m.focused().is_none()) {
-                        ui.memory_mut(|m| m.request_focus(id));
-                    }
-                    action |= index_control(ui, Language::English, &change, active, false);
-                    assert!(ui.memory(|m| m.has_focus(id)));
-                });
-                action
-            };
-            assert!(!draw(vec![], false));
-            assert!(draw(press(key), false));
-            assert!(!draw(press(key), true));
-            assert!(!draw(press(key), false));
-        }
-    }
-
-    #[test]
-    fn folding_and_switching_views_preserve_index() {
-        let files = ["a/x", "a/y", "b/x", "b/z"].map(|path| Change {
-            path: path.into(),
-            index: if path.starts_with('a') { 'M' } else { '.' },
-            worktree: 'M',
-            original: None,
-            index_entry: vec![],
-            conflict: false,
-        });
-        let mut state = Changes::default();
-        for (flat, fold, rows) in [(false, false, 6), (false, true, 4), (true, true, 4), (false, true, 4)] {
-            if fold {
-                state.folded.insert("a".into());
-            }
-            state.tree = !flat;
-            state.rebuild(&files);
-            assert_eq!((state.staged, state.rows.len()), (2, rows));
-            if flat {
-                assert!(matches!(state.rows[..2], [Row::File(0), Row::File(2)]));
-            }
-        }
-    }
-}
+mod tests;

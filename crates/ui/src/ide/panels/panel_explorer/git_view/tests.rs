@@ -314,16 +314,25 @@ fn index_gestures_do_not_repeat_or_move_the_scrolled_list() {
         view.picker.busy = false;
         view.finish_index(Ok(()));
     };
-    view.begin_write(window.context(), Some(4));
+    view.begin_write(window.context(), &Action::Stage(4));
     assert_eq!(row(&draw(&mut view, 0.22, vec![])), anchor);
     complete(&mut view);
     draw(&mut view, 0.24, down(true));
     draw(&mut view, 0.25, down(false));
     assert!(view.take_action(|_| false).is_none());
+    let moved = draw(&mut view, 0.9, vec![]);
+    let anchor = row(&moved);
+    let check = moved
+        .iter()
+        .find(|w| w.role == Role::CheckBox && w.rect.y_range().contains(anchor.center().y))
+        .unwrap()
+        .rect
+        .center();
+    let down = |pressed| pointer(check, Some(pressed));
     draw(&mut view, 1., down(true));
     draw(&mut view, 1.01, down(false));
     assert!(matches!(view.take_action(|_| false), Some(Action::Unstage(4))));
-    view.begin_write(window.context(), Some(4));
+    view.begin_write(window.context(), &Action::Unstage(4));
     assert_eq!(row(&draw(&mut view, 1.4, vec![])), anchor);
     draw(&mut view, 1.5, down(true));
     draw(&mut view, 1.51, down(false));
@@ -333,4 +342,116 @@ fn index_gestures_do_not_repeat_or_move_the_scrolled_list() {
     assert_eq!(row(&draw(&mut view, 2.01, down(false))), anchor);
     assert!(view.take_action(|_| false).is_none());
     assert!(window.context().memory(|m| m.focused().is_none()));
+}
+
+#[test]
+fn first_commit_keeps_changes_at_zero_and_only_shows_staged_when_needed() {
+    use crate::test_support::find;
+    let (_dir, project, mut view) = project();
+    let window = Window::new(vec2(300., 520.), 1., 1.);
+    let mut icons = Default::default();
+    for (index, worktree, letter) in [('.', '.', None), ('.', '?', Some("U")), ('A', '.', Some("A"))] {
+        let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+        data.head = None;
+        data.changes = letter
+            .into_iter()
+            .map(|_| app_git::Change {
+                path: "new.rs".into(),
+                index,
+                worktree,
+                conflict: false,
+                original: None,
+                index_entry: vec![],
+            })
+            .collect();
+        view.replace(Ok(data));
+        for lang in Language::ALL {
+            let widgets = window.frame(vec![], |ui| view.show(ui, lang, project.tree(), &mut icons));
+            find(&widgets, lang.text(Text::GitUnborn));
+            let changes = find(&widgets, lang.text(Text::GitChanges)).rect;
+            let count = if worktree == '?' { "(1)" } else { "(0)" };
+            assert!(find(&widgets, count).rect.y_range().contains(changes.center().y));
+            assert_eq!(
+                widgets.iter().any(|w| w.text == lang.text(Text::GitStagedChanges)),
+                index == 'A'
+            );
+            if let Some(code) = letter {
+                find(&widgets, code);
+                find(&widgets, "new.rs");
+            } else {
+                find(&widgets, lang.text(Text::GitClean));
+            }
+        }
+    }
+}
+
+#[test]
+fn partial_files_have_two_distinct_controls_and_conflicts_have_one_locked_row() {
+    use crate::test_support::find;
+    use app_window::test_support::pointer;
+    let (_dir, project, mut view) = project();
+    let window = Window::new(vec2(340., 760.), 1., 1.);
+    let mut icons = Default::default();
+    let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+    data.changes = [
+        ("partial.rs", 'A', 'M'),
+        ("conflict.rs", 'U', 'U'),
+        ("new.rs", 'R', '.'),
+        ("deleted.rs", '.', 'D'),
+    ]
+    .map(|(name, index, worktree)| app_git::Change {
+        path: name.into(),
+        index,
+        worktree,
+        conflict: index == 'U',
+        original: (index == 'R').then(|| "old.rs".into()),
+        index_entry: vec![],
+    })
+    .into();
+    view.replace(Ok(data));
+    let mut draw = |view: &mut GitView, events| {
+        window.run(events, |ui| {
+            view.show(ui, Language::English, project.tree(), &mut icons)
+        })
+    };
+    let output = draw(&mut view, vec![]);
+    let widgets = output.widgets;
+    for label in [
+        "(2)",
+        "(3)",
+        "old.rs → new.rs",
+        "R",
+        "D",
+        "!",
+        Language::English.text(Text::GitResolve),
+    ] {
+        find(&widgets, label);
+    }
+    let painted = |label: &str| {
+        output
+            .shapes
+            .iter()
+            .filter(|item| matches!(&item.shape, egui::Shape::Text(text) if text.galley.text() == label))
+            .count()
+    };
+    assert_eq!(painted("conflict.rs"), 1);
+    assert_eq!(painted("partial.rs"), 2);
+    let control = |code| {
+        let y = find(&widgets, code).rect.center().y;
+        widgets
+            .iter()
+            .find(|w| w.role == egui::Role::CheckBox && w.rect.y_range().contains(y))
+            .unwrap()
+            .rect
+            .center()
+    };
+    assert!(control("A").y < find(&widgets, "Changes").rect.top());
+    assert!(control("M").y > find(&widgets, "Changes").rect.bottom());
+    for code in ["!", "A", "M"] {
+        for down in [true, false] {
+            draw(&mut view, pointer(control(code), Some(down)));
+        }
+        assert!(view.take_action(|_| false).is_none());
+        assert_eq!(view.changes.prompt.take(), (code != "!").then_some(0));
+    }
 }
