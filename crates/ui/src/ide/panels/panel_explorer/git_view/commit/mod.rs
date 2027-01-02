@@ -29,6 +29,8 @@ pub(super) enum Intent {
     Push(Option<Id>),
     Review(Option<Id>),
     AddRemote,
+    #[cfg(any(test, debug_assertions))]
+    GithubPreview(Option<Id>),
 }
 
 #[derive(Default)]
@@ -211,12 +213,14 @@ impl Composer {
                     Text::GitCommitPush,
                     Text::GitAddRemote,
                     Text::GitReview,
+                    #[cfg(any(test, debug_assertions))]
+                    Text::GithubPreview,
                 ] {
                     if key == Text::GitReview {
                         if !matches!(primary, Primary::Push { .. }) {
                             continue;
                         }
-                    } else if !commit && key != Text::GitAddRemote {
+                    } else if !commit && matches!(key, Text::GitCommit | Text::GitCommitPush) {
                         continue;
                     }
                     let item = ui.button(lang.text(key));
@@ -228,7 +232,9 @@ impl Composer {
                         if item.clicked_by(PointerButton::Primary) {
                             item.surrender_focus()
                         }
-                        if key == Text::GitReview && !item.clicked_by(PointerButton::Primary) {
+                        if matches!(key, Text::GitReview | Text::GithubPreview)
+                            && !item.clicked_by(PointerButton::Primary)
+                        {
                             return_focus = Some(arrow.id);
                         }
                         selected = Some(key);
@@ -243,6 +249,10 @@ impl Composer {
         });
         if updating_index || !ui.is_enabled() {
             return None;
+        }
+        #[cfg(any(test, debug_assertions))]
+        if selected == Some(Text::GithubPreview) {
+            return Some(Intent::GithubPreview(return_focus));
         }
         if selected == Some(Text::GitReview) {
             return Some(Intent::Review(return_focus));

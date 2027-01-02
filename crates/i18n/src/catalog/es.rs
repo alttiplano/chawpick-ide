@@ -132,6 +132,19 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitInitFailed => {
             "No se pudo inicializar el repositorio. Revisa los permisos de la carpeta y la configuración de Git."
         }
+        Text::GithubPreview => "Vista previa de GitHub",
+        Text::GithubConnect => "Conectar con GitHub",
+        Text::GithubAccess => "¿Permites que {app} use tu cuenta de GitHub para publicar esta rama?",
+        Text::GithubAllow => "Permitir",
+        Text::GithubSelect => "Elige una cuenta de GitHub",
+        Text::GithubAnother => "Iniciar sesión con otra cuenta",
+        Text::GithubSignIn => "Iniciar sesión en GitHub",
+        Text::GithubWaiting => "Esperando autorización…",
+        Text::GithubBrowser => "Completa la autorización en el navegador para continuar con la publicación.",
+        Text::GithubOpen => "Abrir navegador",
+        Text::GithubSimulated => "Simulación · Sin iniciar sesión ni subir cambios",
+        Text::GithubDone => "Simulación completada",
+        Text::GithubResult => "En el flujo real, la publicación continuaría con {account}.",
         Text::GitAddRemote => "Agregar remoto",
         Text::GitUseRemote => "Usar remoto existente",
         Text::GitRemoteName => "Nombre del remoto",

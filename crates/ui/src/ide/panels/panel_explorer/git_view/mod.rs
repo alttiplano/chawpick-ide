@@ -468,6 +468,8 @@ impl GitView {
                 Some(commit::Intent::Push(focus)) if review => self.picker.remote.inspect_push(focus),
                 Some(commit::Intent::Push(focus)) => self.picker.remote.push_active(focus),
                 Some(commit::Intent::Review(focus)) => self.picker.remote.inspect_push(focus),
+                #[cfg(any(test, debug_assertions))]
+                Some(commit::Intent::GithubPreview(trigger)) => self.picker.remote.preview_github(trigger),
                 Some(commit::Intent::AddRemote) => self.picker.remote.configure(),
                 None => {}
             }
