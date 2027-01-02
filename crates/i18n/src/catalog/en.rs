@@ -150,26 +150,31 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GithubCopied => "Code copied",
         Text::GithubMinimize => "Minimize to notifications",
         Text::GithubConfirm => "Done",
-        Text::GithubInstall => {
-            "Check that Chawpick is installed for this repository and your account has write access."
-        }
         Text::GithubReconnect => "Connect to GitHub again from Source Control, then retry the push.",
         Text::GithubPublished => "Branch published successfully\n{destination}",
         Text::GithubPushed => "Push complete\n{destination}",
         Text::GithubUnsafe => "Check local hooks and Git transport settings before using GitHub sign-in.",
-        Text::GithubPreview => "GitHub preview",
+        Text::GithubInstallTitle => "Install Chawpick",
+        Text::GithubSelectTitle => "Grant repository access",
+        Text::GithubInstall => "Install Chawpick for this repository. Your push will resume automatically.",
+        Text::GithubAddRepository => "Add this repository to Chawpick and save. Your push will resume automatically.",
+        Text::GithubWriteDenied => "Your account and Chawpick both need write access to this repository.",
+        Text::GithubSuspended => "The Chawpick installation is suspended. Ask the owner to reactivate it.",
+        Text::GithubSetupTimeout => {
+            "Access was not confirmed in time. Check the repository permissions and retry the push."
+        }
+        Text::GithubForget => "Forget GitHub login",
+        Text::GithubForgetConsent => {
+            "Remove this profile’s saved GitHub login from this device? You’ll stay signed in to Chawpick and the GitHub App will remain installed."
+        }
+        Text::GithubForgetAction => "Forget login",
+        Text::GithubForgetting => "Removing the saved GitHub login…",
+        Text::GithubForgotten => "GitHub login removed from this device.",
         Text::GithubConnect => "Connect to GitHub",
-        Text::GithubAccess => "Allow {app} to use your GitHub account to publish this branch?",
         Text::GithubAllow => "Allow",
-        Text::GithubSelect => "Select a GitHub account",
-        Text::GithubAnother => "Sign in to another account",
         Text::GithubSignIn => "Sign in to GitHub",
         Text::GithubWaiting => "Waiting for authorization…",
-        Text::GithubBrowser => "Complete authorization in your browser to continue publishing.",
         Text::GithubOpen => "Open browser",
-        Text::GithubSimulated => "Preview only · No sign-in or push",
-        Text::GithubDone => "Preview complete",
-        Text::GithubResult => "In the real flow, publishing would resume with {account}.",
         Text::GitAddRemote => "Add Remote",
         Text::GitUseRemote => "Use existing remote",
         Text::GitRemoteName => "Remote name",

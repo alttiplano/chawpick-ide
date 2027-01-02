@@ -23,6 +23,15 @@ impl Live {
         }
     }
 
+    fn get(&self, url: &str, token: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        self.agent
+            .get(url)
+            .header("User-Agent", app_brand::MACHINE_NAME)
+            .header("Accept", "application/vnd.github+json")
+            .header("Authorization", format!("Bearer {token}"))
+            .call()
+    }
+
     fn post(&self, url: &str, fields: &[(&str, &str)]) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
         self.agent
             .post(url)
@@ -44,9 +53,21 @@ impl Runtime for Live {
     }
 
     fn wait(&mut self, duration: Duration) -> Result<(), Error> {
+        // A check requested during HTTP should neither cancel the job nor shorten device polling.
+        let start = Instant::now();
+        loop {
+            match self.cancel.recv_timeout(duration.saturating_sub(start.elapsed())) {
+                Ok(()) => continue,
+                Err(RecvTimeoutError::Timeout) => return Ok(()),
+                Err(RecvTimeoutError::Disconnected) => return Err(Error::Cancelled),
+            }
+        }
+    }
+
+    fn wait_for_access(&mut self, duration: Duration) -> Result<(), Error> {
         match self.cancel.recv_timeout(duration) {
-            Err(RecvTimeoutError::Timeout) => Ok(()),
-            _ => Err(Error::Cancelled),
+            Ok(()) | Err(RecvTimeoutError::Timeout) => Ok(()),
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Cancelled),
         }
     }
 
@@ -62,29 +83,36 @@ impl Runtime for Live {
                 ],
             ),
             Request::Refresh(token) => self.post(TOKEN, &[("grant_type", "refresh_token"), ("refresh_token", token)]),
-            Request::User(token) => self
-                .agent
-                .get(USER)
-                .header("User-Agent", app_brand::MACHINE_NAME)
-                .header("Accept", "application/vnd.github+json")
-                .header("Authorization", format!("Bearer {token}"))
-                .call(),
+            Request::User(token) => self.get(USER, token),
+            Request::Installations(token, page) => {
+                self.get(&format!("{USER}/installations?per_page=100&page={page}"), token)
+            }
+            Request::Repositories(token, id, page) => self.get(
+                &format!("{USER}/installations/{id}/repositories?per_page=100&page={page}"),
+                token,
+            ),
         }
         .map_err(transport)?;
         let status = response.status().as_u16();
+        let listing = matches!(request, Request::Installations(..) | Request::Repositories(..));
+        let api = listing || matches!(request, Request::User(_));
         match status {
             200 => (),
-            401 if matches!(request, Request::User(_)) => return Err(Error::Reauthorize),
-            400 | 401 | 422 if !matches!(request, Request::User(_)) => (),
+            401 if api => return Err(Error::Reauthorize),
+            400 | 401 | 422 if !api => (),
+            404 if listing => return Err(Error::Unavailable),
             403 | 429 | 500..=599 => return Err(Error::Unavailable),
             _ => return Err(Error::Malformed),
         }
         let bytes = response
             .into_body()
             .into_with_config()
-            .limit(64 * 1024)
+            .limit(if listing { 4 * 1024 * 1024 } else { 64 * 1024 })
             .read_to_vec()
             .map_err(transport)?;
+        if api {
+            return serde_json::from_slice(&bytes).map_err(|_| Error::Malformed);
+        }
         let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| Error::Malformed)?;
         if status != 200 && !value["error"].is_string() {
             return Err(Error::Malformed);
@@ -106,6 +134,18 @@ mod tests {
     use super::*;
     use crate::test_support::{body, fake_web};
     use std::sync::mpsc;
+
+    #[test]
+    fn github_done_wakes_the_permission_check_and_drop_still_cancels() {
+        let (control, stop) = mpsc::channel();
+        let mut live = Live::new(stop);
+        control.send(()).unwrap();
+        live.wait_for_access(Duration::ZERO).unwrap();
+        control.send(()).unwrap();
+        live.wait(Duration::ZERO).unwrap();
+        drop(control);
+        assert_eq!(live.wait_for_access(Duration::from_secs(5)), Err(Error::Cancelled));
+    }
 
     #[test]
     fn github_form_uses_public_id_and_cancellation_interrupts_wait() {

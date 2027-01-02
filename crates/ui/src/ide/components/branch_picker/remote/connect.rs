@@ -3,7 +3,7 @@ use app_design::{components::confirmation, theme::Palette};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Id, Ui};
 
-pub(super) fn heading(ui: &mut Ui, icon: &mut Option<egui::TextureHandle>, title: &str) {
+fn heading(ui: &mut Ui, icon: &mut Option<egui::TextureHandle>, title: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(22.), egui::Sense::hover());
         crate::ide::svg::paint_icon(
@@ -23,6 +23,8 @@ enum Step {
     Checking,
     Waiting(String),
     Verified(String),
+    #[cfg(debug_assertions)]
+    Forgotten,
     Failed(Error),
 }
 
@@ -32,6 +34,8 @@ pub(crate) struct Dialog {
     keyboard: bool,
     focus: bool,
     start: bool,
+    #[cfg(debug_assertions)]
+    pub(crate) forget: bool,
     open: bool,
     copy: crate::ide::components::device_code::DeviceCode,
     icon: Option<egui::TextureHandle>,
@@ -45,9 +49,19 @@ impl Dialog {
             keyboard: trigger.is_some(),
             focus: trigger.is_some(),
             start: false,
+            #[cfg(debug_assertions)]
+            forget: false,
             open: false,
             copy: Default::default(),
             icon: None,
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(super) fn forget(trigger: Option<Id>) -> Self {
+        Self {
+            forget: true,
+            ..Self::new(trigger)
         }
     }
 
@@ -63,7 +77,9 @@ impl Dialog {
         self.focus = self.keyboard;
         self.open = matches!(update, Update::UserCode(_));
         self.step = match update {
-            Update::Authorized(_) => Step::Failed(Error::Malformed),
+            #[cfg(debug_assertions)]
+            Update::Forgotten => Step::Forgotten,
+            Update::Setup(_) | Update::Authorized(_) => Step::Failed(Error::Malformed),
             Update::UserCode(code) => {
                 self.copy = Default::default();
                 Step::Waiting(code)
@@ -81,12 +97,18 @@ impl Dialog {
                 let title = match self.step {
                     Step::Verified(_) => Text::GithubVerified,
                     Step::Waiting(_) => Text::GithubSignIn,
+                    #[cfg(debug_assertions)]
+                    _ if self.forget => Text::GithubForget,
                     _ => Text::GithubConnect,
                 };
                 heading(ui, &mut self.icon, lang.text(title));
                 ui.add_space(10.);
                 self.controls(ui, lang)
             });
+        #[cfg(debug_assertions)]
+        if self.forget && matches!(self.step, Step::Checking) {
+            return false;
+        }
         let close = modal.should_close() || modal.inner;
         if close
             && let Some(id) = self.trigger
@@ -99,6 +121,21 @@ impl Dialog {
 
     fn controls(&mut self, ui: &mut Ui, lang: Language) -> bool {
         let primary = match &self.step {
+            #[cfg(debug_assertions)]
+            Step::Consent if self.forget => {
+                ui.label(lang.text(Text::GithubForgetConsent));
+                Some(Text::GithubForgetAction)
+            }
+            #[cfg(debug_assertions)]
+            Step::Checking if self.forget => {
+                ui.label(lang.text(Text::GithubForgetting));
+                return false;
+            }
+            #[cfg(debug_assertions)]
+            Step::Forgotten => {
+                ui.label(lang.text(Text::GithubForgotten));
+                None
+            }
             Step::Consent => {
                 ui.label(lang.text_with(Text::GithubConsent, &[("app", app_brand::DISPLAY_NAME)]));
                 Some(Text::GithubAllow)
@@ -223,6 +260,36 @@ mod tests {
                 assert!(window.context().memory(|m| m.focused().is_none()));
                 remote.connect_github(None);
                 click(&window, &mut remote, lang, Text::Cancel);
+                assert!(remote.connection.is_none() && remote.job.is_none());
+                assert!(window.context().memory(|m| m.focused().is_none()));
+            }
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn github_forget_requires_confirmation_without_browser_or_git() {
+        for lang in Language::ALL {
+            for theme in [Theme::Light, Theme::Dark] {
+                let window = Window::new(app_window::MIN_SIZE, 1., 1.);
+                window.set_theme(theme);
+                let mut remote = Remote::default();
+                remote.forget_github(None);
+                let dialog = remote.connection.as_mut().unwrap();
+                assert!(dialog.forget && !dialog.take_start() && !dialog.take_open());
+                click(&window, &mut remote, lang, Text::Cancel);
+                assert!(remote.connection.is_none());
+                remote.forget_github(None);
+                click(&window, &mut remote, lang, Text::GithubForgetAction);
+                let dialog = remote.connection.as_mut().unwrap();
+                assert!(dialog.forget && dialog.take_start() && !dialog.take_start());
+                dialog.update(Update::Finished(Err(Error::Storage)));
+                click(&window, &mut remote, lang, Text::GitRetry);
+                let dialog = remote.connection.as_mut().unwrap();
+                assert!(dialog.forget && dialog.take_start());
+                dialog.update(Update::Forgotten);
+                assert!(!dialog.take_open());
+                click(&window, &mut remote, lang, Text::Close);
                 assert!(remote.connection.is_none() && remote.job.is_none());
                 assert!(window.context().memory(|m| m.focused().is_none()));
             }

@@ -262,7 +262,10 @@ impl super::App {
             return;
         };
         if dialog.take_start() {
-            match Connection::start(self.account.origin(), session.user_id(), repaint(ctx)) {
+            let start = Connection::start;
+            #[cfg(debug_assertions)]
+            let start = if dialog.forget { Connection::forget } else { start };
+            match start(self.account.origin(), session.user_id(), repaint(ctx)) {
                 Ok(connection) => self.github = Some(connection),
                 Err(error) => dialog.update(Update::Finished(Err(error))),
             }
@@ -283,6 +286,9 @@ impl super::App {
 pub(crate) fn github_message(error: app_account::github::Error) -> Text {
     use app_account::github::Error;
     match error {
+        Error::WriteDenied => Text::GithubWriteDenied,
+        Error::Suspended => Text::GithubSuspended,
+        Error::SetupTimeout => Text::GithubSetupTimeout,
         Error::Denied => Text::GithubDenied,
         Error::Expired => Text::GithubExpired,
         Error::Configuration => Text::GithubConfiguration,

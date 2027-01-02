@@ -1,6 +1,8 @@
 mod git;
 pub use git::GitAccess;
 mod http;
+mod installation;
+pub use installation::Setup;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -24,10 +26,23 @@ pub enum Error {
     Malformed,
     Storage,
     Reauthorize,
+    WriteDenied,
+    Suspended,
+    SetupTimeout,
+}
+
+enum Purpose {
+    Connect,
+    Push(String),
+    #[cfg(debug_assertions)]
+    Forget,
 }
 
 pub enum Update {
+    #[cfg(debug_assertions)]
+    Forgotten,
     Authorized(GitAccess),
+    Setup(Setup),
     UserCode(String),
     Finished(Result<String, Error>),
 }
@@ -35,26 +50,26 @@ pub enum Update {
 /// Each dialog owns its reply channel. Dropping it interrupts the next wait.
 pub struct Connection {
     updates: Receiver<Update>,
-    _cancel: Sender<()>,
+    control: Sender<()>,
 }
 
 impl Connection {
     /// Restore or authorize one GitHub account after explicit consent.
     pub fn start(origin: &str, profile: &str, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
-        Self::begin(origin, profile, None, notify)
+        Self::begin(origin, profile, Purpose::Connect, notify)
     }
 
     /// Called only for a user-requested publication after Git rejected ordinary authentication.
     pub fn for_push(origin: &str, profile: &str, url: &str, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
-        Self::begin(origin, profile, Some(url.to_owned()), notify)
+        Self::begin(origin, profile, Purpose::Push(url.to_owned()), notify)
     }
 
-    fn begin(
-        origin: &str,
-        profile: &str,
-        url: Option<String>,
-        notify: impl Fn() + Send + 'static,
-    ) -> Result<Self, Error> {
+    #[cfg(debug_assertions)]
+    pub fn forget(origin: &str, profile: &str, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
+        Self::begin(origin, profile, Purpose::Forget, notify)
+    }
+
+    fn begin(origin: &str, profile: &str, purpose: Purpose, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
         let key = storage::key(origin, profile);
         let (send, updates) = mpsc::channel();
         let (cancel, stop) = mpsc::channel();
@@ -66,9 +81,23 @@ impl Connection {
                     notify();
                     Ok(())
                 };
-                let result = connect(&mut http::Live::new(stop), &key, |code| emit(Update::UserCode(code)));
-                let update = match (result, url) {
-                    (Ok(user), Some(url)) => Update::Authorized(GitAccess::new(key, user.id, url)),
+                let mut runtime = http::Live::new(stop);
+                #[cfg(debug_assertions)]
+                if matches!(purpose, Purpose::Forget) {
+                    let _ = emit(match storage::forget(&mut runtime, &key) {
+                        Ok(()) => Update::Forgotten,
+                        Err(error) => Update::Finished(Err(error)),
+                    });
+                    return;
+                }
+                let result = connect(&mut runtime, &key, |code| emit(Update::UserCode(code)));
+                let update = match (result, purpose) {
+                    (Ok(user), Purpose::Push(url)) => {
+                        match installation::wait(&mut runtime, &key, &user, &url, |setup| emit(Update::Setup(setup))) {
+                            Ok(()) => Update::Authorized(GitAccess::new(key, user.id, url)),
+                            Err(error) => Update::Finished(Err(error)),
+                        }
+                    }
                     (result, _) => Update::Finished(result.map(|user| user.login)),
                 };
                 let _ = emit(update);
@@ -76,8 +105,12 @@ impl Connection {
             .map_err(|_| Error::Unavailable)?;
         Ok(Self {
             updates,
-            _cancel: cancel,
+            control: cancel,
         })
+    }
+
+    pub fn check_access(&self) {
+        let _ = self.control.send(());
     }
 
     pub fn poll(&self) -> Option<Update> {
@@ -94,12 +127,17 @@ enum Request<'a> {
     Poll(&'a str),
     Refresh(&'a str),
     User(&'a str),
+    Installations(&'a str, u32),
+    Repositories(&'a str, u64, u32),
 }
 
 trait Runtime {
     fn elapsed(&self) -> Duration;
     fn now(&self) -> u64;
     fn wait(&mut self, duration: Duration) -> Result<(), Error>;
+    fn wait_for_access(&mut self, duration: Duration) -> Result<(), Error> {
+        self.wait(duration)
+    }
     fn request<T: DeserializeOwned>(&mut self, request: Request<'_>) -> Result<T, Error>;
 }
 

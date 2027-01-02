@@ -117,3 +117,10 @@ pub(super) fn access(key: &str, id: u64, now: u64) -> Result<String, Error> {
     }
     Ok(saved.access)
 }
+
+#[cfg(debug_assertions)]
+pub(super) fn forget(runtime: &mut impl Runtime, key: &str) -> Result<(), Error> {
+    let _lock = credentials(key).map_err(|_| Error::Storage)?;
+    runtime.wait(Duration::ZERO)?;
+    keychain::delete(key).map_err(|_| Error::Storage)
+}

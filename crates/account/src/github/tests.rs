@@ -47,6 +47,10 @@ impl Runtime for Fake {
     }
     fn request<T: DeserializeOwned>(&mut self, request: Request<'_>) -> Result<T, Error> {
         self.calls.push(match request {
+            Request::Installations("original", 1) => "installations",
+            Request::Installations("original", 2) => "more installations",
+            Request::Repositories("original", 7, 1) => "repositories",
+            Request::Repositories("original", 7, 2) => "more repositories",
             Request::Device => "device",
             Request::Poll("fake") => "poll",
             Request::Refresh("second") => "rotate again",
@@ -259,4 +263,164 @@ fn github_access_is_bound_to_verified_identity_expiry_and_destination() {
             assert!(value("GIT_CONFIG_VALUE_1").starts_with("Authorization: Basic "));
         })
         .unwrap();
+}
+
+fn installation_list(selection: &str) -> Value {
+    json!({"total_count":1,"installations":[{
+        "id":7,"account":{"login":"Demo","id":42},"target_type":"User",
+        "permissions":{"contents":"write"},"repository_selection":selection,
+        "html_url":"https://untrusted.invalid/"
+    }]})
+}
+
+fn repos(name: &str, write: bool) -> Value {
+    json!({"total_count":1,"repositories":[{"full_name":name,"permissions":{"push":write}}]})
+}
+
+fn check_setup(fake: &mut Fake, key: &str, shown: &mut Vec<String>) -> Result<(), Error> {
+    installation::wait(
+        fake,
+        key,
+        &User {
+            login: "demo".into(),
+            id: 42,
+        },
+        "https://github.com/demo/project.git",
+        |setup| {
+            assert_eq!(setup.repository(), "demo/project");
+            shown.push(setup.url().to_owned());
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn github_missing_installation_opens_once_then_resumes_after_selection() {
+    let key = "github-install";
+    seed(key);
+    let missing = json!({"total_count":0,"installations":[]});
+    let mut fake = Fake::new([
+        missing.clone(),
+        missing,
+        installation_list("selected"),
+        repos("DEMO/Project", true),
+    ]);
+    let mut shown = vec![];
+    check_setup(&mut fake, key, &mut shown).unwrap();
+    assert_eq!(shown, ["https://github.com/apps/chawpick/installations/new"]);
+    assert_eq!(fake.waits, [5, 10]);
+}
+
+#[test]
+fn github_new_repo_opens_existing_settings_and_checks_paginated_results() {
+    let key = "github-selection";
+    seed(key);
+    let mut first = installation_list("selected");
+    first["total_count"] = json!(2);
+    first["installations"][0]["account"]["login"] = json!("other");
+    let mut others = repos("demo/previous", true);
+    others["total_count"] = json!(2);
+    let mut fake = Fake::new([
+        first,
+        installation_list("selected"),
+        repos("demo/previous", true),
+        installation_list("selected"),
+        others,
+        repos("demo/project", true),
+    ]);
+    let mut shown = vec![];
+    check_setup(&mut fake, key, &mut shown).unwrap();
+    assert_eq!(shown, ["https://github.com/settings/installations/7"]);
+    assert!(fake.calls.contains(&"more installations") && fake.calls.contains(&"more repositories"));
+}
+
+#[test]
+fn github_granted_or_denied_access_does_not_prompt_again() {
+    let key = "github-permissions";
+    seed(key);
+    let mut shown = vec![];
+    let mut suspended = installation_list("all");
+    suspended["installations"][0]["suspended_at"] = json!("suspended");
+    let mut readonly = installation_list("all");
+    readonly["installations"][0]["permissions"]["contents"] = json!("read");
+    for (replies, expected) in [
+        (vec![installation_list("all")], Ok(())),
+        (vec![installation_list("selected"), repos("demo/project", true)], Ok(())),
+        (
+            vec![installation_list("selected"), repos("demo/project", false)],
+            Err(Error::WriteDenied),
+        ),
+        (vec![suspended], Err(Error::Suspended)),
+        (vec![readonly], Err(Error::WriteDenied)),
+        (vec![json!({"installations":[],"total_count":1})], Err(Error::Malformed)),
+    ] {
+        assert_eq!(check_setup(&mut Fake::new(replies), key, &mut shown), expected);
+        assert!(shown.is_empty());
+    }
+}
+
+#[test]
+fn github_setup_stops_on_cancel_timeout_or_network_error() {
+    let key = "github-stop";
+    seed(key);
+    let mut shown = vec![];
+    let missing = json!({"total_count":0,"installations":[]});
+    let mut fake = Fake::new([missing.clone()]);
+    fake.cancel_after = Some(1);
+    assert_eq!(check_setup(&mut fake, key, &mut shown), Err(Error::Cancelled));
+    assert!(shown.is_empty());
+    let mut fake = Fake::new(std::iter::repeat_n(missing, 24));
+    assert_eq!(check_setup(&mut fake, key, &mut shown), Err(Error::SetupTimeout));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(fake.time, 300);
+    let mut fake = Fake::default();
+    fake.replies.push_back(Err(Error::Network));
+    assert_eq!(check_setup(&mut fake, key, &mut shown), Err(Error::Network));
+    assert_eq!(shown.len(), 1);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn github_forget_is_local_and_profile_specific() {
+    let origin = "https://github-forget.test";
+    let key = storage::key(origin, "first");
+    let other = storage::key(origin, "other");
+    seed(&key);
+    seed(&other);
+    keychain::set(origin, "untouched").unwrap();
+    let mut fake = Fake::default();
+    keychain::fail_next_write(&key);
+    assert_eq!(storage::forget(&mut fake, &key), Err(Error::Storage));
+    assert!(keychain::get(&key).unwrap().is_some());
+    storage::forget(&mut fake, &key).unwrap();
+    assert!(keychain::get(&key).unwrap().is_none());
+    assert!(keychain::get(&other).unwrap().is_some());
+    assert_eq!(keychain::get(origin).unwrap().unwrap(), "untouched");
+    assert!(fake.calls.is_empty());
+    seed(&key);
+}
+
+#[test]
+fn github_setup_uses_the_organization_settings_after_installation() {
+    let key = "github-org";
+    seed(key);
+    let mut org = installation_list("selected");
+    org["installations"][0]["target_type"] = json!("Organization");
+    org["installations"][0]["account"]["id"] = json!(99);
+    let mut fake = Fake::new([
+        json!({"total_count":0,"installations":[]}),
+        org.clone(),
+        repos("demo/previous", true),
+        org,
+        repos("demo/project", true),
+    ]);
+    let mut shown = vec![];
+    check_setup(&mut fake, key, &mut shown).unwrap();
+    assert_eq!(
+        shown,
+        [
+            "https://github.com/apps/chawpick/installations/new",
+            "https://github.com/organizations/demo/settings/installations/7"
+        ]
+    );
 }

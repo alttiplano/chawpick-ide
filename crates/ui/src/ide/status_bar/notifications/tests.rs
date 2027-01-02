@@ -823,6 +823,18 @@ fn dismissing_a_notification_does_not_cancel_its_underlying_recovery_process() {
     assert_eq!(bar.notifications.store().visible_count(), 1);
 }
 
+fn github_action(window: &Window, bar: &mut StatusBar, lang: Language, key: Text) -> Output {
+    let time = window.context().input(|i| i.time) + 0.6;
+    window.run_at(time, vec![], |ui| {
+        bar.show(ui, Some("user-1"), lang, None, Default::default());
+    });
+    draw(window, bar, lang, vec![]);
+    let output = draw(window, bar, lang, vec![]);
+    let rect = find(&output.widgets, lang.text(key)).rect;
+    assert!(window.screen().contains_rect(rect));
+    click(window, bar, lang, rect.center())
+}
+
 #[test]
 fn github_card_can_copy_minimize_reopen_and_cancel_without_losing_the_request() {
     for lang in Language::ALL {
@@ -835,33 +847,22 @@ fn github_card_can_copy_minimize_reopen_and_cancel_without_losing_the_request() 
             card.received("DEMO-ONLY".into());
             assert!(std::mem::take(&mut card.open_link));
             bar.notifications.github = Some(card);
-            let activate = |window: &Window, bar: &mut StatusBar, key: Text| {
-                let time = window.context().input(|i| i.time) + 0.6;
-                window.run_at(time, vec![], |ui| {
-                    bar.show(ui, Some("user-1"), lang, None, Default::default());
-                });
-                draw(window, bar, lang, vec![]);
-                let output = draw(window, bar, lang, vec![]);
-                let rect = find(&output.widgets, lang.text(key)).rect;
-                assert!(window.screen().contains_rect(rect));
-                click(window, bar, lang, rect.center())
-            };
-            let copied = activate(&window, &mut bar, Text::GithubCopy);
+            let copied = github_action(&window, &mut bar, lang, Text::GithubCopy);
             find(&copied.widgets, lang.text(Text::GithubCopied));
             window.resize(app_window::MIN_SIZE, 1., 1.);
-            let waiting = activate(&window, &mut bar, Text::GithubConfirm);
+            let waiting = github_action(&window, &mut bar, lang, Text::GithubConfirm);
             find(&waiting.widgets, lang.text(Text::GithubWaiting));
             assert!(!bar.notifications.github.as_ref().unwrap().open_link);
-            activate(&window, &mut bar, Text::GithubLink);
+            github_action(&window, &mut bar, lang, Text::GithubLink);
             assert!(bar.notifications.github.as_ref().unwrap().open_link);
-            let hidden = activate(&window, &mut bar, Text::GithubMinimize);
+            let hidden = github_action(&window, &mut bar, lang, Text::GithubMinimize);
             assert!(!hidden.widgets.iter().any(|w| w.text == "DEMO-ONLY"));
             assert_eq!(bar.notifications.count(), 1);
             assert!(bar.notifications.github.as_ref().unwrap().minimized);
             let bell = window.screen().right_bottom() - vec2(13., 13.);
             let opened = click(&window, &mut bar, lang, bell);
             find(&opened.widgets, "DEMO-ONLY");
-            activate(&window, &mut bar, Text::Cancel);
+            github_action(&window, &mut bar, lang, Text::Cancel);
             assert!(bar.notifications.github.as_ref().unwrap().cancel);
             assert!(!bar.notifications.open);
             assert!(window.context().memory(|m| m.focused().is_none()));
@@ -889,4 +890,60 @@ fn github_card_outside_click_and_escape_minimize_without_cancelling() {
     }
     bar.notifications.sync(Some("other"), Alerts::default());
     assert_eq!(bar.notifications.count(), 0);
+}
+
+#[test]
+fn github_setup_replaces_the_code_and_done_only_requests_a_check() {
+    for lang in Language::ALL {
+        for theme in [Theme::Light, Theme::Dark] {
+            let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+            window.set_theme(theme);
+            let mut bar = StatusBar::default();
+            draw(&window, &mut bar, lang, vec![]);
+            let mut card = Card::default();
+            card.received("DEMO-ONLY".into());
+            assert!(std::mem::take(&mut card.open_link));
+            bar.notifications.github = Some(card);
+            for (installing, url, title) in [
+                (
+                    true,
+                    "https://github.com/apps/chawpick/installations/new",
+                    Text::GithubInstallTitle,
+                ),
+                (
+                    false,
+                    "https://github.com/settings/installations/7",
+                    Text::GithubSelectTitle,
+                ),
+            ] {
+                let card = bar.notifications.github.as_mut().unwrap();
+                card.setup("demo/project", url, installing);
+                assert!(std::mem::take(&mut card.open_link));
+                assert_eq!(card.setup_url(), Some(url));
+                draw(&window, &mut bar, lang, vec![]);
+                let output = draw(&window, &mut bar, lang, vec![]);
+                find(&output.widgets, lang.text(title));
+                find(&output.widgets, "demo/project");
+                assert!(!output.widgets.iter().any(|w| w.text == "DEMO-ONLY"));
+                assert!(!bar.notifications.github.as_ref().unwrap().open_link);
+                window.resize(app_window::MIN_SIZE, 1., 1.);
+                github_action(&window, &mut bar, lang, Text::GithubLink);
+                assert!(std::mem::take(
+                    &mut bar.notifications.github.as_mut().unwrap().open_link
+                ));
+                github_action(&window, &mut bar, lang, Text::GithubConfirm);
+                let card = bar.notifications.github.as_mut().unwrap();
+                assert!(std::mem::take(&mut card.check_access));
+                assert!(!card.cancel && !card.open_link);
+                assert_eq!(card.setup_url(), Some(url));
+            }
+            github_action(&window, &mut bar, lang, Text::GithubMinimize);
+            let bell = window.screen().right_bottom() - vec2(13., 13.);
+            let opened = click(&window, &mut bar, lang, bell);
+            find(&opened.widgets, lang.text(Text::GithubSelectTitle));
+            github_action(&window, &mut bar, lang, Text::Cancel);
+            assert!(bar.notifications.github.as_ref().unwrap().cancel);
+            assert!(!bar.notifications.open);
+        }
+    }
 }

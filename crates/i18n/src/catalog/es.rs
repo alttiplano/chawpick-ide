@@ -155,26 +155,31 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GithubCopied => "Código copiado",
         Text::GithubMinimize => "Minimizar en notificaciones",
         Text::GithubConfirm => "Listo",
-        Text::GithubInstall => {
-            "Comprueba que Chawpick esté instalada en este repositorio y que tu cuenta tenga permiso de escritura."
-        }
         Text::GithubReconnect => "Vuelve a conectar con GitHub desde Control de código fuente y reintenta el envío.",
         Text::GithubPublished => "Rama publicada correctamente\n{destination}",
         Text::GithubPushed => "Envío completado\n{destination}",
         Text::GithubUnsafe => "Revisa los hooks locales y el transporte de Git antes de usar la conexión con GitHub.",
-        Text::GithubPreview => "Vista previa de GitHub",
+        Text::GithubInstallTitle => "Instalar Chawpick",
+        Text::GithubSelectTitle => "Dar acceso al repositorio",
+        Text::GithubInstall => "Instala Chawpick para este repositorio. El envío continuará automáticamente.",
+        Text::GithubAddRepository => "Añade este repositorio a Chawpick y guarda. El envío continuará automáticamente.",
+        Text::GithubWriteDenied => "Tu cuenta y Chawpick necesitan permiso de escritura en este repositorio.",
+        Text::GithubSuspended => "La instalación de Chawpick está suspendida. Pide al propietario que la reactive.",
+        Text::GithubSetupTimeout => {
+            "Se agotó el tiempo para confirmar el acceso. Revisa los permisos del repositorio y vuelve a enviar."
+        }
+        Text::GithubForget => "Olvidar sesión de GitHub",
+        Text::GithubForgetConsent => {
+            "¿Quieres borrar de este dispositivo la sesión de GitHub de este perfil? Tu sesión de Chawpick seguirá activa y la aplicación de GitHub seguirá instalada."
+        }
+        Text::GithubForgetAction => "Olvidar sesión",
+        Text::GithubForgetting => "Borrando la sesión guardada de GitHub…",
+        Text::GithubForgotten => "Sesión de GitHub borrada de este dispositivo.",
         Text::GithubConnect => "Conectar con GitHub",
-        Text::GithubAccess => "¿Permites que {app} use tu cuenta de GitHub para publicar esta rama?",
         Text::GithubAllow => "Permitir",
-        Text::GithubSelect => "Elige una cuenta de GitHub",
-        Text::GithubAnother => "Iniciar sesión con otra cuenta",
         Text::GithubSignIn => "Iniciar sesión en GitHub",
         Text::GithubWaiting => "Esperando autorización…",
-        Text::GithubBrowser => "Completa la autorización en el navegador para continuar con la publicación.",
         Text::GithubOpen => "Abrir navegador",
-        Text::GithubSimulated => "Simulación · Sin iniciar sesión ni subir cambios",
-        Text::GithubDone => "Simulación completada",
-        Text::GithubResult => "En el flujo real, la publicación continuaría con {account}.",
         Text::GitAddRemote => "Agregar remoto",
         Text::GitUseRemote => "Usar remoto existente",
         Text::GitRemoteName => "Nombre del remoto",

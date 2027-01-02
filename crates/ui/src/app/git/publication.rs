@@ -21,7 +21,8 @@ impl Publication {
     pub(super) fn finished(&mut self, view: &mut GitView) {
         let Some(destination) = self.sending.take() else { return };
         let message = match view.notice.take() {
-            Some(Text::GitPermission | Text::GitNotFound | Text::GitAuthFailed) => Text::GithubInstall,
+            Some(Text::GitPermission) => Text::GithubWriteDenied,
+            Some(Text::GitAuthFailed) => Text::GithubReconnect,
             Some(other) => other,
             None => Text::GitPushUnknown,
         };
@@ -97,6 +98,12 @@ impl Coordinator {
             ctx.request_repaint();
             match update {
                 Update::UserCode(code) => card.received(code),
+                Update::Setup(setup) => card.setup(setup.repository(), setup.url(), setup.installing()),
+                #[cfg(debug_assertions)]
+                Update::Forgotten => {
+                    self.publication.stop(ide, Some(Text::GithubMalformed));
+                    return;
+                }
                 Update::Finished(result) => {
                     let error = result.err().unwrap_or(LoginError::Malformed);
                     let message = match error {
@@ -124,7 +131,12 @@ impl Coordinator {
             }
         }
         if std::mem::take(&mut card.open_link) {
-            ctx.open_url(egui::OpenUrl::new_tab(VERIFICATION_URL));
+            ctx.open_url(egui::OpenUrl::new_tab(card.setup_url().unwrap_or(VERIFICATION_URL)));
+        }
+        if std::mem::take(&mut card.check_access)
+            && let Some(connection) = &self.publication.connection
+        {
+            connection.check_access();
         }
     }
 
@@ -190,8 +202,9 @@ mod tests {
         for (notice, expected) in [
             (Text::GitPublished, Text::GitPublished),
             (Text::GitPushUnknown, Text::GitPushUnknown),
-            (Text::GitPermission, Text::GithubInstall),
-            (Text::GitAuthFailed, Text::GithubInstall),
+            (Text::GitPermission, Text::GithubWriteDenied),
+            (Text::GitNotFound, Text::GitNotFound),
+            (Text::GitAuthFailed, Text::GithubReconnect),
             (Text::GitTargetChanged, Text::GitTargetChanged),
         ] {
             let mut view = GitView::default();

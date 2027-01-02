@@ -1,7 +1,5 @@
 mod add;
 mod connect;
-#[cfg(any(test, debug_assertions))]
-mod github;
 mod publish;
 use app_git::{
     Error, Snapshot,
@@ -18,8 +16,6 @@ pub(crate) struct Remote {
     dismissed_configuration: bool,
     form: Option<add::Form>,
     publication: Option<publish::Form>,
-    #[cfg(any(test, debug_assertions))]
-    github: Option<github::Dialog>,
     push_focus: Option<egui::Id>,
     preferred: Option<String>,
     options: Option<Options>,
@@ -35,9 +31,9 @@ impl Remote {
         self.connection = Some(connect::Dialog::new(trigger));
     }
 
-    #[cfg(any(test, debug_assertions))]
-    pub fn preview_github(&mut self, trigger: Option<egui::Id>) {
-        self.github = Some(github::Dialog::new(trigger));
+    #[cfg(debug_assertions)]
+    pub fn forget_github(&mut self, trigger: Option<egui::Id>) {
+        self.connection = Some(connect::Dialog::forget(trigger));
     }
 
     pub fn block(&mut self, reason: Text) {
@@ -181,13 +177,6 @@ impl Remote {
         }
     }
     pub(in crate::ide) fn dialog(&mut self, ui: &mut Ui, lang: Language, data: Option<&Snapshot>) {
-        #[cfg(any(test, debug_assertions))]
-        if let Some(dialog) = &mut self.github {
-            if dialog.show(ui.ctx(), lang) {
-                self.github = None;
-            }
-            return;
-        }
         if let Some(dialog) = &mut self.connection {
             if dialog.show(ui.ctx(), lang) {
                 self.connection = None;
