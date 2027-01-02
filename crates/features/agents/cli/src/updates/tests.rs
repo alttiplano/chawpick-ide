@@ -127,6 +127,25 @@ fn failed_partial_cancelled_and_denied_updates_preserve_previous_cli_and_allow_r
     assert_eq!(inspect().unwrap().current.unwrap().0, next);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn verification_retries_a_busy_executable_before_it_starts() {
+    use std::{cell::Cell, os::unix::fs::PermissionsExt, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cli");
+    std::fs::write(&path, "#!/bin/sh\necho 1.2.3\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let writer = Cell::new(Some(std::fs::OpenOptions::new().write(true).open(&path).unwrap()));
+    let first = Cell::new(true);
+    let result = runtime::verify(Command::new(&path), dir.path(), &Version::new(1, 2, 3), &|| {
+        if !first.replace(false) {
+            drop(writer.take());
+        }
+        false
+    });
+    assert_eq!(result, Ok(()));
+}
+
 #[cfg(unix)]
 #[test]
 fn runtime_deadline_and_cancellation_stop_the_child() {

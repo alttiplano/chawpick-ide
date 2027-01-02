@@ -45,17 +45,29 @@ impl Runtime {
 }
 
 pub(super) fn run(cmd: &mut Command, timeout: Duration, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
-    if cancel() {
-        return Err(Error::Cancelled);
-    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(cmd, 0);
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Error::Runtime)?;
+    cmd.stdin(Stdio::null()).stderr(Stdio::null());
     let start = Instant::now();
+    let mut retries = 0;
+    let mut child = loop {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+        match cmd.spawn() {
+            Ok(child) => break child,
+            // A concurrent fork may briefly inherit a writer to the staged executable.
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && retries < 3 => {
+                let delay = Duration::from_millis(10);
+                if start.elapsed() + delay >= timeout {
+                    return Err(Error::Runtime);
+                }
+                retries += 1;
+                std::thread::sleep(delay);
+            }
+            Err(_) => return Err(Error::Runtime),
+        }
+    };
     loop {
         let cancelled = cancel();
         let status = child.try_wait();

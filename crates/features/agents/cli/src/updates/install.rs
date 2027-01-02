@@ -255,7 +255,16 @@ fn verify_native(dir: &Path, package: &Package, version: &Version) -> Result<()>
     Ok(())
 }
 
-pub(super) fn lock(root: &Path) -> Result<fs::File> {
+pub(super) struct InstallLock(fs::File);
+
+impl Drop for InstallLock {
+    fn drop(&mut self) {
+        // A concurrent fork can retain the file description until exec, even after we close it.
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) fn lock(root: &Path) -> Result<InstallLock> {
     fs::create_dir_all(root).map_err(|_| Error::Storage)?;
     let lock = fs::File::options()
         .write(true)
@@ -264,7 +273,7 @@ pub(super) fn lock(root: &Path) -> Result<fs::File> {
         .open(root.join("install.lock"))
         .map_err(|_| Error::Storage)?;
     lock.try_lock().map_err(|_| Error::Changed)?;
-    Ok(lock)
+    Ok(InstallLock(lock))
 }
 
 pub(super) fn publish(
@@ -325,6 +334,19 @@ pub(super) fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn retry_does_not_wait_for_an_inherited_descriptor_to_close() {
+        let root = tempfile::tempdir().unwrap();
+        let active = lock(root.path()).unwrap();
+        let inherited = active.0.try_clone().unwrap();
+        assert!(matches!(lock(root.path()), Err(Error::Changed)));
+        drop(active);
+        let _retry = lock(root.path()).unwrap();
+        drop(inherited);
+        assert!(matches!(lock(root.path()), Err(Error::Changed)));
+    }
 
     #[test]
     fn only_compatible_packages_use_trusted_npm() {
