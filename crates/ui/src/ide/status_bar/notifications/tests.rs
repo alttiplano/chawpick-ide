@@ -822,3 +822,71 @@ fn dismissing_a_notification_does_not_cancel_its_underlying_recovery_process() {
     draw(&window, &mut bar, Language::English, vec![]);
     assert_eq!(bar.notifications.store().visible_count(), 1);
 }
+
+#[test]
+fn github_card_can_copy_minimize_reopen_and_cancel_without_losing_the_request() {
+    for lang in Language::ALL {
+        for theme in [Theme::Light, Theme::Dark] {
+            let mut window = Window::new(app_window::INITIAL_SIZE, 1., 1.);
+            window.set_theme(theme);
+            let mut bar = StatusBar::default();
+            draw(&window, &mut bar, lang, vec![]);
+            let mut card = Card::default();
+            card.received("DEMO-ONLY".into());
+            assert!(std::mem::take(&mut card.open_link));
+            bar.notifications.github = Some(card);
+            let activate = |window: &Window, bar: &mut StatusBar, key: Text| {
+                let time = window.context().input(|i| i.time) + 0.6;
+                window.run_at(time, vec![], |ui| {
+                    bar.show(ui, Some("user-1"), lang, None, Default::default());
+                });
+                draw(window, bar, lang, vec![]);
+                let output = draw(window, bar, lang, vec![]);
+                let rect = find(&output.widgets, lang.text(key)).rect;
+                assert!(window.screen().contains_rect(rect));
+                click(window, bar, lang, rect.center())
+            };
+            let copied = activate(&window, &mut bar, Text::GithubCopy);
+            find(&copied.widgets, lang.text(Text::GithubCopied));
+            window.resize(app_window::MIN_SIZE, 1., 1.);
+            let waiting = activate(&window, &mut bar, Text::GithubConfirm);
+            find(&waiting.widgets, lang.text(Text::GithubWaiting));
+            assert!(!bar.notifications.github.as_ref().unwrap().open_link);
+            activate(&window, &mut bar, Text::GithubLink);
+            assert!(bar.notifications.github.as_ref().unwrap().open_link);
+            let hidden = activate(&window, &mut bar, Text::GithubMinimize);
+            assert!(!hidden.widgets.iter().any(|w| w.text == "DEMO-ONLY"));
+            assert_eq!(bar.notifications.count(), 1);
+            assert!(bar.notifications.github.as_ref().unwrap().minimized);
+            let bell = window.screen().right_bottom() - vec2(13., 13.);
+            let opened = click(&window, &mut bar, lang, bell);
+            find(&opened.widgets, "DEMO-ONLY");
+            activate(&window, &mut bar, Text::Cancel);
+            assert!(bar.notifications.github.as_ref().unwrap().cancel);
+            assert!(!bar.notifications.open);
+            assert!(window.context().memory(|m| m.focused().is_none()));
+        }
+    }
+}
+
+#[test]
+fn github_card_outside_click_and_escape_minimize_without_cancelling() {
+    let window = Window::new(crate::MIN_SIZE, 1., 1.);
+    let mut bar = StatusBar::default();
+    let lang = Language::English;
+    draw(&window, &mut bar, lang, vec![]);
+    for keyboard in [false, true] {
+        bar.notifications.github = Some(Card::default());
+        draw(&window, &mut bar, lang, vec![]);
+        draw(&window, &mut bar, lang, vec![]);
+        if keyboard {
+            draw(&window, &mut bar, lang, press(Key::Escape));
+        } else {
+            click(&window, &mut bar, lang, pos2(50., 50.));
+        }
+        let card = bar.notifications.github.as_ref().unwrap();
+        assert!(card.minimized && !card.cancel);
+    }
+    bar.notifications.sync(Some("other"), Alerts::default());
+    assert_eq!(bar.notifications.count(), 0);
+}

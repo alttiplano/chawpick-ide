@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-use super::{CLIENT_ID, Error, Grant, Reply, Request, Runtime, refusal, verify};
+use super::{CLIENT_ID, Error, Grant, Reply, Request, Runtime, User, refusal, verify};
 use crate::{session::local::credentials, store::keychain};
 
 pub(super) fn key(origin: &str, profile: &str) -> String {
@@ -49,17 +49,17 @@ impl Saved {
     }
 }
 
-pub(super) fn install(runtime: &mut impl Runtime, key: &str, grant: Grant, issued: u64) -> Result<String, Error> {
+pub(super) fn install(runtime: &mut impl Runtime, key: &str, grant: Grant, issued: u64) -> Result<User, Error> {
     let mut saved = Saved::new(grant, issued)?;
     let user = verify(runtime, &saved.access)?;
     saved.user_id = user.id;
     let _lock = credentials(key).map_err(|_| Error::Storage)?;
     runtime.wait(Duration::ZERO)?;
     saved.save(key)?;
-    Ok(user.login)
+    Ok(user)
 }
 
-pub(super) fn restore(runtime: &mut impl Runtime, key: &str) -> Result<Option<String>, Error> {
+pub(super) fn restore(runtime: &mut impl Runtime, key: &str) -> Result<Option<User>, Error> {
     // Serialize read, rotation and replacement across windows, never the browser wait.
     let _lock = credentials(key).map_err(|_| Error::Storage)?;
     runtime.wait(Duration::ZERO)?;
@@ -76,7 +76,7 @@ pub(super) fn restore(runtime: &mut impl Runtime, key: &str) -> Result<Option<St
     restored.map(Some)
 }
 
-fn resume(runtime: &mut impl Runtime, key: &str, mut saved: Saved) -> Result<String, Error> {
+fn resume(runtime: &mut impl Runtime, key: &str, mut saved: Saved) -> Result<User, Error> {
     let now = runtime.now();
     if saved.expires <= now.saturating_add(60) {
         if saved.refresh_expires <= now {
@@ -103,5 +103,17 @@ fn resume(runtime: &mut impl Runtime, key: &str, mut saved: Saved) -> Result<Str
     if user.id != saved.user_id {
         return Err(Error::Reauthorize);
     }
-    Ok(user.login)
+    Ok(user)
+}
+
+pub(super) fn access(key: &str, id: u64, now: u64) -> Result<String, Error> {
+    let _lock = credentials(key).map_err(|_| Error::Storage)?;
+    let json = keychain::get(key)
+        .map_err(|_| Error::Storage)?
+        .ok_or(Error::Reauthorize)?;
+    let saved: Saved = serde_json::from_str(&json).map_err(|_| Error::Reauthorize)?;
+    if saved.user_id != id || saved.expires <= now || saved.access.is_empty() {
+        return Err(Error::Reauthorize);
+    }
+    Ok(saved.access)
 }

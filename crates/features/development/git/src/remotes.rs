@@ -2,14 +2,18 @@ mod add;
 pub use add::Addition;
 mod deletion;
 mod destination;
+mod github;
 use crate::{Branch, Error, ReadGit, Result, Snapshot, process::Git};
 pub use deletion::Scope;
 pub use destination::Destination;
+pub use github::PendingPush;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Authentication,
+    UnsafeTransport,
+    AccountUnavailable,
     Permission,
     NotFound,
     Network,
@@ -72,6 +76,7 @@ pub enum Job {
 }
 
 pub enum Reply {
+    Authorize(Box<PendingPush>),
     NeedsOrigin(crate::Repository, Branch),
     Destination(Box<Destination>),
     Names(crate::Repository, Vec<String>),
@@ -235,13 +240,26 @@ fn push_to(
     expected: Option<u64>,
     read: impl Fn() -> Result<Snapshot>,
 ) -> Result<Reply> {
-    let plan = prepare_push(git, data, choice, expected)?;
+    verify(git, data, &choice)?;
+    let url = endpoint_url(git, &data.repository.root, &choice.remote)?;
+    let endpoint = endpoint_id(&url);
+    if expected.is_some_and(|id| id != endpoint) {
+        return Err(Error::Destination);
+    }
+    let plan = match describe_push(git, data, choice.clone(), endpoint) {
+        Err(Error::Remote(Failure::Authentication)) => {
+            return github::challenge(data, choice, url, None);
+        }
+        other => other?,
+    };
     if plan.already_published() && plan.choice.tracked {
         return Ok(Reply::UpToDate);
     }
-    // No interactive pause here. The final local checks and exact remote lease
-    // protect the same commit without a second network round trip.
-    apply_review(git, data, plan, read)
+    let previous = plan.previous.clone();
+    match apply_review(git, data, plan, read)? {
+        Reply::PushFailed(Some(Failure::Authentication)) => github::challenge(data, choice, url, Some(previous)),
+        reply => Ok(reply),
+    }
 }
 
 fn fetch(git: &impl ReadGit, data: &Snapshot, branch: &Branch, expected: &crate::Upstream) -> Result<Reply> {
@@ -412,17 +430,14 @@ fn prepare(git: &impl ReadGit, data: &Snapshot, choice: Options) -> Result<Revie
         verify(git, data, &choice)?;
         return deletion::review(git, data, choice, scope);
     }
-    prepare_push(git, data, choice, None)
+    verify(git, data, &choice)?;
+    let endpoint = endpoint(git, &data.repository.root, &choice.remote)?;
+    describe_push(git, data, choice, endpoint)
 }
 
-fn prepare_push(git: &impl ReadGit, data: &Snapshot, choice: Options, expected: Option<u64>) -> Result<Review> {
-    verify(git, data, &choice)?;
+fn describe_push(git: &impl ReadGit, data: &Snapshot, choice: Options, endpoint: u64) -> Result<Review> {
     let root = &data.repository.root;
     let remote = &choice.remote;
-    let endpoint = endpoint(git, root, remote)?;
-    if expected.is_some_and(|id| id != endpoint) {
-        return Err(Error::Destination);
-    }
     let reference = format!("refs/heads/{}", choice.destination);
     let previous = tip(git, root, remote, &reference)?;
     let oid = &choice.target.source.oid;

@@ -98,6 +98,7 @@ impl Remote {
         }
         self.waiting = false;
         match result {
+            Ok(Reply::Authorize(_)) => self.message = Some(Text::GitAuthFailed),
             Ok(Reply::Destination(destination)) => {
                 self.publication = Some(publish::Form::existing(destination, self.push_focus.take()));
             }
@@ -136,6 +137,8 @@ impl Remote {
             Ok(Reply::UpToDate) => self.message = Some(Text::GitUpToDate),
             Ok(Reply::PushFailed(Some(reason))) | Err(Error::Remote(reason)) => {
                 self.message = Some(match reason {
+                    Failure::UnsafeTransport => Text::GithubUnsafe,
+                    Failure::AccountUnavailable => Text::GithubReconnect,
                     Failure::Authentication => Text::GitAuthFailed,
                     Failure::Permission => Text::GitPermission,
                     Failure::NotFound => Text::GitNotFound,

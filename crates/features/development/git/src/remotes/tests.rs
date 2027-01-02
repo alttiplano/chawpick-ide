@@ -759,3 +759,95 @@ fn sample_in(data: &Snapshot) -> Snapshot {
     current.upstream.clone_from(&data.upstream);
     current
 }
+
+struct Challenge<'a> {
+    git: &'a Publication,
+    url: &'a str,
+    fail: &'a str,
+}
+
+impl ReadGit for Challenge<'_> {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        match args {
+            ["remote", "get-url", ..] => Ok(format!("{}\n", self.url).into_bytes()),
+            ["ls-remote", ..] if self.fail == "read" => Err(Error::Remote(Failure::Authentication)),
+            ["-c", _, "push", ..] if self.fail == "send" => Err(Error::Remote(Failure::Authentication)),
+            ["-c", _, "push", ..] if self.fail == "unknown" => Err(Error::TimedOut),
+            ["ls-remote", ..] if self.fail == "permission" => Err(Error::Remote(Failure::Permission)),
+            ["ls-remote", ..] if self.fail == "moved" => Ok(format!("{}\t{}\n", "a".repeat(40), args[3]).into_bytes()),
+            _ => self.git.read(root, args),
+        }
+    }
+}
+
+#[test]
+fn github_resumes_only_the_exact_failed_push_once() {
+    let snapshot = || {
+        let mut data = sample();
+        data.head = Some("b".repeat(40));
+        data
+    };
+    for case in [
+        "read",
+        "send",
+        "unknown",
+        "permission",
+        "head",
+        "upstream",
+        "url",
+        "moved",
+        "repeat",
+        "ssh",
+        "other",
+    ] {
+        let server = Publication {
+            server: Server::default(),
+            scenario: "single",
+        };
+        let url = match case {
+            "ssh" => "git@github.com:team/project.git",
+            "other" => "https://example.com/team/project.git",
+            _ => "https://github.com/team/project.git",
+        };
+        let fail = match case {
+            "send" | "moved" => "send",
+            "unknown" | "permission" => case,
+            _ => "read",
+        };
+        let git = Challenge {
+            git: &server,
+            url,
+            fail,
+        };
+        let result = push_active(&git, &snapshot(), None, || Ok(snapshot()));
+        match case {
+            "unknown" => assert!(matches!(result, Ok(Reply::PushUnknown))),
+            "permission" => assert!(matches!(result, Err(Error::Remote(Failure::Permission)))),
+            "ssh" | "other" => assert!(matches!(result, Err(Error::Remote(Failure::Authentication)))),
+            _ => {
+                let Ok(Reply::Authorize(plan)) = result else {
+                    panic!("missing plan for {case}")
+                };
+                assert_eq!(plan.destination(), "topic → team/topic");
+                let mut data = snapshot();
+                let mut retry = Challenge { fail: "", ..git };
+                match case {
+                    "head" => data.head = Some("c".repeat(40)),
+                    "url" => retry.url = "https://github.com/team/elsewhere.git",
+                    "upstream" => data.upstream = Some("elsewhere/topic".into()),
+                    "moved" => retry.fail = "moved",
+                    "repeat" => retry.fail = "read",
+                    _ => (),
+                }
+                let result = plan.retry(&retry, &data, || Ok(snapshot()));
+                if matches!(case, "read" | "send") {
+                    assert!(matches!(result, Ok(Reply::Published)));
+                    assert_eq!(server.server.writes.borrow().len(), 2);
+                    continue;
+                }
+                assert!(result.is_err());
+            }
+        }
+        assert!(server.server.writes.borrow().is_empty());
+    }
+}

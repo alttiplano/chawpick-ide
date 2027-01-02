@@ -6,6 +6,7 @@ mod surface;
 use super::{Clicked, radar::RadarView, svg::paint_icon};
 use app_i18n::Language;
 use eframe::egui;
+pub(crate) use notifications::Card as GithubCard;
 pub(super) use notifications::{Alerts, FloatingNotice, NotificationAction};
 pub(super) use start_menu::Dialog as MiniAppDialog;
 use start_menu::MiniApp;
@@ -32,6 +33,18 @@ impl StatusBar {
 
     pub(super) fn radar_menu_open(&self) -> bool {
         self.pins.is_open()
+    }
+
+    pub(super) fn publication(&mut self) -> &mut Option<GithubCard> {
+        &mut self.notifications.github
+    }
+
+    pub(super) fn clear_publication(&mut self) -> bool {
+        self.notifications.clear_publication()
+    }
+
+    pub(super) fn publication_visible(&self) -> bool {
+        self.notifications.github.as_ref().is_some_and(|card| !card.minimized)
     }
 
     pub(super) fn notifications_open(&self) -> bool {

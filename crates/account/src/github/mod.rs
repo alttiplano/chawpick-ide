@@ -1,3 +1,5 @@
+mod git;
+pub use git::GitAccess;
 mod http;
 mod storage;
 #[cfg(test)]
@@ -25,6 +27,7 @@ pub enum Error {
 }
 
 pub enum Update {
+    Authorized(GitAccess),
     UserCode(String),
     Finished(Result<String, Error>),
 }
@@ -38,6 +41,20 @@ pub struct Connection {
 impl Connection {
     /// Restore or authorize one GitHub account after explicit consent.
     pub fn start(origin: &str, profile: &str, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
+        Self::begin(origin, profile, None, notify)
+    }
+
+    /// Called only for a user-requested publication after Git rejected ordinary authentication.
+    pub fn for_push(origin: &str, profile: &str, url: &str, notify: impl Fn() + Send + 'static) -> Result<Self, Error> {
+        Self::begin(origin, profile, Some(url.to_owned()), notify)
+    }
+
+    fn begin(
+        origin: &str,
+        profile: &str,
+        url: Option<String>,
+        notify: impl Fn() + Send + 'static,
+    ) -> Result<Self, Error> {
         let key = storage::key(origin, profile);
         let (send, updates) = mpsc::channel();
         let (cancel, stop) = mpsc::channel();
@@ -50,7 +67,11 @@ impl Connection {
                     Ok(())
                 };
                 let result = connect(&mut http::Live::new(stop), &key, |code| emit(Update::UserCode(code)));
-                let _ = emit(Update::Finished(result));
+                let update = match (result, url) {
+                    (Ok(user), Some(url)) => Update::Authorized(GitAccess::new(key, user.id, url)),
+                    (result, _) => Update::Finished(result.map(|user| user.login)),
+                };
+                let _ = emit(update);
             })
             .map_err(|_| Error::Unavailable)?;
         Ok(Self {
@@ -140,7 +161,7 @@ fn connect(
     runtime: &mut impl Runtime,
     key: &str,
     show: impl FnOnce(String) -> Result<(), Error>,
-) -> Result<String, Error> {
+) -> Result<User, Error> {
     if let Some(login) = storage::restore(runtime, key)? {
         return Ok(login);
     }

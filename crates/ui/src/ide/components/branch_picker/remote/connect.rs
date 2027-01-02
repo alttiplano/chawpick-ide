@@ -33,6 +33,7 @@ pub(crate) struct Dialog {
     focus: bool,
     start: bool,
     open: bool,
+    copy: crate::ide::components::device_code::DeviceCode,
     icon: Option<egui::TextureHandle>,
 }
 
@@ -45,6 +46,7 @@ impl Dialog {
             focus: trigger.is_some(),
             start: false,
             open: false,
+            copy: Default::default(),
             icon: None,
         }
     }
@@ -61,7 +63,11 @@ impl Dialog {
         self.focus = self.keyboard;
         self.open = matches!(update, Update::UserCode(_));
         self.step = match update {
-            Update::UserCode(code) => Step::Waiting(code),
+            Update::Authorized(_) => Step::Failed(Error::Malformed),
+            Update::UserCode(code) => {
+                self.copy = Default::default();
+                Step::Waiting(code)
+            }
             Update::Finished(Ok(login)) => Step::Verified(login),
             Update::Finished(Err(error)) => Step::Failed(error),
         };
@@ -104,7 +110,7 @@ impl Dialog {
             Step::Waiting(code) => {
                 ui.label(lang.text(Text::GithubCode));
                 ui.add_space(6.);
-                ui.label(egui::RichText::new(code).monospace().heading());
+                ui.horizontal(|ui| self.copy.show(ui, lang, code));
                 Some(Text::GithubOpen)
             }
             Step::Verified(login) => {
@@ -112,7 +118,7 @@ impl Dialog {
                 None
             }
             Step::Failed(error) => {
-                ui.label(lang.text_with(message(*error), &[("app", app_brand::DISPLAY_NAME)]));
+                ui.label(lang.text_with(crate::app::github_message(*error), &[("app", app_brand::DISPLAY_NAME)]));
                 Some(if *error == Error::Reauthorize {
                     Text::GithubAllow
                 } else {
@@ -155,21 +161,6 @@ impl Dialog {
         }
         ui.ctx().request_repaint();
         false
-    }
-}
-
-fn message(error: Error) -> Text {
-    match error {
-        Error::Denied => Text::GithubDenied,
-        Error::Expired => Text::GithubExpired,
-        Error::Configuration => Text::GithubConfiguration,
-        Error::Timeout => Text::GithubTimeout,
-        Error::Network => Text::GithubNetwork,
-        Error::Unavailable => Text::GithubUnavailable,
-        Error::Malformed => Text::GithubMalformed,
-        Error::Storage => Text::GithubStorage,
-        Error::Reauthorize => Text::GithubReauthorize,
-        Error::Cancelled => Text::GithubCancelled,
     }
 }
 

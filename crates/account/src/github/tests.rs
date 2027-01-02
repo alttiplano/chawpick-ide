@@ -24,6 +24,7 @@ impl Fake {
             assert_eq!(code, "DEMO-ONLY");
             Ok(())
         })
+        .map(|user| user.login)
     }
 }
 
@@ -112,7 +113,7 @@ fn errors_and_cancellation_leave_no_new_account() {
     }
     let mut fake = Fake::new([device()]);
     assert_eq!(
-        connect(&mut fake, "github-fail", |_| Err(Error::Cancelled)),
+        connect(&mut fake, "github-fail", |_| Err(Error::Cancelled)).map(|_| ()),
         Err(Error::Cancelled)
     );
 }
@@ -215,4 +216,47 @@ fn two_windows_renew_only_once() {
     let calls = windows.map(|thread| thread.join().unwrap()).concat();
     assert_eq!(calls.iter().filter(|&&call| call == "rotate").count(), 1);
     assert_eq!(calls.iter().filter(|&&call| call == "renewed user").count(), 2);
+}
+
+#[test]
+fn github_access_is_bound_to_verified_identity_expiry_and_destination() {
+    let key = "github-publication";
+    let url = "https://github.com/demo/project.git";
+    let access = || GitAccess::new(key.into(), 42, url.into());
+    seed(key);
+    assert_eq!(access().run(url, |_| ()), Err(Error::Reauthorize));
+    let mut current = Fake::new([device(), grant(), user()]);
+    current.time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    keychain::delete(key).unwrap();
+    current.run(key).unwrap();
+    assert_eq!(
+        access().run("https://github.com/demo/other.git", |_| ()),
+        Err(Error::Configuration)
+    );
+    assert_eq!(
+        GitAccess::new(key.into(), 7, url.into()).run(url, |_| ()),
+        Err(Error::Reauthorize)
+    );
+    access()
+        .run(url, |authorize| {
+            let mut cmd = std::process::Command::new("git");
+            authorize(&mut cmd);
+            assert_eq!(cmd.get_args().count(), 0);
+            let vars = cmd.get_envs().collect::<std::collections::HashMap<_, _>>();
+            let value = |name: &str| {
+                vars.get(std::ffi::OsStr::new(name))
+                    .copied()
+                    .flatten()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+            };
+            assert_eq!(value("GIT_CONFIG_KEY_1"), format!("http.{url}.extraHeader"));
+            assert!(value("GIT_CONFIG_VALUE_0").is_empty());
+            assert!(value("GIT_CONFIG_VALUE_1").starts_with("Authorization: Basic "));
+        })
+        .unwrap();
 }

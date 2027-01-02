@@ -66,6 +66,17 @@ impl ReadGit for Git<'_> {
 
 impl Git<'_> {
     pub(super) fn run(&self, dir: &Path, args: &[&str], paths: &[&Path], message: Option<String>) -> Result<Vec<u8>> {
+        self.configured(dir, args, paths, message, &|_| {})
+    }
+
+    pub(super) fn configured(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        paths: &[&Path],
+        message: Option<String>,
+        configure: &dyn Fn(&mut Command),
+    ) -> Result<Vec<u8>> {
         if (self.cancelled)() {
             return Err(Error::Cancelled);
         }
@@ -95,8 +106,9 @@ impl Git<'_> {
                 "--literal-pathspecs",
                 "-c",
                 "core.fsmonitor=false",
-            ])
-            .args(args)
+            ]);
+        configure(&mut cmd);
+        cmd.args(args)
             .args(if matches!(input, Some(Input::Paths(_))) {
                 &[][..]
             } else {

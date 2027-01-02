@@ -268,7 +268,7 @@ impl super::App {
             }
         }
         while let Some(update) = self.github.as_ref().and_then(Connection::poll) {
-            if matches!(update, Update::Finished(_)) {
+            if !matches!(update, Update::UserCode(_)) {
                 self.github = None;
             }
             dialog.update(update);
@@ -277,6 +277,22 @@ impl super::App {
         if dialog.take_open() {
             ctx.open_url(egui::OpenUrl::new_tab(VERIFICATION_URL));
         }
+    }
+}
+
+pub(crate) fn github_message(error: app_account::github::Error) -> Text {
+    use app_account::github::Error;
+    match error {
+        Error::Denied => Text::GithubDenied,
+        Error::Expired => Text::GithubExpired,
+        Error::Configuration => Text::GithubConfiguration,
+        Error::Timeout => Text::GithubTimeout,
+        Error::Network => Text::GithubNetwork,
+        Error::Unavailable => Text::GithubUnavailable,
+        Error::Malformed => Text::GithubMalformed,
+        Error::Storage => Text::GithubStorage,
+        Error::Reauthorize => Text::GithubReauthorize,
+        Error::Cancelled => Text::GithubCancelled,
     }
 }
 

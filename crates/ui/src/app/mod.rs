@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use crate::ide::{self, Clicked, Ide, Updates};
 use crate::onboarding::{self, Stage};
 use account::Account;
+pub(crate) use account::github_message;
 pub(super) use cloud_sync::{ControlAlert, SyncProgress};
 use editor::Exit;
 
@@ -115,6 +116,7 @@ impl App {
     /// Wait for managed children only after the final native event loop has returned.
     pub fn shutdown(self) {
         drop(self.github);
+        drop(self.git);
         self.terminals.shutdown();
     }
 
@@ -350,6 +352,26 @@ impl App {
         }
         let clicked = self.draw_ide(ui, frame, motion, connectivity);
         self.update_github(ui.ctx());
+        self.git.update_publication(
+            ui.ctx(),
+            &mut self.ide,
+            &self.project,
+            self.account
+                .session()
+                .map(|session| (self.account.origin(), session.user_id())),
+            matches!(
+                &clicked,
+                Some(
+                    Clicked::Restart
+                        | Clicked::SignOut
+                        | Clicked::Project(
+                            ide::ProjectAction::Open(_)
+                                | ide::ProjectAction::Close
+                                | ide::ProjectAction::RecoverSession
+                        )
+                )
+            ),
+        );
         self.git.dispatch(
             ui.ctx(),
             self.ide.git(),

@@ -150,6 +150,18 @@ pub(super) fn text(text: Text) -> &'static str {
             "El acceso guardado ya no es válido. ¿Permites que {app} vuelva a conectarse a GitHub?"
         }
         Text::GithubCancelled => "Se canceló el inicio de sesión en GitHub.",
+        Text::GithubLink => "Abrir enlace",
+        Text::GithubCopy => "Copiar código",
+        Text::GithubCopied => "Código copiado",
+        Text::GithubMinimize => "Minimizar en notificaciones",
+        Text::GithubConfirm => "Listo",
+        Text::GithubInstall => {
+            "Comprueba que Chawpick esté instalada en este repositorio y que tu cuenta tenga permiso de escritura."
+        }
+        Text::GithubReconnect => "Vuelve a conectar con GitHub desde Control de código fuente y reintenta el envío.",
+        Text::GithubPublished => "Rama publicada correctamente\n{destination}",
+        Text::GithubPushed => "Envío completado\n{destination}",
+        Text::GithubUnsafe => "Revisa los hooks locales y el transporte de Git antes de usar la conexión con GitHub.",
         Text::GithubPreview => "Vista previa de GitHub",
         Text::GithubConnect => "Conectar con GitHub",
         Text::GithubAccess => "¿Permites que {app} use tu cuenta de GitHub para publicar esta rama?",

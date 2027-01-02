@@ -145,6 +145,18 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GithubStorage => "Could not access secure storage for GitHub. Check your system keychain.",
         Text::GithubReauthorize => "Your saved access is no longer valid. Allow {app} to connect to GitHub again?",
         Text::GithubCancelled => "GitHub sign-in was cancelled.",
+        Text::GithubLink => "Open link",
+        Text::GithubCopy => "Copy code",
+        Text::GithubCopied => "Code copied",
+        Text::GithubMinimize => "Minimize to notifications",
+        Text::GithubConfirm => "Done",
+        Text::GithubInstall => {
+            "Check that Chawpick is installed for this repository and your account has write access."
+        }
+        Text::GithubReconnect => "Connect to GitHub again from Source Control, then retry the push.",
+        Text::GithubPublished => "Branch published successfully\n{destination}",
+        Text::GithubPushed => "Push complete\n{destination}",
+        Text::GithubUnsafe => "Check local hooks and Git transport settings before using GitHub sign-in.",
         Text::GithubPreview => "GitHub preview",
         Text::GithubConnect => "Connect to GitHub",
         Text::GithubAccess => "Allow {app} to use your GitHub account to publish this branch?",
