@@ -331,7 +331,7 @@ impl Coordinator {
             return;
         };
         let remote = matches!(action, app_git::Action::Remote(_));
-        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, Job::Add(_) | Job::PublishOrigin(..)))
+        if matches!(&action, app_git::Action::Remote(job) if matches!(**job, Job::Add(_) | Job::PublishOrigin(..) | Job::RetryPush(..)))
             && (other_action || project.mutating() || project.status() == app_project::OpenStatus::Opening)
         {
             view.picker.remote.block(Text::GitBlocked);

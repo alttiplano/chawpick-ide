@@ -240,7 +240,29 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitSend => "Subir commits",
         Text::GitOutgoing => "Commits salientes, incluidos los anteriores: {count}",
         Text::GitChooseBranch => "Elige una rama antes de publicar.",
-        Text::GitPushFailed => "El envío falló. La rama remota sigue igual. Revisa los permisos y la autenticación.",
+        Text::GitAuthFailed => {
+            "Git no pudo autenticarte. Inicia sesión en tu gestor de credenciales de Git o revisa tu clave SSH y vuelve a intentarlo."
+        }
+        Text::GitPermission => "Acceso denegado. Revisa la URL y solicita permiso de escritura para tu cuenta de Git.",
+        Text::GitNotFound => "El repositorio no existe o es privado. Revisa la URL y la cuenta que usa Git.",
+        Text::GitNetwork => {
+            "Git no pudo conectarse. Revisa tu conexión y la dirección del repositorio antes de reintentar."
+        }
+        Text::GitHostKey => {
+            "SSH no pudo verificar el servidor. Comprueba su clave con el proveedor antes de reintentar."
+        }
+        Text::GitPushRejected => {
+            "El servidor rechazó el envío. Revisa las reglas de la rama y los requisitos del repositorio."
+        }
+        Text::GitRetryPush => "Reintentar envío",
+        Text::GitReplaceUrl => "Nueva URL del repositorio (opcional)",
+        Text::GitReplaceHint => "Cambiar esta URL afecta a todas las ramas que usan este remoto.",
+        Text::GitUrlHidden => "Dirección actual oculta por privacidad.",
+        Text::GitSavePush => "Guardar URL y subir",
+        Text::GitRemoteBranch => "Rama remota: {branch}",
+        Text::GitPushFailed => {
+            "Git no pudo subir los commits. La rama remota sigue igual. Revisa el destino o reintenta."
+        }
         Text::GitPushUnknown => "No se pudo confirmar el envío. Revisa el destino antes de reintentar.",
         Text::GitUpToDate => "Este commit ya está en la rama remota.",
         Text::GitSetTracking => "Configurar solo el seguimiento",

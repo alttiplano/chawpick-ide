@@ -183,7 +183,7 @@ fn publication_requires_fresh_confirmation_and_tracks_only_after_success() {
             continue;
         }
         match case {
-            "reject" => assert!(matches!(result, Ok(Reply::PushFailed))),
+            "reject" => assert!(matches!(result, Ok(Reply::PushFailed(None)))),
             "unverified" => assert!(matches!(result, Err(Error::Tracking))),
             "existing" => assert!(matches!(result, Ok(Reply::Pushed))),
             _ => assert!(matches!(result, Ok(Reply::Published))),
@@ -630,4 +630,129 @@ fn publication_rejects_a_stale_dialog_or_changed_destination() {
         assert_eq!(git.saved.get(), matches!(case, "remote" | "rewrite"));
         assert!(git.server.writes.borrow().is_empty());
     }
+}
+
+struct Recovery<'a> {
+    config: Git<'a>,
+    server: Server,
+    reason: Option<Failure>,
+    queries: std::cell::Cell<usize>,
+}
+
+impl ReadGit for Recovery<'_> {
+    fn read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        match args {
+            // Only local configuration commands run against the temporary repository.
+            ["remote" | "config", ..] => self.config.read(root, args),
+            ["for-each-ref", ..] => Ok(b"refs/heads/topic\0abc\0team\0refs/heads/target\n".to_vec()),
+            ["ls-remote", ..] => {
+                self.queries.set(self.queries.get() + 1);
+                self.server.read(root, args)
+            }
+            ["-c", ..] if self.reason.is_some() => {
+                self.server.read(root, args)?;
+                Err(Error::Remote(self.reason.unwrap()))
+            }
+            _ => self.server.read(root, args),
+        }
+    }
+}
+
+#[test]
+fn recover_a_tracked_branch_without_recreating_the_commit() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let admin = root.join(".git");
+    fs::create_dir_all(admin.join("refs")).unwrap();
+    fs::create_dir_all(admin.join("objects")).unwrap();
+    fs::write(admin.join("HEAD"), "ref: refs/heads/topic\n").unwrap();
+    let mut data = sample();
+    data.repository = crate::Repository {
+        root: root.into(),
+        git_dir: admin.clone(),
+        common_dir: admin.clone(),
+    };
+    data.upstream = Some("team/target".into());
+    let config = Git::new(root, &|| false);
+    if matches!(config, Err(Error::MissingGit)) {
+        return;
+    }
+    let mut git = Recovery {
+        config: config.unwrap(),
+        server: Server::default(),
+        reason: None,
+        queries: Default::default(),
+    };
+    let wrong = "https://code.example/org/wrong.git";
+    let write_url = |url: &str| fs::write(admin.join("config"), format!("[remote \"team\"]\nurl = {url}\n")).unwrap();
+    write_url(wrong);
+    let Ok(Reply::Destination(gone)) = push_active(&git, &data, None, || unreachable!()) else {
+        panic!("a missing remote branch needs review before recreation")
+    };
+    assert!(gone.missing_branch() && git.server.writes.borrow().is_empty());
+    for case in [
+        "correct",
+        "retry",
+        "stale",
+        "multiple",
+        "changed_head",
+        "rejected",
+        "hidden",
+    ] {
+        git.queries.set(0);
+        git.server.writes.borrow_mut().clear();
+        git.reason = (case == "rejected").then_some(Failure::Permission);
+        write_url(if case == "hidden" {
+            "https://user@code.example/org/repo.git"
+        } else {
+            wrong
+        });
+        let Reply::Destination(destination) = destination::inspect(&git, &data).unwrap() else {
+            panic!("expected the active destination")
+        };
+        assert_eq!(destination.url(), (case != "hidden").then_some(wrong));
+        assert_eq!(destination.choice().destination, "target");
+        assert_eq!(git.queries.get(), 0);
+        let plan = Addition::new(&data.repository, "team", REPOSITORY_URL);
+        match case {
+            "stale" => write_url("https://code.example/org/other.git"),
+            "multiple" => write_url(&format!("{wrong}\npushurl = {wrong}")),
+            "changed_head" => data.head = Some("other".into()),
+            _ => {}
+        }
+        let replace = !matches!(case, "retry" | "rejected");
+        let result = destination.retry(&git, &data, if replace { plan } else { None }, || Ok(sample_in(&data)));
+        data.head = Some("abc".into());
+        let writes = git.server.writes.borrow();
+        if matches!(case, "stale" | "multiple" | "changed_head") {
+            assert!(matches!(result, Err(Error::Destination | Error::Changed)), "{case}");
+            assert!(writes.is_empty());
+            assert_eq!(git.queries.get(), 0);
+            assert!(
+                !fs::read_to_string(admin.join("config"))
+                    .unwrap()
+                    .contains(REPOSITORY_URL)
+            );
+            continue;
+        }
+        if case == "rejected" {
+            assert!(matches!(result, Ok(Reply::PushFailed(Some(Failure::Permission)))));
+        } else {
+            assert!(matches!(result, Ok(Reply::Published)), "{case}");
+        }
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].last().unwrap(), "abc:refs/heads/target");
+        assert_eq!(
+            endpoint_url(&git, root, "team").unwrap(),
+            if replace { REPOSITORY_URL } else { wrong }.as_bytes()
+        );
+    }
+}
+
+fn sample_in(data: &Snapshot) -> Snapshot {
+    let mut current = sample();
+    current.repository = data.repository.clone();
+    current.upstream.clone_from(&data.upstream);
+    current
 }

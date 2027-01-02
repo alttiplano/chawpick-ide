@@ -2,7 +2,7 @@ mod add;
 mod publish;
 use app_git::{
     Error, Snapshot,
-    remotes::{Job, Operation, Options, Reply, Review, Scope, Target},
+    remotes::{Failure, Job, Operation, Options, Reply, Review, Scope, Target},
 };
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Button, PointerButton, Ui};
@@ -37,6 +37,10 @@ impl Remote {
         self.push_focus = focus;
         self.job = Some(Job::PushActive);
     }
+    pub fn inspect_push(&mut self, focus: Option<egui::Id>) {
+        self.start(Job::InspectPush);
+        self.push_focus = focus;
+    }
     pub fn begin(&mut self, target: Target) {
         self.start(Job::Options(target));
     }
@@ -68,13 +72,20 @@ impl Remote {
         if !self.waiting
             && matches!(
                 result,
-                Ok(Reply::NeedsOrigin(..) | Reply::Names(..) | Reply::Options(_) | Reply::Reviewed(_))
+                Ok(Reply::Destination(_)
+                    | Reply::NeedsOrigin(..)
+                    | Reply::Names(..)
+                    | Reply::Options(_)
+                    | Reply::Reviewed(_))
             )
         {
             return;
         }
         self.waiting = false;
         match result {
+            Ok(Reply::Destination(destination)) => {
+                self.publication = Some(publish::Form::existing(destination, self.push_focus.take()));
+            }
             Ok(Reply::NeedsOrigin(repo, branch)) => {
                 self.publication = Some(publish::Form::new(repo, branch, self.push_focus.take()));
             }
@@ -108,7 +119,17 @@ impl Remote {
                 self.options = None;
             }
             Ok(Reply::UpToDate) => self.message = Some(Text::GitUpToDate),
-            Ok(Reply::PushFailed) => self.message = Some(Text::GitPushFailed),
+            Ok(Reply::PushFailed(Some(reason))) | Err(Error::Remote(reason)) => {
+                self.message = Some(match reason {
+                    Failure::Authentication => Text::GitAuthFailed,
+                    Failure::Permission => Text::GitPermission,
+                    Failure::NotFound => Text::GitNotFound,
+                    Failure::Network => Text::GitNetwork,
+                    Failure::HostKey => Text::GitHostKey,
+                    Failure::Rejected => Text::GitPushRejected,
+                });
+            }
+            Ok(Reply::PushFailed(None)) => self.message = Some(Text::GitPushFailed),
             Ok(Reply::PushUnknown) => self.message = Some(Text::GitPushUnknown),
             Ok(reply @ (Reply::Published | Reply::Pushed | Reply::Tracked)) => {
                 self.message = Some(match reply {
@@ -151,7 +172,7 @@ impl Remote {
                     self.block(Text::GitBranchChanged);
                 }
                 publish::Action::Publish(plan) => {
-                    self.job = Some(Job::PublishOrigin(form.branch.clone(), plan));
+                    self.job = Some(*plan);
                     self.publication = None;
                 }
             }

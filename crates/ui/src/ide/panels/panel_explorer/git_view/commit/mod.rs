@@ -11,7 +11,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 pub(super) enum Primary {
     Commit { allowed: bool },
-    Push { publish: bool },
+    Push { publish: bool, retry: bool },
     Sending { animate: bool, publish: bool },
 }
 
@@ -27,6 +27,7 @@ impl Primary {
 pub(super) enum Intent {
     Commit(String, bool),
     Push(Option<Id>),
+    Review(Option<Id>),
     AddRemote,
 }
 
@@ -152,8 +153,9 @@ impl Composer {
         let color = accent.on_color(theme);
         let label = match primary {
             Primary::Commit { .. } => Text::GitCommit,
-            Primary::Push { publish: true } => Text::GitPublish,
-            Primary::Push { publish: false } => Text::GitSend,
+            Primary::Push { retry: true, .. } => Text::GitRetryPush,
+            Primary::Push { publish: true, .. } => Text::GitPublish,
+            Primary::Push { publish: false, .. } => Text::GitSend,
             Primary::Sending { publish: true, .. } => Text::GitPublishing,
             Primary::Sending { publish: false, .. } => Text::GitPushing,
         };
@@ -204,17 +206,30 @@ impl Composer {
             let mut escape = false;
             Popup::menu(&arrow).align(egui::RectAlign::TOP_END).show(|ui| {
                 let commit = matches!(primary, Primary::Commit { .. }) && ready;
-                for key in [Text::GitCommit, Text::GitCommitPush, Text::GitAddRemote] {
-                    if !commit && key != Text::GitAddRemote {
+                for key in [
+                    Text::GitCommit,
+                    Text::GitCommitPush,
+                    Text::GitAddRemote,
+                    Text::GitReview,
+                ] {
+                    if key == Text::GitReview {
+                        if !matches!(primary, Primary::Push { .. }) {
+                            continue;
+                        }
+                    } else if !commit && key != Text::GitAddRemote {
                         continue;
                     }
                     let item = ui.button(lang.text(key));
-                    if arrow.clicked() && !pointer && (key == Text::GitCommit || !commit) {
+                    if arrow.clicked() && !pointer && (key == Text::GitCommit || (!commit && key == Text::GitAddRemote))
+                    {
                         item.request_focus()
                     }
                     if item.clicked() {
                         if item.clicked_by(PointerButton::Primary) {
                             item.surrender_focus()
+                        }
+                        if key == Text::GitReview && !item.clicked_by(PointerButton::Primary) {
+                            return_focus = Some(arrow.id);
                         }
                         selected = Some(key);
                         ui.close()
@@ -228,6 +243,9 @@ impl Composer {
         });
         if updating_index || !ui.is_enabled() {
             return None;
+        }
+        if selected == Some(Text::GitReview) {
+            return Some(Intent::Review(return_focus));
         }
         if selected == Some(Text::GitAddRemote) {
             return Some(Intent::AddRemote);

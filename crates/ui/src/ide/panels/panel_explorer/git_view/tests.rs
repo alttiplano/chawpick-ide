@@ -690,3 +690,52 @@ fn clean_checkout_can_push_without_creating_another_commit() {
         assert!(window.context().memory(|m| m.focused().is_none()));
     }
 }
+
+#[test]
+fn missing_tracking_ref_and_failed_push_offer_local_destination_review() {
+    use crate::test_support::find;
+    use app_git::remotes::{Failure, Reply};
+    use app_window::test_support::pointer;
+
+    let (_dir, project, mut view) = project();
+    let mut icons = Default::default();
+    let lang = Language::English;
+    for (counts, failure, button, inspect) in [
+        (None, None, Text::GitPublish, true),
+        (Some((1, 0)), Some(Failure::Authentication), Text::GitReview, true),
+        (Some((1, 0)), Some(Failure::Permission), Text::GitRetryPush, false),
+        (Some((1, 0)), None, Text::GitSend, false),
+    ] {
+        let window = Window::new(vec2(290., 540.), 1., 1.);
+        let mut data = Arc::try_unwrap(view.status.take().unwrap().unwrap()).unwrap();
+        data.upstream = Some("origin/main".into());
+        data.ahead_behind = counts;
+        view.replace(Ok(data));
+        view.notice = failure.and_then(|why| view.picker.remote.finish_push(Ok(Reply::PushFailed(Some(why)))));
+        let mut draw = |events| window.frame(events, |ui| view.show(ui, lang, project.tree(), &mut icons));
+        let widgets = draw(vec![]);
+        if let Some(why) = failure {
+            let message = if why == Failure::Authentication {
+                Text::GitAuthFailed
+            } else {
+                Text::GitPermission
+            };
+            find(&widgets, lang.text(message));
+            find(&widgets, lang.text(Text::GitReview));
+            find(&widgets, lang.text(Text::GitRetryPush));
+        }
+        let pos = find(&widgets, lang.text(button)).rect.center();
+        for down in [true, false] {
+            draw(pointer(pos, Some(down)));
+        }
+        let Some(Action::Remote(job)) = view.take_action(|_| false) else {
+            panic!("missing action")
+        };
+        assert!(matches!(
+            (inspect, *job),
+            (true, Job::InspectPush) | (false, Job::PushActive)
+        ));
+        assert!(view.take_action(|_| false).is_none());
+        assert!(window.context().memory(|m| m.focused().is_none()));
+    }
+}

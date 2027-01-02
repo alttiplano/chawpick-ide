@@ -1,5 +1,8 @@
 use app_design::{components::confirmation, theme::Palette};
-use app_git::{Branch, Repository, Snapshot, remotes::Addition};
+use app_git::{
+    Branch, Repository, Snapshot,
+    remotes::{Addition, Destination, Job},
+};
 use app_i18n::{Language, Text};
 use eframe::egui::{self, Id, PointerButton, Ui};
 
@@ -7,12 +10,13 @@ pub(super) enum Action {
     Editing,
     Dismiss,
     Changed,
-    Publish(Addition),
+    Publish(Box<Job>),
 }
 
 pub(super) struct Form {
     repository: Repository,
-    pub branch: Branch,
+    branch: Branch,
+    destination: Option<Box<Destination>>,
     url: String,
     plan: Option<Addition>,
     invalid: bool,
@@ -25,6 +29,7 @@ impl Form {
         Self {
             repository,
             branch,
+            destination: None,
             url: String::new(),
             plan: None,
             invalid: false,
@@ -33,27 +38,65 @@ impl Form {
         }
     }
 
+    pub fn existing(destination: Box<Destination>, trigger: Option<Id>) -> Self {
+        let mut form = Self::new(
+            destination.repository().clone(),
+            destination.choice().target.source.clone(),
+            trigger,
+        );
+        form.destination = Some(destination);
+        form
+    }
+
+    fn remote(&self) -> &str {
+        self.destination.as_ref().map_or("origin", |d| &d.choice().remote)
+    }
+
+    fn submit(&mut self) -> Action {
+        let replacement = self.plan.take();
+        let job = if self.destination.is_some() && !self.url.trim().is_empty() && replacement.is_none() {
+            None
+        } else if let Some(destination) = self.destination.take() {
+            Some(Job::RetryPush(destination, replacement))
+        } else {
+            replacement.map(|plan| Job::PublishOrigin(self.branch.clone(), plan))
+        };
+        if let Some(job) = job {
+            return Action::Publish(Box::new(job));
+        }
+        self.invalid = true;
+        Action::Editing
+    }
+
     pub fn show(&mut self, ui: &Ui, lang: Language, data: Option<&Snapshot>) -> Action {
         if !data.is_some_and(|data| {
             data.repository == self.repository
                 && data.branch.as_ref() == Some(&self.branch.name)
                 && data.head.as_ref() == Some(&self.branch.oid)
-                && data.upstream.is_none()
+                && data.upstream.is_some() == self.destination.as_ref().is_some_and(|d| d.choice().tracked)
         }) {
             return Action::Changed;
         }
+        let publish = data.is_some_and(|data| data.ahead_behind.is_none() || data.upstream.is_none())
+            || self.destination.as_ref().is_some_and(|d| d.missing_branch());
         let ctx = ui.ctx();
         let modal = egui::Modal::new(Id::unique("git-publish-origin"))
             .frame(confirmation::frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(360_f32.min(ctx.content_rect().width() - 56.));
-                ui.heading(lang.text(Text::GitPublish));
+                ui.heading(lang.text(if publish { Text::GitPublish } else { Text::GitReview }));
                 ui.add_space(4.);
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 160.).max(64.))
                     .show(ui, |ui| self.details(ui, lang));
-                let [cancel, publish] =
-                    confirmation::accent_actions(ui, lang.text(Text::Cancel), lang.text(Text::GitPublish));
+                let action = if self.destination.is_some() && !self.url.trim().is_empty() {
+                    Text::GitSavePush
+                } else if publish {
+                    Text::GitPublish
+                } else {
+                    Text::GitSend
+                };
+                let [cancel, publish] = confirmation::accent_actions(ui, lang.text(Text::Cancel), lang.text(action));
                 confirmation::focus_ring(ui, &cancel);
                 confirmation::focus_ring(ui, &publish);
                 if cancel.clicked_by(PointerButton::Primary) {
@@ -63,10 +106,7 @@ impl Form {
                     return Action::Dismiss;
                 }
                 if super::confirmed(ui, &publish) {
-                    if let Some(plan) = self.plan.take() {
-                        return Action::Publish(plan);
-                    }
-                    self.invalid = true;
+                    return self.submit();
                 }
                 Action::Editing
             });
@@ -83,9 +123,22 @@ impl Form {
 
     fn details(&mut self, ui: &mut Ui, lang: Language) {
         let palette = Palette::of(ui.ctx());
-        ui.colored_label(palette.muted, lang.text(Text::GitPublishOrigin));
+        let key = if let Some(destination) = &self.destination {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(destination.url().unwrap_or(lang.text(Text::GitUrlHidden))).monospace(),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.);
+            ui.colored_label(palette.muted, lang.text(Text::GitReplaceHint));
+            Text::GitReplaceUrl
+        } else {
+            ui.colored_label(palette.muted, lang.text(Text::GitPublishOrigin));
+            Text::GitRemoteUrl
+        };
         ui.add_space(12.);
-        let label = ui.label(lang.text(Text::GitRemoteUrl));
+        let label = ui.label(lang.text(key));
         let mut edit = egui::TextEdit::singleline(&mut self.url)
             .desired_width(ui.available_width())
             .password(true)
@@ -99,7 +152,7 @@ impl Form {
         }
         if field.changed() {
             self.invalid = false;
-            self.plan = Addition::new(&self.repository, "origin", self.url.trim());
+            self.plan = Addition::new(&self.repository, self.remote(), self.url.trim());
         }
         // Only display an address after checking it for embedded credentials.
         if self.plan.is_some() {
@@ -109,9 +162,12 @@ impl Form {
         }
         ui.add_space(8.);
         ui.label(lang.text_with(Text::GitSource, &[("branch", &self.branch.name)]));
+        if let Some(destination) = &self.destination {
+            ui.label(lang.text_with(Text::GitRemoteBranch, &[("branch", &destination.choice().destination)]));
+        }
         ui.horizontal(|ui| {
             ui.label(lang.text(Text::GitRemote));
-            ui.monospace("origin");
+            ui.monospace(self.remote());
         });
     }
 }

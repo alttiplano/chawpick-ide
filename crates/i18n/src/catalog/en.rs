@@ -235,7 +235,23 @@ pub(super) fn text(text: Text) -> &'static str {
         Text::GitSend => "Push commits",
         Text::GitOutgoing => "Outgoing commits including earlier work: {count}",
         Text::GitChooseBranch => "Select a branch before publishing.",
-        Text::GitPushFailed => "Push failed. The remote branch is unchanged. Check permissions and authentication.",
+        Text::GitAuthFailed => {
+            "Git could not authenticate. Sign in with your Git credential manager or check your SSH key, then retry."
+        }
+        Text::GitPermission => "Access denied. Check the repository URL and request write access for your Git account.",
+        Text::GitNotFound => "Repository not found or private. Check the URL and the account Git uses.",
+        Text::GitNetwork => "Git could not connect. Check your connection and the repository address, then retry.",
+        Text::GitHostKey => "SSH could not verify the server. Verify its host key with the provider before retrying.",
+        Text::GitPushRejected => "The server rejected the push. Check the branch rules and repository requirements.",
+        Text::GitRetryPush => "Retry push",
+        Text::GitReplaceUrl => "New repository URL (optional)",
+        Text::GitReplaceHint => "Changing this URL affects all branches that use this remote.",
+        Text::GitUrlHidden => "Current address hidden for privacy.",
+        Text::GitSavePush => "Save URL and push",
+        Text::GitRemoteBranch => "Remote branch: {branch}",
+        Text::GitPushFailed => {
+            "Git could not send the commits. The remote branch is unchanged. Review the destination or retry."
+        }
         Text::GitPushUnknown => "Push status unknown. Review the destination again before retrying.",
         Text::GitUpToDate => "This commit is already on the remote branch.",
         Text::GitSetTracking => "Set upstream only",

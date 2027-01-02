@@ -3,7 +3,7 @@ use url::Url;
 
 #[derive(PartialEq, Eq)]
 pub struct Addition {
-    repository: Repository,
+    pub(super) repository: Repository,
     pub(super) name: String,
     pub(super) destination: String,
 }

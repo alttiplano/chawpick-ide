@@ -110,7 +110,8 @@ impl Git<'_> {
         } else {
             TIMEOUT
         };
-        supervise(cmd, input, self.cancelled, timeout)
+        let remote = matches!(args, ["ls-remote" | "fetch" | "push", ..] | ["-c", _, "push", ..]);
+        run_child(cmd, input, self.cancelled, timeout, remote)
     }
 }
 
@@ -120,10 +121,20 @@ pub(super) enum Input {
 }
 
 pub(super) fn supervise(
+    cmd: Command,
+    input: Option<Input>,
+    cancelled: &dyn Fn() -> bool,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    run_child(cmd, input, cancelled, timeout, false)
+}
+
+fn run_child(
     mut cmd: Command,
     input: Option<Input>,
     cancelled: &dyn Fn() -> bool,
     timeout: Duration,
+    remote: bool,
 ) -> Result<Vec<u8>> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -181,6 +192,8 @@ pub(super) fn supervise(
                 || err.starts_with(b"fatal: not a git repository (or any parent up to mount point ")
             {
                 Err(Error::NoRepository)
+            } else if remote {
+                Err(remote_error(&err))
             } else {
                 Err(Error::Failed)
             };
@@ -198,6 +211,63 @@ pub(super) fn supervise(
         let _ = child.wait();
         return Err(error);
     }
+}
+
+// LC_ALL=C stabilizes Git diagnostics. Only a category may leave the worker.
+fn remote_error(stderr: &[u8]) -> Error {
+    use crate::remotes::Failure;
+    let message = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    let has = |patterns: &[&str]| patterns.iter().any(|p| message.contains(p));
+    let reason = if has(&["host key verification failed", "remote host identification has changed"]) {
+        Failure::HostKey
+    } else if has(&[
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "permission denied (publickey",
+        "invalid username or token",
+        "returned error: 401",
+    ]) {
+        Failure::Authentication
+    } else if has(&[
+        "repository not found",
+        "returned error: 404",
+        "does not appear to be a git repository",
+    ]) || (has(&["fatal: repository "]) && has(&[" not found"]))
+    {
+        Failure::NotFound
+    } else if has(&[
+        "protected branch",
+        "repository rule violations",
+        "pre-receive hook declined",
+        "gh006:",
+        "gh013:",
+        "prohibited by gerrit",
+    ]) {
+        Failure::Rejected
+    } else if has(&[
+        "write access to repository not granted",
+        "returned error: 403",
+        "not allowed to push",
+        "access denied",
+    ]) || (has(&["permission to "]) && has(&[" denied to "]))
+    {
+        Failure::Permission
+    } else if has(&[
+        "could not resolve host",
+        "could not resolve hostname",
+        "could not resolve proxy",
+        "failed to connect",
+        "network is unreachable",
+        "connection refused",
+        "connection timed out",
+    ]) {
+        Failure::Network
+    } else {
+        return Error::Failed;
+    };
+    Error::Remote(reason)
 }
 
 // Drain both pipes concurrently. Never expose raw stderr or truncate a status record.
@@ -231,6 +301,26 @@ fn drain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnoses_remote_errors_without_returning_the_diagnostic() {
+        use crate::remotes::Failure;
+        for (stderr, category) in [
+            (
+                "fatal: could not read Username for host: terminal prompts disabled",
+                Failure::Authentication,
+            ),
+            ("Permission denied (publickey).", Failure::Authentication),
+            ("remote: Permission to project denied to user.", Failure::Permission),
+            ("remote: Repository not found.", Failure::NotFound),
+            ("fatal: unable to access host: Could not resolve host", Failure::Network),
+            ("remote: GH013: Repository rule violations", Failure::Rejected),
+            ("Host key verification failed.", Failure::HostKey),
+        ] {
+            assert_eq!(remote_error(stderr.as_bytes()), Error::Remote(category));
+        }
+        assert_eq!(remote_error(b"error: failed to push some refs"), Error::Failed);
+    }
 
     #[cfg(unix)]
     #[test]
