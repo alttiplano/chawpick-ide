@@ -7,6 +7,18 @@ use app_preferences::Agent;
 use eframe::egui::{self, PointerButton, Ui, vec2};
 use std::collections::BTreeMap;
 
+const LAUNCHER_AGENTS: [Agent; 9] = [
+    Agent::Codex,
+    Agent::ClaudeCode,
+    Agent::OpenCode,
+    Agent::Antigravity,
+    Agent::GitHubCopilot,
+    Agent::Qwen,
+    Agent::Grok,
+    Agent::Kiro,
+    Agent::Kimi,
+];
+
 fn description(status: Option<&Result<(), Unavailable>>) -> Text {
     match status {
         None => Text::AgentChecking,
@@ -53,10 +65,13 @@ pub(super) fn show(
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         let width = ui.available_width();
         let columns = ((width / 53.).floor() as usize).clamp(2, 5);
-        let mut agents = app_settings::AGENTS
-            .iter()
-            .filter(|(agent, _, _)| !matches!(agent, Agent::DeepSeek | Agent::KiloCode | Agent::Qwen));
-        let tiles = agents.clone().count() + 1;
+        let mut agents = LAUNCHER_AGENTS.iter().map(|id| {
+            app_settings::AGENTS
+                .iter()
+                .find(|(agent, _, _)| agent == id)
+                .expect("launcher agent in settings catalog")
+        });
+        let tiles = agents.len() + 1;
         let rows = tiles.div_ceil(columns);
         let gap = 6.;
         let available = (width - 8.) / columns as f32 - gap;
@@ -204,7 +219,7 @@ mod tests {
         let (widgets, action) = draw(vec![], true);
         assert!(action.is_none());
         for (agent, name, _) in app_settings::AGENTS {
-            if matches!(name, "DeepSeek" | "Kilo Code" | "Qwen") {
+            if matches!(name, "DeepSeek" | "Kilo Code" | "Cursor") {
                 assert!(!widgets.iter().any(|w| w.text == name));
                 continue;
             }
@@ -229,6 +244,9 @@ mod tests {
             }
         }
         let tile = find(&widgets, "+").rect;
+        let qwen = find(&widgets, "Qwen").rect;
+        assert_eq!(qwen.left(), find(&widgets, "Codex").rect.left());
+        assert_eq!(qwen.top(), tile.top());
         let kimi = find(&widgets, "Kimi").rect;
         assert_eq!(tile.size(), kimi.size());
         assert_eq!(tile.top(), kimi.top());
